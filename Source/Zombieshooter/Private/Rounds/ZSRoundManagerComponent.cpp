@@ -256,19 +256,22 @@ bool UZSRoundManagerComponent::RelocateStraggler(AZSZombieBase* Zombie, bool bFo
 	{
 		return false;
 	}
+	// A fresh point, never the one it's stuck at (a spawn point wedged against scenery used to catch the same zombie
+	// over and over, and the round never ended).
 	FVector Loc;
 	FRotator Rot;
 	bool bRunners = true;
-	if (!PickSpawnLocation(Loc, Rot, bRunners))
+	bool bFound = false;
+	for (int32 Try = 0; Try < 6 && !bFound; ++Try)
 	{
-		return false;
+		bFound = PickSpawnLocation(Loc, Rot, bRunners) && FVector::Dist2D(Loc, Zombie->GetActorLocation()) > 150.f;
 	}
-	if (!Zombie->TeleportTo(Loc, Rot))
+	if (!bFound || !Zombie->TeleportTo(Loc, Rot))
 	{
 		return false;
 	}
 	const AZSSpawnPoint* From = LastPickedPoint.Get();
-	Zombie->Barricade = From ? From->Barricade : nullptr;
+	Zombie->SetBarricade(From ? From->Barricade.Get() : nullptr);
 	return true;
 }
 
@@ -448,7 +451,7 @@ void UZSRoundManagerComponent::SpawnOne()
 	Z->SpeedMultiplier = Tuning.SpeedMultiplier;
 	if (const AZSSpawnPoint* From = LastPickedPoint.Get())
 	{
-		Z->Barricade = From->Barricade;
+		Z->SetBarricade(From->Barricade.Get());
 	}
 	Z->FinishSpawning(T);
 	if (!IsValid(Z))

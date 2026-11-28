@@ -157,3 +157,8 @@ __pycache__/
 /Content/__ExternalObjects__/*
 !/Content/__ExternalObjects__/ZS/
 /Content/IndustrialKit/
+
+# ---- Packs added 2026-11-28 (owner-supplied, git-ignored; see Docs/ThirdPartyAssets.md) ----
+/Content/PostApocalypticPack/
+/Content/blooddecals/
+/Content/textures/

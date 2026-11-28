@@ -3,6 +3,7 @@
 #include "Weapons/ZSWeapon_TacticalAR.h"
 #include "Weapons/ZSWeapon_Pistol.h"
 #include "Weapons/ZSWeapon_RD704.h"
+#include "Weapons/ZSWeapon_Collection.h"
 
 namespace ZSWeaponCatalog
 {
@@ -20,6 +21,45 @@ namespace ZSWeaponCatalog
 			E.Add({ TEXT("AR_RD704"), AZSWeapon_RD704::StaticClass(), NSLOCTEXT("ZS", "Cat_RD704", "RD-704"), false, true, 2400, 4,
 				{ TEXT("MUZ_SUPPRESSOR"), TEXT("MUZ_BRAKE"), TEXT("UB_VGRIP"), TEXT("MAG_EXT"), TEXT("STK_LIGHT") },
 				NSLOCTEXT("ZS", "Cat_RD704D", "Hard-hitting 7.62 AK platform with a Bravo4 optic. Punches through thin walls and zombie crowds.") });
+
+			// The owner's weapon collection (AZSWeapon_Collection): SMGs, rifles, marksman rifles, each with its own optic;
+			// its suppressor, muzzle brake and vertical grip show when those attachments are fitted.
+			auto Gun = [&E](const TCHAR* Id, UClass* Class, FText Name, bool bStarter, int32 Price, int32 Level, FText Desc)
+			{
+				// The gun's name in the import = its class name after "ZSWeapon_".
+				const FString Short = Class->GetName().RightChop(FString(TEXT("ZSWeapon_")).Len());
+				E.Add({ FName(Id), Class, Name, bStarter, true, Price, Level, AZSWeapon_Collection::AttachmentsFor(*Short), Desc });
+			};
+			Gun(TEXT("SMG_MP9"), AZSWeapon_MP9::StaticClass(), NSLOCTEXT("ZS", "Cat_MP9", "MP9"), false, 1100, 2,
+				NSLOCTEXT("ZS", "Cat_MP9D", "Compact 9 mm SMG with a red dot. 1000 rounds a minute, light in the hands."));
+			Gun(TEXT("SMG_MP7"), AZSWeapon_MP7A2::StaticClass(), NSLOCTEXT("ZS", "Cat_MP7", "MP7A2"), false, 1500, 3,
+				NSLOCTEXT("ZS", "Cat_MP7D", "4.6 mm PDW, 40-round mags, a Romeo5 dot. Shreds anything up close."));
+			Gun(TEXT("AR_SCARL"), AZSWeapon_SCARL::StaticClass(), NSLOCTEXT("ZS", "Cat_SCARL", "SCAR-L"), false, 1700, 4,
+				NSLOCTEXT("ZS", "Cat_SCARLD", "Accurate 5.56 rifle with a Romeo8T. Auto / burst / semi."));
+			Gun(TEXT("SMG_EVO3"), AZSWeapon_EVO3::StaticClass(), NSLOCTEXT("ZS", "Cat_EVO3", "Scorpion EVO 3"), false, 1600, 5,
+				NSLOCTEXT("ZS", "Cat_EVO3D", "Czech 9 mm SMG, 35 rounds, steady in long bursts."));
+			Gun(TEXT("SMG_MPX"), AZSWeapon_MPX::StaticClass(), NSLOCTEXT("ZS", "Cat_MPX", "SIG MPX"), false, 1800, 7,
+				NSLOCTEXT("ZS", "Cat_MPXD", "Hard-hitting 9 mm carbine on iron sights. Fast, flat, forgiving."));
+			Gun(TEXT("AR_M4A1"), AZSWeapon_M4A1::StaticClass(), NSLOCTEXT("ZS", "Cat_M4A1", "M4A1 Drum"), false, 2600, 8,
+				NSLOCTEXT("ZS", "Cat_M4A1D", "5.56 carbine on a 60-round drum. Holds the line through a whole wave."));
+			Gun(TEXT("SMG_VECTOR"), AZSWeapon_Vector::StaticClass(), NSLOCTEXT("ZS", "Cat_Vector", "Vector .45"), false, 2200, 9,
+				NSLOCTEXT("ZS", "Cat_VectorD", "1100 rounds a minute with almost no climb. Empties fast."));
+			Gun(TEXT("AR_MK47"), AZSWeapon_MK47::StaticClass(), NSLOCTEXT("ZS", "Cat_MK47", "Mk47 Mutant"), false, 2400, 10,
+				NSLOCTEXT("ZS", "Cat_MK47D", "7.62 AK punch on an AR body, with a HAMR scope."));
+			Gun(TEXT("DMR_G28P"), AZSWeapon_G28P::StaticClass(), NSLOCTEXT("ZS", "Cat_G28P", "G28 Patrol"), false, 2800, 11,
+				NSLOCTEXT("ZS", "Cat_G28PD", "Light marksman rifle with a 1-8x scope. Fast follow-ups, one-shots early rounds."));
+			Gun(TEXT("AR_SA58"), AZSWeapon_SA58::StaticClass(), NSLOCTEXT("ZS", "Cat_SA58", "SA-58 FAL"), false, 2600, 12,
+				NSLOCTEXT("ZS", "Cat_SA58D", "Full-power 7.62 battle rifle with an EOTech. Kicks hard, hits harder."));
+			Gun(TEXT("DMR_SR25"), AZSWeapon_SR25::StaticClass(), NSLOCTEXT("ZS", "Cat_SR25", "SR-25"), false, 3200, 13,
+				NSLOCTEXT("ZS", "Cat_SR25D", "Semi-auto 7.62 marksman rifle with a 6x scope."));
+			Gun(TEXT("AR_SCARH"), AZSWeapon_SCARH::StaticClass(), NSLOCTEXT("ZS", "Cat_SCARH", "SCAR-H"), false, 3000, 14,
+				NSLOCTEXT("ZS", "Cat_SCARHD", "7.62 SCAR: heavy rounds that go through two zombies."));
+			Gun(TEXT("DMR_RSASS"), AZSWeapon_RSASS::StaticClass(), NSLOCTEXT("ZS", "Cat_RSASS", "R11 RSASS"), false, 3400, 15,
+				NSLOCTEXT("ZS", "Cat_RSASSD", "Precision semi-auto with a Razor HD scope. Headshots from across the street."));
+			Gun(TEXT("DMR_G28"), AZSWeapon_G28::StaticClass(), NSLOCTEXT("ZS", "Cat_G28", "HK G28"), false, 3800, 17,
+				NSLOCTEXT("ZS", "Cat_G28D", "Long-range marksman rifle with a 3-20x scope."));
+			Gun(TEXT("DMR_MK18"), AZSWeapon_MK18::StaticClass(), NSLOCTEXT("ZS", "Cat_MK18", "Mk18 Mjolnir .338"), false, 5000, 20,
+				NSLOCTEXT("ZS", "Cat_MK18D", ".338 Lapua: ten rounds, each one goes through a whole line of the dead."));
 			return E;
 		}();
 		return Entries;

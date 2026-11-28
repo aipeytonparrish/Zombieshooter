@@ -143,25 +143,25 @@ public:
 
 	// ---- Ground speeds ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ForceUnits = "cm/s"))
-	float JogSpeed = 520.f;
+	float JogSpeed = 600.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ForceUnits = "cm/s"))
-	float SprintSpeed = 780.f;
+	float SprintSpeed = 900.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ForceUnits = "cm/s"))
-	float CrouchSpeed = 300.f;
+	float CrouchSpeed = 345.f;
 
 	/** Sprint only applies when moving within this angle of the camera's forward. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ClampMax = "90", ForceUnits = "deg"))
 	float SprintMaxAngle = 50.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds")
-	float SprintAcceleration = 3000.f;
+	float SprintAcceleration = 3600.f;
 
 	// ---- Slide ----
 	/** Minimum horizontal speed needed to start a slide from a sprint. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))
-	float SlideMinEnterSpeed = 560.f;
+	float SlideMinEnterSpeed = 640.f;
 
 	/** Slide ends (becomes a crouch) below this speed. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))

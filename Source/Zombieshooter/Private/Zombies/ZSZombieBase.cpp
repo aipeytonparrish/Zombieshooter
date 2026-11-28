@@ -31,6 +31,10 @@
 #include "Zombieshooter.h"
 #include "Rounds/ZSGameMode_Survival.h"
 #include "Rounds/ZSRoundManagerComponent.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
+#include "UObject/ObjectKey.h"
 
 int32 AZSZombieBase::LiveCount = 0;
 
@@ -68,6 +72,45 @@ namespace
 		Doctor.WalkAnimSpeed = 80.f;
 		Doctor.RunAnimSpeed = 320.f;
 		Out.Add(Doctor);
+
+		// The Modular Zombie Dismemberment Pack's bodies (import_dismember_zombies.py): UE5-mannequin skeleton, so they play
+		// the UE5 zombie animation pack directly; normal / toxic / burned skins; separate skinned clothes.
+		const FString D = TEXT("/Game/ZS_Imported/Zombies/Dismember/");
+		auto Ue5 = [&Out, &D](const TCHAR* Body, const TArray<FString>& Outfits)
+		{
+			FZSZombieAppearance A;
+			A.MeshPath = D + Body + TEXT(".") + Body;
+			A.AnimPrefix = TEXT("/Game/Zombie_Anim/Animations/");
+			A.Idles = { TEXT("A_Zombie_idle_1"), TEXT("A_Zombie_idle_2"), TEXT("A_Zombie_idle_3") };
+			A.Walks = { TEXT("A_Zombie_walk_forward"), TEXT("A_Zombie_aggressive_walk_1") };
+			A.Run = TEXT("A_Zombie_run_forward");
+			A.Rage = TEXT("A_Zombie_Scream_1");
+			A.Attacks = { TEXT("A_Zombie_Attack_1"), TEXT("A_Zombie_Attack_3"), TEXT("A_Zombie_Attack_4") };
+			A.AttackHitFractions = { 0.4f, 0.4f, 0.45f };
+			A.HitReacts = { TEXT("A_Zombie_Hit_reaction_2"), TEXT("A_Zombie_Hit_reaction_4"), TEXT("A_Zombie_Hit_reaction_6") };
+			A.WalkAnimSpeed = 90.f;    // measured from the clips' foot travel (they're in place)
+			A.RunAnimSpeed = 300.f;
+			for (const FString& Outfit : Outfits)
+			{
+				TArray<FString> Parts;
+				Outfit.ParseIntoArray(Parts, TEXT(";"));
+				FString Paths;
+				for (const FString& P : Parts)
+				{
+					Paths += D + TEXT("Clothing/SK_Zomb_") + P + TEXT(".SK_Zomb_") + P + TEXT(";");
+				}
+				A.Outfits.Add(Paths);
+			}
+			Out.Add(A);
+		};
+		Ue5(TEXT("SK_Zomb_01_a_full"), { TEXT("01_Tshirt_01;01_Jeans_01"), TEXT("01_Vest_01;01_Jeans_01") });
+		Ue5(TEXT("SK_Zomb_01_var_01_full"), { TEXT("01_Vest_01;01_Jeans_01"), TEXT("01_Tshirt_01;01_Jeans_01") });
+		Ue5(TEXT("SK_Zomb_01_var_02_full"), { TEXT("01_Jeans_01") });
+		Ue5(TEXT("SK_Zomb_01_var_03_full"), { TEXT("01_Tshirt_01;01_Jeans_01") });
+		Ue5(TEXT("SK_Zomb_02_a_full"), { TEXT("02_Hoodie_01;02_Pants_02"), TEXT("02_Tshirt_01;02_Shorts_01"), TEXT("02_Vest_01;02_Jeans_01") });
+		// The owner's original two characters keep a good share of the horde.
+		Out[0].Weight = 3;
+		Out[1].Weight = 3;
 
 		return Out;
 	}
@@ -179,11 +222,26 @@ void AZSZombieBase::ApplyAppearance()
 {
 	static const TArray<FZSZombieAppearance> Appearances = BuildAppearances();
 
-	// Pick a character that is actually present on this PC.
+	// Pick a character that is actually present on this PC (weighted pick first, the rest in random order as fallbacks).
 	TArray<int32> Order;
 	for (int32 i = 0; i < Appearances.Num(); ++i)
 	{
 		Order.Insert(i, FMath::RandRange(0, Order.Num()));
+	}
+	{
+		int32 Total = 0;
+		for (const FZSZombieAppearance& A : Appearances) { Total += FMath::Max(1, A.Weight); }
+		int32 Roll = FMath::RandRange(0, FMath::Max(0, Total - 1));
+		for (int32 i = 0; i < Appearances.Num(); ++i)
+		{
+			Roll -= FMath::Max(1, Appearances[i].Weight);
+			if (Roll < 0)
+			{
+				Order.Remove(i);
+				Order.Insert(i, 0);
+				break;
+			}
+		}
 	}
 
 	USkeletalMesh* ChosenMesh = nullptr;
@@ -230,6 +288,30 @@ void AZSZombieBase::ApplyAppearance()
 		}
 	}
 
+	// Clothes: one of the character's outfits, each piece following the body's pose.
+	if (Appearance.Outfits.Num() > 0)
+	{
+		TArray<FString> Pieces;
+		Appearance.Outfits[FMath::RandRange(0, Appearance.Outfits.Num() - 1)].ParseIntoArray(Pieces, TEXT(";"));
+		for (const FString& Path : Pieces)
+		{
+			USkeletalMesh* Cloth = LoadObject<USkeletalMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (!Cloth)
+			{
+				continue;
+			}
+			USkeletalMeshComponent* C = NewObject<USkeletalMeshComponent>(this, NAME_None, RF_Transient);
+			C->SetupAttachment(MeshComp);
+			C->SetSkeletalMeshAsset(Cloth);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCanEverAffectNavigation(false);
+			C->SetGenerateOverlapEvents(false);
+			C->RegisterComponent();
+			C->SetLeaderPoseComponent(MeshComp);
+			Clothes.Add(C);
+		}
+	}
+
 	for (const FString& Name : Appearance.Attacks) { if (UAnimSequence* A = LoadAnim(Name)) { AttackAnims.Add(A); } }
 	for (const FString& Name : Appearance.HitReacts) { if (UAnimSequence* A = LoadAnim(Name)) { HitAnims.Add(A); } }
 	RageAnim = LoadAnim(Appearance.Rage);
@@ -260,18 +342,18 @@ void AZSZombieBase::ApplyTypeDefaults()
 	switch (ZombieType)
 	{
 	case EZSZombieType::Crawler:
-		Health->MaxHealth = 70.f * HealthMultiplier;
+		Health->MaxHealth = 55.f * HealthMultiplier;
 		break;
 	case EZSZombieType::Exploder:
-		Health->MaxHealth = 90.f * HealthMultiplier;
+		Health->MaxHealth = 70.f * HealthMultiplier;
 		MoveSpeed *= 1.15f;
 		break;
 	case EZSZombieType::Spitter:
-		Health->MaxHealth = 85.f * HealthMultiplier;
+		Health->MaxHealth = 65.f * HealthMultiplier;
 		SpecialCooldown = 2.f;
 		break;
 	case EZSZombieType::Brute:
-		Health->MaxHealth = 900.f * HealthMultiplier;
+		Health->MaxHealth = 700.f * HealthMultiplier;
 		MoveSpeed = FMath::FRandRange(130.f, 160.f) * SpeedMultiplier;
 		AttackDamage = 40.f;
 		AttackRange = 175.f;
@@ -280,7 +362,7 @@ void AZSZombieBase::ApplyTypeDefaults()
 		SpecialCooldown = 4.f;
 		break;
 	case EZSZombieType::Screamer:
-		Health->MaxHealth = 100.f * HealthMultiplier;
+		Health->MaxHealth = 80.f * HealthMultiplier;
 		SpecialCooldown = 3.f;
 		break;
 	case EZSZombieType::Boss:
@@ -419,6 +501,20 @@ void AZSZombieBase::UpdateChase(float DeltaSeconds)
 		NoProgressStrikes = bNoProgress ? NoProgressStrikes + 1 : 0;
 		if (bNoProgress && !IsBoss())
 		{
+			// Pressed against a boarded window from outside (the NavMesh runs through the windows, so a street zombie's
+			// path can end at one): take that window and climb in like the window spawns do.
+			for (TActorIterator<AZSBarricade> It(GetWorld()); It; ++It)
+			{
+				const FVector Rel = GetActorLocation() - It->GetActorLocation();
+				if (Rel.Size2D() < 350.f && FVector::DotProduct(Rel.GetSafeNormal2D(), It->GetActorForwardVector()) > 0.2f)
+				{
+					Barricade = *It;
+					BarricadeBestDist = 1.e9f;
+					BarricadeStuck = 0.f;
+					ProgressStartDist = 1.e9f;
+					return;
+				}
+			}
 			if (AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())
 			{
 				// Out of view: move it right away. Stuck in plain sight for ~24 s (snagged on rubble you can see through a
@@ -516,12 +612,29 @@ bool AZSZombieBase::UpdateBarricade(float DeltaSeconds)
 	const FVector ToOut = Out - GetActorLocation();
 	if (ToOut.Size2D() > 60.f)
 	{
-		// Snagged on the way to the window (rubble, a car outside): after a few seconds without moving, snap to it.
-		BarricadeStuck = GetVelocity().Size2D() < 25.f ? BarricadeStuck + DeltaSeconds : 0.f;
+		// Snagged on the way to the window (rubble, a car, a lamp post outside): after a few seconds without getting
+		// closer, snap to it. (This used to test speed, so a zombie sliding along a pole never counted as stuck.)
+		const float D = ToOut.Size2D();
+		if (D < BarricadeBestDist - 30.f)
+		{
+			BarricadeBestDist = D;
+			BarricadeStuck = 0.f;
+		}
+		else
+		{
+			BarricadeStuck += DeltaSeconds;
+		}
 		if (BarricadeStuck > 4.f)
 		{
 			BarricadeStuck = 0.f;
-			TeleportTo(Out, FRotator(0.f, (B->GetInsidePoint() - Out).Rotation().Yaw, 0.f));
+			BarricadeBestDist = 1.e9f;
+			const FRotator Face(0.f, (B->GetInsidePoint() - Out).Rotation().Yaw, 0.f);
+			if (!TeleportTo(Out, Face))
+			{
+				// The swept teleport fails when the spot outside is in rubble: place it anyway - it rips the boards and
+				// dives through with collision off, so a little overlap there doesn't matter (it used to wait forever).
+				SetActorLocationAndRotation(Out, Face, false, nullptr, ETeleportType::TeleportPhysics);
+			}
 			return true;
 		}
 		RepathTimer -= DeltaSeconds;
@@ -559,6 +672,8 @@ bool AZSZombieBase::UpdateBarricade(float DeltaSeconds)
 		return true;
 	}
 	UE_LOG(LogZS, Log, TEXT("Zombie %s climbing in through %s"), *GetName(), *B->GetName());
+	BarricadeBestDist = 1.e9f;
+	BarricadeStuck = 0.f;
 	VaultTime = 0.f;
 	VaultStart = GetActorLocation();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -824,8 +939,17 @@ UMaterialInstanceDynamic* AZSZombieBase::EnsureBloodOverlay()
 		BloodMID->SetScalarParameterValue(TEXT("GlowOpacity"), GlowOpacity);
 		BloodMID->SetScalarParameterValue(TEXT("Fresnel"), Fresnel);
 	}
-	GetMesh()->SetOverlayMaterial(BloodMID);
+	SetOverlayOnBody(BloodMID);
 	return BloodMID;
+}
+
+void AZSZombieBase::SetOverlayOnBody(UMaterialInterface* Overlay)
+{
+	GetMesh()->SetOverlayMaterial(Overlay);
+	for (USkeletalMeshComponent* C : Clothes)
+	{
+		if (C) { C->SetOverlayMaterial(Overlay); }   // wounds live in the shared bind-pose space: they show on the clothes too
+	}
 }
 
 void AZSZombieBase::AddWound(const FVector& WorldPoint, FName Bone, float Radius, const FVector& ShotDir)
@@ -944,16 +1068,382 @@ void AZSZombieBase::BuildHitCapsules()
 	}
 }
 
+namespace
+{
+	/**
+	 * Per mesh asset and LOD, built once from the render data: the triangles grouped by body part (each triangle's part is
+	 * its vertices' dominant skin weight, mapped up to a main bone), the bind-pose positions and the top four skin
+	 * influences per vertex (so a zombie can be skinned on the CPU in well under a millisecond).
+	 */
+	struct FZSMeshHitData
+	{
+		bool bValid = false;
+		bool bWarned = false;
+		const void* RenderData = nullptr;   // rebuilt when the asset's render data changes (reimport)
+		int32 NumVerts = 0;
+		int32 NumIdx = 0;
+		TArray<uint32> Indices;
+		TArray<FVector3f> RefPos;
+		TArray<uint16> InfBone;     // NumVerts * 4, ref-skeleton bone index
+		TArray<float> InfWeight;    // NumVerts * 4, normalised; 0 = unused
+		TArray<int32> PartBones;    // part slot -> bone index
+		TArray<TArray<int32>> PartTris;    // part slot -> triangles
+		TArray<TArray<int32>> PartVerts;   // part slot -> the vertices its triangles use
+	};
+	TMap<FObjectKey, TArray<FZSMeshHitData>> GMeshHitCache;
+
+	const FZSMeshHitData* GetMeshHitData(USkeletalMeshComponent* M, int32 LOD)
+	{
+		USkeletalMesh* Asset = M->GetSkeletalMeshAsset();
+		TArray<FZSMeshHitData>& PerLOD = GMeshHitCache.FindOrAdd(FObjectKey(Asset));
+		if (PerLOD.Num() <= LOD)
+		{
+			PerLOD.SetNum(LOD + 1);
+		}
+		FZSMeshHitData& D = PerLOD[LOD];
+		const FSkeletalMeshRenderData* RD = Asset->GetResourceForRendering();
+		const FSkinWeightVertexBuffer* SW = M->GetSkinWeightBuffer(LOD);
+		if (!RD || !RD->LODRenderData.IsValidIndex(LOD) || !SW)
+		{
+			return nullptr;
+		}
+		const FSkeletalMeshLODRenderData& L = RD->LODRenderData[LOD];
+		const FRawStaticIndexBuffer16or32Interface* IB = L.MultiSizeIndexContainer.GetIndexBuffer();
+		const int32 NumVerts = (int32)L.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
+		if (!IB || IB->Num() == 0 || !L.StaticVertexBuffers.PositionVertexBuffer.GetVertexData() || NumVerts == 0 || (int32)SW->GetNumVertices() != NumVerts)
+		{
+			if (!D.bWarned)
+			{
+				D.bWarned = true;
+				UE_LOG(LogZS, Warning, TEXT("%s LOD %d: no CPU mesh data - shots use the skeleton capsules"), *Asset->GetName(), LOD);
+			}
+			return nullptr;
+		}
+		if (D.bValid && D.RenderData == &L && D.NumVerts == NumVerts && D.NumIdx == IB->Num())
+		{
+			return &D;
+		}
+		D = FZSMeshHitData();
+		D.RenderData = &L;
+		D.NumVerts = NumVerts;
+		D.NumIdx = IB->Num();
+
+		// Every bone belongs to the nearest main body part above it (fingers -> hand, toes -> foot, jaw/eyes -> head,
+		// twist bones -> arm). Parts are named the way the damage zones and dismemberment expect.
+		static const TCHAR* MainParts[] = { TEXT("pelvis"), TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03"), TEXT("neck_01"), TEXT("head"),
+			TEXT("clavicle_l"), TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"),
+			TEXT("clavicle_r"), TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r") };
+		const FReferenceSkeleton& Ref = Asset->GetRefSkeleton();
+		TSet<int32> Main;
+		for (const TCHAR* P : MainParts)
+		{
+			const int32 I = Ref.FindBoneIndex(FName(P));
+			if (I != INDEX_NONE) { Main.Add(I); }
+		}
+		const int32 Pelvis = Ref.FindBoneIndex(TEXT("pelvis"));
+		TArray<int32> Part;
+		Part.SetNum(Ref.GetNum());
+		for (int32 b = 0; b < Ref.GetNum(); ++b)
+		{
+			int32 P = b;
+			while (P != INDEX_NONE && !Main.Contains(P)) { P = Ref.GetParentIndex(P); }
+			Part[b] = P != INDEX_NONE ? P : (Pelvis != INDEX_NONE ? Pelvis : b);
+		}
+
+		// Bind pose and the four strongest influences per vertex (ref-skeleton bones, weights normalised).
+		D.RefPos.SetNumUninitialized(NumVerts);
+		D.InfBone.SetNumZeroed(NumVerts * 4);
+		D.InfWeight.SetNumZeroed(NumVerts * 4);
+		TArray<int32> VertPart;
+		VertPart.Init(Pelvis != INDEX_NONE ? Pelvis : 0, NumVerts);
+		for (int32 v = 0; v < NumVerts; ++v)
+		{
+			D.RefPos[v] = L.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(v);
+			D.InfWeight[v * 4] = 1.f;   // unskinned fallback: the root
+		}
+		const uint32 MaxInf = SW->GetMaxBoneInfluences();
+		for (const FSkelMeshRenderSection& S : L.RenderSections)
+		{
+			for (uint32 v = S.BaseVertexIndex; v < S.BaseVertexIndex + S.NumVertices && (int32)v < NumVerts; ++v)
+			{
+				int32 Bones[4] = { 0, 0, 0, 0 };
+				float Weights[4] = { 0.f, 0.f, 0.f, 0.f };
+				for (uint32 i = 0; i < MaxInf; ++i)
+				{
+					const float Wt = SW->GetBoneWeight(v, i);
+					const int32 Local = (int32)SW->GetBoneIndex(v, i);
+					if (Wt <= 0.f || !S.BoneMap.IsValidIndex(Local))
+					{
+						continue;
+					}
+					// Insert into the sorted top four.
+					for (int32 k = 0; k < 4; ++k)
+					{
+						if (Wt > Weights[k])
+						{
+							for (int32 j = 3; j > k; --j) { Weights[j] = Weights[j - 1]; Bones[j] = Bones[j - 1]; }
+							Weights[k] = Wt;
+							Bones[k] = S.BoneMap[Local];
+							break;
+						}
+					}
+				}
+				const float Sum = Weights[0] + Weights[1] + Weights[2] + Weights[3];
+				if (Sum <= 0.f)
+				{
+					continue;
+				}
+				for (int32 k = 0; k < 4; ++k)
+				{
+					D.InfBone[v * 4 + k] = (uint16)Bones[k];
+					D.InfWeight[v * 4 + k] = Weights[k] / Sum;
+				}
+				if (Part.IsValidIndex(Bones[0]))
+				{
+					VertPart[v] = Part[Bones[0]];
+				}
+			}
+		}
+
+		// Triangles, grouped by part.
+		const int32 NumIdx = IB->Num() - IB->Num() % 3;
+		D.Indices.SetNumUninitialized(NumIdx);
+		for (int32 i = 0; i < NumIdx; ++i) { D.Indices[i] = IB->Get(i); }
+		TMap<int32, int32> SlotOf;
+		TArray<TSet<int32>> SlotVerts;
+		for (int32 t = 0; t < NumIdx / 3; ++t)
+		{
+			const uint32 A = D.Indices[t * 3], B = D.Indices[t * 3 + 1], C = D.Indices[t * 3 + 2];
+			if ((int32)A >= NumVerts || (int32)B >= NumVerts || (int32)C >= NumVerts)
+			{
+				continue;
+			}
+			const int32 PB = VertPart[B], PC = VertPart[C];
+			const int32 TriPart = (PB == PC) ? PB : VertPart[A];
+			int32* Slot = SlotOf.Find(TriPart);
+			if (!Slot)
+			{
+				Slot = &SlotOf.Add(TriPart, D.PartBones.Add(TriPart));
+				D.PartTris.AddDefaulted();
+				SlotVerts.AddDefaulted();
+			}
+			D.PartTris[*Slot].Add(t);
+			SlotVerts[*Slot].Add(A);
+			SlotVerts[*Slot].Add(B);
+			SlotVerts[*Slot].Add(C);
+		}
+		D.PartVerts.SetNum(SlotVerts.Num());
+		for (int32 s = 0; s < SlotVerts.Num(); ++s)
+		{
+			D.PartVerts[s] = SlotVerts[s].Array();
+		}
+		D.bValid = true;
+		UE_LOG(LogZS, Log, TEXT("%s LOD %d: %d triangles, %d vertices in %d body parts for exact bullet hits"), *Asset->GetName(), LOD, NumIdx / 3, NumVerts, D.PartBones.Num());
+		return &D;
+	}
+
+	/** Ray O + t * Dir, t in [0, 1], against an axis-aligned box. */
+	bool RayHitsBox(const FVector3f& O, const FVector3f& Dir, const FBox3f& Box)
+	{
+		float T0 = 0.f, T1 = 1.f;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			if (FMath::Abs(Dir[i]) < 1e-6f)
+			{
+				if (O[i] < Box.Min[i] || O[i] > Box.Max[i]) { return false; }
+				continue;
+			}
+			const float Inv = 1.f / Dir[i];
+			float A = (Box.Min[i] - O[i]) * Inv, B = (Box.Max[i] - O[i]) * Inv;
+			if (A > B) { Swap(A, B); }
+			T0 = FMath::Max(T0, A);
+			T1 = FMath::Min(T1, B);
+			if (T0 > T1) { return false; }
+		}
+		return true;
+	}
+}
+
+bool AZSZombieBase::PassesBodyBounds(const FVector& Start, const FVector& End) const
+{
+	const USkeletalMeshComponent* M = GetMesh();
+	return State != EZSZombieState::Dead && M && M->GetSkeletalMeshAsset() &&
+		FMath::PointDistToSegment(M->Bounds.Origin, Start, End) <= M->Bounds.SphereRadius + 20.f;
+}
+
 bool AZSZombieBase::TraceBody(const FVector& Start, const FVector& End, FHitResult& OutHit)
 {
+	if (!PassesBodyBounds(Start, End))
+	{
+		return false;   // nowhere near
+	}
+	bool bMeshAvailable = false;
+	if (TraceMesh(Start, End, OutHit, &bMeshAvailable))
+	{
+		return true;
+	}
+	return !bMeshAvailable && TraceCapsules(Start, End, OutHit);   // capsules only where the mesh can't be read
+}
+
+bool AZSZombieBase::TraceMesh(const FVector& Start, const FVector& End, FHitResult& OutHit, bool* bOutMeshAvailable)
+{
+	if (bOutMeshAvailable)
+	{
+		*bOutMeshAvailable = false;
+	}
 	USkeletalMeshComponent* M = GetMesh();
 	if (State == EZSZombieState::Dead || !M || !M->GetSkeletalMeshAsset())
 	{
 		return false;
 	}
-	if (FMath::PointDistToSegment(M->Bounds.Origin, Start, End) > M->Bounds.SphereRadius + 20.f)
+	const FSkeletalMeshRenderData* RD = M->GetSkeletalMeshAsset()->GetResourceForRendering();
+	if (!RD || RD->LODRenderData.Num() == 0)
 	{
-		return false;   // nowhere near
+		return false;
+	}
+	const int32 LOD = FMath::Clamp(FMath::Max(M->GetPredictedLODLevel(), (int32)RD->CurrentFirstLODIdx), 0, RD->LODRenderData.Num() - 1);
+	const FZSMeshHitData* D = GetMeshHitData(M, LOD);
+	if (!D)
+	{
+		return false;
+	}
+	if (bOutMeshAvailable)
+	{
+		*bOutMeshAvailable = true;
+	}
+	if (!PassesBodyBounds(Start, End))
+	{
+		return false;
+	}
+
+	// Skin this frame's pose once (only zombies a shot passes near get here), then box each body part.
+	if (SkinnedFrame != GFrameCounter || SkinnedLOD != LOD || SkinnedPositions.Num() != D->NumVerts)
+	{
+		M->CacheRefToLocalMatrices(SkinRefToLocal);
+		const int32 NumBones = SkinRefToLocal.Num();
+		SkinnedPositions.SetNumUninitialized(D->NumVerts);
+		for (int32 v = 0; v < D->NumVerts; ++v)
+		{
+			const FVector3f& R = D->RefPos[v];
+			FVector3f P(0.f);
+			for (int32 k = 0; k < 4; ++k)
+			{
+				const float Wt = D->InfWeight[v * 4 + k];
+				const int32 B = D->InfBone[v * 4 + k];
+				if (Wt <= 0.f)
+				{
+					break;
+				}
+				if (B < NumBones)
+				{
+					P += FVector3f(SkinRefToLocal[B].TransformPosition(R)) * Wt;
+				}
+			}
+			SkinnedPositions[v] = P;
+		}
+		PartBoxes.SetNum(D->PartVerts.Num());
+		for (int32 s = 0; s < D->PartVerts.Num(); ++s)
+		{
+			FBox3f Box(ForceInit);
+			for (const int32 V : D->PartVerts[s]) { Box += SkinnedPositions[V]; }
+			PartBoxes[s] = Box.ExpandBy(1.f);
+		}
+		SkinnedFrame = GFrameCounter;
+		SkinnedLOD = LOD;
+	}
+
+	const FReferenceSkeleton& Ref = M->GetSkeletalMeshAsset()->GetRefSkeleton();
+	TArray<int32, TInlineAllocator<4>> Cuts;
+	for (const FName& Cut : Severed)
+	{
+		const int32 I = Ref.FindBoneIndex(Cut);
+		if (I != INDEX_NONE) { Cuts.Add(I); }
+	}
+
+	const FTransform CT = M->GetComponentTransform();
+	const FVector3f O(CT.InverseTransformPosition(Start));
+	const FVector3f E(CT.InverseTransformPosition(End));
+	const FVector3f Dir = E - O;
+	float BestT = 2.f;
+	int32 BestTri = INDEX_NONE;
+	int32 BestPart = INDEX_NONE;
+	for (int32 s = 0; s < D->PartTris.Num(); ++s)
+	{
+		const int32 PartBone = D->PartBones[s];
+		bool bGone = false;
+		for (const int32 Cut : Cuts)
+		{
+			if (PartBone == Cut || Ref.BoneIsChildOf(PartBone, Cut)) { bGone = true; break; }   // cut-off parts don't stop bullets
+		}
+		if (bGone || !PartBoxes.IsValidIndex(s) || !RayHitsBox(O, Dir, PartBoxes[s]))
+		{
+			continue;
+		}
+		for (const int32 t : D->PartTris[s])
+		{
+			// Moller-Trumbore, both faces.
+			const FVector3f& V0 = SkinnedPositions[D->Indices[t * 3]];
+			const FVector3f E1 = SkinnedPositions[D->Indices[t * 3 + 1]] - V0;
+			const FVector3f E2 = SkinnedPositions[D->Indices[t * 3 + 2]] - V0;
+			const FVector3f P = FVector3f::CrossProduct(Dir, E2);
+			const float Det = FVector3f::DotProduct(E1, P);
+			if (FMath::Abs(Det) < 1e-8f)
+			{
+				continue;
+			}
+			const float Inv = 1.f / Det;
+			const FVector3f S = O - V0;
+			const float U = FVector3f::DotProduct(S, P) * Inv;
+			if (U < 0.f || U > 1.f)
+			{
+				continue;
+			}
+			const FVector3f Q = FVector3f::CrossProduct(S, E1);
+			const float V = FVector3f::DotProduct(Dir, Q) * Inv;
+			if (V < 0.f || U + V > 1.f)
+			{
+				continue;
+			}
+			const float T = FVector3f::DotProduct(E2, Q) * Inv;
+			if (T >= 0.f && T < BestT)
+			{
+				BestT = T;
+				BestTri = t;
+				BestPart = PartBone;
+			}
+		}
+	}
+	if (BestTri == INDEX_NONE || BestT > 1.f)
+	{
+		return false;
+	}
+	const FVector3f& V0 = SkinnedPositions[D->Indices[BestTri * 3]];
+	const FVector3f Cross = FVector3f::CrossProduct(SkinnedPositions[D->Indices[BestTri * 3 + 1]] - V0, SkinnedPositions[D->Indices[BestTri * 3 + 2]] - V0);
+	FVector N = CT.TransformVectorNoScale(FVector(Cross)).GetSafeNormal();
+	const FVector Ray = End - Start;
+	if (FVector::DotProduct(N, Ray) > 0.f)
+	{
+		N = -N;
+	}
+	const FVector Where = Start + Ray * BestT;
+	OutHit = FHitResult(this, M, Where, N);
+	OutHit.ImpactPoint = Where;
+	OutHit.ImpactNormal = N;
+	OutHit.TraceStart = Start;
+	OutHit.TraceEnd = End;
+	OutHit.Distance = Ray.Size() * BestT;
+	OutHit.Time = BestT;
+	OutHit.bBlockingHit = true;
+	OutHit.BoneName = Ref.GetBoneName(BestPart);
+	return true;
+}
+
+bool AZSZombieBase::TraceCapsules(const FVector& Start, const FVector& End, FHitResult& OutHit)
+{
+	USkeletalMeshComponent* M = GetMesh();
+	if (!PassesBodyBounds(Start, End))
+	{
+		return false;
 	}
 	if (!bHitCapsulesBuilt)
 	{
@@ -1185,7 +1675,30 @@ void AZSZombieBase::ApplySpecialLook()
 			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(Glow.R, Glow.G, Glow.B));
 			MID->SetScalarParameterValue(TEXT("Opacity"), Glow.A);
 			MID->SetScalarParameterValue(TEXT("Fresnel"), 2.5f);
-			GetMesh()->SetOverlayMaterial(MID);
+			SetOverlayOnBody(MID);
+		}
+	}
+	// The dismemberment zombies come in toxic (_Skin2) and burned (_Skin3) skins: bloaters and spitters are toxic, brutes burned.
+	if (ZombieType == EZSZombieType::Exploder || ZombieType == EZSZombieType::Spitter || ZombieType == EZSZombieType::Brute)
+	{
+		const TCHAR* Want = ZombieType == EZSZombieType::Brute ? TEXT("_Skin3") : TEXT("_Skin2");
+		USkeletalMeshComponent* MeshComp = GetMesh();
+		for (int32 Slot = 0; Slot < MeshComp->GetNumMaterials(); ++Slot)
+		{
+			const UMaterialInterface* Current = MeshComp->GetMaterial(Slot);
+			const FString Path = Current ? Current->GetPathName() : FString();
+			if (!Path.Contains(TEXT("/Dismember/")))
+			{
+				continue;
+			}
+			const FString NewPath = Path.Replace(TEXT("_Skin1"), Want).Replace(TEXT("_Skin2"), Want).Replace(TEXT("_Skin3"), Want);
+			if (NewPath != Path)
+			{
+				if (UMaterialInterface* Variant = LoadObject<UMaterialInterface>(nullptr, *NewPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+				{
+					MeshComp->SetMaterial(Slot, Variant);
+				}
+			}
 		}
 	}
 	if (ZombieType == EZSZombieType::Crawler)

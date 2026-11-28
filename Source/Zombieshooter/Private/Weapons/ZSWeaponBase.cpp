@@ -20,6 +20,7 @@
 static TAutoConsoleVariable<int32> CVarZSMuzzleFX(TEXT("zs.MuzzleFX"), 0, TEXT("Pack muzzle flash Niagara: 0 off (our own spark flash), 1 pack flame, 2 pack flame + smoke. The pack's flame reads as a pink smudge 70 cm in front of the camera in daylight."));
 #include "Sound/SoundBase.h"
 #include "Weapons/ZSWeaponCatalog.h"
+#include "Weapons/ZSWeaponComponent.h"
 #include "Zombieshooter.h"
 
 namespace ZSWeaponPaths
@@ -113,6 +114,11 @@ void AZSWeaponBase::BeginPlay()
 	{
 		Stats.FireModes.Add(EZSFireMode::Semi);
 	}
+	ZSApplyGamePace(Stats);
+	if (!FireSound && !FireSoundAsset.IsNull())
+	{
+		FireSound = FireSoundAsset.LoadSynchronous();
+	}   // faster aim / swap / reload for every gun (the clips play at the fitted rate)
 	RefillAmmo();
 	BuildVisuals();
 }
@@ -169,6 +175,13 @@ void AZSWeaponBase::BuildVisuals()
 		Comp->bSelfShadowOnly = false;
 		Comp->RegisterComponent();
 
+		if (!bPlaceholder && !Part.MaterialOverride.IsNull())
+		{
+			if (UMaterialInterface* M = Part.MaterialOverride.LoadSynchronous())
+			{
+				for (int32 Slot = 0; Slot < Comp->GetNumMaterials(); ++Slot) { Comp->SetMaterial(Slot, M); }
+			}
+		}
 		if (bPlaceholder && ShapeMaterial)
 		{
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ShapeMaterial, Comp);
@@ -177,6 +190,15 @@ void AZSWeaponBase::BuildVisuals()
 		}
 
 		PartComponents.Add(Comp);
+		if (Part.bNoCamo || Part.ScopedVisibility == 2 || !Part.MaterialOverride.IsNull())
+		{
+			NoCamoParts.Add(Comp);
+		}
+		if (Part.ScopedVisibility != 0)
+		{
+			ScopedParts.Emplace(Comp, Part.ScopedVisibility);
+			Comp->SetVisibility(Part.ScopedVisibility == 1);
+		}
 		if (Part.bIsMagazine)
 		{
 			MagazineComponents.Add(Comp);
@@ -216,7 +238,7 @@ void AZSWeaponBase::ApplyCamo(FName CamoId)
 	}
 	for (UStaticMeshComponent* P : PartComponents)
 	{
-		if (P) { P->SetOverlayMaterial(MID); }
+		if (P && !NoCamoParts.Contains(P)) { P->SetOverlayMaterial(MID); }
 	}
 }
 
@@ -229,6 +251,22 @@ void AZSWeaponBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	// High-power scopes: once fully aimed, the scope body goes and a clean crosshair sits over the zoomed view (looking down
+	// a dark 3D tube made the eye adapt to the dark and blew the view through it out to white).
+	if (ScopedParts.Num() > 0)
+	{
+		const AActor* Holder = GetOwner();
+		const UZSWeaponComponent* WC = Holder ? Holder->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+		const bool bScoped = WC && WC->GetCurrentWeapon() == this && WC->GetADSAlpha() > 0.93f;
+		if (bScoped != bScopedView)
+		{
+			bScopedView = bScoped;
+			for (const TPair<TObjectPtr<UStaticMeshComponent>, uint8>& P : ScopedParts)
+			{
+				if (P.Key) { P.Key->SetVisibility(bScoped ? P.Value == 2 : P.Value == 1); }
+			}
+		}
+	}
 	if (MuzzleFlashTime > 0.f)
 	{
 		MuzzleFlashTime = FMath::Max(0.f, MuzzleFlashTime - DeltaSeconds);

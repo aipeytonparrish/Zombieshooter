@@ -4,6 +4,7 @@
 #include "ZSWeaponTypes.generated.h"
 
 class UStaticMesh;
+class UMaterialInterface;
 class USkeletalMesh;
 class UAnimSequence;
 class UAnimMontage;
@@ -115,6 +116,18 @@ struct FZSWeaponPart
 	/** Only shown when this attachment id is fitted (None = always shown). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
 	FName RequiredAttachment;
+
+	/** Material for every slot of the imported mesh (e.g. a glowing dot on an engine sphere). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	TSoftObjectPtr<UMaterialInterface> MaterialOverride;
+
+	/** Fully scoped in: 1 = hidden (a high-power scope's body), 2 = shown only then (its crosshair over the zoomed view). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	uint8 ScopedVisibility = 0;
+
+	/** Never camo-painted (reticles, sight dots). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	bool bNoCamo = false;
 };
 
 /** A sound at a point (0..1) of a reload, for weapons whose animations carry no sound events. */
@@ -395,6 +408,15 @@ struct FZSWeaponStats
 
 	float GetShotInterval() const { return 60.f / FMath::Max(FireRateRPM, 1.f); }
 };
+
+/** The game's pace on top of each gun's own numbers: snappier aim-down-sights, swaps and reloads (applied once per weapon; the menus show the same). */
+inline void ZSApplyGamePace(FZSWeaponStats& S)
+{
+	S.ADSTime *= 0.75f;
+	S.EquipTime *= 0.8f;
+	S.TacticalReloadTime *= 0.9f;
+	S.EmptyReloadTime *= 0.9f;
+}
 
 /** One resolved bullet impact, for hit markers / damage numbers / effects. */
 USTRUCT(BlueprintType)

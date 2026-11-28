@@ -135,3 +135,26 @@ Source: `post-apocalyptic-abandoned-city-new-york.zip` (Desktop / Downloads): a 
    actors) which streams the art level.
 10 small Textures.com maps referenced by the .blend were not in the archive (a marble floor, a worn wall); those
 surfaces import without them.
+
+---
+
+## 6. Packs added 2026-11-28
+
+Archives on the Desktop (`Zombie Assets`, `Military Assets`, `Enviorments Assets`), catalogued without running anything
+from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`.
+
+| Pack | Format | Where it went | Used for |
+|---|---|---|---|
+| UE5 Post-Apocalyptic City (`ue5-post-apocalyptic-city.zip`) | UE 5.0/5.1 project | `Content/PostApocalypticPack/` (git-ignored, copied as-is) | ~280 meshes: ruined buildings 1-10, broken highway + pillars, wrecked cars, concrete barriers, chain-link / barbed wire, gates, watchtower, spikes, billboards, rubble. New York checkpoint / overpass / skyline, Rooftop razor wire and lookout (`nyc_fortify.py`, `create_rooftop_map.py`) |
+| Modular Zombie Dismemberment Pack | FBX + UDIM PNG | `SourceArt/ThirdParty/ZombieDismember/` -> `/Game/ZS_Imported/Zombies/Dismember/` (`import_dismember_zombies.py`) | 5 new zombie bodies (UE5 mannequin skeleton), normal / toxic / burned skins, 9 clothing pieces. The ~80 gore pieces (4 damage variants per limb segment + wound caps) are not used yet |
+| Sandbags & Fortifications | FBX + TGA | `SourceArt/ThirdParty/Sandbags/` -> `/Game/ZS_Imported/Props/Sandbags/` (`import_fortifications.py`) | Gun nests, lookout posts |
+| Post-Apocalyptic Camaro | FBX + PNG (Unreal ORM set) | `SourceArt/ThirdParty/Camaro/` -> `/Game/ZS_Imported/Props/Camaro/` | Hero wreck outside the start building |
+| Blood Decals Pack | UE 5.0 project | `Content/blooddecals/` + `Content/textures/` (its own root folder names, so its references hold; git-ignored) | 20 blood decals on the street and in the compound |
+| Post-Apocalyptic Survivor | UE 5.2 project (+ UE 4.22) | extracted to `_extract/Survivor`, not imported yet | Survivor NPC / player body with mask variants, props |
+| Gun pack (22 GB collection) | FBX parts + Unreal / PBR textures | `SourceArt/ThirdParty/GunCollection/<Gun>/` (extracted from `Desktop\Military Assets\_extract_guns`) -> `/Game/ZS_Imported/Weapons/Collection/` (`import_gun_collection.py`) | 15 guns in the game (`AZSWeapon_Collection`): MP9, MP7A2, Scorpion EVO 3, SIG MPX, Vector, SCAR-L, M4A1 Drum, Mk47, SA-58, SCAR-H, G28 Patrol, SR-25, RSASS, G28, Mk18 .338. Not used: the Barrett M107A1 (one combined mesh) and the RD-704 copy (already in) |
+| Post-Apocalyptic Barriers | FBX, textures only inside the .blend | not imported | The city pack covers barriers / wire / fences |
+| Animated blood splashes, blood-splash-explodes | Alembic / Blender sims | not imported | No game-ready (Niagara / flipbook) form |
+| 20 Bloody Gore textures | 4K tiling textures | not imported yet | Gore materials later |
+| Hooded nomad / mercenary / tactical vanguard, service bot, sci-fi pack 11 | unrigged or off-theme | not used | |
+| AM265 ruined buildings | C4D / Max / OBJ, **incomplete download** (`AM265_Cover_001.7z` parts .005-.007 missing) | not used | |
+| Duplicates | `1944-v2-factory-bunker-ue4.zip` (= `V2Bunker+4.26.zip`), `underground-tunnel-blender-source-files.zip` (= Tunnel zips), the `(1)` copies, the second gore-texture and Camaro copies | | |

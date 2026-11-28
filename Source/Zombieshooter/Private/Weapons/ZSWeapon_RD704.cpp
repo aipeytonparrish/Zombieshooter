@@ -47,6 +47,7 @@ AZSWeapon_RD704::AZSWeapon_RD704()
 	S.ADSFOVMultiplier = 0.62f;   // Bravo4 optic
 	S.ADSMoveSpeedMultiplier = 0.72f;
 	S.EquipTime = 0.6f;
+	FireSoundAsset = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/RealWeaponSoundFX/WeaponARifle003/Combined_Cues/Cue_WpnARifle003_Shot_Single.Cue_WpnARifle003_Shot_Single")));   // it was silent
 
 	// ---- View model (weapon space: X = barrel, Y = right, Z = up; units cm) ----
 	S.HipOffset = FVector(47.f, 10.f, -28.f);

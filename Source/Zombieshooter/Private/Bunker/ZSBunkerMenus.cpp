@@ -64,6 +64,7 @@ namespace ZSBunkerMenus
 		{
 			if (const ZSWeaponCatalog::FAttachment* Att = ZSWeaponCatalog::FindAttachment(A); Att && Att->Apply) { Att->Apply(S); }
 		}
+		ZSApplyGamePace(S);
 		float Recoil = 0.f;
 		for (const FVector2D& R : S.RecoilPattern) { Recoil += R.Size(); }
 		Recoil = S.RecoilPattern.Num() > 0 ? Recoil / S.RecoilPattern.Num() : 0.f;

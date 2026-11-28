@@ -6,6 +6,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "Weapons/ZSWeaponComponent.h"
+#include "Weapons/ZSWeaponBase.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Misc/CommandLine.h"
 #include "TimerManager.h"
@@ -36,6 +37,10 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Zombieshooter.h"
 #include "World/ZSBuyDoor.h"
+#include "World/ZSBarricade.h"
+#include "Weapons/ZSWeaponTypes.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 
 AZSPlayerController::AZSPlayerController()
 {
@@ -602,6 +607,120 @@ void AZSPlayerController::ZSKillZombies()
 			UGameplayStatics::ApplyDamage(*It, 1.0e6f, this, GetPawn(), UDamageType::StaticClass());   // credited to the player (testing rewards)
 		}
 	}
+}
+
+void AZSPlayerController::ZSProbeWindows()
+{
+	UWorld* World = GetWorld();
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSProbeWindows), true, GetPawn());
+	for (TActorIterator<APawn> It(World); It; ++It) { Q.AddIgnoredActor(*It); }
+	for (TActorIterator<AZSBarricade> It(World); It; ++It)
+	{
+		const AZSBarricade* Bar = *It;
+		const FVector Fwd = Bar->GetActorForwardVector();
+		const FVector Right = Bar->GetActorRightVector();
+		int32 Blocked = 0, Total = 0;
+		TMap<FString, int32> Blockers;
+		for (int32 ix = 0; ix < 5; ++ix)
+		{
+			for (int32 iz = 0; iz < 4; ++iz)
+			{
+				const FVector Mid = Bar->GetActorLocation() + Right * (Bar->OpeningSize.X * (-0.4f + 0.2f * ix)) +
+					FVector(0.f, 0.f, Bar->SillHeight + Bar->OpeningSize.Y * (0.12f + 0.25f * iz));
+				FHitResult H;
+				++Total;
+				if (World->LineTraceSingleByChannel(H, Mid - Fwd * 500.f, Mid + Fwd * 300.f, ZS_TRACE_WEAPON, Q))
+				{
+					++Blocked;
+					const UStaticMeshComponent* SM = Cast<UStaticMeshComponent>(H.GetComponent());
+					Blockers.FindOrAdd(FString::Printf(TEXT("%s/%s(%s) at %+.0f cm"), *GetNameSafe(H.GetActor()), *GetNameSafe(H.GetComponent()),
+						SM ? *GetNameSafe(SM->GetStaticMesh()) : TEXT("-"), H.Distance - 500.f))++;
+				}
+			}
+		}
+		UE_LOG(LogZS, Warning, TEXT("ProbeWindows %s at %s: %d of %d rays blocked"), *Bar->GetName(), *Bar->GetActorLocation().ToCompactString(), Blocked, Total);
+		for (const TPair<FString, int32>& P : Blockers)
+		{
+			UE_LOG(LogZS, Warning, TEXT("    x%d %s"), P.Value, *P.Key);
+		}
+	}
+}
+
+void AZSPlayerController::ZSHitCoverage()
+{
+	if (!PlayerCameraManager)
+	{
+		return;
+	}
+	const FVector Eye = PlayerCameraManager->GetCameraLocation();
+	for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+	{
+		AZSZombieBase* Z = *It;
+		USkeletalMeshComponent* M = Z->GetMesh();
+		if (Z->IsDead() || !M || FVector::Dist(Eye, M->Bounds.Origin) > 2500.f)
+		{
+			continue;
+		}
+		const FVector C = M->Bounds.Origin;
+		const float R = M->Bounds.SphereRadius;
+		const FVector F = (C - Eye).GetSafeNormal();
+		const FVector Rt = FVector::CrossProduct(F, FVector::UpVector).GetSafeNormal();
+		const FVector Up = FVector::CrossProduct(Rt, F);
+		const int32 N = 60;
+		int32 OnMesh = 0, OldCaught = 0, CapsCaught = 0, Air = 0;
+		TMap<FName, int32> MissedBy;
+		const float Reach = FVector::Dist(Eye, C) + R + 100.f;
+		for (int32 ix = 0; ix < N; ++ix)
+		{
+			for (int32 iy = 0; iy < N; ++iy)
+			{
+				const FVector P = C + Rt * R * (-1.f + 2.f * (ix + 0.5f) / N) + Up * R * (-1.f + 2.f * (iy + 0.5f) / N);
+				const FVector End = Eye + (P - Eye).GetSafeNormal() * Reach;
+				FHitResult HM, HC, HP;
+				const bool bMesh = Z->TraceMesh(Eye, End, HM);
+				const bool bCaps = Z->TraceCapsules(Eye, End, HC);
+				const bool bPhys = M->LineTraceComponent(HP, Eye, End, FCollisionQueryParams(SCENE_QUERY_STAT(ZSCoverage), false));
+				if (bMesh)
+				{
+					++OnMesh;
+					if (bCaps) { ++CapsCaught; }
+					if (bCaps || bPhys) { ++OldCaught; }
+					else { MissedBy.FindOrAdd(HM.BoneName)++; }
+				}
+				else if (bCaps || bPhys)
+				{
+					++Air;
+				}
+			}
+		}
+		const float Cell = FMath::Square(2.f * R / N);
+		UE_LOG(LogZS, Warning, TEXT("HitCoverage %s (%s) at %.0f cm: drawn body %.0f cm2; old capsules+physics caught %.1f%% (capsules alone %.1f%%); old hits on thin air %.0f cm2 (the mesh test is the drawn body)"),
+			*Z->GetName(), *GetNameSafe(M->GetSkeletalMeshAsset()), FVector::Dist(Eye, C), OnMesh * Cell,
+			OnMesh ? 100.f * OldCaught / OnMesh : 0.f, OnMesh ? 100.f * CapsCaught / OnMesh : 0.f, Air * Cell);
+		MissedBy.ValueSort([](int32 A, int32 B) { return A > B; });
+		FString S;
+		for (const TPair<FName, int32>& P : MissedBy) { S += FString::Printf(TEXT(" %s:%.0f%%"), *P.Key.ToString(), 100.f * P.Value / FMath::Max(1, OnMesh)); }
+		UE_LOG(LogZS, Warning, TEXT("    old misses by part:%s"), *S);
+	}
+}
+
+void AZSPlayerController::ZSGun(FName ItemId, FName Attachment1, FName Attachment2)
+{
+	AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	UZSWeaponComponent* W = Char ? Char->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+	if (!W)
+	{
+		return;
+	}
+	TArray<FName> Atts;
+	for (const FName A : { Attachment1, Attachment2 })
+	{
+		if (!A.IsNone()) { Atts.Add(A); }
+	}
+	W->GiveWeapon(ItemId, Atts);
+	const AZSWeaponBase* Cur = W->GetCurrentWeapon();
+	UE_LOG(LogZS, Warning, TEXT("ZSGun %s -> %s (sight %s, muzzle %s)"), *ItemId.ToString(), *GetNameSafe(Cur),
+		Cur ? *Cur->Stats.SightPoint.ToCompactString() : TEXT("-"), Cur ? *Cur->Stats.MuzzlePoint.ToCompactString() : TEXT("-"));
 }
 
 void AZSPlayerController::ZSGod()

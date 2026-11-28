@@ -34,8 +34,8 @@ UZSMovementComponent::UZSMovementComponent()
 
 	MaxWalkSpeed = JogSpeed;
 	MaxWalkSpeedCrouched = CrouchSpeed;
-	MaxAcceleration = 2600.f;
-	BrakingDecelerationWalking = 2400.f;
+	MaxAcceleration = 3200.f;
+	BrakingDecelerationWalking = 2800.f;
 	GroundFriction = 8.f;
 	BrakingDecelerationFalling = 0.f;
 	FallingLateralFriction = 0.f;

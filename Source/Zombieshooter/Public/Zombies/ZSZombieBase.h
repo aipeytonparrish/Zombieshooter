@@ -60,6 +60,8 @@ struct FZSZombieAppearance
 	float WalkAnimSpeed = 120.f;      // cm/s the walk clip was authored at
 	float RunAnimSpeed = 380.f;
 	TArray<float> AttackHitFractions; // when in each attack clip the blow lands (0..1)
+	TArray<FString> Outfits;          // clothing worn over the body: each entry one outfit, mesh paths separated by ';'
+	int32 Weight = 1;                 // how often this character is picked
 };
 
 /**
@@ -80,15 +82,21 @@ public:
 
 	AZSZombieBase();
 
+	/** Sends it to a boarded window (fresh progress tracking for the walk there). */
+	void SetBarricade(class AZSBarricade* InBarricade) { Barricade = InBarricade; BarricadeBestDist = 1.e9f; BarricadeStuck = 0.f; }
+
+	/** Overlay material (wounds, special glow) on the body and its clothes. */
+	void SetOverlayOnBody(UMaterialInterface* Overlay);
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Zombie", meta = (ExposeOnSpawn = true))
 	EZSZombieType ZombieType = EZSZombieType::Walker;
 
 	// ---- Tuning (per type; set in ApplyTypeDefaults, override in Blueprint children) ----
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Zombie")
-	float WalkerHealth = 70.f;
+	float WalkerHealth = 55.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Zombie")
-	float RunnerHealth = 50.f;
+	float RunnerHealth = 40.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Zombie")
 	FVector2D WalkerSpeedRange = FVector2D(95.f, 140.f);
@@ -161,11 +169,20 @@ public:
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	/**
-	 * Bullet test against capsules built from the skeleton (torso, shoulders, limbs, head), so a shot that visibly lands on
-	 * the body counts even where the physics asset is thin or has no body at all (no clavicles). Fills OutHit like a hit on
-	 * the mesh (BoneName = the bone of the part hit). Severed parts don't count.
+	 * Bullet test against the body as drawn: the animated mesh's own triangles (TraceMesh); the skeleton capsules
+	 * (TraceCapsules) only where the mesh's CPU data can't be read. A shot that visibly lands on the zombie counts, edges of the
+	 * silhouette included. Fills OutHit like a hit on the mesh (BoneName = the body part hit). Severed parts don't count.
 	 */
 	bool TraceBody(const FVector& Start, const FVector& End, FHitResult& OutHit);
+
+	/**
+	 * Exact test against the skinned triangles of the LOD being drawn (CPU-skinned once per frame, only when a shot comes
+	 * near; body-part boxes skip most triangles). bOutMeshAvailable: false when the mesh's CPU data can't be read.
+	 */
+	bool TraceMesh(const FVector& Start, const FVector& End, FHitResult& OutHit, bool* bOutMeshAvailable = nullptr);
+
+	/** Capsules built from the skeleton (torso, shoulders, limbs, head), a touch inside the silhouette. */
+	bool TraceCapsules(const FVector& Start, const FVector& End, FHitResult& OutHit);
 
 	/** Number of living zombies (for debug / the round system). */
 	static int32 GetLiveCount() { return LiveCount; }
@@ -288,6 +305,7 @@ private:
 	bool UpdateBarricade(float DeltaSeconds);
 	float TearTimer = 0.f;
 	float BarricadeStuck = 0.f;
+	float BarricadeBestDist = 1.e9f;   // closest it has got to its window (progress, not speed: sliding along a pole isn't progress)
 	int32 NoProgressStrikes = 0;
 	float VaultTime = -1.f;
 	FVector VaultStart = FVector::ZeroVector;
@@ -306,6 +324,9 @@ private:
 	TArray<FVector4> Wounds;   // xyz = pre-skinned position, w = radius
 	int32 NextWound = 0;
 
+	/** Clothing meshes following the body's pose (the dismemberment pack's zombies wear separate skinned clothes). */
+	UPROPERTY(Transient) TArray<TObjectPtr<USkeletalMeshComponent>> Clothes;
+
 	struct FHitCapsule
 	{
 		int32 Bone = INDEX_NONE;   // the part (and its label)
@@ -318,6 +339,12 @@ private:
 	TArray<FHitCapsule> HitCapsules;
 	bool bHitCapsulesBuilt = false;
 	void BuildHitCapsules();
+	bool PassesBodyBounds(const FVector& Start, const FVector& End) const;
+	TArray<FVector3f> SkinnedPositions;   // TraceMesh: this frame's skinned vertices (component space)
+	TArray<FMatrix44f> SkinRefToLocal;
+	TArray<FBox3f> PartBoxes;             // per body part, this frame
+	uint64 SkinnedFrame = MAX_uint64;
+	int32 SkinnedLOD = INDEX_NONE;
 	FRotator Jolt = FRotator::ZeroRotator;
 	FRotator JoltVel = FRotator::ZeroRotator;
 

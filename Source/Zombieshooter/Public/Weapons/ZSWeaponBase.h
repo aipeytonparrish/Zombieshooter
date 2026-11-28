@@ -90,6 +90,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Weapon|Audio")
 	TObjectPtr<USoundBase> FireSound;
 
+	/** Gunshot loaded at BeginPlay when FireSound is unset (lets C++ guns name a sound without loading it at startup). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Weapon|Audio")
+	TSoftObjectPtr<USoundBase> FireSoundAsset;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Weapon|Audio")
 	TObjectPtr<USoundBase> DryFireSound;
 
@@ -166,6 +170,9 @@ private:
 	bool bAnimated = false;
 
 	TArray<FTransform> MagazineBaseTransforms;
+	TArray<TPair<TObjectPtr<UStaticMeshComponent>, uint8>> ScopedParts;   // parts that swap when fully scoped in
+	bool bScopedView = false;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> NoCamoParts;
 
 	int32 AmmoInMag = 0;
 	int32 ReserveAmmo = 0;

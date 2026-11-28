@@ -18,6 +18,7 @@ sys.path.append(os.path.dirname(__file__))
 import zs_import_common as zs  # noqa: E402
 import nyc_compound  # noqa: E402
 import nyc_dressing  # noqa: E402
+import nyc_fortify  # noqa: E402
 
 MAP = "/Game/ZS/Maps/L_NYC"
 ART = "/Game/NYC_PostApoc/Maps/L_NYC_Art"
@@ -30,11 +31,11 @@ PLAY_MAX = unreal.Vector2D(3000, 7950)   # the street's north end; the compound 
 GROUND_Z = -100
 PLAYER_START = nyc_compound.PLAYER_START   # in the start room, facing the hallway door
 # Flat street cells (x, y, floor z) around the edges of the play area.
-SPAWNS = [(-1000, -1500, -50), (1500, -5750, -40), (2750, 0, -110), (2750, 1500, -110), (2750, 3000, -110),
+SPAWNS = [(-1000, -900, -50), (1500, -5750, -40), (2750, 0, -110), (2750, 1500, -110), (2750, 3000, -110),
           (2500, 4500, -110), (0, 5500, -110), (-500, 3750, -110), (-500, 1750, -30), (-500, 250, -30),
-          (1250, -3000, -40), (2250, -2500, -110), (1000, -4250, -30), (1750, -5750, -40)]
+          (1250, -3000, -40), (2600, -3300, -110), (1000, -4250, -30), (1750, -5750, -40)]   # clear of the overpass (nyc_fortify.py)
 # A few more out on the street near the safehouse (open once the door is bought).
-SPAWNS += [(-800, 6500, -130), (-600, 7600, -150), (2600, 6800, -130), (2400, 7700, -125)]
+SPAWNS += [(-900, 6500, -130), (-950, 7550, -150), (2600, 6800, -130), (2750, 7350, -125)]   # clear of the start room's walls
 CRATES = [(-250, 0, -30, 90), (2000, 2750, -110, 0), (1000, -4000, -40, 90)]   # x, y, floor z, yaw
 
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -247,6 +248,7 @@ rooms = [(nyc_compound.wx(a), nyc_compound.wy(b), nyc_compound.wx(c), nyc_compou
          for name, (a, b, c, d), *_ in nyc_compound.ROOMS if name != "Courtyard"]
 nyc_dressing.dress(eas, rooms)
 nyc_dressing.dress_compound(nyc_dressing.Dresser(eas), nyc_compound.wx, nyc_compound.wy)
+nyc_fortify.fortify(nyc_dressing.Dresser(eas), nyc_compound.wx, nyc_compound.wy, rooms)   # the war-zone pass (new packs)
 
 les.save_current_level()
 zs.log("Saved " + MAP)

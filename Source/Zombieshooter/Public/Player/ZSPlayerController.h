@@ -154,6 +154,21 @@ public:
 	UFUNCTION(Exec)
 	void ZSProbe();
 
+	/** Debug: fires weapon-channel traces through every barricaded window (a grid over the opening) and logs what stops them. */
+	UFUNCTION(Exec)
+	void ZSProbeWindows();
+
+	/**
+	 * Debug: fires a dense grid of rays from the camera over every live zombie within 25 m and logs how many land on the
+	 * drawn mesh, how many of those the skeleton capsules / physics bodies would have missed, and any "air" hits.
+	 */
+	UFUNCTION(Exec)
+	void ZSHitCoverage();
+
+	/** Debug: put a catalog gun in your hands for this run only (never touches the profile), e.g. "ZSGun AR_SCARL MUZ_SUPPRESSOR". */
+	UFUNCTION(Exec)
+	void ZSGun(FName ItemId, FName Attachment1 = NAME_None, FName Attachment2 = NAME_None);
+
 	/** Gore: 0 off, 1 reduced (blood only), 2 full (dismemberment, gibs, screen blood). Saved. */
 	UFUNCTION(Exec)
 	void ZSGore(int32 Level);

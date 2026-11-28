@@ -692,3 +692,90 @@ used). It's the game's default map and where runs return to.
   thigh), up to round 10 with 270 kills: no crashes, 90-200 fps. Plus 10 load loops on New York and the Rooftop. The
   one stall was the test bot aiming at a cut-off leg's stale bone (`-ZSAutoAim` now aims at the nearest visible
   parent). The Rooftop's rare first-frame Nanite shadow hang came back once in 23 loads after the camp dressing.
+
+## Hit what you see, a faster pace, a bigger start room (next pass)
+
+- **Bullets hit the drawn zombie.** `AZSZombieBase::TraceMesh` tests the zombie's own animated triangles (CPU-skinned
+  from the LOD being drawn, once per frame and only when a shot passes near; ~40-50k triangles per zombie, grouped by
+  body part with a box per part so a ray only tests the parts it crosses). Each triangle knows its body part (dominant
+  skin weight, mapped up to the main bone: fingers count as the hand, toes as the foot, the jaw as the head), so head /
+  limb damage and dismemberment still work; cut-off parts don't stop bullets. A hit on a physics body moves to the exact
+  spot on the mesh, and one that misses the drawn body passes by (no more hits on thin air). The skeleton capsules are
+  only used if a mesh's CPU data can't be read.
+  Measured with the dev command `ZSHitCoverage` (a dense grid of rays from the camera over every zombie within 25 m):
+  the old capsules + physics bodies caught only 84-96% of the visible body (the misses were thighs, chest edges,
+  shoulders: the "shots that do nothing"); the mesh test catches all of it.
+- `zs.LogBlocked 1` logs every bullet stopped by scenery while a live zombie stood behind it (what ate the shot);
+  `ZSProbeWindows` fires a grid of bullet traces through every boarded window and lists anything in the way.
+- **Pace:** jog 600 cm/s (was 520), sprint 900 (780), crouch 345 (300), snappier acceleration; every gun aims down
+  sights 25% faster, swaps 20% faster, reloads 10% faster (scaled in `AZSWeaponBase::BeginPlay`, clips play at the
+  fitted rate). Breaks between rounds 15 s (20).
+- **Economy / difficulty:** $20 a kill (10), +$10 headshot and runner (5); zombies have ~20% less health (walker 55,
+  runner 40, crawler 55, exploder 70, spitter 65, screamer 80, brute 700) - a walker drops to two body shots from the P9.
+- **Start room** (`nyc_compound.py`): 28 x 16 m (was 16 x 16), four boarded windows (two per side) instead of three,
+  four pillars for cover, more lights. It can't grow south: the street art's rubble pile sits there.
+- **Shadows: cascaded shadow maps** (`r.Shadow.Virtual.Enable=0` in DefaultEngine.ini). The GPU hang (DXGI_ERROR_DEVICE_HUNG
+  in RenderVirtualShadowMaps(Nanite) NodeAndClusterCull) came whenever virtual shadow maps had to draw a whole new view of
+  the city at once: the first frames after a load, and after a camera jump (a teleport hung it too). Holding VSM off for
+  the first second only moved the hang to the first VSM frame, so VSM is off; it hasn't hung since.
+
+## The war zone (owner's new packs, 2026-11-28)
+
+- **New York** (`nyc_fortify.py`, called by `create_nyc_map.py`): a fallen army checkpoint across the street at y ~4100
+  (concrete barrier runs with gaps, a broken gate, a car rammed through, sandbag nests, a watchtower with a floodlight
+  raking the street, anti-tank hedgehogs, chain-link and barbed wire, a billboard); a collapsed highway overpass across the
+  street at y ~-2000; burned-out cars and the Camaro wreck by the start building; ruined skyscrapers on the skyline
+  (no collision / shadows); the courtyard fortified (watchtower, sandbag nest, razor wire on the wall tops); fresh blood
+  from the decal pack. Two street spawn points moved clear of the overpass, two clear of the wider start room.
+- **The Rooftop** (`create_rooftop_map.py`): razor wire along the parapet, a sandbag lookout post with a searchlight at
+  Jonah's spot, barrels, tires, spare hedgehogs, ruined towers among the city around the camp.
+- **New zombies** (`import_dismember_zombies.py`): the Modular Zombie Dismemberment Pack's five bodies on the UE5
+  mannequin skeleton of `/Game/Zombie_Anim`, so they play that pack's clips (idles, walk / aggressive walk, run, attacks,
+  hit reactions, scream) directly and borrow the crawl clips like the others. Normal / toxic / burned skins (`_Skin1/2/3`,
+  the random skin swap picks them; bloaters and spitters are always toxic, brutes burned) on `M_ZS_Zombie_UDIM2` (the
+  body textures are two UDIM tiles; the master samples both and picks by U, so no virtual texturing is needed). Separate
+  skinned clothes (t-shirts, vests, hoodie, jeans, pants, shorts) follow the body as leader-pose components; wounds show
+  on them too. The owner's two original zombies are weighted 3:1 so they keep a good share of the horde.
+- Props: `import_fortifications.py` (sandbag stacks and bags in green / grey / red; the Camaro on `M_ZS_PBR_ORM`, its dirt
+  patch alpha-cut on `M_ZS_PBR_ORM_Masked`).
+
+## The weapon collection: 15 new guns
+
+- `import_gun_collection.py` imports the owner's 22 GB gun pack (the RD-704's artist; parts modelled in place) from
+  `SourceArt/ThirdParty/GunCollection/<Gun>/` into `/Game/ZS_Imported/Weapons/Collection/<Gun>/`: every part with its own
+  PBR material (the pack's "Unreal" ORM textures on `M_ZS_PBR_ORM`, or its "PBR" separate maps on `M_ZS_PBR_Master`;
+  colour variants and oddly spelt folders are matched), the optic's reticle on the glowing reticle material (no mips: a
+  2 mm dot vanished under mip filtering). Parts are classified by name (receiver, barrel, handguard, stock, grip,
+  magazine, one optic + reticle, suppressor, muzzle brake, vertical grip); lenses, loose rounds, lights, bipods and spare
+  optics / mags are skipped. It writes `Source/.../Weapons/ZSGunCollectionParts.inl` (versioned): each part's role and
+  bounds in weapon space.
+- `AZSWeapon_Collection` builds a gun from that table: the sight line through the reticle (iron sights for the MPX - its
+  holographic sight is modelled with a closed window), the muzzle on the bore line where the suppressor mounts, the
+  procedural hands on the pistol grip and under the handguard (or the foregrip spot; SMGs with grips built in have the
+  right hand set by hand), the hip position anchored at the grip hand like the RD-704 with the sight kept in the same
+  screen band. Suppressors / brakes / vertical grips show when those attachments are fitted. Handling by class (SMG,
+  rifle, marksman) scaled by each gun's damage, rate of fire and magazine; every gun has its own gunshot from the owner's
+  RealWeaponSoundFX pack (the RD-704 had none - it was silent; fixed).
+- The guns (catalog id, unlock level): MP9 (`SMG_MP9`, 2), MP7A2 (3), SCAR-L (4), Scorpion EVO 3 (5), SIG MPX (7),
+  M4A1 Drum (8, 60-round drum), Vector .45 (9), Mk47 Mutant (10, HAMR scope), G28 Patrol (11), SA-58 FAL (12), SR-25 (13),
+  SCAR-H (14), R11 RSASS (15), HK G28 (17), Mk18 Mjolnir .338 (20). MP9 and SCAR-L are always in the market; all are in
+  the mystery box; New York has new wall buys (MP9 in the start room, SCAR-L, Vector, SA-58, G28 Patrol).
+- Dev: `ZSGun <ItemId> [attachment] [attachment]` puts a catalog gun in your hands for the run (never saved).
+- Not imported: the Barrett M107A1 (a single combined mesh, no separate parts or magazine).
+
+### Fixes from the second audit and the soaks
+
+- **Rounds stalled at round 3-4** (four 12-minute soaks): zombies pressed against the outside of a window. The NavMesh runs
+  through the boarded windows, so a street zombie's path can end at one; a zombie that stops making progress outside a
+  window now takes that window and climbs in. The walk-to-window rescue measures progress, not speed (sliding along a lamp
+  post isn't progress), and its snap places the zombie even when the swept teleport fails (the spot outside was in
+  rubble). The west wing window by the start room (it faced a rubble mound) is gone.
+- The new zombies' masters (`M_ZS_Zombie_UDIM2`, `M_ZS_PBR_ORM`) are flagged for skeletal meshes - without it a packaged
+  / -game build draws the default material on them and their clothes.
+- Camo never paints over reticles, red dots or the scoped crosshair. Each collection gun only offers the suppressor /
+  brake / vertical grip it has a model for. New profiles don't get free guns from the collection.
+- Sandbag stacks (3-6 m across) were blocking the street door and overlapping the checkpoint fire and Jonah's spot: the
+  door has single bags, the rooftop lookout single bags along the parapet.
+- Boss glow reaches the clothes; `SetBarricade()` resets the window-progress tracking.
+- Known, not fixed: the mystery box loads each gun's parts synchronously while it rolls (a hitch on the first roll); shots
+  on loose clothing that miss the body pass by; a severed limb flies off without its sleeve.

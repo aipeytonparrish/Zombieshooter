@@ -33,6 +33,8 @@
 #include "Zombieshooter.h"
 
 static TAutoConsoleVariable<int32> CVarZSLogHits(TEXT("zs.LogHits"), 0, TEXT("Log what every bullet segment hits (actor, component, bone)."));
+static TAutoConsoleVariable<int32> CVarZSLogBlocked(TEXT("zs.LogBlocked"), 0,
+	TEXT("Log every bullet stopped by scenery while a live zombie stood behind it on the same line (what ate the shot)."));
 static TAutoConsoleVariable<int32> CVarZSShowImpacts(TEXT("zs.ShowImpacts"), 0,
 	TEXT("Draw bullet impact points (1) and tracers (2)."));
 
@@ -1010,6 +1012,29 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 		const FVector End = SegmentStart + Direction * (S.MaxRange - Travelled);
 		FHitResult Hit;
 		bool bHit = World->LineTraceSingleByChannel(Hit, SegmentStart, End, ZS_TRACE_WEAPON, Params);
+		if (bHit)
+		{
+			// The physics bodies are rough boxes around the zombie: when one is hit and the ray also crosses the drawn mesh,
+			// use the exact spot and body part on the mesh (blood and wounds land where the bullet visibly went in).
+			// A ray that touches a physics body but misses the drawn body passes by (no hits on thin air).
+			if (AZSZombieBase* PZ = Cast<AZSZombieBase>(Hit.GetActor()); PZ && !PZ->IsDead())
+			{
+				FHitResult Exact;
+				bool bMeshAvailable = false;
+				const FVector MeshEnd = Hit.ImpactPoint + Direction * 120.f;   // not past whatever stands just behind the body
+				if (PZ->TraceMesh(SegmentStart, MeshEnd, Exact, &bMeshAvailable))
+				{
+					Exact.Distance = FVector::Dist(SegmentStart, Exact.ImpactPoint);
+					Hit = Exact;
+				}
+				else if (bMeshAvailable)
+				{
+					Params.AddIgnoredActor(PZ);
+					Passed.Add(PZ);
+					continue;   // trace this segment again without it
+				}
+			}
+		}
 		FHitResult BodyHit;
 		if (TraceZombieBodies(World, SegmentStart, Direction, bHit ? Hit.Distance : (S.MaxRange - Travelled), bHit ? Hit.GetActor() : nullptr, Passed, BodyHit))
 		{
@@ -1105,6 +1130,17 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 		if (DebugMode >= 1)
 		{
 			DrawDebugPoint(World, Hit.ImpactPoint, 6.f, FColor(255, 180, 40), false, 2.5f);
+		}
+		if (CVarZSLogBlocked.GetValueOnGameThread())
+		{
+			FHitResult Behind;
+			if (TraceZombieBodies(World, Hit.ImpactPoint, Direction, 2500.f, nullptr, Passed, Behind))
+			{
+				const UStaticMeshComponent* SM = Cast<UStaticMeshComponent>(Hit.GetComponent());
+				UE_LOG(LogZS, Warning, TEXT("Blocked shot: %s / %s (%s) at %.0f cm stopped a bullet %.0f cm short of %s bone %s"),
+					*GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), SM ? *GetNameSafe(SM->GetStaticMesh()) : TEXT("-"),
+					Travelled, Behind.Distance, *GetNameSafe(Behind.GetActor()), *Behind.BoneName.ToString());
+			}
 		}
 		if (UZSBloodSubsystem* FX = World->GetSubsystem<UZSBloodSubsystem>())
 		{

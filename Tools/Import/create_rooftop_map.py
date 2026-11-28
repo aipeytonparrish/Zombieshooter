@@ -476,6 +476,47 @@ for k, deg in enumerate((30, 150, 215)):
 hk("Props/SM_PilePallets_01", -HX * 0.2, -HY * 0.75, 0)
 hk("Trash/SM_CardboardBox_02", -HX * 0.2 + 70, -HY * 0.75 + 60, 25)
 
+# ---- Fortified camp: the owner's UE5 Post-Apocalyptic City pack and the sandbag pack ----------------------------
+PA = "/Game/PostApocalypticPack/Models/%s"
+SB = "/Game/ZS_Imported/Props/Sandbags/%s"
+if mesh(PA % "Fence/SM_barbeed-wire1"):
+    # Razor wire along the top of the parapet (it's what keeps the climbers out), with gaps at the corners.
+    pz = ROOF + 300 * 0.36
+    for k in range(int((nx * 200 - 400) // 300)):
+        for y, yaw in ((y0, 0), (y0 + ny * 200, 180)):
+            place(PA % "Fence/SM_barbeed-wire1", x0 + 350 + k * 300, y, pz, yaw, ground=True, label="RazorWire", folder="Rooftop/Fort")
+    for k in range(int((ny * 200 - 400) // 300)):
+        for x, yaw in ((x0, 90), (x0 + nx * 200, -90)):
+            place(PA % "Fence/SM_barbeed-wire1", x, y0 + 350 + k * 300, pz, yaw, ground=True, label="RazorWire", folder="Rooftop/Fort")
+    # Jonah's lookout on the east parapet: a sandbag post and a searchlight sweeping the streets below.
+    jx, jy = HX - 160, -HY * 0.05
+    for k, dy in enumerate((-150, -95, 95, 150)):   # single bags along the parapet either side of him (the stacks were metres wide)
+        place(SB % ("SM_Sandbag_%02d" % (2 + k)), jx + 95, jy + dy, ROOF, 90 + k * 7, ground=True, label="LookoutBags", folder="Rooftop/Fort")
+    sl = eas.spawn_actor_from_class(unreal.SpotLight, unreal.Vector(jx + 80, jy, ROOF + 260), unreal.Rotator(0, -24, 10))
+    c = sl.spot_light_component
+    c.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+    c.set_editor_property("intensity", 60000)
+    c.set_editor_property("attenuation_radius", 9000)
+    c.set_editor_property("outer_cone_angle", 9)
+    c.set_editor_property("inner_cone_angle", 5)
+    c.set_editor_property("light_color", unreal.Color(r=225, g=235, b=255, a=255))
+    c.set_editor_property("cast_shadows", False)
+    sl.set_folder_path("Rooftop/Fort")
+    place(PA % "Props/SM_light2", jx + 80, jy, ROOF + 108, 0, ground=True, label="Searchlight", folder="Rooftop/Fort")   # on the parapet top
+    # Fuel barrels and a tire stack by Vic's corner, hedgehogs stacked as spares by the stair house.
+    # Fuel barrels and a tire stack by the far water tank (clear of the player start by the stair house).
+    place(PA % "Props/SM_barrel1", HX - 760, -HY + 260, ROOF, 20, ground=True, label="Barrel", folder="Rooftop/Fort")
+    place(PA % "Props/SM_barrel2", HX - 860, -HY + 200, ROOF, 70, ground=True, label="Barrel", folder="Rooftop/Fort")
+    place(PA % "Props/SM_tire_pile", HX - 980, -HY + 280, ROOF, 15, ground=True, label="Tires", folder="Rooftop/Fort")
+    place(PA % "Props/SM_metal-spikes2", HX - 300, HY - 900, ROOF, 30, ground=True, label="Spikes", folder="Rooftop/Fort")
+    # Ruined towers among the city around us (backdrop: no collision, no shadows).
+    for name, dist, ang in (("SM_building8-variation2", 15000, 60), ("SM_building10", 17000, 150), ("SM_building8-variation1", 19000, 230),
+                            ("SM_building10-variant1", 16000, 300), ("SM_building8", 26000, 10), ("SM_building8-rubble", 13000, 195)):
+        a = math.radians(ang)
+        t = place(PA % ("Buildings/" + name), math.cos(a) * dist, math.sin(a) * dist, 0, ang + 90, 1.4, False, label="Ruin_" + name, folder="City", ground=True)
+        if t:
+            t.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+
 # ---- Stations (the hub's menus) next to the people who run them --------------------------------------------------
 T = unreal.ZSStationType
 stations = [

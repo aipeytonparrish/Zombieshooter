@@ -62,7 +62,7 @@ void AZSZombieBase::ApplyBossDefaults()
 		MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.9f, 0.1f, 0.05f));
 		MID->SetScalarParameterValue(TEXT("Opacity"), 0.25f);
 		MID->SetScalarParameterValue(TEXT("Fresnel"), 3.f);
-		GetMesh()->SetOverlayMaterial(MID);
+		SetOverlayOnBody(MID);
 	}
 	if (AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>())
 	{

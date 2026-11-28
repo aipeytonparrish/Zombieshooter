@@ -45,7 +45,7 @@ public:
 	float PreGameDuration = 8.f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|Rounds", meta = (ForceUnits = "s"))
-	float BreakDuration = 20.f;
+	float BreakDuration = 15.f;
 
 	/** Hard ceiling on live zombies whatever the curve says (performance). */
 	UPROPERTY(EditAnywhere, Category = "ZS|Rounds")

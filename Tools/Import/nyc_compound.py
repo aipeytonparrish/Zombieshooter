@@ -15,9 +15,9 @@ Layout (2 m tiles; tile (0, 0) is world (-1000, 7700); +Y runs north, away from 
     ty  7 +-----[D]-------+L+--------[D]---------+
           | OFFICES       | L |   STORAGE         |   zone Hall (with the hallway)
           [B]           (open)(open)            [B]
-    ty  0 +---[B]------+--[D]--+------[B]---------+
-                       | START |                       always open
-    ty -8              +-[D]---+   <- STREET DOOR -> the street (zone Street, 1st outdoor fight area)
+    ty  0 +[B]+-------------[D]--------------+--[B]--+
+              [B]          START            [B]           always open (28 x 16 m, 4 boarded windows)
+    ty -8     +-------------[D]--------------+   <- STREET DOOR -> the street (zone Street, 1st outdoor fight area)
 
 [D] buy doors (run cash), [B] boarded windows (AZSBarricade): zombies spawn OUTSIDE the walls, walk up, tear the
 boards off and climb in. Every window has a spawn point outside it in that room's zone.
@@ -36,7 +36,8 @@ KIT = "/Game/IndustrialKit/%s/StaticMeshes/%s_LOD0"
 BOARD_MAT = "/Game/IndustrialKit/SM_Ceiling_Beams_2x2/Materials/M_Rust_Heavy"
 KB_PROP = "/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/%s"
 
-START = (5, -8, 13, 0)          # tx0, ty0, tx1, ty1
+START = (2, -8, 16, 0)          # tx0, ty0, tx1, ty1: 28 x 16 m (was 16 x 16 - too tight for a round-1 horde; the street's
+                                #   rubble stops it growing south)
 PLAYER_START = (800, 6900, 0, 90)
 
 # Rooms: name, (tx0, ty0, tx1, ty1), height, ceiling, floor pick
@@ -56,13 +57,13 @@ ROOMS = [
 # "door2..." (a 2-tile door starting at this tile); side = which side the door opens INTO ("+"/"-").
 WALLS = [
     # Start room
-    dict(axis="X", line=-8, t=(5, 13), ext="-", h=300, open={6: "glass", 7: "glass", 11: "door:STREET DOOR:Street:350:-"}),
-    dict(axis="Y", line=5, t=(-8, 0), ext="-", h=300, open={-5: "win:"}),
-    dict(axis="Y", line=13, t=(-8, 0), ext="+", h=300, open={-6: "win:", -3: "win:"}),
-    dict(axis="X", line=0, t=(5, 13), ext=None, h=300, open={9: "door:HALLWAY:Hall:750:+"}),
+    dict(axis="X", line=-8, t=(2, 16), ext="-", h=300, open={3: "glass", 6: "glass", 7: "glass", 11: "door:STREET DOOR:Street:350:-", 14: "glass"}),
+    dict(axis="Y", line=2, t=(-8, 0), ext="-", h=300, open={-6: "win:", -3: "win:"}),   # clear of the wing windows' spawns
+    dict(axis="Y", line=16, t=(-8, 0), ext="+", h=300, open={-6: "win:", -3: "win:"}),
+    dict(axis="X", line=0, t=(2, 16), ext=None, h=300, open={9: "door:HALLWAY:Hall:750:+"}),
     # West wing / east wing outer walls
-    dict(axis="X", line=0, t=(0, 5), ext="-", h=300, open={2: "win:Hall"}),
-    dict(axis="X", line=0, t=(13, 20), ext="-", h=300, open={16: "win:Hall"}),
+    dict(axis="X", line=0, t=(0, 2), ext="-", h=300, open={}),   # (its window faced a rubble mound: zombies stuck there)
+    dict(axis="X", line=0, t=(16, 20), ext="-", h=300, open={17: "win:Hall"}),
     dict(axis="Y", line=0, t=(0, 14), ext="-", h=300, open={3: "win:Hall", 9: "win:Lockers", 12: "win:Lockers"}),
     dict(axis="Y", line=20, t=(0, 14), ext="+", h=300, open={3: "win:Hall", 9: "win:Generator", 12: "win:Generator"}),
     # Interior
@@ -314,11 +315,11 @@ def build(eas):
         b.build_wall(w)
 
     # Corner pillars (cover the gaps where two double walls meet) and structural pillars.
-    for (tx, ty) in [(0, 0), (20, 0), (0, 14), (20, 14), (0, 24), (20, 24), (0, 30), (20, 30), (5, -8), (13, -8), (5, 0), (13, 0)]:
+    for (tx, ty) in [(0, 0), (20, 0), (0, 14), (20, 14), (0, 24), (20, 24), (0, 30), (20, 30), (2, -8), (16, -8), (2, 0), (16, 0)]:
         b.put("SM_Pillar_Concrete_3m", wx(tx), wy(ty), FLOOR, 0)
         if 14 <= ty <= 24:
             b.put("SM_Pillar_Concrete_3m", wx(tx), wy(ty), FLOOR + 300, 0)
-    for (tx, ty) in [(7.5, -5.5), (10.5, -5.5)]:
+    for (tx, ty) in [(5.5, -5.5), (12.5, -5.5), (5.5, -2.5), (12.5, -2.5)]:   # cover in the start room
         b.put("SM_Pillar_Concrete_3m", wx(tx), wy(ty), FLOOR, 0)
     for tx in (5, 10, 15):
         for ty in (17.5, 21):
@@ -327,8 +328,8 @@ def build(eas):
 
     # Lights.
     z3, z6 = FLOOR + 300, FLOOR + 600
-    for (tx, ty) in [(7, -6), (11, -6), (7, -2), (11, -2)]:
-        b.light(wx(tx), wy(ty), z3, WARM, 40, 900, "SM_Light_Caged_Bulb", shadows=True)
+    for (tx, ty) in [(4.5, -6), (9, -6), (13.5, -6), (4.5, -2), (9, -2), (13.5, -2)]:
+        b.light(wx(tx), wy(ty), z3, WARM, 40, 900, "SM_Light_Caged_Bulb")
     b.light(wx(11) + 100, wy(-8) + 40, FLOOR + 280, RED, 15, 500, "SM_Light_Emergency_Red")
     for ty in (2, 5, 8, 11, 13):
         b.light(wx(10), wy(ty), z3, COLD, 22, 700, "SM_Light_Fluorescent_Broken")
@@ -378,7 +379,11 @@ def build(eas):
     # Guns on the walls (run cash; buying one you carry buys its ammo) and the mystery box in the warehouse.
     wall_guns = [("PST_P9", 250, wx(6.5), wy(0) - 15, -90), ("AR_M4", 1000, wx(9) + 15, wy(8), 0),
                  ("AR_RD704", 1500, wx(20) - 15, wy(5.5), 180), ("AR_M4", 1000, wx(0) + 15, wy(19), 0),
-                 ("AR_RD704", 1500, wx(10), wy(30) - 15, -90)]
+                 ("AR_RD704", 1500, wx(10), wy(30) - 15, -90),
+                 # The owner's weapon collection: an SMG in the start room, more through the compound.
+                 ("SMG_MP9", 900, wx(2) + 15, wy(-4.5), 0), ("AR_SCARL", 1250, wx(0) + 15, wy(5.5), 0),
+                 ("SMG_VECTOR", 1500, wx(20) - 15, wy(10.5), 180), ("DMR_G28P", 2000, wx(12), wy(24) - 15, -90),
+                 ("AR_SA58", 1750, wx(20) - 15, wy(19), 180)]
     for i, (item, cost, x, y, yaw) in enumerate(wall_guns):
         wb = eas.spawn_actor_from_class(unreal.ZSWallBuy, unreal.Vector(x, y, FLOOR + 150), unreal.Rotator(0, 0, yaw))
         wb.set_actor_label("ZSWallBuy_%s_%d" % (item, i))

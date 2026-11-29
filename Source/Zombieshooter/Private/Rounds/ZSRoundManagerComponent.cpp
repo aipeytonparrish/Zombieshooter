@@ -15,6 +15,7 @@
 #include "Rounds/ZSGameMode_Survival.h"
 #include "Zombieshooter.h"
 #include "UI/ZSHUD.h"
+#include "Weapons/ZSWeaponComponent.h"
 
 namespace
 {
@@ -157,6 +158,20 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			GS->PhaseTimeLeft = PhaseTimer;
 			PlayStinger(RoundEndSound, 0.35f, 0.55f);
 			UE_LOG(LogZS, Log, TEXT("Round %d cleared - break %.0f s"), GS->Round, BreakDuration);
+			if (bBlitzRound)
+			{
+				// Survived the blitz: a bonus and every gun topped up.
+				bBlitzRound = false;
+				GS->bBlitzRound = false;
+				if (AZSGameMode_Survival* BlitzGM = Cast<AZSGameMode_Survival>(GetOwner()))
+				{
+					BlitzGM->AddReward(150, 500, NSLOCTEXT("ZS", "BlitzSurvived", "BLITZ SURVIVED - AMMO REFILLED"), true);
+				}
+				if (const AZSPlayerCharacter* P = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+				{
+					if (UZSWeaponComponent* W = P->GetWeaponComponent()) { W->RefillAllAmmo(); }
+				}
+			}
 			if (AZSGameMode_Survival* GM = Cast<AZSGameMode_Survival>(GetOwner()))
 			{
 				GM->OnRoundCleared(GS->Round);
@@ -190,8 +205,16 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 		ToSpawn = 10;
 		Tuning.MaxAlive = FMath::Min(Tuning.MaxAlive, 18);
 	}
+	// Blitz: every 5th round before the boss, the whole round sprints (a few fewer of them, more at once).
+	bBlitzRound = !bBossRound && Round >= 5 && Round % 5 == 0;
+	if (bBlitzRound)
+	{
+		ToSpawn = FMath::Max(6, FMath::RoundToInt(ToSpawn * 0.7f));
+		Tuning.MaxAlive += 4;
+	}
+	GS->bBlitzRound = bBlitzRound;
 	SpawnTimer = 0.5f;
-	SurgeTimer = 9.f;   // first surge early, while most of the round is still to come
+	SurgeTimer = bBlitzRound ? 1.e6f : 9.f;   // first surge early, while most of the round is still to come (none in a blitz)
 	SurgeLeft = 0;
 	GS->Round = Round;
 	GS->Phase = EZSRoundPhase::Active;
@@ -423,7 +446,7 @@ void UZSRoundManagerComponent::SpawnOne()
 		return;
 	}
 	const float RunnerChance = Tuning.RunnerChance + (SurgeLeft > 0 ? 0.25f : 0.f);   // surges bring sprinters
-	Z->ZombieType = (bAllowRunners && FMath::FRand() < RunnerChance) ? EZSZombieType::Runner : EZSZombieType::Walker;
+	Z->ZombieType = (bBlitzRound || (bAllowRunners && FMath::FRand() < RunnerChance)) ? EZSZombieType::Runner : EZSZombieType::Walker;
 	// Specials join from round 4 on (Brutes from round 10, at most 2 alive).
 	if (const AZSGameState_Survival* RoundGS = GetState())
 	{
@@ -432,7 +455,7 @@ void UZSRoundManagerComponent::SpawnOne()
 		static const FSpecial Specials[] = {
 			{ EZSZombieType::Crawler, 4, 0.06f }, { EZSZombieType::Exploder, 5, 0.05f }, { EZSZombieType::Spitter, 7, 0.05f },
 			{ EZSZombieType::Screamer, 9, 0.03f }, { EZSZombieType::Brute, 10, 0.025f } };
-		float Roll = FMath::FRand();
+		float Roll = bBlitzRound ? 2.f : FMath::FRand();   // no specials in a blitz
 		for (const FSpecial& S : Specials)
 		{
 			if (Round < S.FromRound) { continue; }

@@ -102,7 +102,7 @@ void AZSWallBuy::BeginPlay()
 {
 	Super::BeginPlay();
 	BuildDisplay();
-	BuySound = LoadObject<USoundBase>(nullptr, TEXT("/Game/InfimaGames/TacticalFPSAnimations/Common/Audio/Handling/Foley/A_TFA_AR_Handling_Cue.A_TFA_AR_Handling_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	BuySound = LoadObject<USoundBase>(nullptr, TEXT("/Game/InfimaGames/TacticalFPSAnimations/Weapons/AssaultRifle/Audio/Handling/Foley/A_TFA_AR_Handling_Cue.A_TFA_AR_Handling_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 }
 
 void AZSWallBuy::BuildDisplay()

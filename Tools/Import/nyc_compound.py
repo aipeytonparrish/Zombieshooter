@@ -263,6 +263,9 @@ class Builder:
         c.set_editor_property("light_color", unreal.Color(r=color[0], g=color[1], b=color[2], a=255))
         c.set_editor_property("source_radius", 6.0)
         c.set_editor_property("cast_shadows", False)   # shadowed local lights + Nanite VSM hung the GPU on the first frame
+        if color != RED:
+            # Run off the generator (AZSPowerSwitch): dim and flickering until the power is on. Emergency reds stay lit.
+            pl.set_editor_property("tags", [unreal.Name("ZSPowerLight")])
         pl.set_folder_path("Compound/Lights")
         self.lights += 1
 
@@ -304,7 +307,7 @@ def machines(eas):
             a.set_editor_property(k, v)
         return a
 
-    put(unreal.ZSPowerSwitch, "ZSGenerator", wx(14.2), wy(12.6), FLOOR + 45, 180)
+    put(unreal.ZSPowerSwitch, "ZSGenerator", wx(14.2), wy(12.6), FLOOR + 45, -90)   # label faces the storage door
     P = unreal.ZSPerk
     # Perks, one per room, against walls clear of the doors, windows and wall buys (actor 100 cm up, facing +X = out).
     perks = [(P.IRON_HIDE, 2500, wx(7.5), wy(14) - 40, -90),      # locker room, north wall
@@ -430,6 +433,9 @@ def build(eas):
         wb.set_editor_property("cost", cost)
     box = eas.spawn_actor_from_class(unreal.ZSMysteryBox, unreal.Vector(wx(12.5), wy(19.2), FLOOR + 28), unreal.Rotator(0, 0, 90))
     box.set_actor_label("ZSMysteryBox")
+    # It moves every few rolls (AZSMysteryBox::Spots): courtyard, locker room, storage, and back.
+    box.set_editor_property("spots", [unreal.Transform(unreal.Vector(wx(x), wy(y), FLOOR + 28), unreal.Rotator(0, 0, yaw), unreal.Vector(1, 1, 1))
+                                       for x, y, yaw in ((13.5, 28.3, 0), (5, 11.0, 90), (16, 3.2, 0))])
     box.set_folder_path("Compound")
 
     machines(eas)

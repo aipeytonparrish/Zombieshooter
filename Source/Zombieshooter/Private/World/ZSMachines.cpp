@@ -32,7 +32,7 @@
 
 namespace
 {
-	const TCHAR* BuySoundPath = TEXT("/Game/InfimaGames/TacticalFPSAnimations/Common/Audio/Handling/Foley/A_TFA_AR_Handling_Cue.A_TFA_AR_Handling_Cue");
+	const TCHAR* BuySoundPath = TEXT("/Game/InfimaGames/TacticalFPSAnimations/Weapons/AssaultRifle/Audio/Handling/Foley/A_TFA_AR_Handling_Cue.A_TFA_AR_Handling_Cue");
 	const TCHAR* BoomSmall = TEXT("/Game/GunSoundsPackVol1/Bonus/cue/Explosion_Small_1-1_Cue.Explosion_Small_1-1_Cue");
 	const TCHAR* BoomLarge = TEXT("/Game/GunSoundsPackVol1/Bonus/cue/Explosion_Large_3-1_Cue.Explosion_Large_3-1_Cue");
 	const TCHAR* FireBurst = TEXT("/Game/RealisticFireFX/FX/FireBallBurst/NS_FireBurst_1.NS_FireBurst_1");
@@ -93,6 +93,7 @@ void AZSMachineBase::BeginPlay()
 {
 	Super::BeginPlay();
 	BuySound = LoadQuiet<USoundBase>(BuySoundPath);
+	Light->SetIntensity(LightIntensity);   // subclasses set LightIntensity after the base constructor made the light
 	bPowerSeen = IsPowerOn(GetWorld());
 	OnPowerChanged(bPowerSeen || !bNeedsPower);
 }
@@ -182,7 +183,7 @@ UStaticMeshComponent* AZSMachineBase::AddGlowPanel(const FTransform& Relative, c
 	if (UMaterialInterface* Glow = GlowMaterial())
 	{
 		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Glow, C);
-		MID->SetVectorParameterValue(TEXT("Color"), Color * 6.f);
+		MID->SetVectorParameterValue(TEXT("Color"), Color * 0.45f);
 		MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
 		MID->SetScalarParameterValue(TEXT("Fresnel"), 0.f);
 		C->SetMaterial(0, MID);
@@ -208,7 +209,8 @@ AZSPowerSwitch::AZSPowerSwitch()
 	Label->SetText(NSLOCTEXT("ZS", "GenLabel", "GENERATOR"));
 	Light->SetRelativeLocation(FVector(40.f, 0.f, 70.f));
 	Light->SetLightColor(FLinearColor(1.f, 0.12f, 0.05f));
-	LightIntensity = 12.f;
+	Light->SetAttenuationRadius(260.f);
+	LightIntensity = 4.f;
 }
 
 void AZSPowerSwitch::BeginPlay()
@@ -217,11 +219,69 @@ void AZSPowerSwitch::BeginPlay()
 	{
 		Generator->SetSkeletalMeshAsset(M);
 	}
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("ZSPowerLight")))
+		{
+			TArray<ULightComponent*> Lights;
+			It->GetComponents(Lights);
+			for (ULightComponent* L : Lights)
+			{
+				PowerLights.Add({ L, L->Intensity });
+				if (!IsPowerOn(GetWorld())) { L->SetIntensity(L->Intensity * 0.3f); }
+			}
+		}
+	}
 	Super::BeginPlay();
 }
 
-void AZSPowerSwitch::OnPowerChanged(bool bOn)
+void AZSPowerSwitch::Tick(float DeltaSeconds)
 {
+	Super::Tick(DeltaSeconds);
+	const bool bOn = IsPowerOn(GetWorld());
+	if (bOn && WarmUp < 0.f && PowerLights.Num() > 0)
+	{
+		WarmUp = 1.6f;   // the power just came on (from here or the ZSPower command)
+	}
+	FlickerTimer -= DeltaSeconds;
+	if (FlickerTimer > 0.f)
+	{
+		return;
+	}
+	FlickerTimer = 0.08f;
+	if (!bOn)
+	{
+		// No power: a few of the dim bulbs stutter.
+		for (FPowerLight& P : PowerLights)
+		{
+			if (ULightComponent* L = P.Light.Get(); L && FMath::FRand() < 0.06f)
+			{
+				L->SetIntensity(P.Full * (FMath::FRand() < 0.5f ? 0.05f : 0.3f));
+			}
+		}
+	}
+	else if (WarmUp > 0.f)
+	{
+		WarmUp -= 0.08f;
+		const bool bDone = WarmUp <= 0.f;
+		for (FPowerLight& P : PowerLights)
+		{
+			if (ULightComponent* L = P.Light.Get())
+			{
+				L->SetIntensity(bDone || FMath::FRand() < 0.6f ? P.Full : P.Full * 0.2f);
+			}
+		}
+		if (bDone)
+		{
+			WarmUp = 0.f;
+		}
+	}
+}
+
+void AZSPowerSwitch::OnPowerChanged(bool bOnIn)
+{
+	const bool bOn = IsPowerOn(GetWorld());   // the generator itself doesn't need power: go by the real state
+	SetActorTickInterval(0.f);
 	Light->SetLightColor(bOn ? FLinearColor(0.2f, 1.f, 0.3f) : FLinearColor(1.f, 0.12f, 0.05f));
 	Label->SetTextRenderColor(bOn ? FColor(90, 255, 120) : FColor(255, 90, 60));
 	Label->SetText(bOn ? NSLOCTEXT("ZS", "GenOn", "POWER ON") : NSLOCTEXT("ZS", "GenLabel", "GENERATOR"));
@@ -305,10 +365,10 @@ void AZSPowerSwitch::TurnOn(AZSPlayerCharacter* Player)
 AZSPerkMachine::AZSPerkMachine()
 {
 	Box->SetBoxExtent(FVector(40.f, 45.f, 100.f));
-	Label->SetRelativeLocation(FVector(36.f, 0.f, 228.f));
-	Label->SetWorldSize(16.f);
-	Light->SetRelativeLocation(FVector(70.f, 0.f, 170.f));
-	LightIntensity = 40.f;
+	Label->SetRelativeLocation(FVector(36.f, 0.f, 128.f));   // just over the cabinet (rooms are 3 m high)
+	Label->SetWorldSize(11.f);
+	Light->SetRelativeLocation(FVector(70.f, 0.f, 60.f));
+	LightIntensity = 14.f;
 }
 
 void AZSPerkMachine::OnConstruction(const FTransform& Transform)
@@ -332,6 +392,14 @@ void AZSPerkMachine::BuildLook()
 	AddMesh(TEXT("/Game/PostApocalypticPack/Models/Props/SM_eletric-box.SM_eletric-box"),
 		FTransform(FRotator(0.f, 90.f, 0.f), FVector(0.f, 0.f, -100.f), FVector(1.f)), TEXT("Cabinet"));
 	Sign = AddGlowPanel(FTransform(FRotator::ZeroRotator, FVector(33.f, 0.f, 72.f), FVector(0.02f, 0.5f, 0.32f)), C, TEXT("Sign"));
+	// Lit edges down the front, so the machine reads from across the room.
+	for (const float Y : { -31.f, 31.f })
+	{
+		if (UStaticMeshComponent* Strip = AddGlowPanel(FTransform(FRotator::ZeroRotator, FVector(31.f, Y, 0.f), FVector(0.02f, 0.03f, 1.9f)), C, NAME_None))
+		{
+			Strips.Add(Strip);
+		}
+	}
 	Label->SetTextRenderColor(C.ToFColor(true));
 	Label->SetText(FText::Format(NSLOCTEXT("ZS", "PerkLabel", "{0}\n{1}  ${2}"), AZSGameState_Survival::PerkName(Perk),
 		AZSGameState_Survival::PerkBlurb(Perk), FText::AsNumber(Cost)));
@@ -341,6 +409,7 @@ void AZSPerkMachine::BuildLook()
 void AZSPerkMachine::OnPowerChanged(bool bOn)
 {
 	if (Sign) { Sign->SetVisibility(bOn); }
+	for (UStaticMeshComponent* S : Strips) { if (S) { S->SetVisibility(bOn); } }
 	Light->SetVisibility(bOn);
 	Label->SetVisibility(true);
 }
@@ -372,9 +441,9 @@ void AZSPerkMachine::Interact(AZSPlayerCharacter* Player)
 void AZSPerkMachine::ApplyPerk(AZSPlayerCharacter* Player, EZSPerk Perk)
 {
 	AZSGameState_Survival* GS = SurvivalState(Player);
-	if (!Player || !GS)
+	if (!Player || !GS || GS->HasPerk(Perk))
 	{
-		return;
+		return;   // once per run (the dev command could stack Fleet Foot)
 	}
 	GS->SetPerk(Perk, true);
 	UZSHealthComponent* HC = Player->GetHealthComponent();
@@ -457,8 +526,8 @@ AZSUpgradeStation::AZSUpgradeStation()
 {
 	Cost = 5000;
 	Box->SetBoxExtent(FVector(40.f, 70.f, 100.f));
-	Label->SetRelativeLocation(FVector(30.f, 0.f, 112.f));
-	Label->SetWorldSize(17.f);
+	Label->SetRelativeLocation(FVector(30.f, 0.f, 120.f));
+	Label->SetWorldSize(22.f);
 	Label->SetTextRenderColor(FColor(255, 140, 40));
 	Light->SetRelativeLocation(FVector(80.f, 0.f, 40.f));
 	Light->SetLightColor(FLinearColor(1.f, 0.4f, 0.08f));
@@ -593,9 +662,15 @@ void AZSFireTrap::BeginPlay()
 		{
 			for (int32 iy = 0; iy < NY; ++iy)
 			{
-				const FVector P(TrapOffset.X - TrapExtent.X + TrapExtent.X * 2.f * (ix + 0.5f) / NX,
-					TrapOffset.Y - TrapExtent.Y + TrapExtent.Y * 2.f * (iy + 0.5f) / NY, TrapOffset.Z - TrapExtent.Z + 2.f);
-				UNiagaraComponent* F = UNiagaraFunctionLibrary::SpawnSystemAttached(Sys, Box, NAME_None, P, FRotator::ZeroRotator, FVector(0.7f),
+				FVector P(TrapOffset.X - TrapExtent.X + TrapExtent.X * 2.f * (ix + 0.5f) / NX,
+					TrapOffset.Y - TrapExtent.Y + TrapExtent.Y * 2.f * (iy + 0.5f) / NY, TrapOffset.Z);
+				// On the floor, wherever it is (the box reaches below it).
+				const FVector W = GetActorTransform().TransformPosition(P);
+				FHitResult Floor;
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSTrapFloor), false, this);
+				P.Z = GetWorld()->LineTraceSingleByChannel(Floor, W + FVector(0.f, 0.f, 50.f), W - FVector(0.f, 0.f, 400.f), ECC_Visibility, Q)
+					? GetActorTransform().InverseTransformPosition(Floor.ImpactPoint + FVector(0.f, 0.f, 2.f)).Z : TrapOffset.Z - TrapExtent.Z + 2.f;
+				UNiagaraComponent* F = UNiagaraFunctionLibrary::SpawnSystemAttached(Sys, Box, NAME_None, P, FRotator::ZeroRotator, FVector(1.1f),
 					EAttachLocation::KeepRelativeOffset, false, ENCPoolMethod::None, false);
 				if (F)
 				{
@@ -691,18 +766,24 @@ void AZSFireTrap::Tick(float DeltaSeconds)
 	FireLight->SetIntensity(60.f + 40.f * FMath::FRand());
 	const FTransform T = GetActorTransform();
 	const FBox Local = TrapBox();
-	// Burn what's inside: every tick is about 50 ms, so ~260 damage a second; even brutes don't walk through for long.
-	for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+	// Burn what's inside, four times a second (~260 a second; even brutes don't walk through for long). Plain damage, not
+	// point hits: a hit every frame meant blood spray and a flinch 20 times a second per zombie.
+	BurnTimer -= DeltaSeconds;
+	if (BurnTimer <= 0.f)
 	{
-		if (It->IsDead() || !Local.IsInside(T.InverseTransformPosition(It->GetActorLocation())))
+		BurnTimer = 0.25f;
+		TArray<AZSZombieBase*> Inside;
+		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
 		{
-			continue;
+			if (!It->IsDead() && Local.IsInside(T.InverseTransformPosition(It->GetActorLocation()))) { Inside.Add(*It); }
 		}
-		FPointDamageEvent Ev;
-		Ev.Damage = 260.f * DeltaSeconds * (It->IsBoss() ? 0.3f : 1.f);
-		Ev.ShotDirection = FVector::UpVector;
-		Ev.HitInfo.ImpactPoint = It->GetActorLocation();
-		It->TakeDamage(Ev.Damage, Ev, Owner.Get(), this);
+		for (AZSZombieBase* Z : Inside)
+		{
+			if (IsValid(Z) && !Z->IsDead())
+			{
+				Z->TakeDamage(65.f * (Z->IsBoss() ? 0.3f : 1.f), FDamageEvent(UDamageType::StaticClass()), Owner.Get(), this);
+			}
+		}
 	}
 	PlayerBurnTimer -= DeltaSeconds;
 	if (APawn* P = UGameplayStatics::GetPlayerPawn(this, 0); P && PlayerBurnTimer <= 0.f && Local.IsInside(T.InverseTransformPosition(P->GetActorLocation())))

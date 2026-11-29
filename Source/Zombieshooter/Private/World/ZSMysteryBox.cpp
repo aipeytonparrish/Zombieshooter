@@ -200,6 +200,45 @@ void AZSMysteryBox::Close()
 	GunParts.Reset();
 	Glow->SetIntensity(20.f);
 	if (!Lid->IsVisible()) { FitCrate(Crate, ClosedCrate); }
+	MaybeMove();
+}
+
+void AZSMysteryBox::MaybeMove()
+{
+	// Every few rolls the box packs up and turns up somewhere else in the map (its beam shows where).
+	if (Spots.Num() == 0)
+	{
+		return;
+	}
+	if (MoveAfter <= 0)
+	{
+		MoveAfter = FMath::RandRange(4, 7);
+	}
+	if (++Rolls < MoveAfter)
+	{
+		return;
+	}
+	Rolls = 0;
+	MoveAfter = FMath::RandRange(4, 7);
+	TArray<FTransform> Others;
+	for (const FTransform& T : Spots)
+	{
+		if (FVector::Dist(T.GetLocation(), GetActorLocation()) > 300.f) { Others.Add(T); }
+	}
+	if (Others.Num() == 0)
+	{
+		return;
+	}
+	if (!Spots.ContainsByPredicate([this](const FTransform& T) { return FVector::Dist(T.GetLocation(), GetActorLocation()) <= 300.f; }))
+	{
+		Spots.Add(GetActorTransform());   // remember where it started so it can come back
+	}
+	SetActorTransform(Others[FMath::RandRange(0, Others.Num() - 1)], false, nullptr, ETeleportType::TeleportPhysics);
+	if (OpenSound) { UGameplayStatics::PlaySound2D(this, OpenSound, 0.7f, 0.4f); }
+	if (APawn* P = UGameplayStatics::GetPlayerPawn(this, 0))
+	{
+		AZSHUD::Toast(P, NSLOCTEXT("ZS", "BoxMoved", "THE MYSTERY BOX HAS MOVED - FOLLOW THE BEAM"));
+	}
 }
 
 void AZSMysteryBox::Tick(float DeltaSeconds)

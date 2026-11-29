@@ -296,7 +296,7 @@ void AZSWeaponBase::Tick(float DeltaSeconds)
 
 	// High-power scopes: once fully aimed, the scope body goes and a clean crosshair sits over the zoomed view (looking down
 	// a dark 3D tube made the eye adapt to the dark and blew the view through it out to white).
-	if (ScopedParts.Num() > 0)
+	if (ScopedParts.Num() > 0 || bScopeOverlay)
 	{
 		const AActor* Holder = GetOwner();
 		const UZSWeaponComponent* WC = Holder ? Holder->FindComponentByClass<UZSWeaponComponent>() : nullptr;

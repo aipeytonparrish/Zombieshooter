@@ -25,6 +25,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Box")
 	int32 Cost = 950;
 
+	/** Other places the box can be (world transforms). After a few rolls it moves to one of them. Empty = it stays put. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Box")
+	TArray<FTransform> Spots;
+
 	virtual FText GetInteractPrompt() const override;
 	virtual bool CanInteract(const AZSPlayerCharacter* Player) const override;
 	virtual void Interact(AZSPlayerCharacter* Player) override;
@@ -62,6 +66,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USoundBase> OpenSound;
 
+	void MaybeMove();
+	int32 Rolls = 0;
+	int32 MoveAfter = 0;
 	EState State = EState::Idle;
 	float StateTime = 0.f;
 	float NextSwap = 0.f;

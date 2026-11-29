@@ -620,6 +620,12 @@ void AZSHUD::DrawSurvival(const AZSGameState_Survival* GS, const AZSPlayerCharac
 			FLinearColor C = RoundRed;
 			C.A = FMath::Clamp(3.5f - Age, 0.f, 1.f);
 			DrawCentered(FString::Printf(TEXT("ROUND %d"), GS->Round), CY, Big, 3.f * Scale, C);
+			if (GS->bBlitzRound)
+			{
+				FLinearColor B = HeadGold;
+				B.A = C.A;
+				DrawCentered(TEXT("BLITZ - THEY ALL RUN"), CY + 70.f * Scale, Big, 1.5f * Scale, B);
+			}
 		}
 		break;
 	}
@@ -838,7 +844,7 @@ int32 AZSHUD::TakeBloodMaterial()
 	{
 		return -1;
 	}
-	NextBloodPool = (NextBloodPool + 1 + FMath::RandRange(0, 4)) % BloodPool.Num();
+	NextBloodPool = (NextBloodPool + 1) % BloodPool.Num();   // round robin: 32 > the 30-blob cap, so live blobs never share one
 	return NextBloodPool;
 }
 

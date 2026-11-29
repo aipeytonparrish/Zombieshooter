@@ -119,6 +119,7 @@ public:
 	}
 
 	// ---- Power and perks (AZSPowerSwitch, AZSPerkMachine) ----
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") bool bBlitzRound = false;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") bool bPowerOn = false;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") float PowerOnTime = -100.f;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 PerkMask = 0;

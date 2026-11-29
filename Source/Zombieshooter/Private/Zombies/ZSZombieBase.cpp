@@ -1647,6 +1647,10 @@ void AZSZombieBase::EnterRagdoll()
 		if (CI->GetAngularTwistMotion() == EAngularConstraintMotion::ACM_Locked) { CI->SetAngularTwistLimit(EAngularConstraintMotion::ACM_Limited, Twist); }
 		CI->SetOrientationDriveTwistAndSwing(false, false);
 		CI->SetAngularVelocityDriveTwistAndSwing(false, false);
+		CI->SetOrientationDriveSLERP(false);
+		CI->SetAngularVelocityDriveSLERP(false);
+		CI->SetLinearPositionDrive(false, false, false);
+		CI->SetLinearVelocityDrive(false, false, false);
 	}
 	for (FBodyInstance* BI : MeshComp->Bodies)
 	{

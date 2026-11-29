@@ -37,7 +37,7 @@ namespace
 	};
 
 #define ZS_PARTS(G) G##_Parts, UE_ARRAY_COUNT(G##_Parts)
-	const FGunSpec Specs[] = {
+	const FGunSpec GunSpecs[] = {
 		// SMGs
 		{ TEXT("MP7A2"), ZS_PARTS(MP7A2), TEXT("MP7A2"), EZSWeaponClass::SMG, 23.f, 950.f, 40, 0.82f, TEXT("WeaponSubMG003/Combined_Cues/Cue_WpnSubMG003_Shot_Single"), FVector(-10.f, 3.f, 1.5f) },
 		{ TEXT("Vector"), ZS_PARTS(Vector), TEXT("Vector .45"), EZSWeaponClass::SMG, 22.f, 1100.f, 33, 0.82f, TEXT("WeaponSubMG005/Combined_Cues/Cue_WpnSubMG005_Shot_Single"), FVector(-14.f, 3.f, -1.f) },
@@ -65,7 +65,7 @@ namespace
 TArray<FName> AZSWeapon_Collection::AttachmentsFor(const TCHAR* Gun)
 {
 	TArray<FName> Out;
-	for (const FGunSpec& S : Specs)
+	for (const FGunSpec& S : GunSpecs)
 	{
 		if (FCString::Strcmp(S.Gun, Gun) != 0)
 		{
@@ -90,7 +90,7 @@ TArray<FName> AZSWeapon_Collection::AttachmentsFor(const TCHAR* Gun)
 void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 {
 	const FGunSpec* Spec = nullptr;
-	for (const FGunSpec& S : Specs)
+	for (const FGunSpec& S : GunSpecs)
 	{
 		if (FCString::Strcmp(S.Gun, Gun) == 0) { Spec = &S; break; }
 	}

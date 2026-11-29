@@ -808,7 +808,11 @@ used). It's the game's default map and where runs return to.
 
 ### The power loop (New York)
 - **The generator** (`AZSPowerSwitch`, generator room): pull-start it (the interaction pack's generator and its
-  pull-cord animation) and the power is on for the rest of the run.
+  pull-cord animation) and the power is on for the rest of the run. Until then the compound's lights (tagged
+  `ZSPowerLight` by `nyc_compound.py`; the red emergency lights aren't) burn at 30% and stutter; when the power comes on
+  they flicker up to full.
+- **Blitz rounds** (every 5th round before the boss, any map): the whole round sprints, about 30% fewer zombies but more
+  at once, no specials or surges; survive it for $500, 150 XP and every gun refilled.
 - **Perk machines** (`AZSPerkMachine`, need power, kept for the run, shown as badges above the survivor card):
   Iron Hide $2500 (double health, locker room), Quick Hands $3000 (reload and swap 40% faster, offices), Rapid Fire $2000
   (a third faster fire rate, storage), Fleet Foot $2000 (run 12% faster, aim 30% faster, warehouse), Second Wind $3500
@@ -823,3 +827,9 @@ used). It's the game's default map and where runs return to.
 - Dev (run only, never saved): `ZSPower`, `ZSPerk <0-4>`, `ZSForge`, `ZSTraps`, `ZSBoom [range]`; `zs.ForceAppearance <n>`
   makes every new zombie that body (gore tests); `-ZSAutoSeq=N -ZSAutoSeqStep=s` adds a film strip of screenshots before
   an auto-shot.
+- **The mystery box moves** every 4-7 rolls (`AZSMysteryBox::Spots`): New York's goes between the warehouse, the
+  courtyard, the locker room and storage; a toast says so and its light beam shows where.
+- Fixes from the Fable audit of this pass: fire traps burn four times a second with plain damage (a point hit every frame
+  sprayed blood and stagger-locked zombies); ragdolls also drop SLERP and linear drives; machine and wall-buy purchases
+  play their sound again (wrong cue path); screen-blood splats never share a material (they popped back to full
+  opacity); a perk can't stack; the path-loaded content is in `DirectoriesToAlwaysCook` so a map-list cook keeps it.

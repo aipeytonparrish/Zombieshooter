@@ -138,6 +138,7 @@ private:
 	void StartSurge();
 	int32 ToSpawn = 0;
 	bool bBossRound = false;
+	bool bBlitzRound = false;   // every 5th round: runners only, a few fewer; a cash bonus and full ammo for surviving it
 	void SpawnBoss();
 	int32 Alive = 0;
 public:

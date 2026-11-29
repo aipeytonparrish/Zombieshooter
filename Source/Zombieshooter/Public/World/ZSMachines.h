@@ -90,6 +90,7 @@ public:
 	virtual FText GetInteractPrompt() const override;
 	virtual bool CanInteract(const AZSPlayerCharacter* Player) const override;
 	virtual void Interact(AZSPlayerCharacter* Player) override;
+	virtual void Tick(float DeltaSeconds) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -97,6 +98,12 @@ protected:
 
 private:
 	void TurnOn(AZSPlayerCharacter* Player);
+
+	/** Lights tagged ZSPowerLight and their full brightness: dimmed and flickering until the power comes on. */
+	struct FPowerLight { TWeakObjectPtr<class ULightComponent> Light; float Full = 0.f; };
+	TArray<FPowerLight> PowerLights;
+	float FlickerTimer = 0.f;
+	float WarmUp = -1.f;   // seconds of stutter as the lights come up
 
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Machine")
 	TObjectPtr<USkeletalMeshComponent> Generator;
@@ -136,6 +143,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> Sign;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> Strips;
 };
 
 /** The Forge: the gun in your hands comes out harder hitting with bigger mags and a molten finish (once per gun). */
@@ -213,6 +223,7 @@ private:
 	float ActiveLeft = 0.f;
 	float CooldownLeft = 0.f;
 	float PlayerBurnTimer = 0.f;
+	float BurnTimer = 0.f;
 };
 
 /** A fuel drum: a few bullets and it goes up, killing what's near it. It's back at the start of every round. */

@@ -54,7 +54,7 @@ namespace
 		{ TEXT("RSASS"), ZS_PARTS(RSASS), TEXT("R11 RSASS"), EZSWeaponClass::Marksman, 60.f, 320.f, 20, 0.4f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
 		{ TEXT("SR25"), ZS_PARTS(SR25), TEXT("SR-25"), EZSWeaponClass::Marksman, 56.f, 340.f, 20, 0.42f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("G28"), ZS_PARTS(G28), TEXT("HK G28"), EZSWeaponClass::Marksman, 62.f, 300.f, 20, 0.38f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
-		{ TEXT("G28P"), ZS_PARTS(G28P), TEXT("G28 Patrol"), EZSWeaponClass::Marksman, 55.f, 360.f, 20, 0.55f, TEXT("WeaponARifle005/Combined_Cues/Cue_WpnARifle005_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("G28P"), ZS_PARTS(G28P), TEXT("G28 Patrol"), EZSWeaponClass::Marksman, 55.f, 360.f, 20, 0.45f, TEXT("WeaponARifle005/Combined_Cues/Cue_WpnARifle005_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("MK18"), ZS_PARTS(MK18), TEXT("Mk18 Mjolnir .338"), EZSWeaponClass::Marksman, 110.f, 110.f, 10, 0.3f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
 	};
 #undef ZS_PARTS
@@ -158,13 +158,34 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	float FrontX = -1.e6f;
 	const FGunPart* Front = nullptr;
 	S.Parts.Reset();
+	// The gun's own parts, plus any borrowed from another gun of the pack (moved into place by Shift).
+	struct FUsePart { FGunPart P; const TCHAR* MeshGun; FVector Shift; };
+	TArray<FUsePart> Use;
+	Use.Reserve(Spec->NumParts + 4);   // no reallocation: the role pointers below point into it
 	for (int32 i = 0; i < Spec->NumParts; ++i)
 	{
-		const FGunPart& P = Spec->Parts[i];
+		Use.Add({ Spec->Parts[i], Gun, FVector::ZeroVector });
+	}
+	if (FCString::Strcmp(Gun, TEXT("MPX")) == 0)
+	{
+		// The MPX's flip-up irons are modelled folded down (the rear one sat right over the target): it carries the MP9's
+		// Holosun dot on its top rail instead.
+		const FVector Shift(-2.45f, 0.f, -0.12f);
+		for (const FGunPart& Q : MP9_Parts)
+		{
+			if (Q.Role == EZSGunPartRole::Optic || Q.Role == EZSGunPartRole::Reticle)
+			{
+				Use.Add({ { Q.Name, Q.Role, Q.Min + Shift, Q.Max + Shift }, TEXT("MP9"), Shift });
+			}
+		}
+	}
+	for (int32 i = 0; i < Use.Num(); ++i)
+	{
+		const FGunPart& P = Use[i].P;
 		bool bDuplicate = false;   // the pack exports some parts twice under two names
 		for (int32 j = 0; j < i; ++j)
 		{
-			const FGunPart& Q = Spec->Parts[j];
+			const FGunPart& Q = Use[j].P;
 			bDuplicate |= Q.Role == P.Role && Q.Min.Equals(P.Min, 0.05f) && Q.Max.Equals(P.Max, 0.05f);
 		}
 		if (bDuplicate)
@@ -194,11 +215,17 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 		const bool bMag = P.Role == EZSGunPartRole::Magazine;
 		FZSWeaponPart Part = MakeBoxPart(FName(P.Name), P.Min, P.Max,
 			P.Role == EZSGunPartRole::Reticle ? FLinearColor::Red : FLinearColor(0.05f, 0.05f, 0.055f), bMag);
+		const TCHAR* MeshGun = Use[i].MeshGun;
 		Part.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_%s.SM_%s_%s"),
-			Gun, Gun, P.Name, Gun, P.Name)));
-		Part.Offset = ToWeaponSpace;
+			MeshGun, MeshGun, P.Name, MeshGun, P.Name)));
+		Part.Offset = ToWeaponSpace * FTransform(Use[i].Shift);
 		Part.RequiredAttachment = Requires;
 		Part.bNoCamo = P.Role == EZSGunPartRole::Reticle;
+		if (P.Role == EZSGunPartRole::Optic)
+		{
+			Part.bFlattenWhenAiming = true;   // a clear window through the whole rear of the sight once aimed
+			Part.FlattenPivotX = P.Min.X;
+		}
 		if (Spec->ScopeFOV < 0.5f && (P.Role == EZSGunPartRole::Optic || P.Role == EZSGunPartRole::Reticle || P.Role == EZSGunPartRole::Mount))
 		{
 			Part.ScopedVisibility = 1;   // the scope body and its texture reticle go when fully scoped in (crosshair added below)
@@ -207,14 +234,15 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 		{
 			// Red-dot sights: the pack's dots are a couple of texels and vanish; a 3.5 mm glowing dot of our own instead.
 			Part.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Sphere.Sphere")));
-			Part.Offset = FTransform(FRotator::ZeroRotator, FVector(Centre(P).X, 0.f, Centre(P).Z), FVector(0.0035f));
+			Part.Offset = FTransform(FRotator::ZeroRotator, FVector(Centre(P).X, 0.f, Centre(P).Z), FVector(0.002f));
 			Part.MaterialOverride = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/ZS_Imported/Materials/M_ZS_Reticle.M_ZS_Reticle")));
 		}
 		S.Parts.Add(Part);
 	}
 
-	// Scoped crosshair (high-power scopes): two hairline bars and a centre dot just in front of the reticle plane, glowing.
-	if (Spec->ScopeFOV < 0.5f && Reticle)
+	// High-power scopes: the HUD draws the scope picture once aimed in (the 3D hairlines below are kept for reference, off).
+	bScopeOverlay = Spec->ScopeFOV < 0.5f;
+	if (false && Spec->ScopeFOV < 0.5f && Reticle)
 	{
 		const FVector C(Centre(*Reticle).X + 2.f, 0.f, Centre(*Reticle).Z);
 		const TSoftObjectPtr<UMaterialInterface> Glow(FSoftObjectPath(TEXT("/Game/ZS_Imported/Materials/M_ZS_Reticle.M_ZS_Reticle")));

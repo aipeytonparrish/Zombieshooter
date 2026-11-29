@@ -128,6 +128,14 @@ struct FZSWeaponPart
 	/** Never camo-painted (reticles, sight dots). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
 	bool bNoCamo = false;
+
+	/** An optic housing that squashes flat against its rear face (weapon-space X = FlattenPivotX) as you aim, so its whole
+	 *  rear window is clear to look through: a deep tube left only a pinhole of the target. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	bool bFlattenWhenAiming = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	float FlattenPivotX = 0.f;
 };
 
 /** A sound at a point (0..1) of a reload, for weapons whose animations carry no sound events. */

@@ -38,6 +38,7 @@
 #include "Zombieshooter.h"
 #include "World/ZSBuyDoor.h"
 #include "World/ZSBarricade.h"
+#include "World/ZSMachines.h"
 #include "Weapons/ZSWeaponTypes.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -545,6 +546,19 @@ void AZSPlayerController::StartAutoShotIfRequested()
 
 	// Core ticker (not world timers) so the shot and quit still happen while the game is paused.
 	TWeakObjectPtr<AZSPlayerController> WeakThis(this);
+	// -ZSAutoSeq=4 -ZSAutoSeqStep=0.25: extra screenshots that many steps before the final one (a short film strip).
+	int32 SeqCount = 0;
+	float SeqStep = 0.25f;
+	FParse::Value(Cmd, TEXT("ZSAutoSeq="), SeqCount);
+	FParse::Value(Cmd, TEXT("ZSAutoSeqStep="), SeqStep);
+	for (int32 i = FMath::Min(SeqCount, 12); i >= 1; --i)
+	{
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+		{
+			if (AZSPlayerController* PC = WeakThis.Get()) { PC->ConsoleCommand(TEXT("HighResShot 1")); }
+			return false;
+		}), FMath::Max(0.5f, FMath::Max(Delay, 1.f) - i * SeqStep));
+	}
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
 	{
 		if (AZSPlayerController* PC = WeakThis.Get()) { PC->ZSZombieInfo(); PC->ConsoleCommand(TEXT("HighResShot 1")); }
@@ -704,6 +718,46 @@ void AZSPlayerController::ZSHitCoverage()
 	}
 }
 
+void AZSPlayerController::ZSPower()
+{
+	if (AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>())
+	{
+		GS->bPowerOn = true;
+		GS->PowerOnTime = GetWorld()->GetTimeSeconds();
+	}
+}
+
+void AZSPlayerController::ZSPerk(int32 Index)
+{
+	if (Index >= 0 && Index < (int32)EZSPerk::MAX)
+	{
+		AZSPerkMachine::ApplyPerk(Cast<AZSPlayerCharacter>(GetPawn()), (EZSPerk)Index);
+	}
+}
+
+void AZSPlayerController::ZSForge()
+{
+	const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	if (AZSWeaponBase* W = Char && Char->GetWeaponComponent() ? Char->GetWeaponComponent()->GetCurrentWeapon() : nullptr)
+	{
+		W->Forge();
+	}
+}
+
+void AZSPlayerController::ZSTraps()
+{
+	for (TActorIterator<AZSFireTrap> It(GetWorld()); It; ++It) { It->DevIgnite(this); }
+}
+
+void AZSPlayerController::ZSBoom(float Range)
+{
+	const APawn* P = GetPawn();
+	for (TActorIterator<AZSExplosiveBarrel> It(GetWorld()); It; ++It)
+	{
+		if (P && FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) < Range) { It->Explode(this); }
+	}
+}
+
 void AZSPlayerController::ZSGun(FName ItemId, FName Attachment1, FName Attachment2)
 {
 	AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
@@ -774,6 +828,12 @@ void AZSPlayerController::ZSZombieInfo()
 		UE_LOG(LogZS, Warning, TEXT("Zombie %s: dist %.0f state %d speed %.0f %s hp %.0f drift %.0f at %s"), *Z->GetName(),
 			P ? FVector::Dist(P->GetActorLocation(), Z->GetActorLocation()) : -1.f, (int32)Z->GetZombieState(),
 			Z->GetVelocity().Size2D(), Z->IsDirectChasing() ? TEXT("DIRECT") : TEXT("NAV"), HC ? HC->GetHealth() : -1.f, Drift, *Z->GetActorLocation().ToCompactString());
+		if (const USkeletalMeshComponent* M = Z->GetMesh())
+		{
+			UE_LOG(LogZS, Warning, TEXT("  mesh %s PA %s bodies %d simulating %d pelvis %s head %s (hidden %d)"), *GetNameSafe(M->GetSkeletalMeshAsset()),
+				*GetNameSafe(M->GetPhysicsAsset()), M->Bodies.Num(), M->IsSimulatingPhysics() ? 1 : 0, *M->GetBoneLocation(TEXT("pelvis")).ToCompactString(),
+				*M->GetBoneLocation(TEXT("head")).ToCompactString(), const_cast<USkeletalMeshComponent*>(M)->IsBoneHiddenByName(TEXT("head")) ? 1 : 0);
+		}
 		++N;
 	}
 	UE_LOG(LogZS, Warning, TEXT("%d zombies"), N);

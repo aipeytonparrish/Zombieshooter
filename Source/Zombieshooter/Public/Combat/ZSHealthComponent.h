@@ -51,6 +51,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "ZS|Health")
 	FZSOnDeath OnDeath;
 
+	/** The next killing blow is shrugged off (back to full health) instead, once; OnCheatedDeath fires. (Second Wind perk.) */
+	bool bCheatDeath = false;
+	FSimpleMulticastDelegate OnCheatedDeath;
+
 	UFUNCTION(BlueprintPure, Category = "ZS|Health")
 	float GetHealth() const { return Health; }
 

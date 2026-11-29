@@ -63,6 +63,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Weapon")
 	FZSWeaponAnimSet AnimSet;
 
+	/** High-power scope: fully aimed in, the gun drops out of view and the HUD draws a round scope picture with a fine
+	 *  crosshair (AZSHUD::DrawScopeOverlay). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Weapon")
+	bool bScopeOverlay = false;
+	bool IsScopedView() const { return bScopedView; }
+
+	/** Upgraded at the Forge (AZSUpgradeStation): harder hitting, bigger mags, glowing finish. Once per gun. */
+	bool IsForged() const { return bForged; }
+	void Forge();
+
 	/** True when the animated rig loaded; false = code-posed arms + Stats.Parts. */
 	bool IsAnimated() const { return bAnimated; }
 	USkeletalMeshComponent* GetDriverMesh() const { return DriverMesh; }
@@ -172,6 +182,11 @@ private:
 	TArray<FTransform> MagazineBaseTransforms;
 	TArray<TPair<TObjectPtr<UStaticMeshComponent>, uint8>> ScopedParts;   // parts that swap when fully scoped in
 	bool bScopedView = false;
+	bool bForged = false;
+	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> ForgeMID;
+	struct FFlatPart { TWeakObjectPtr<UStaticMeshComponent> Comp; FTransform Base; float PivotX = 0.f; };
+	TArray<FFlatPart> FlatParts;   // optic housings squashed flat while aiming
+	float FlatAlpha = 0.f;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> NoCamoParts;
 
 	int32 AmmoInMag = 0;

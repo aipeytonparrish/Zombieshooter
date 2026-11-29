@@ -40,6 +40,14 @@ void UZSHealthComponent::HandleAnyDamage(AActor* DamagedActor, float Damage, con
 
 	Health = FMath::Max(0.f, Health - ToHealth);
 	TimeSinceDamage = 0.f;
+	if (Health <= 0.f && bCheatDeath)
+	{
+		bCheatDeath = false;
+		Health = MaxHealth;
+		OnDamaged.Broadcast(this, Damage, DamageType, InstigatedBy, DamageCauser);
+		OnCheatedDeath.Broadcast();
+		return;
+	}
 	OnDamaged.Broadcast(this, Damage, DamageType, InstigatedBy, DamageCauser);
 
 	if (Health <= 0.f)

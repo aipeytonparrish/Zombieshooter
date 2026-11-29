@@ -6,6 +6,7 @@
 #include "Weapons/ZSWeapon_TacticalAR.h"
 #include "Weapons/ZSFPAnimInstance.h"
 #include "Rounds/ZSGameMode_Survival.h"
+#include "Rounds/ZSGameState_Survival.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimSequence.h"
@@ -271,7 +272,7 @@ void UZSWeaponComponent::EquipIndex(int32 Index, bool bInstant)
 
 	State = EZSWeaponState::Equipping;
 	StateTime = 0.f;
-	StateDuration = bInstant ? 0.01f : W->Stats.EquipTime;
+	StateDuration = bInstant ? 0.01f : W->Stats.EquipTime * (AZSGameState_Survival::HasPerkIn(GetWorld(), EZSPerk::QuickHands) ? 0.6f : 1.f);
 	if (W->IsAnimated() && !bInstant)
 	{
 		const FZSLoadedAnimSet& L = W->GetLoadedAnims();
@@ -671,7 +672,8 @@ void UZSWeaponComponent::BeginReload()
 	bReloadCommitted = false;
 	State = EZSWeaponState::Reloading;
 	StateTime = 0.f;
-	StateDuration = bReloadWasEmpty ? W->Stats.EmptyReloadTime : W->Stats.TacticalReloadTime;
+	StateDuration = (bReloadWasEmpty ? W->Stats.EmptyReloadTime : W->Stats.TacticalReloadTime) *
+		(AZSGameState_Survival::HasPerkIn(GetWorld(), EZSPerk::QuickHands) ? 0.6f : 1.f);
 	BurstRemaining = 0;
 	if (W->IsAnimated())
 	{
@@ -727,7 +729,8 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 	const bool bCanADS = bADSHeld && !bSprinting && LowerAlpha < 0.5f &&
 		State != EZSWeaponState::Reloading && State != EZSWeaponState::Unequipping;
 
-	const float Rate = DeltaTime / FMath::Max(W->Stats.ADSTime, 0.05f);
+	const float AdsTime = W->Stats.ADSTime * (AZSGameState_Survival::HasPerkIn(GetWorld(), EZSPerk::FleetFoot) ? 0.7f : 1.f);
+	const float Rate = DeltaTime / FMath::Max(AdsTime, 0.05f);
 	ADSAlpha = FMath::Clamp(ADSAlpha + (bCanADS ? Rate : -Rate * 1.3f), 0.f, 1.f);
 
 	// ADS snap (aim assist) on the frame aiming starts.
@@ -801,7 +804,8 @@ void UZSWeaponComponent::UpdateFiring(float DeltaTime)
 		return;
 	}
 
-	const float Interval = W->Stats.GetShotInterval();
+	const float PerkRate = AZSGameState_Survival::HasPerkIn(GetWorld(), EZSPerk::RapidFire) ? 1.33f : 1.f;
+	const float Interval = W->Stats.GetShotInterval() / PerkRate;
 
 	// Continue an active burst.
 	if (BurstRemaining > 0)
@@ -829,7 +833,7 @@ void UZSWeaponComponent::UpdateFiring(float DeltaTime)
 		bWantsShot = bTriggerHeld && TimeSinceLastShot >= Interval;
 		break;
 	case EZSFireMode::Semi:
-		bWantsShot = bFireQueued && TimeSinceLastShot >= FMath::Max(Interval, 60.f / FMath::Max(W->Stats.SemiMaxRPM, 1.f));
+		bWantsShot = bFireQueued && TimeSinceLastShot >= FMath::Max(Interval, 60.f / FMath::Max(W->Stats.SemiMaxRPM * PerkRate, 1.f));
 		break;
 	case EZSFireMode::Burst:
 		bWantsShot = bFireQueued && TimeSinceLastShot >= Interval * 2.f;
@@ -1145,6 +1149,11 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 		if (UZSBloodSubsystem* FX = World->GetSubsystem<UZSBloodSubsystem>())
 		{
 			FX->SpawnImpact(Hit, Direction, Penetrations == 0);
+		}
+		if (HitActor && HitActor->ActorHasTag(TEXT("ZSShootable")))
+		{
+			UGameplayStatics::ApplyPointDamage(HitActor, Damage * RangeMultiplier, Direction, Hit, GetPC(), W, UDamageType::StaticClass());
+			break;
 		}
 
 		// World geometry: measure thickness by tracing back from the far side.
@@ -1462,6 +1471,12 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 	SpringStep(KickPitch, KickPitchVel, 300.f, 20.f, DeltaTime);
 	Loc.X -= KickBack;
 	Rot.Pitch += KickPitch;
+
+	// Behind a high-power scope's overlay the gun (and the arms on it) drop out of view.
+	if (W->bScopeOverlay && W->IsScopedView())
+	{
+		Loc.Z -= 120.f;
+	}
 
 	// Lock to the camera's bob / roll so the gun moves with the view.
 	const FTransform Feel = Char->GetFirstPersonCamera()->GetViewFeelLocalTransform();

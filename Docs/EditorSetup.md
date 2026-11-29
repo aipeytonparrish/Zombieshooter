@@ -779,3 +779,47 @@ used). It's the game's default map and where runs return to.
 - Boss glow reaches the clothes; `SetBarricade()` resets the window-progress tracking.
 - Known, not fixed: the mystery box loads each gun's parts synchronously while it rolls (a hitch on the first roll); shots
   on loose clothing that miss the body pass by; a severed limb flies off without its sleeve.
+
+## Clear sights, real gore, and the power loop (next pass)
+
+### Aiming down the sights
+- A survey of all 18 guns aimed in (range screenshots) found most optics left a pinhole: the pack's sights are deep tubes
+  and boxes, and from 6-17 cm behind them you saw the inside of the housing, not the target. Optic housings now squash
+  flat against their rear face over the last part of aiming in (`FZSWeaponPart::bFlattenWhenAiming`): from the eye
+  nothing changes but the whole rear window is clear. The red dots are smaller (2 mm).
+- High-power scopes (ScopeFOV < 0.5: SR-25, RSASS, G28, Mk18 and now the G28 Patrol) switch to a scope picture once fully
+  aimed in: the gun drops out of view and the HUD draws a round field with a duplex crosshair and a red centre dot
+  (`AZSWeaponBase::bScopeOverlay`, `AZSHUD::DrawScopeOverlay`). The 3D hairlines are gone.
+- The SIG MPX's flip-up irons are modelled folded down (the rear one sat over the target); it carries the MP9's Holosun
+  red dot instead (collection guns can borrow parts from another gun, moved into place).
+
+### Gore and corpses
+- **Corpses frozen standing:** the dismemberment pack's five bodies had no physics asset, so a dead one couldn't ragdoll
+  and stood frozen in its last pose. `import_dismember_zombies.py physics` generates one per body (borrowing the
+  mannequin's made the ragdoll explode: its joint frames don't match these bodies). The zombie code still falls back to
+  the mannequin's physics asset (with a warning) if a body has none.
+- **Corpses toppling like planks:** the original packs' physics assets hold joints stiff, so a body tipped over in one
+  piece over a second or more. On death every joint gets a loose limit and no motor, damping is low, and the shins kick
+  forward while the hips drop: bodies fold to the floor in about half a second.
+- Head pops: more bits of skull and flesh and a burst of blood out of the neck; limbs too. Gibs are lopsided flesh lumps
+  (the cubes read as toy blocks) with pale bone shards from heads.
+- Blood on the lens uses the blood decal pack's splatter textures (`M_ZS_ScreenBlood`, a UI material fed the pack's
+  textures at run time; plain shapes if the pack is missing).
+
+### The power loop (New York)
+- **The generator** (`AZSPowerSwitch`, generator room): pull-start it (the interaction pack's generator and its
+  pull-cord animation) and the power is on for the rest of the run.
+- **Perk machines** (`AZSPerkMachine`, need power, kept for the run, shown as badges above the survivor card):
+  Iron Hide $2500 (double health, locker room), Quick Hands $3000 (reload and swap 40% faster, offices), Rapid Fire $2000
+  (a third faster fire rate, storage), Fleet Foot $2000 (run 12% faster, aim 30% faster, warehouse), Second Wind $3500
+  (the next killing blow is shrugged off with a shockwave that tears apart everything close; then it's gone; start room).
+- **The Forge** (`AZSUpgradeStation`, warehouse, needs power, $5000): the gun in your hands comes out as "<name> MK II":
+  1.8x damage, 1.5x magazine, 2x reserve, deeper penetration, a molten glowing finish. Once per gun.
+- **Fire traps** (`AZSFireTrap`, need power): a lever by the hallway ($1000), the loading bay ($1250) and outside the
+  street door ($750) floods that doorway with fire for 20 s, then cools down for 45 s. Zombies burn fast; it singes you.
+- **Fuel drums** (`AZSExplosiveBarrel`, no power needed): a few bullets and they go up (fireball, 5 m blast that tears
+  limbs off, nearby drums chain). Eight in the compound and courtyard, eight down the street and checkpoint. They're back
+  every round.
+- Dev (run only, never saved): `ZSPower`, `ZSPerk <0-4>`, `ZSForge`, `ZSTraps`, `ZSBoom [range]`; `zs.ForceAppearance <n>`
+  makes every new zombie that body (gore tests); `-ZSAutoSeq=N -ZSAutoSeqStep=s` adds a film strip of screenshots before
+  an auto-shot.

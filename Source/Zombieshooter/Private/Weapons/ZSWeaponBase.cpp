@@ -199,6 +199,10 @@ void AZSWeaponBase::BuildVisuals()
 			ScopedParts.Emplace(Comp, Part.ScopedVisibility);
 			Comp->SetVisibility(Part.ScopedVisibility == 1);
 		}
+		if (Part.bFlattenWhenAiming && !bPlaceholder)
+		{
+			FlatParts.Add({ Comp, Offset, Part.FlattenPivotX });
+		}
 		if (Part.bIsMagazine)
 		{
 			MagazineComponents.Add(Comp);
@@ -217,6 +221,10 @@ void AZSWeaponBase::BuildVisuals()
 
 void AZSWeaponBase::ApplyCamo(FName CamoId)
 {
+	if (bForged)
+	{
+		return;   // the Forge's finish stays
+	}
 	const ZSWeaponCatalog::FCamo* C = ZSWeaponCatalog::FindCamo(CamoId);
 	UMaterialInstanceDynamic* MID = nullptr;
 	if (C && C->Id != TEXT("NONE"))
@@ -242,6 +250,41 @@ void AZSWeaponBase::ApplyCamo(FName CamoId)
 	}
 }
 
+void AZSWeaponBase::Forge()
+{
+	if (bForged)
+	{
+		return;
+	}
+	bForged = true;
+	Stats.Damage *= 1.8f;
+	Stats.MagSize = FMath::RoundToInt(Stats.MagSize * 1.5f);
+	Stats.MaxReserve = FMath::RoundToInt(Stats.MaxReserve * 2.f);
+	Stats.DisplayName = FText::Format(NSLOCTEXT("ZS", "ForgedName", "{0} MK II"), Stats.DisplayName);
+	Stats.PenetrationDepth *= 1.5f;
+	Stats.MaxPenetrations += 1;
+	RefillAmmo();
+	// A molten finish: the camo material, dark iron with glowing orange veins.
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Camo.M_ZS_Camo"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		ForgeMID = UMaterialInstanceDynamic::Create(Base, this);
+		ForgeMID->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(0.02f, 0.015f, 0.012f));
+		ForgeMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(0.08f, 0.03f, 0.01f));
+		ForgeMID->SetVectorParameterValue(TEXT("ColorC"), FLinearColor(1.f, 0.35f, 0.04f));
+		ForgeMID->SetScalarParameterValue(TEXT("Scale"), 1.6f);
+		ForgeMID->SetScalarParameterValue(TEXT("Metal"), 0.8f);
+		ForgeMID->SetScalarParameterValue(TEXT("Emissive"), 6.f);
+		if (WeaponMesh && WeaponMesh->GetSkinnedAsset())
+		{
+			WeaponMesh->SetOverlayMaterial(ForgeMID);
+		}
+		for (UStaticMeshComponent* P : PartComponents)
+		{
+			if (P && !NoCamoParts.Contains(P)) { P->SetOverlayMaterial(ForgeMID); }
+		}
+	}
+}
+
 void AZSWeaponBase::SetWeaponVisible(bool bVisible)
 {
 	SetActorHiddenInGame(!bVisible);
@@ -264,6 +307,28 @@ void AZSWeaponBase::Tick(float DeltaSeconds)
 			for (const TPair<TObjectPtr<UStaticMeshComponent>, uint8>& P : ScopedParts)
 			{
 				if (P.Key) { P.Key->SetVisibility(bScoped ? P.Value == 2 : P.Value == 1); }
+			}
+		}
+	}
+	// Optic housings flatten against their rear face over the last part of aiming in (see FZSWeaponPart::bFlattenWhenAiming).
+	if (FlatParts.Num() > 0)
+	{
+		const AActor* Holder = GetOwner();
+		const UZSWeaponComponent* WC = Holder ? Holder->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+		const float Ads = WC && WC->GetCurrentWeapon() == this ? WC->GetADSAlpha() : 0.f;
+		const float Alpha = FMath::SmoothStep(0.55f, 0.95f, Ads);
+		if (!FMath::IsNearlyEqual(Alpha, FlatAlpha, 0.002f) || (Alpha == 0.f) != (FlatAlpha == 0.f))
+		{
+			FlatAlpha = Alpha;
+			const float Sx = FMath::Lerp(1.f, 0.05f, Alpha);
+			for (const FFlatPart& F : FlatParts)
+			{
+				if (UStaticMeshComponent* C = F.Comp.Get())
+				{
+					// Base (mesh -> weapon space), then a squash along weapon X about the pivot plane.
+					const FMatrix Squash = FScaleMatrix(FVector(Sx, 1.f, 1.f)) * FTranslationMatrix(FVector(F.PivotX * (1.f - Sx), 0.f, 0.f));
+					C->SetRelativeTransform(FTransform(F.Base.ToMatrixWithScale() * Squash));
+				}
 			}
 		}
 	}

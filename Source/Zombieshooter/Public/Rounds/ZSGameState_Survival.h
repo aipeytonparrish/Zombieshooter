@@ -15,6 +15,18 @@ enum class EZSRoundPhase : uint8
 	GameOver   // run ended; results screen
 };
 
+/** Perk machines (AZSPerkMachine): bought with run cash once the power is on, kept for the rest of the run. */
+UENUM(BlueprintType)
+enum class EZSPerk : uint8
+{
+	IronHide,     // double health
+	QuickHands,   // faster reloads and weapon swaps
+	RapidFire,    // a third faster fire rate
+	FleetFoot,    // faster running and aiming
+	SecondWind,   // the next killing blow is shrugged off with a shockwave (then it's gone)
+	MAX UMETA(Hidden)
+};
+
 /** A "+15 XP  $15" popup on the HUD. */
 /** Timed / instant power-ups dropped by zombies (Milestone 11). */
 UENUM(BlueprintType)
@@ -104,6 +116,54 @@ public:
 	{
 		BossCallout = Text;
 		BossCalloutTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	}
+
+	// ---- Power and perks (AZSPowerSwitch, AZSPerkMachine) ----
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") bool bPowerOn = false;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") float PowerOnTime = -100.f;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 PerkMask = 0;
+	bool HasPerk(EZSPerk P) const { return (PerkMask & (1 << (int32)P)) != 0; }
+	void SetPerk(EZSPerk P, bool bHave) { PerkMask = bHave ? (PerkMask | (1 << (int32)P)) : (PerkMask & ~(1 << (int32)P)); }
+	static bool HasPerkIn(const UWorld* World, EZSPerk P)
+	{
+		const AZSGameState_Survival* GS = World ? World->GetGameState<AZSGameState_Survival>() : nullptr;
+		return GS && GS->HasPerk(P);
+	}
+	static FText PerkName(EZSPerk P)
+	{
+		switch (P)
+		{
+		case EZSPerk::IronHide:   return NSLOCTEXT("ZS", "Perk_IronHide", "IRON HIDE");
+		case EZSPerk::QuickHands: return NSLOCTEXT("ZS", "Perk_QuickHands", "QUICK HANDS");
+		case EZSPerk::RapidFire:  return NSLOCTEXT("ZS", "Perk_RapidFire", "RAPID FIRE");
+		case EZSPerk::FleetFoot:  return NSLOCTEXT("ZS", "Perk_FleetFoot", "FLEET FOOT");
+		case EZSPerk::SecondWind: return NSLOCTEXT("ZS", "Perk_SecondWind", "SECOND WIND");
+		default:                  return FText::GetEmpty();
+		}
+	}
+	static FText PerkBlurb(EZSPerk P)
+	{
+		switch (P)
+		{
+		case EZSPerk::IronHide:   return NSLOCTEXT("ZS", "PerkB_IronHide", "Double health");
+		case EZSPerk::QuickHands: return NSLOCTEXT("ZS", "PerkB_QuickHands", "Reload and swap 40% faster");
+		case EZSPerk::RapidFire:  return NSLOCTEXT("ZS", "PerkB_RapidFire", "Fire a third faster");
+		case EZSPerk::FleetFoot:  return NSLOCTEXT("ZS", "PerkB_FleetFoot", "Run faster, aim faster");
+		case EZSPerk::SecondWind: return NSLOCTEXT("ZS", "PerkB_SecondWind", "Survive one killing blow");
+		default:                  return FText::GetEmpty();
+		}
+	}
+	static FLinearColor PerkColor(EZSPerk P)
+	{
+		switch (P)
+		{
+		case EZSPerk::IronHide:   return FLinearColor(0.95f, 0.15f, 0.1f);
+		case EZSPerk::QuickHands: return FLinearColor(0.15f, 0.9f, 0.35f);
+		case EZSPerk::RapidFire:  return FLinearColor(1.f, 0.65f, 0.05f);
+		case EZSPerk::FleetFoot:  return FLinearColor(0.2f, 0.65f, 1.f);
+		case EZSPerk::SecondWind: return FLinearColor(0.85f, 0.4f, 1.f);
+		default:                  return FLinearColor::White;
+		}
 	}
 
 	// ---- Power-ups ----

@@ -67,6 +67,13 @@ void UZSGoreSubsystem::SpawnGibs(const FVector& Location, const FVector& Directi
 	// Our wet flesh material (create_gore_fx.py); the engine's plain shape material if it's missing.
 	UMaterialInterface* Flesh = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Flesh.M_ZS_Flesh"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	UMaterialInterface* Shape = Flesh ? nullptr : LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	UMaterialInstanceDynamic* Bone = nullptr;
+	if (UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Paint.M_ZS_Paint"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		Bone = UMaterialInstanceDynamic::Create(Paint, Host);
+		Bone->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.62f, 0.52f, 0.4f));
+		Bone->SetScalarParameterValue(TEXT("Roughness"), 0.55f);
+	}
 
 	for (int32 i = 0; i < Count; ++i)
 	{
@@ -77,9 +84,12 @@ void UZSGoreSubsystem::SpawnGibs(const FVector& Location, const FVector& Directi
 			Gibs.RemoveAt(0);
 		}
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Host, NAME_None, RF_Transient);
-		C->SetStaticMesh(FMath::FRand() < 0.75f ? Sphere : Cube);
-		const float S = FMath::FRandRange(0.05f, 0.13f) * Scale;
-		C->SetWorldScale3D(FVector(S, S * FMath::FRandRange(0.6f, 1.4f), S * FMath::FRandRange(0.5f, 1.f)));
+		// Lumps of flesh: squashed, lopsided spheres (cubes read as toy blocks); one in five a thin pale shard of bone.
+		const bool bBone = Bone && FMath::FRand() < 0.2f;
+		C->SetStaticMesh(bBone ? Cube : Sphere);
+		const float S = FMath::FRandRange(0.035f, 0.1f) * Scale;
+		C->SetWorldScale3D(bBone ? FVector(S * 0.9f, S * 0.6f, S * 0.12f)
+			: FVector(S * FMath::FRandRange(0.8f, 1.5f), S * FMath::FRandRange(0.5f, 1.1f), S * FMath::FRandRange(0.25f, 0.7f)));
 		C->SetWorldLocationAndRotation(Location + FMath::VRand() * 10.f, FMath::VRand().Rotation());
 		C->SetCollisionProfileName(TEXT("PhysicsActor"));
 		C->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -87,7 +97,11 @@ void UZSGoreSubsystem::SpawnGibs(const FVector& Location, const FVector& Directi
 		C->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 		C->SetCastShadow(false);
 		C->SetMobility(EComponentMobility::Movable);
-		if (Flesh)
+		if (bBone)
+		{
+			C->SetMaterial(0, Bone);
+		}
+		else if (Flesh)
 		{
 			C->SetMaterial(0, Flesh);
 		}
@@ -170,6 +184,12 @@ void UZSGoreSubsystem::SpawnSeveredPart(USkeletalMeshComponent* Source, FName Bo
 	Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Part->SetWorldTransform(CompWorld);
 	const float Gone = 0.001f;
+	// The pose array isn't always allocated before registration (it wasn't for the dismemberment pack's bodies): the
+	// shaping was skipped and the WHOLE body flew off as the "head". Allocate it here so the shaping always runs.
+	if (Part->BoneSpaceTransforms.Num() != NumBones)
+	{
+		Part->BoneSpaceTransforms = Ref.GetRefBonePose();
+	}
 	if (Part->BoneSpaceTransforms.Num() == NumBones)
 	{
 		// Local (parent-relative) transforms from the source's component-space pose, with everything outside the
@@ -185,6 +205,13 @@ void UZSGoreSubsystem::SpawnSeveredPart(USkeletalMeshComponent* Source, FName Bo
 		}
 	}
 	Part->RegisterComponent();
+	if (Part->BoneSpaceTransforms.Num() > 0 && !Part->BoneSpaceTransforms[0].GetScale3D().Equals(FVector(Gone), 0.0001f) && !InSubtree(0))
+	{
+		// Registration reset the pose: never fly a whole body off as a limb.
+		UE_LOG(LogTemp, Warning, TEXT("Severed part of %s lost its shape - dropped"), *GetNameSafe(Source->GetSkinnedAsset()));
+		Part->DestroyComponent();
+		return;
+	}
 
 	// Flies on a scripted arc (no physics: a physics carrier with the part attached crashed the renderer).
 	FSevered S;

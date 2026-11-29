@@ -289,6 +289,44 @@ def floor_pick(kind, ix, iy):
     return "SM_Floor_Concrete_2x2" if h % 7 else "SM_Floor_Drain_2x2"
 
 
+def machines(eas):
+    """The power loop: start the generator, then perks, the Forge and fire traps work (AZSPowerSwitch & co, ZSMachines.h).
+    Explosive barrels work without power (more in the street: nyc_fortify.py)."""
+    if not hasattr(unreal, "ZSPowerSwitch"):
+        zs.log("WARNING: ZSMachines classes missing - build the C++ first (no generator / perks)")
+        return
+
+    def put(cls, label, x, y, z, yaw, **props):
+        a = eas.spawn_actor_from_class(cls, unreal.Vector(x, y, z), unreal.Rotator(0, 0, yaw))
+        a.set_actor_label(label)
+        a.set_folder_path("Compound/Machines")
+        for k, v in props.items():
+            a.set_editor_property(k, v)
+        return a
+
+    put(unreal.ZSPowerSwitch, "ZSGenerator", wx(14.2), wy(12.6), FLOOR + 45, 180)
+    P = unreal.ZSPerk
+    # Perks, one per room, against walls clear of the doors, windows and wall buys (actor 100 cm up, facing +X = out).
+    perks = [(P.IRON_HIDE, 2500, wx(7.5), wy(14) - 40, -90),      # locker room, north wall
+             (P.QUICK_HANDS, 3000, wx(1.5), wy(7) - 40, -90),     # offices, north wall
+             (P.RAPID_FIRE, 2000, wx(12.5), wy(7) - 40, -90),     # storage, north wall
+             (P.FLEET_FOOT, 2000, wx(12.5), wy(14) + 40, 90),     # warehouse, south wall
+             (P.SECOND_WIND, 3500, wx(4), wy(0) - 40, -90)]       # start room, north wall
+    for perk, cost, x, y, yaw in perks:
+        put(unreal.ZSPerkMachine, "ZSPerk_%s" % str(perk).split(".")[-1], x, y, FLOOR + 100, yaw, perk=perk, cost=cost)
+    put(unreal.ZSUpgradeStation, "ZSForge", wx(6.5), wy(14) + 14, FLOOR + 100, 90, cost=5000)
+    # Fire traps: the lever on a wall, the fire box in actor space (X = out from the wall).
+    put(unreal.ZSFireTrap, "ZSFireTrap_Hall", wx(9) + 25, wy(6), FLOOR + 100, 0,
+        trap_offset=unreal.Vector(175, 0, 0), trap_extent=unreal.Vector(180, 110, 120), cost=1000)
+    put(unreal.ZSFireTrap, "ZSFireTrap_LoadingBay", wx(7.5), wy(24) - 25, FLOOR + 100, -90,
+        trap_offset=unreal.Vector(150, 500, 0), trap_extent=unreal.Vector(130, 220, 120), cost=1250)
+    put(unreal.ZSFireTrap, "ZSFireTrap_StreetDoor", wx(13), wy(-8) + 25, FLOOR + 100, 90,
+        trap_offset=unreal.Vector(-170, 300, 0), trap_extent=unreal.Vector(130, 160, 130), cost=750)
+    # Fuel drums by the walls (they come back every round).
+    for i, (tx, ty) in enumerate([(1.0, 25.6), (19.0, 29.0), (8.0, 29.4), (0.8, 15.0), (19.2, 23.2), (11.0, 15.0), (19.3, 13.3), (11.6, 0.6)]):
+        put(unreal.ZSExplosiveBarrel, "ZSBarrel_Compound_%d" % i, wx(tx), wy(ty), FLOOR, (tx * 37) % 360)
+
+
 def build(eas):
     """Builds the compound; returns shelter boxes (no rain inside) for AZSRain."""
     if not zs.eal.does_asset_exist(KIT % ("SM_Wall_Concrete_2x3", "SM_Wall_Concrete_2x3")):
@@ -393,6 +431,8 @@ def build(eas):
     box = eas.spawn_actor_from_class(unreal.ZSMysteryBox, unreal.Vector(wx(12.5), wy(19.2), FLOOR + 28), unreal.Rotator(0, 0, 90))
     box.set_actor_label("ZSMysteryBox")
     box.set_folder_path("Compound")
+
+    machines(eas)
 
     zs.log("Compound built: %d barricades, %d lights" % (len(b.barricades), b.lights))
     sx0, sy0, sx1, sy1 = wx(START[0]), wy(START[1]), wx(START[2]), wy(START[3])

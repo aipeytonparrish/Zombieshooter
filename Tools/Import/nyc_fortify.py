@@ -141,6 +141,16 @@ def courtyard(f, wx, wy):
         f.place(SANDBAGS % n, x, wy(-8) + dy, yaw, folder="Dressing/Compound")
 
 
+def barrels(f):
+    """Fuel drums (AZSExplosiveBarrel) at the checkpoint and down the street: shoot them when the horde bunches up."""
+    if not hasattr(unreal, "ZSExplosiveBarrel"):
+        return
+    for i, (x, y) in enumerate([(300, 5150), (1500, 4750), (2650, 3350), (-450, 3850), (1150, 900), (-200, -1100), (2200, -3000), (700, 6050)]):
+        a = f.eas.spawn_actor_from_class(unreal.ZSExplosiveBarrel, unreal.Vector(x, y, f.d.ground_z(x, y, STREET_Z)), unreal.Rotator(0, 0, (x + y) % 360))
+        a.set_actor_label("ZSBarrel_Street_%d" % i)
+        a.set_folder_path("Dressing/WarZone")
+
+
 def blood(f, rng, rooms):
     if not unreal.load_asset(BLOOD % 1):
         return
@@ -165,4 +175,5 @@ def fortify(dresser, wx, wy, rooms):
     skyline(f)
     courtyard(f, wx, wy)
     blood(f, rng, rooms)
+    barrels(f)
     zs.log("War-zone pass: %d pieces" % f.n)

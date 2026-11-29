@@ -35,8 +35,13 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "UObject/ObjectKey.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/ConstraintInstance.h"
 
 int32 AZSZombieBase::LiveCount = 0;
+
+static TAutoConsoleVariable<int32> CVarForceAppearance(TEXT("zs.ForceAppearance"), -1,
+	TEXT("Dev: every new zombie uses this appearance index (-1 = the normal weighted pick)."));
 
 namespace
 {
@@ -242,6 +247,12 @@ void AZSZombieBase::ApplyAppearance()
 				break;
 			}
 		}
+		const int32 Forced = CVarForceAppearance.GetValueOnGameThread();
+		if (Appearances.IsValidIndex(Forced))
+		{
+			Order.Remove(Forced);
+			Order.Insert(Forced, 0);
+		}
 	}
 
 	USkeletalMesh* ChosenMesh = nullptr;
@@ -262,6 +273,19 @@ void AZSZombieBase::ApplyAppearance()
 
 	USkeletalMeshComponent* MeshComp = GetMesh();
 	MeshComp->SetSkeletalMeshAsset(ChosenMesh);
+	// Without a physics asset a body can't ragdoll: it froze standing when it died. The dismemberment pack's bodies came
+	// in without one; they share the UE5 mannequin skeleton, so they use its physics asset.
+	if (!MeshComp->GetPhysicsAsset())
+	{
+		if (UPhysicsAsset* PA = LoadObject<UPhysicsAsset>(nullptr, TEXT("/Game/Zombie_Anim/demo/Characters/Mannequins/Rigs/PA_Mannequin.PA_Mannequin"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			MeshComp->SetPhysicsAsset(PA, true);
+		}
+		else
+		{
+			UE_LOG(LogZS, Warning, TEXT("%s has no physics asset - its corpses can't ragdoll"), *ChosenMesh->GetName());
+		}
+	}
 	MeshComp->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 	MeshComp->SetAnimInstanceClass(UZSZombieAnimInstance::StaticClass());
 	AimBody->AttachToComponent(MeshComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("spine_03"));
@@ -1608,8 +1632,32 @@ void AZSZombieBase::EnterRagdoll()
 	MeshComp->SetAllBodiesSimulatePhysics(true);
 	MeshComp->SetSimulatePhysics(true);
 	MeshComp->SetAllBodiesPhysicsBlendWeight(1.f);
-	MeshComp->WakeAllRigidBodies();
 	MeshComp->bBlendPhysics = true;
+	// Limp, not a statue: some packs' physics assets lock joints or drive them, so the corpse tipped over in one stiff
+	// piece over a second or more ("they just stand there"). Every joint gets a loose limit and no motor.
+	for (FConstraintInstance* CI : MeshComp->Constraints)
+	{
+		if (!CI)
+		{
+			continue;
+		}
+		const float Swing = 40.f, Twist = 30.f;
+		if (CI->GetAngularSwing1Motion() == EAngularConstraintMotion::ACM_Locked) { CI->SetAngularSwing1Limit(EAngularConstraintMotion::ACM_Limited, Swing); }
+		if (CI->GetAngularSwing2Motion() == EAngularConstraintMotion::ACM_Locked) { CI->SetAngularSwing2Limit(EAngularConstraintMotion::ACM_Limited, Swing); }
+		if (CI->GetAngularTwistMotion() == EAngularConstraintMotion::ACM_Locked) { CI->SetAngularTwistLimit(EAngularConstraintMotion::ACM_Limited, Twist); }
+		CI->SetOrientationDriveTwistAndSwing(false, false);
+		CI->SetAngularVelocityDriveTwistAndSwing(false, false);
+	}
+	for (FBodyInstance* BI : MeshComp->Bodies)
+	{
+		if (BI)
+		{
+			BI->LinearDamping = 0.05f;
+			BI->AngularDamping = 0.6f;
+			BI->UpdateDampingProperties();
+		}
+	}
+	MeshComp->WakeAllRigidBodies();
 
 	// Shove from the killing shot: the hit body gets most of it, the pelvis a little so the whole body reacts.
 	const float Scale = FMath::Clamp(LastHitDamage / 35.f, 0.7f, 1.8f) * (bLastHitHead ? 1.2f : 1.f);
@@ -1619,6 +1667,13 @@ void AZSZombieBase::EnterRagdoll()
 		MeshComp->AddImpulse(Push, LastHitBone, true);
 	}
 	MeshComp->AddImpulse(Push * 0.35f + FVector(0.f, 0.f, 60.f), TEXT("pelvis"), true);
+	// Knees buckle: the shins kick forward a little and the hips drop, so the body folds instead of toppling like a plank.
+	const FVector Fwd = GetActorForwardVector();
+	for (const TCHAR* Shin : { TEXT("calf_l"), TEXT("calf_r") })
+	{
+		if (MeshComp->GetBodyInstance(Shin)) { MeshComp->AddImpulse(Fwd * 140.f, Shin, true); }
+	}
+	MeshComp->AddImpulse(FVector(0.f, 0.f, -220.f) - Fwd * 60.f, TEXT("pelvis"), true);
 }
 
 // =============================================================================================
@@ -2014,7 +2069,15 @@ void AZSZombieBase::Sever(FName Bone, const FVector& Direction)
 	if (UZSGoreSubsystem* Gore = GetWorld()->GetSubsystem<UZSGoreSubsystem>())
 	{
 		const bool bHead = Bone == TEXT("head");
-		Gore->SpawnGibs(Where, Direction, bHead ? 3 : 1, bHead ? 0.6f : 0.5f);   // a few small bits, the real part flies off
+		Gore->SpawnGibs(Where, Direction, bHead ? 7 : 2, bHead ? 0.7f : 0.5f);   // bits of skull and flesh; the real part flies off
+		if (UZSBloodSubsystem* Blood = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
+		{
+			// A burst of blood out of the wound, mostly along the shot and up.
+			for (int32 i = 0; i < (bHead ? 4 : 2); ++i)
+			{
+				Blood->SpawnHitBlood(Where, (Direction + FMath::VRand() * 0.5f + FVector(0.f, 0.f, 0.6f)).GetSafeNormal(), bHead ? 2.4f : 1.6f);
+			}
+		}
 		Gore->AddStump(MeshComp, Bone, bHead ? 3.f : 2.2f);
 		const int32 Parent = MeshComp->GetBoneIndex(MeshComp->GetParentBone(Bone));
 		if (Parent != INDEX_NONE)

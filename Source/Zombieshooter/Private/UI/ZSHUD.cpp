@@ -20,6 +20,7 @@
 #include "Missions/ZSMissionSubsystem.h"
 #include "Core/ZSCharacterCatalog.h"
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 namespace
 {
@@ -60,6 +61,14 @@ void AZSHUD::DrawHUD()
 	const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetOwningPawn());
 	// Everything is authored for 1080p and scaled to the actual resolution.
 	const float Scale = Canvas->ClipY / 1080.f;
+	if (const UZSWeaponComponent* WC = Char ? Char->GetWeaponComponent() : nullptr)
+	{
+		const AZSWeaponBase* Cur = WC->GetCurrentWeapon();
+		if (Cur && Cur->bScopeOverlay && Cur->IsScopedView())
+		{
+			DrawScopeOverlay(Scale);
+		}
+	}
 	const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
 	AZSBunkerGameMode* Bunker = GetWorld()->GetAuthGameMode<AZSBunkerGameMode>();
 	if (Char && !Bunker)
@@ -134,6 +143,52 @@ void AZSHUD::DrawSmear(float X, float Y, float W, float H, float Alpha)
 	{
 		DrawTexture(SmearTex, X, Y, W, H, 0.f, 0.f, 1.f, 1.f, FLinearColor(0.55f, 0.5f, 0.5f, Alpha), BLEND_Translucent);
 	}
+}
+
+void AZSHUD::DrawScopeOverlay(float Scale)
+{
+	// A round field of view: black outside a circle (one strip per few rows), a soft dark rim, then a duplex crosshair:
+	// thick posts from the rim, fine lines through the middle, a small red dot.
+	const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f;
+	const float R = Canvas->ClipY * 0.47f;
+	const FLinearColor Black(0.f, 0.f, 0.f, 1.f);
+	DrawRect(Black, 0.f, 0.f, Canvas->ClipX, FMath::Max(0.f, CY - R));
+	DrawRect(Black, 0.f, CY + R, Canvas->ClipX, FMath::Max(0.f, Canvas->ClipY - CY - R));
+	const float Step = FMath::Max(1.f, FMath::RoundToFloat(Canvas->ClipY / 540.f));
+	for (float Y = CY - R; Y < CY + R; Y += Step)
+	{
+		const float Dy = (Y + Step * 0.5f) - CY;
+		const float Half = FMath::Sqrt(FMath::Max(0.f, R * R - Dy * Dy));
+		DrawRect(Black, 0.f, Y, CX - Half + 1.f, Step);
+		DrawRect(Black, CX + Half - 1.f, Y, Canvas->ClipX - CX - Half + 1.f, Step);
+		// Rim shading: a few translucent bands just inside the edge.
+		for (int32 k = 1; k <= 4; ++k)
+		{
+			const float In = R * 0.018f * k;
+			const float H2 = FMath::Sqrt(FMath::Max(0.f, (R - In) * (R - In) - Dy * Dy));
+			if (H2 <= 0.f) { continue; }
+			const FLinearColor Rim(0.f, 0.f, 0.f, 0.22f);
+			DrawRect(Rim, CX - Half, Y, Half - H2, Step);
+			DrawRect(Rim, CX + H2, Y, Half - H2, Step);
+		}
+	}
+	const float Thin = FMath::Max(1.f, 1.6f * Scale), Thick = 7.f * Scale;
+	const float Gap = R * 0.32f;
+	const FLinearColor Line(0.02f, 0.02f, 0.02f, 0.95f);
+	DrawRect(Line, CX - R, CY - Thick * 0.5f, R - Gap, Thick);
+	DrawRect(Line, CX + Gap, CY - Thick * 0.5f, R - Gap, Thick);
+	DrawRect(Line, CX - Thick * 0.5f, CY + Gap, Thick, R - Gap);
+	DrawRect(Line, CX - Thick * 0.5f, CY - R, Thick, R - Gap);
+	DrawRect(Line, CX - Gap, CY - Thin * 0.5f, Gap * 2.f, Thin);
+	DrawRect(Line, CX - Thin * 0.5f, CY - Gap, Thin, Gap * 2.f);
+	for (int32 i = 1; i <= 4; ++i)   // range ticks under the centre
+	{
+		const float TY = CY + Gap * 0.22f * i;
+		const float TW = (i % 2 ? 10.f : 16.f) * Scale;
+		DrawRect(Line, CX - TW * 0.5f, TY, TW, Thin);
+	}
+	const float Dot = FMath::Max(3.f, 4.f * Scale);
+	DrawRect(FLinearColor(1.f, 0.08f, 0.04f, 1.f), CX - Dot * 0.5f, CY - Dot * 0.5f, Dot, Dot);
 }
 
 void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
@@ -745,8 +800,46 @@ void AZSHUD::AddScreenBlood(const APawn* Player, float Amount)
 		B.Radius = FMath::FRandRange(30.f, 90.f) * (0.6f + Amount);
 		B.MaxLife = B.Life = FMath::FRandRange(1.8f, 3.2f);
 		for (int32 s = 0; s < 16; ++s) { B.Shape.Add(FMath::FRandRange(0.65f, 1.25f)); }
+		B.Pool = HUD->TakeBloodMaterial();
+		B.Rot = FMath::FRandRange(0.f, 360.f);
 	}
 	while (HUD->BloodBlobs.Num() > 30) { HUD->BloodBlobs.RemoveAt(0); }
+}
+
+int32 AZSHUD::TakeBloodMaterial()
+{
+	// A pool of material instances, each showing one of the blood decal pack's splatters (colour + opacity textures).
+	if (!bBloodPoolTried)
+	{
+		bBloodPoolTried = true;
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_ScreenBlood.M_ZS_ScreenBlood"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		static const int32 Sets[] = { 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20 };
+		TArray<TPair<UTexture*, UTexture*>> Tex;
+		for (const int32 N : Sets)
+		{
+			UTexture* Col = LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/textures/bs_%d_color.bs_%d_color"), N, N), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			UTexture* Op = LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/textures/bs_%d_opacity.bs_%d_opacity"), N, N), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (Col && Op) { Tex.Emplace(Col, Op); }
+		}
+		if (Base && Tex.Num() > 0)
+		{
+			for (int32 i = 0; i < 32; ++i)
+			{
+				UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, this);
+				const TPair<UTexture*, UTexture*>& T = Tex[i % Tex.Num()];
+				MID->SetTextureParameterValue(TEXT("Splat"), T.Key);
+				MID->SetTextureParameterValue(TEXT("Mask"), T.Value);
+				MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.3f, 0.015f, 0.01f));   // the pack's colour maps are near grey: push them to blood red
+				BloodPool.Add(MID);
+			}
+		}
+	}
+	if (BloodPool.Num() == 0)
+	{
+		return -1;
+	}
+	NextBloodPool = (NextBloodPool + 1 + FMath::RandRange(0, 4)) % BloodPool.Num();
+	return NextBloodPool;
 }
 
 void AZSHUD::DrawScreenBlood(float DeltaTime)
@@ -764,6 +857,18 @@ void AZSHUD::DrawScreenBlood(float DeltaTime)
 		const float A = FMath::Clamp(B.Life / (B.MaxLife * 0.6f), 0.f, 1.f) * 0.8f;
 		const FVector2D C(B.Pos.X * Canvas->ClipX, B.Pos.Y * Canvas->ClipY + (B.MaxLife - B.Life) * 6.f * Scale);   // slowly runs down
 		const float R = B.Radius * Scale;
+		if (BloodPool.IsValidIndex(B.Pool) && BloodPool[B.Pool])
+		{
+			// A real splatter, rotated, running down the lens as it fades.
+			UMaterialInstanceDynamic* MID = BloodPool[B.Pool];
+			MID->SetScalarParameterValue(TEXT("Alpha"), FMath::Clamp(A * 1.15f, 0.f, 0.95f));
+			const float S = R * 2.6f;
+			FCanvasTileItem Tile(C - FVector2D(S, S) * 0.5f, MID->GetRenderProxy(), FVector2D(S, S));
+			Tile.Rotation = FRotator(0.f, B.Rot, 0.f);
+			Tile.PivotPoint = FVector2D(0.5f, 0.5f);
+			Canvas->DrawItem(Tile);
+			continue;
+		}
 		const FLinearColor Col(0.35f, 0.f, 0.f, A);
 		const int32 N = B.Shape.Num();
 		for (int32 s = 0; s < N; ++s)
@@ -825,6 +930,33 @@ void AZSHUD::DrawPowerUps(const AZSGameState_Survival* GS, float Scale)
 	{
 		if (GS->PowerUpTimeLeft((EZSPowerUp)i) > 0.f) { Active.Add((EZSPowerUp)i); }
 	}
+	// Perks: a row of coloured badges above the survivor card (initials, e.g. IH = Iron Hide).
+	{
+		float BX = 40.f * Scale;
+		const float BS = 38.f * Scale;
+		const float BY = Canvas->ClipY - 36.f * Scale - 118.f * Scale - BS - 10.f * Scale;
+		for (int32 i = 0; i < (int32)EZSPerk::MAX; ++i)
+		{
+			const EZSPerk P = (EZSPerk)i;
+			if (!GS->HasPerk(P))
+			{
+				continue;
+			}
+			const FLinearColor C = AZSGameState_Survival::PerkColor(P);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), BX - 2.f, BY - 2.f, BS + 4.f, BS + 4.f);
+			DrawRect(C * FLinearColor(0.55f, 0.55f, 0.55f, 0.95f), BX, BY, BS, BS);
+			DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.2f), BX, BY, BS, BS * 0.3f);
+			FString Initials;
+			TArray<FString> Words;
+			AZSGameState_Survival::PerkName(P).ToString().ParseIntoArray(Words, TEXT(" "));
+			for (const FString& Wd : Words) { if (Wd.Len() > 0) { Initials.AppendChar(Wd[0]); } }
+			float TW, TH;
+			GetTextSize(Initials, TW, TH, Font, 1.1f * Scale);
+			DrawText(Initials, FLinearColor(1.f, 1.f, 1.f, 0.97f), BX + (BS - TW) * 0.5f, BY + (BS - TH) * 0.5f, Font, 1.1f * Scale);
+			BX += BS + 8.f * Scale;
+		}
+	}
+
 	const float W = 190.f * Scale;
 	float X = Canvas->ClipX * 0.5f - Active.Num() * W * 0.5f;
 	const float Y = Canvas->ClipY - 150.f * Scale;

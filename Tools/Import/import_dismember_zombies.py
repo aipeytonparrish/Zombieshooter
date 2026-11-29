@@ -7,7 +7,8 @@ Output (git-ignored, derived from a licensed pack): /Game/ZS_Imported/Zombies/Di
   MI_Zomb_<skin>_<variant> skin materials (normal / toxic "tox" / burned "brnd") on M_ZS_Zombie_UDIM2: the body textures
   are two UDIM tiles (1001 for U 0-1, 1002 for U 1-2), so the master samples both and picks by U.
   Clothing materials on M_ZS_PBR_ORM (the pack's AORM = AO / roughness / metallic, the same layout).
-Run with "inspect" as the only argument to just import and log the meshes' material slots.
+Run with "inspect" as the only argument to just import and log the meshes' material slots, or "physics" to only (re)build
+the bodies' physics assets.
 """
 import os
 import sys
@@ -241,8 +242,32 @@ def import_clothes():
         zs.log("%s: slots %s -> %s" % (name, slots, mi.get_name() if mi else "-"))
 
 
+def ensure_physics_assets():
+    """Each body gets a physics asset generated from its own skeleton (the FBX import's create_physics_asset left none, and
+    borrowing the mannequin's made ragdolls explode: its joint frames don't match these bodies' bind pose)."""
+    sub = unreal.SkeletalMeshEditorSubsystem
+    for name in BODIES:
+        mesh = unreal.load_asset(DEST + "/" + name)
+        if not mesh:
+            continue
+        pa_path = DEST + "/" + name + "_PhysicsAsset"
+        if zs.eal.does_asset_exist(pa_path):
+            mesh.set_editor_property("physics_asset", unreal.load_asset(pa_path))
+        else:
+            pa = sub.create_physics_asset(mesh, True, 0)
+            zs.log("%s: physics asset %s" % (name, pa.get_path_name() if pa else "FAILED"))
+        zs.eal.save_loaded_asset(mesh)
+        pa = mesh.get_editor_property("physics_asset")
+        if pa:
+            zs.eal.save_loaded_asset(pa)
+
+
 args = sys.argv[1:] if len(sys.argv) > 1 else []
-bodies = import_bodies()
-if "inspect" not in args:
-    build_materials(bodies)
-    import_clothes()
+if "physics" in args:
+    ensure_physics_assets()
+else:
+    bodies = import_bodies()
+    if "inspect" not in args:
+        build_materials(bodies)
+        import_clothes()
+        ensure_physics_assets()

@@ -43,6 +43,19 @@ public:
 	UFUNCTION(Exec)
 	void ZSFov(float NewFOV);
 
+	/** Dev: turn the power on / give a perk (0-4, EZSPerk) / forge the gun in hand (run only, never saved). */
+	UFUNCTION(Exec)
+	void ZSPower();
+	UFUNCTION(Exec)
+	void ZSPerk(int32 Index);
+	UFUNCTION(Exec)
+	void ZSForge();
+	/** Dev: light every fire trap / blow up every fuel drum within Range cm. */
+	UFUNCTION(Exec)
+	void ZSTraps();
+	UFUNCTION(Exec)
+	void ZSBoom(float Range = 3000.f);
+
 	/** ZSSens 1.2 0.8  -> gamepad look sensitivity, mouse sensitivity. */
 	UFUNCTION(Exec)
 	void ZSSens(float GamepadSensitivity, float MouseSensitivity);

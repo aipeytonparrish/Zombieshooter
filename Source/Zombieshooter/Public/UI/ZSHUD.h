@@ -44,8 +44,14 @@ private:
 		float Life = 0.f;
 		float MaxLife = 2.f;
 		TArray<float> Shape;   // per-segment radius jitter
+		int32 Pool = -1;       // its material in BloodPool (a real splatter texture), -1 = plain shape
+		float Rot = 0.f;
 	};
 	TArray<FBloodBlob> BloodBlobs;
+	UPROPERTY(Transient) TArray<TObjectPtr<class UMaterialInstanceDynamic>> BloodPool;
+	int32 NextBloodPool = 0;
+	bool bBloodPoolTried = false;
+	int32 TakeBloodMaterial();
 	float LastDrawTime = 0.f;
 	void DrawMissionTracker(float Scale);
 	void DrawCentered(const FString& Text, float Y, class UFont* Font, float TextScale, const FLinearColor& Color);
@@ -57,6 +63,7 @@ private:
 	};
 	TArray<FToast> Toasts;
 
+	void DrawScopeOverlay(float Scale);
 	void DrawCrosshair(class UZSWeaponComponent* Weapons, float Scale);
 	void DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale);
 	void DrawDamageNumbers(UZSWeaponComponent* Weapons, float Scale);

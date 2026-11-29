@@ -64,6 +64,7 @@ AZSMachineBase::AZSMachineBase()
 	Box->SetBoxExtent(FVector(45.f, 50.f, 100.f));
 	Box->SetCollisionProfileName(TEXT("NoCollision"));
 	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Box->SetCollisionObjectType(ECC_WorldDynamic);   // not "level geometry" (zombie wall checks)
 	Box->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Box->SetCollisionResponseToChannel(ZS_TRACE_INTERACT, ECR_Block);
 	RootComponent = Box;

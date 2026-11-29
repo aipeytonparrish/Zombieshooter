@@ -35,6 +35,8 @@
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "UObject/ObjectKey.h"
+#include "NavigationSystem.h"
+#include "UI/ZSHUD.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 
@@ -530,6 +532,34 @@ void AZSZombieBase::UpdateChase(float DeltaSeconds)
 		ProgressTimer = 0.f;
 		ProgressStartDist = Dist2D;
 		NoProgressStrikes = bNoProgress ? NoProgressStrikes + 1 : 0;
+		if (bNoProgress && IsBoss() && NoProgressStrikes >= 2)
+		{
+			// The Abomination is too big for the compound's doors and windows: after ~16 s getting nowhere it bursts in
+			// somewhere it can reach you (a reachable spot 6-14 m from you), or the boss round never ends.
+			if (const UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+			{
+				FCollisionObjectQueryParams Walls(ECC_WorldStatic);
+				FCollisionQueryParams WQ(SCENE_QUERY_STAT(ZSBossBurst), false, this);
+				WQ.AddIgnoredActor(Target);
+				for (int32 Try = 0; Try < 32; ++Try)
+				{
+					FNavLocation Spot;
+					// In the same space as you: in sight, not behind a wall (the NavMesh runs through the boarded windows,
+					// so "reachable" alone put it in the street again).
+					if (Nav->GetRandomReachablePointInRadius(Target->GetActorLocation(), 1400.f, Spot) &&
+						FVector::Dist2D(Spot.Location, Target->GetActorLocation()) > 600.f &&
+						!GetWorld()->LineTraceTestByObjectType(Spot.Location + FVector(0.f, 0.f, 120.f), Target->GetActorLocation() + FVector(0.f, 0.f, 40.f), Walls, WQ) &&
+						TeleportTo(Spot.Location + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f), (Target->GetActorLocation() - Spot.Location).Rotation()))
+					{
+						NoProgressStrikes = 0;
+						ProgressStartDist = 1.e9f;
+						UE_LOG(LogZS, Log, TEXT("Boss stuck - burst in at %s"), *GetActorLocation().ToCompactString());
+						if (APawn* P = Cast<APawn>(Target)) { AZSHUD::Toast(P, NSLOCTEXT("ZS", "BossBurst", "THE ABOMINATION BREAKS THROUGH!")); }
+						return;
+					}
+				}
+			}
+		}
 		if (bNoProgress && !IsBoss())
 		{
 			// Pressed against a boarded window from outside (the NavMesh runs through the windows, so a street zombie's
@@ -749,7 +779,7 @@ void AZSZombieBase::UpdateAttack(float DeltaSeconds)
 		{
 			const FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
 			const float Angle = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(GetActorForwardVector(), ToTarget.GetSafeNormal2D())));
-			if (ToTarget.Size2D() <= AttackRange + AttackReachBonus && FMath::Abs(ToTarget.Z) < 140.f && Angle < 70.f && CanReachTarget(Target))
+			if (ToTarget.Size2D() <= AttackRange + AttackReachBonus && FMath::Abs(ToTarget.Z) < 140.f && Angle < 70.f && CanReachTarget(Target, true))
 			{
 				UGameplayStatics::ApplyDamage(Target, AttackDamage, GetController(), this, UDamageType::StaticClass());
 				if (ZombieType == EZSZombieType::Brute || IsBoss())
@@ -828,6 +858,12 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 			Blood->SpawnHitBlood(LastHitLocation, LastHitDirection, bLastHitHead ? 1.6f : 1.f);
 		}
 		AddWound(LastHitLocation, LastHitBone, bLastHitHead ? 6.5f : FMath::Clamp(6.f + DamageAmount * 0.07f, 6.f, 11.f), LastHitDirection);
+	}
+	else
+	{
+		// Fire, blasts without a bone: not a headshot, whatever the last bullet was.
+		bLastHitHead = false;
+		LastHitBone = NAME_None;
 	}
 	LastHitDamage = DamageAmount;
 	const bool bLethal = DamageAmount >= Health->GetHealth();
@@ -951,13 +987,25 @@ void AZSZombieBase::HandleDeath(UZSHealthComponent* InHealth, AController* Kille
 		GetMesh()->SetCastShadow(false);
 		for (USkeletalMeshComponent* C : Clothes) { if (C) { C->SetCastShadow(false); } }
 	}), 3.5f, false);
+	DeathTime = GetWorld()->GetTimeSeconds();
 	static TArray<TWeakObjectPtr<AZSZombieBase>> Corpses;
 	Corpses.RemoveAll([](const TWeakObjectPtr<AZSZombieBase>& Z) { return !Z.IsValid(); });
 	Corpses.Add(this);
-	while (Corpses.Num() > 18)
+	// Only bodies that have been down a couple of seconds go (a mass kill shouldn't pop out of existence), and never a
+	// bloater still about to blow.
+	for (int32 i = 0; i < Corpses.Num() && Corpses.Num() > 18; )
 	{
-		if (AZSZombieBase* Old = Corpses[0].Get()) { Old->Destroy(); }
-		Corpses.RemoveAt(0);
+		AZSZombieBase* Old = Corpses[i].Get();
+		const bool bEvict = Old && DeathTime - Old->DeathTime > 2.f && !(Old->ZombieType == EZSZombieType::Exploder && !Old->bExploded);
+		if (bEvict)
+		{
+			Old->SetLifeSpan(0.2f);
+			Corpses.RemoveAt(i);
+		}
+		else
+		{
+			++i;
+		}
 	}
 }
 
@@ -2066,21 +2114,36 @@ void AZSZombieBase::Explode()
 	}
 }
 
-bool AZSZombieBase::CanReachTarget(const AActor* Target)
+bool AZSZombieBase::CanReachTarget(const AActor* Target, bool bForce)
 {
-	ReachCheckTimer -= GetWorld()->GetDeltaSeconds();
-	if (ReachCheckTimer > 0.f || !Target)
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!Target || (!bForce && Now - LastReachCheck < 0.2f))
 	{
 		return bReachClear;
 	}
-	ReachCheckTimer = 0.2f;
-	// Walls and the level only (static geometry): other zombies, the player and props that move don't count.
+	LastReachCheck = Now;
+	// Static geometry that would stop a person (walls, the level): query-only shapes such as interaction boxes don't count.
 	FCollisionObjectQueryParams Objects(ECC_WorldStatic);
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSZombieReach), false, this);
 	Q.AddIgnoredActor(Target);
 	const FVector From = GetActorLocation() + FVector(0.f, 0.f, 40.f);
 	const FVector To = Target->GetActorLocation() + FVector(0.f, 0.f, 20.f);
-	bReachClear = !GetWorld()->LineTraceTestByObjectType(From, To, Objects, Q);
+	bReachClear = true;
+	for (int32 Try = 0; Try < 4; ++Try)
+	{
+		FHitResult Hit;
+		if (!GetWorld()->LineTraceSingleByObjectType(Hit, From, To, Objects, Q))
+		{
+			break;
+		}
+		const UPrimitiveComponent* C = Hit.GetComponent();
+		if (C && C->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block && C->GetCollisionEnabled() != ECollisionEnabled::QueryOnly)
+		{
+			bReachClear = false;
+			break;
+		}
+		Q.AddIgnoredComponent(C);
+	}
 	return bReachClear;
 }
 

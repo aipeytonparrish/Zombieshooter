@@ -849,3 +849,11 @@ used). It's the game's default map and where runs return to.
   to you (walls checked five times a second), and one standing still against a wall near you for 7 s is moved like any
   other straggler. Late-round frame rate (40-55 with 30 alive): corpses stop casting shadows once settled and only the
   newest 18 stay.
+- 30 min verification soak (god mode, forged Mk47): reached the round-20 boss, 1,060 kills, 82-145 fps with 30+ alive
+  (was 40-55). The boss (2.3x scale) couldn't fit through the compound's doors and stood at its courtyard spawn: after
+  ~16 s getting nowhere it now bursts in at a reachable spot 6-14 m from you, in sight (not behind a wall). Retested:
+  boss killed, run won.
+- Second Fable audit fixes: interaction boxes are WorldDynamic and the zombies' wall check ignores query-only shapes (at a
+  trap lever you were immune to melee); the attack-landing wall check is fresh, not cached from the swing start;
+  fire-trap kills aren't counted as headshots; the corpse cap only removes bodies down for 2 s+ and never an unexploded
+  bloater; blitz keeps runners out of no-runner windows and the alive cap; the mystery box won't land on anyone.

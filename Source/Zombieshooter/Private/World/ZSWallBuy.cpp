@@ -70,6 +70,7 @@ AZSWallBuy::AZSWallBuy()
 	Box->SetBoxExtent(FVector(20.f, 60.f, 30.f));
 	Box->SetCollisionProfileName(TEXT("NoCollision"));
 	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Box->SetCollisionObjectType(ECC_WorldDynamic);
 	Box->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Box->SetCollisionResponseToChannel(ZS_TRACE_INTERACT, ECR_Block);
 	RootComponent = Box;

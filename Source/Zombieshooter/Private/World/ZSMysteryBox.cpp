@@ -1,4 +1,6 @@
 #include "World/ZSMysteryBox.h"
+#include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
 #include "World/ZSWallBuy.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Rounds/ZSGameState_Survival.h"
@@ -223,7 +225,12 @@ void AZSMysteryBox::MaybeMove()
 	TArray<FTransform> Others;
 	for (const FTransform& T : Spots)
 	{
-		if (FVector::Dist(T.GetLocation(), GetActorLocation()) > 300.f) { Others.Add(T); }
+		bool bOccupied = false;
+		for (TActorIterator<APawn> It(GetWorld()); It && !bOccupied; ++It)
+		{
+			bOccupied = FVector::Dist2D(It->GetActorLocation(), T.GetLocation()) < 150.f;
+		}
+		if (FVector::Dist(T.GetLocation(), GetActorLocation()) > 300.f && !bOccupied) { Others.Add(T); }
 	}
 	if (Others.Num() == 0)
 	{

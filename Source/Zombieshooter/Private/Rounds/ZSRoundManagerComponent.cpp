@@ -210,7 +210,7 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 	if (bBlitzRound)
 	{
 		ToSpawn = FMath::Max(6, FMath::RoundToInt(ToSpawn * 0.7f));
-		Tuning.MaxAlive += 4;
+		Tuning.MaxAlive = FMath::Min(Tuning.MaxAlive + 4, MaxAliveCeiling + 4);
 	}
 	GS->bBlitzRound = bBlitzRound;
 	SpawnTimer = 0.5f;
@@ -446,7 +446,7 @@ void UZSRoundManagerComponent::SpawnOne()
 		return;
 	}
 	const float RunnerChance = Tuning.RunnerChance + (SurgeLeft > 0 ? 0.25f : 0.f);   // surges bring sprinters
-	Z->ZombieType = (bBlitzRound || (bAllowRunners && FMath::FRand() < RunnerChance)) ? EZSZombieType::Runner : EZSZombieType::Walker;
+	Z->ZombieType = (bAllowRunners && (bBlitzRound || FMath::FRand() < RunnerChance)) ? EZSZombieType::Runner : EZSZombieType::Walker;
 	// Specials join from round 4 on (Brutes from round 10, at most 2 alive).
 	if (const AZSGameState_Survival* RoundGS = GetState())
 	{

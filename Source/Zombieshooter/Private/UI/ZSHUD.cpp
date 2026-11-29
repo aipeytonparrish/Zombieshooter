@@ -857,7 +857,7 @@ void AZSHUD::DrawScreenBlood(float DeltaTime)
 		B.Life -= DeltaTime;
 		if (B.Life <= 0.f)
 		{
-			BloodBlobs.RemoveAtSwap(i);
+			BloodBlobs.RemoveAt(i);   // keep age order: the pool round-robin relies on it
 			continue;
 		}
 		const float A = FMath::Clamp(B.Life / (B.MaxLife * 0.6f), 0.f, 1.f) * 0.8f;

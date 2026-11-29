@@ -330,6 +330,8 @@ void AZSZombieBase::ApplyAppearance()
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			C->SetCanEverAffectNavigation(false);
 			C->SetGenerateOverlapEvents(false);
+			C->SetCastShadow(false);                       // the body's shadow covers it; 30 zombies x 2 garments of shadow cost
+			C->bUseBoundsFromLeaderPoseComponent = true;   // no per-garment bounds update
 			C->RegisterComponent();
 			C->SetLeaderPoseComponent(MeshComp);
 			Clothes.Add(C);
@@ -508,18 +510,23 @@ void AZSZombieBase::UpdateChase(float DeltaSeconds)
 	{
 		return;
 	}
-	if (Dist2D <= AttackRange && FMath::Abs(ToTarget.Z) < (bCrawling ? 160.f : 130.f))
+	const bool bInReach = Dist2D <= AttackRange && FMath::Abs(ToTarget.Z) < (bCrawling ? 160.f : 130.f);
+	if (bInReach && CanReachTarget(Target))
 	{
+		WallBlockedTime = 0.f;
 		StartAttack();
 		return;
 	}
+	// Within reach but a wall between (the player just outside the start room): it used to stand and swing at the wall
+	// forever and the round never ended. Keep pathing round; if that gets nowhere, the straggler rescue below moves it.
+	WallBlockedTime = Dist2D < 700.f && GetVelocity().Size2D() < 60.f && !CanReachTarget(Target) ? WallBlockedTime + DeltaSeconds : 0.f;   // standing still, not walking round a corner
 
 	// Stragglers: no real progress towards the player for a while (stuck on debris, lost behind a wall) -> the round
 	// manager moves them to a fresh spawn point out of view.
 	ProgressTimer += DeltaSeconds;
 	if (ProgressTimer >= 8.f)
 	{
-		const bool bNoProgress = Dist2D > 700.f && Dist2D > ProgressStartDist - 150.f;
+		const bool bNoProgress = (Dist2D > 700.f && Dist2D > ProgressStartDist - 150.f) || WallBlockedTime > 7.f;
 		ProgressTimer = 0.f;
 		ProgressStartDist = Dist2D;
 		NoProgressStrikes = bNoProgress ? NoProgressStrikes + 1 : 0;
@@ -742,7 +749,7 @@ void AZSZombieBase::UpdateAttack(float DeltaSeconds)
 		{
 			const FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
 			const float Angle = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(GetActorForwardVector(), ToTarget.GetSafeNormal2D())));
-			if (ToTarget.Size2D() <= AttackRange + AttackReachBonus && FMath::Abs(ToTarget.Z) < 140.f && Angle < 70.f)
+			if (ToTarget.Size2D() <= AttackRange + AttackReachBonus && FMath::Abs(ToTarget.Z) < 140.f && Angle < 70.f && CanReachTarget(Target))
 			{
 				UGameplayStatics::ApplyDamage(Target, AttackDamage, GetController(), this, UDamageType::StaticClass());
 				if (ZombieType == EZSZombieType::Brute || IsBoss())
@@ -935,6 +942,23 @@ void AZSZombieBase::HandleDeath(UZSHealthComponent* InHealth, AController* Kille
 	}), 1.4f, false);
 
 	SetLifeSpan(CorpseLifetime);
+
+	// Corpses are full ragdolls: once settled they stop casting shadows, and only the newest 18 stay (late rounds piled up
+	// 25+ shadowed ragdolls on top of 30 live zombies and the frame rate halved).
+	FTimerHandle ShadowTimer;
+	GetWorldTimerManager().SetTimer(ShadowTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		GetMesh()->SetCastShadow(false);
+		for (USkeletalMeshComponent* C : Clothes) { if (C) { C->SetCastShadow(false); } }
+	}), 3.5f, false);
+	static TArray<TWeakObjectPtr<AZSZombieBase>> Corpses;
+	Corpses.RemoveAll([](const TWeakObjectPtr<AZSZombieBase>& Z) { return !Z.IsValid(); });
+	Corpses.Add(this);
+	while (Corpses.Num() > 18)
+	{
+		if (AZSZombieBase* Old = Corpses[0].Get()) { Old->Destroy(); }
+		Corpses.RemoveAt(0);
+	}
 }
 
 UMaterialInstanceDynamic* AZSZombieBase::EnsureBloodOverlay()
@@ -2040,6 +2064,24 @@ void AZSZombieBase::Explode()
 		GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		SetLifeSpan(1.f);
 	}
+}
+
+bool AZSZombieBase::CanReachTarget(const AActor* Target)
+{
+	ReachCheckTimer -= GetWorld()->GetDeltaSeconds();
+	if (ReachCheckTimer > 0.f || !Target)
+	{
+		return bReachClear;
+	}
+	ReachCheckTimer = 0.2f;
+	// Walls and the level only (static geometry): other zombies, the player and props that move don't count.
+	FCollisionObjectQueryParams Objects(ECC_WorldStatic);
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSZombieReach), false, this);
+	Q.AddIgnoredActor(Target);
+	const FVector From = GetActorLocation() + FVector(0.f, 0.f, 40.f);
+	const FVector To = Target->GetActorLocation() + FVector(0.f, 0.f, 20.f);
+	bReachClear = !GetWorld()->LineTraceTestByObjectType(From, To, Objects, Q);
+	return bReachClear;
 }
 
 FName AZSZombieBase::SeverBoneFor(FName HitBone)

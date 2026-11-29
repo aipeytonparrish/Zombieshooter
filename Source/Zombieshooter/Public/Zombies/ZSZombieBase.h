@@ -283,6 +283,11 @@ private:
 	float StuckTime = 0.f;
 	/** Straggler check: distance to the player at the start of the current window. */
 	float ProgressTimer = 0.f;
+	/** Clear line (no wall) to the target, re-checked a few times a second: no attacking through walls. */
+	bool CanReachTarget(const AActor* Target);
+	float ReachCheckTimer = 0.f;
+	bool bReachClear = true;
+	float WallBlockedTime = 0.f;   // close to the player but on the wrong side of a wall
 	float ProgressStartDist = 1.e9f;
 	float SidestepTime = 0.f;
 	FVector SidestepDir = FVector::ZeroVector;

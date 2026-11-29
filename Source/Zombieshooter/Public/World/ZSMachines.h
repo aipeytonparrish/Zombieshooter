@@ -104,6 +104,7 @@ private:
 	TArray<FPowerLight> PowerLights;
 	float FlickerTimer = 0.f;
 	float WarmUp = -1.f;   // seconds of stutter as the lights come up
+	int32 TipRound = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Machine")
 	TObjectPtr<USkeletalMeshComponent> Generator;

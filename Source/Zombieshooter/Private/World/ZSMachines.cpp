@@ -239,6 +239,15 @@ void AZSPowerSwitch::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	const bool bOn = IsPowerOn(GetWorld());
+	// A nudge for new players: rounds 2 and 4 without power, say where the generator is and what it does.
+	if (const AZSGameState_Survival* GS = SurvivalState(this); GS && !bOn && GS->Round != TipRound && (GS->Round == 2 || GS->Round == 4))
+	{
+		TipRound = GS->Round;
+		if (APawn* P = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			AZSHUD::Toast(P, NSLOCTEXT("ZS", "PowerTip", "TIP: START THE GENERATOR (GENERATOR ROOM) TO POWER PERKS, THE FORGE AND TRAPS"));
+		}
+	}
 	if (bOn && WarmUp < 0.f && PowerLights.Num() > 0)
 	{
 		WarmUp = 1.6f;   // the power just came on (from here or the ZSPower command)
@@ -488,6 +497,7 @@ void AZSPerkMachine::SecondWindBlast(AZSPlayerCharacter* Player)
 		GS->SetPerk(EZSPerk::SecondWind, false);
 		GS->AddPopup(NSLOCTEXT("ZS", "SecondWindPopup", "SECOND WIND!"), true);
 	}
+	UE_LOG(LogZS, Log, TEXT("Second Wind: shrugged off a killing blow"));
 	// A shockwave: everything close is torn apart, the rest thrown back.
 	const FVector Me = Player->GetActorLocation();
 	for (TActorIterator<AZSZombieBase> It(World); It; ++It)

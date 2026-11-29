@@ -833,3 +833,19 @@ used). It's the game's default map and where runs return to.
   sprayed blood and stagger-locked zombies); ragdolls also drop SLERP and linear drives; machine and wall-buy purchases
   play their sound again (wrong cue path); screen-blood splats never share a material (they popped back to full
   opacity); a perk can't stack; the path-loaded content is in `DirectoriesToAlwaysCook` so a map-list cook keeps it.
+- Rounds 2 and 4 without power, a tip says where the generator is and what it powers. Zombie clothing no longer casts its
+  own shadow (the body's covers it) and uses the body's bounds: cheaper with 30+ zombies alive.
+
+### Soaks this pass (New York, bot player)
+- 20 min, god mode, MP7 + Quick Hands + Rapid Fire: round 16, 665 kills, no stalls, crashes or GPU hangs; 135-185 fps
+  with dips to 45-60 when 30+ zombies are alive.
+- 25 min, real damage, forged SCAR-L + Iron Hide + Second Wind + Quick Hands: died in round 11 (the run ended, results,
+  back to the safe house as it should; the test can't write the save).
+- Known, not fixed: ~1 "null world context" script warning a minute (no gameplay effect; source not found yet) and
+  occasional "simulate physics but collision incompatible" warnings on corpses.
+- 30 min, god mode, Vector + Rapid Fire + Fleet Foot: round 19, 1,009 kills, no crashes or hangs - but round 19 stalled:
+  the player had been knocked out into the street (a brute's swing launches you, and it landed through the wall) and 24
+  zombies stood inside the start room swinging at the wall. Fixed: zombies only start or land an attack with a clear line
+  to you (walls checked five times a second), and one standing still against a wall near you for 7 s is moved like any
+  other straggler. Late-round frame rate (40-55 with 30 alive): corpses stop casting shadows once settled and only the
+  newest 18 stay.

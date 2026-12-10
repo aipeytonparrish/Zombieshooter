@@ -918,3 +918,19 @@ read-only.
 - Open: the hands keep the rifle clip's grip (the support hand can look open on some guns); ~1 "null world context"
   script warning a minute (old, harmless); Windows Smart App Control sometimes blocks a freshly built game DLL on its
   first load (error 4551) - launching again a few minutes later works.
+
+### Hands, mocap and a closer camera (2026-12-10)
+- **Hands grip the gun.** The rifle clips' fingers hold an imaginary rifle at the clip's own hand angle, which
+  left open hands on the real guns. Now, after the arm IK, each palm is turned onto the gun's grip frame and the
+  fingers are wrapped round it (`FZSBodyAnimProxy::PostBlend`). Grip frames: pistols use their hand-set grip;
+  every long gun uses the angles the animated M4's rig holds its rifle with (`AZSWeaponBase::PrepareThirdPerson`).
+  Checked up close on the M4, SCAR-L and P9.
+- **More mocap (all from RifleAnimsetPro):** 8-way walk / jog (the 45 / 135 diagonals), stepping turns in place
+  (`Rifle_TurnL/R_90Loop`), jump take-off then the fall loop, a landing after big drops from standing, the 1 m
+  climb while mantling, the shoot loop on the upper body while firing, holster / equip on weapon swaps, the
+  open-door reach (support hand off the gun) on a successful Use, and `Rifle_Hit_L_2` as a stagger on 30+ damage.
+- **Camera 30% closer:** arm 255 -> 180, aiming 135 -> 95, sprint 215 -> 150, cover 230 -> 160 (cm).
+- **Dev switches:** `zs.CamInspect 1-4` puts the camera on the hands (right / front-left / above / left),
+  `zs.CamInspectDist`; `zs.BodyGrip 0` shows the clip's own hands; `zs.GripCurlSign`, `zs.GripFlip` for tuning.
+- **Smart App Control** was turned off on this PC (owner's decision, 2026-12-10): it was blocking every fresh
+  build of the game DLL.

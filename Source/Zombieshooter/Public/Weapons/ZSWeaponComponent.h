@@ -75,6 +75,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ZS|Weapons")
 	bool IsWeaponLowered() const;
 
+	/** Seconds since the last shot left the gun. */
+	float GetTimeSinceShot() const { return GetWorld() ? GetWorld()->GetTimeSeconds() - LastShotTime : 100.f; }
 	bool IsADSHeld() const { return bADSHeld; }
 	bool IsTriggerHeld() const { return bTriggerHeld; }
 
@@ -251,6 +253,7 @@ private:
 	float SnapTimeLeft = 0.f;
 
 	// Third-person gun placement
+	float LastShotTime = -100.f;
 	FQuat HeldRotation = FQuat::Identity;
 	bool bHasHeldRotation = false;
 

@@ -296,6 +296,16 @@ void UZSWeaponComponent::EquipIndex(int32 Index, bool bInstant)
 	State = EZSWeaponState::Equipping;
 	StateTime = 0.f;
 	StateDuration = bInstant ? 0.01f : W->Stats.EquipTime * (AZSGameState_Survival::HasPerkIn(GetWorld(), EZSPerk::QuickHands) ? 0.6f : 1.f);
+	if (!bInstant)
+	{
+		if (AZSPlayerCharacter* EquipChar = GetCharacter())
+		{
+			if (UZSPlayerBodyAnimInstance* Body = EquipChar->GetBodyAnim())
+			{
+				Body->PlayAction(UZSPlayerBodyAnimInstance::EAction::Equip, FMath::Max(StateDuration * 1.3f, 0.35f));
+			}
+		}
+	}
 	if (W->IsAnimated() && !bInstant)
 	{
 		const FZSLoadedAnimSet& L = W->GetLoadedAnims();
@@ -483,6 +493,13 @@ void UZSWeaponComponent::RequestSwitchWeapon()
 	StateTime = 0.f;
 	const AZSWeaponBase* W = GetCurrentWeapon();
 	StateDuration = W ? W->Stats.UnequipTime : 0.2f;
+	if (AZSPlayerCharacter* HolsterChar = GetCharacter(); HolsterChar && StateDuration >= 0.15f)
+	{
+		if (UZSPlayerBodyAnimInstance* Body = HolsterChar->GetBodyAnim())
+		{
+			Body->PlayAction(UZSPlayerBodyAnimInstance::EAction::Holster, StateDuration + 0.25f);
+		}
+	}
 	if (W && W->IsAnimated())
 	{
 		const FZSLoadedAnimSet& L = W->GetLoadedAnims();
@@ -977,6 +994,7 @@ void UZSWeaponComponent::FireShot()
 	Bloom = FMath::Min(Bloom + S.SpreadPerShot, S.MaxBloom);
 
 	// View-model kick.
+	LastShotTime = GetWorld()->GetTimeSeconds();
 	KickBackVel += S.VisualKickBack * 60.f * FMath::Lerp(1.f, 0.5f, ADSAlpha);
 	KickPitchVel += S.VisualKickPitch * 60.f * FMath::Lerp(1.f, 0.4f, ADSAlpha);
 
@@ -1582,7 +1600,18 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 		IK.Gun = BodyXf.InverseTransformRotation(Final);
 		IK.bHasGun = bVisible;
 		IK.RightAlpha = bVisible ? 1.f : 0.f;
-		IK.LeftAlpha = bVisible ? (1.f - Hidden) : 0.f;
+		IK.LeftAlpha = bVisible ? (1.f - Hidden) * (1.f - BodyAnim->GetLeftHandFree()) : 0.f;
+		IK.RightFingers = BodyXf.InverseTransformVectorNoScale(Final.RotateVector(W->TPRightFingers));
+		IK.RightPalm = BodyXf.InverseTransformVectorNoScale(Final.RotateVector(W->TPRightPalm));
+		IK.LeftFingers = BodyXf.InverseTransformVectorNoScale(Final.RotateVector(W->TPLeftFingers));
+		IK.LeftPalm = BodyXf.InverseTransformVectorNoScale(Final.RotateVector(W->TPLeftPalm));
+		IK.RightCurl = W->TPRightCurl;
+		IK.LeftCurl = W->TPLeftCurl;
+		if (LeftHandToMag > 0.f)
+		{
+			// Reaching for the magazine: the support hand opens.
+			IK.LeftCurl *= 1.f - 0.6f * LeftHandToMag;
+		}
 		BodyAnim->SetHandIK(IK);
 	}
 	(void)PlayerLookDelta;

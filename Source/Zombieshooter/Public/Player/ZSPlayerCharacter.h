@@ -126,14 +126,14 @@ protected:
 	TObjectPtr<USpringArmComponent> ShoulderBoom;
 
 	// ---- Third-person camera rig (arm length cm, socket offset: Y = shoulder side, Z = up) ----
-	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float ArmLength = 255.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float ArmLength = 180.f;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") FVector ShoulderOffset = FVector(0.f, 62.f, 22.f);
-	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float AimArmLength = 135.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float AimArmLength = 95.f;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") FVector AimShoulderOffset = FVector(0.f, 64.f, 12.f);
 	/** Roadie run: low and close, with the camera bouncing. */
-	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float SprintArmLength = 215.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float SprintArmLength = 150.f;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") FVector SprintShoulderOffset = FVector(0.f, 48.f, 2.f);
-	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float CoverArmLength = 230.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float CoverArmLength = 160.f;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") FVector CoverShoulderOffset = FVector(0.f, 70.f, 34.f);
 	/** Third person reads better narrower than the first-person setting: final FOV = setting + this. */
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float ThirdPersonFOVOffset = -8.f;
@@ -183,6 +183,7 @@ private:
 	bool bBodyHiddenForCamera = false;
 	bool bCrouchPressWasCover = false;
 	bool bBodyRunning = false;
+	float LastBodyYaw = 0.f;
 	FDelegateHandle LookChangedHandle;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> BodyIdle;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> BodyRun;

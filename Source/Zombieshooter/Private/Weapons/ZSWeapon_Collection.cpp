@@ -322,17 +322,18 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	S.HipOffset.Z = FMath::Clamp(S.HipOffset.Z, -5.5f - S.SightPoint.Z, -3.5f - S.SightPoint.Z);
 	S.HipOffset.X = FMath::Max(S.HipOffset.X, 34.f - S.SightPoint.X);   // compact guns: not right under the chin
 	S.RightHand.Location = Right;
-	S.RightHand.FingerDirection = FVector(0.85f, -0.1f, -0.5f);
-	S.RightHand.PalmNormal = FVector(0.f, -1.f, 0.f);
-	S.RightHand.FingerCurl = 60.f;
-	S.RightHand.IndexCurl = 25.f;
-	S.RightHand.ThumbCurl = 25.f;
+	// Grip frames as the animated M4's own rig holds it (they read right on the third-person survivor).
+	S.RightHand.FingerDirection = FVector(1.f, 0.07f, 0.08f);
+	S.RightHand.PalmNormal = FVector(0.07f, -0.99f, -0.08f);
+	S.RightHand.FingerCurl = 62.f;
+	S.RightHand.IndexCurl = 28.f;
+	S.RightHand.ThumbCurl = 22.f;
 	S.RightHand.ElbowHint = FVector(-20.f, 25.f, -40.f);
 	S.LeftHand.Location = Left;
-	S.LeftHand.FingerDirection = FVector(0.85f, 0.5f, -0.15f);
-	S.LeftHand.PalmNormal = FVector(0.f, 1.f, 0.f);
-	S.LeftHand.FingerCurl = 70.f;
-	S.LeftHand.IndexCurl = 65.f;
-	S.LeftHand.ThumbCurl = 40.f;
+	S.LeftHand.FingerDirection = FVector(0.99f, 0.03f, -0.13f);
+	S.LeftHand.PalmNormal = FVector(0.05f, 0.84f, 0.54f);
+	S.LeftHand.FingerCurl = 62.f;
+	S.LeftHand.IndexCurl = 58.f;
+	S.LeftHand.ThumbCurl = 22.f;
 	S.LeftHand.ElbowHint = FVector(-20.f, -20.f, -45.f);
 }

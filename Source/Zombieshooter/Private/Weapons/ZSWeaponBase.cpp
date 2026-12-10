@@ -570,6 +570,23 @@ void AZSWeaponBase::PrepareThirdPerson()
 		TPEyeAnchor = Stats.SightPoint - FVector(Stats.ADSEyeRelief, 0.f, 0.f);
 		TPRightGrip = Stats.RightHand.Location;
 		TPLeftGrip = Stats.LeftHand.Location;
+		TPRightFingers = Stats.RightHand.FingerDirection;
+		TPRightPalm = Stats.RightHand.PalmNormal;
+		TPLeftFingers = Stats.LeftHand.FingerDirection;
+		TPLeftPalm = Stats.LeftHand.PalmNormal;
+		TPRightCurl = FVector(Stats.RightHand.FingerCurl, Stats.RightHand.IndexCurl, Stats.RightHand.ThumbCurl);
+		TPLeftCurl = FVector(Stats.LeftHand.FingerCurl, Stats.LeftHand.IndexCurl, Stats.LeftHand.ThumbCurl);
+		if (Stats.WeaponClass != EZSWeaponClass::Pistol)
+		{
+			// Long guns: the grip angles the animated M4's rig holds its rifle with (checked on the survivor up close);
+			// the first-person ones left the third-person fingers clawing at air.
+			TPRightFingers = FVector(1.f, 0.07f, 0.08f);
+			TPRightPalm = FVector(0.07f, -0.99f, -0.08f);
+			TPLeftFingers = FVector(0.99f, 0.03f, -0.13f);
+			TPLeftPalm = FVector(0.05f, 0.84f, 0.54f);
+			TPRightCurl = FVector(62.f, 28.f, 22.f);
+			TPLeftCurl = FVector(62.f, 58.f, 22.f);
+		}
 		return;
 	}
 	// Animated guns: pose the first-person rig fully aimed, where the sight line is the camera's axis, and keep the gun
@@ -595,6 +612,30 @@ void AZSWeaponBase::PrepareThirdPerson()
 	};
 	TPRightGrip = Wrist(TEXT("hand_r"), Stats.RightHand.Location);
 	TPLeftGrip = Wrist(TEXT("hand_l"), Stats.LeftHand.Location);
+	// The animators' grip, read off the first-person hands in that pose: wrist -> middle knuckle, and the palm side
+	// (from which side the thumb is on).
+	auto Frame = [this](const TCHAR* Side, bool bRight, FVector& OutFingers, FVector& OutPalm)
+	{
+		auto At = [this, Side](const TCHAR* Base) { return DriverMesh->GetSocketLocation(FName(FString::Printf(TEXT("%s_%s"), Base, Side))); };
+		auto Has = [this, Side](const TCHAR* Base) { return DriverMesh->DoesSocketExist(FName(FString::Printf(TEXT("%s_%s"), Base, Side))); };
+		if (!Has(TEXT("hand")) || !Has(TEXT("middle_01")) || !Has(TEXT("index_01")) || !Has(TEXT("pinky_01")))
+		{
+			return;
+		}
+		const FVector F = (At(TEXT("middle_01")) - At(TEXT("hand"))).GetSafeNormal();
+		const FVector Across = (At(TEXT("index_01")) - At(TEXT("pinky_01"))).GetSafeNormal();
+		const FVector N = FVector::CrossProduct(Across, F).GetSafeNormal();   // the body's hand-frame rule (both hands)
+		(void)bRight;
+		if (!F.IsNearlyZero() && !N.IsNearlyZero())
+		{
+			OutFingers = F;
+			OutPalm = N;
+		}
+	};
+	Frame(TEXT("r"), true, TPRightFingers, TPRightPalm);
+	Frame(TEXT("l"), false, TPLeftFingers, TPLeftPalm);
+	TPRightCurl = FVector(62.f, 28.f, 22.f);
+	TPLeftCurl = FVector(62.f, 58.f, 22.f);
 	TPEyeAnchor = FVector::ZeroVector;
 	WeaponMesh->AttachToComponent(WeaponRoot, FAttachmentTransformRules::KeepRelativeTransform);
 	WeaponMesh->SetRelativeTransform(GunRel);
@@ -604,8 +645,9 @@ void AZSWeaponBase::PrepareThirdPerson()
 	{
 		Arms->SetLocomotionState(0.f, 0.f, 0.f);
 	}
-	UE_LOG(LogZS, Log, TEXT("%s third person: grips R %s L %s, gun at %s"), *GetName(), *TPRightGrip.ToCompactString(), *TPLeftGrip.ToCompactString(),
-		*GunRel.GetLocation().ToCompactString());
+	UE_LOG(LogZS, Log, TEXT("%s third person: grips R %s L %s, gun at %s, R fingers %s palm %s, L fingers %s palm %s"), *GetName(),
+		*TPRightGrip.ToCompactString(), *TPLeftGrip.ToCompactString(), *GunRel.GetLocation().ToCompactString(),
+		*TPRightFingers.ToCompactString(), *TPRightPalm.ToCompactString(), *TPLeftFingers.ToCompactString(), *TPLeftPalm.ToCompactString());
 }
 
 void AZSWeaponBase::UpdateDriverPlacement()

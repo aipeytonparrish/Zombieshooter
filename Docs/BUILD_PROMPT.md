@@ -83,12 +83,17 @@ plus pickups found on the map.
 - **Camera in game (third person, the only gameplay camera):** the whole survivor in their chosen outfit is
   visible. Right-shoulder camera on a collision-tested spring arm (never clips into walls), **shoulder swap**
   button, a tight push-in when aiming, a low bouncing camera when sprinting ("roadie run"), and a slightly
-  wider framing in cover. High-power scopes move the view to the eye and show the scope picture.
+  wider framing in cover. Close framing (owner, 2026-12-10: 30% closer): arm 180 cm, 95 aiming, 150
+  sprinting, 160 in cover. High-power scopes move the view to the eye and show the scope picture.
 - **Aiming:** the crosshair ray from the camera decides what you hit (hit what you see); bullets leave the
   muzzle toward that point, and if something solid sits between the muzzle and the target (a wall at your
   shoulder, the lip of your cover) the bullet hits that instead and the crosshair turns red.
-- **Body animation:** code-driven rifle locomotion (walk / jog / sprint / crouch in 4 directions), aim-pitch
-  offsets, two-hand IK onto the held gun, upper-body reload / melee / hit-react / equip clips, vault.
+- **Body animation:** code-driven rifle mocap: walk / jog in 8 directions, sprint, crouch walk in 4, stepping
+  turns in place, jump take-off / fall / heavy landing, mantle climb, aim-pitch offsets, shoulder recoil while
+  firing, upper-body reload / melee / hit-react / heavy stagger / draw / holster / reach-to-use clips, vault.
+- **Hands on the gun:** two-hand IK onto the held gun, then each palm is turned onto the gun's grip frame and
+  the fingers are wrapped round it (trigger finger straighter); the support hand opens to reach for a magazine
+  and comes off the gun to press / open things.
 
 ### 3. Loadout
 - Slots: **Primary, Secondary, Lethal (grenade), Tactical, Melee**.

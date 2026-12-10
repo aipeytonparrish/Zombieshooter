@@ -29,6 +29,13 @@
 #include "Bunker/ZSBunkerGameMode.h"
 #include "Animation/ZSPlayerBodyAnimInstance.h"
 #include "Zombieshooter.h"
+#include "HAL/IConsoleManager.h"
+
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<int32> CVarZSCamInspect(TEXT("zs.CamInspect"), 0,
+	TEXT("Dev: look at the player's hands up close. 1 = from the right, 2 = from the front-left, 3 = from above-right, 4 = from the left."));
+static TAutoConsoleVariable<float> CVarZSCamInspectDist(TEXT("zs.CamInspectDist"), 75.f, TEXT("Dev: zs.CamInspect distance (cm)."));
+#endif
 
 AZSPlayerCharacter::AZSPlayerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UZSMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -263,6 +270,15 @@ void AZSPlayerCharacter::UpdateBodyAnim()
 		In.AimAlpha = AimAlpha;
 		In.bLowCover = Cover && Cover->IsLowCover() && !Cover->IsPoppedOut();
 		In.bHighCover = Cover && Cover->IsHighCover();
+		In.bMantling = Move && Move->IsMantling();
+		const float Yaw = GetActorRotation().Yaw;
+		const float Dt = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.f;
+		In.YawRate = Dt > KINDA_SMALL_NUMBER ? FMath::FindDeltaAngleDegrees(LastBodyYaw, Yaw) / Dt : 0.f;
+		LastBodyYaw = Yaw;
+		if (WeaponComponent && WeaponComponent->GetCurrentWeapon())
+		{
+			In.FireAlpha = FMath::Clamp(1.f - (WeaponComponent->GetTimeSinceShot() - 0.08f) / 0.15f, 0.f, 1.f);
+		}
 		Body->SetInput(In);
 		return;
 	}
@@ -369,7 +385,21 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 
 	// Never look out from inside the body's own head (backed into a corner, or scoped).
 	const float HeadDist = FVector::Dist(FirstPersonCamera->GetComponentLocation(), GetMesh()->GetSocketLocation(TEXT("head")));
-	const bool bHide = bScopedFP || HeadDist < 38.f;
+	bool bHide = bScopedFP || HeadDist < 38.f;
+#if !UE_BUILD_SHIPPING
+	// Dev close-up of the hands on the gun: the camera only moves (the aim keeps coming from the control rotation).
+	if (const int32 Inspect = CVarZSCamInspect.GetValueOnGameThread(); Inspect > 0 && GetMesh()->DoesSocketExist(TEXT("hand_r")))
+	{
+		const FVector Center = (GetMesh()->GetSocketLocation(TEXT("hand_r")) + GetMesh()->GetSocketLocation(TEXT("hand_l"))) * 0.5f;
+		const FVector F = GetActorForwardVector(), R = GetActorRightVector(), U = FVector::UpVector;
+		const FVector Dir = Inspect == 1 ? (R + F * 0.35f + U * 0.2f) : Inspect == 2 ? (F - R * 0.6f + U * 0.25f) : Inspect == 3 ? (R * 0.6f + U + F * 0.3f) : (-R + F * 0.3f + U * 0.15f);
+		const FVector CamPos = Center + Dir.GetSafeNormal() * CVarZSCamInspectDist.GetValueOnGameThread();
+		const FTransform Socket = ShoulderBoom->GetSocketTransform(USpringArmComponent::SocketName);
+		FirstPersonCamera->bUsePawnControlRotation = false;
+		FirstPersonCamera->SetRelativeTransform(FTransform((Center - CamPos).Rotation(), CamPos).GetRelativeTransform(Socket));
+		bHide = false;
+	}
+#endif
 	if (bHide != bBodyHiddenForCamera)
 	{
 		bBodyHiddenForCamera = bHide;
@@ -855,9 +885,14 @@ void AZSPlayerCharacter::Input_Reload(const FInputActionValue& Value)
 
 void AZSPlayerCharacter::Input_Interact(const FInputActionValue& Value)
 {
-	if (Interaction)
+	if (Interaction && Interaction->TryInteract())
 	{
-		Interaction->TryInteract();
+		// Reach out with the support hand (doors, buys, switches).
+		if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim(); Body && !Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Reload) &&
+			!(Cover && Cover->IsVaulting()))
+		{
+			Body->PlayAction(UZSPlayerBodyAnimInstance::EAction::Interact, 0.85f);
+		}
 	}
 }
 void AZSPlayerCharacter::Input_SwitchWeapon(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->RequestSwitchWeapon(); } }
@@ -914,8 +949,15 @@ void AZSPlayerCharacter::HandleDamaged(UZSHealthComponent* InHealth, float Damag
 	{
 		const FVector To = (DamageCauser->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 		const float Side = FVector::DotProduct(To, GetActorRightVector());
-		Body->PlayAction(FMath::Abs(Side) < 0.5f ? UZSPlayerBodyAnimInstance::EAction::HitFront :
-			(Side > 0.f ? UZSPlayerBodyAnimInstance::EAction::HitRight : UZSPlayerBodyAnimInstance::EAction::HitLeft), 0.55f);
+		if (Damage >= 30.f)
+		{
+			Body->PlayAction(UZSPlayerBodyAnimInstance::EAction::HitHeavy, 0.8f);   // a big hit staggers
+		}
+		else
+		{
+			Body->PlayAction(FMath::Abs(Side) < 0.5f ? UZSPlayerBodyAnimInstance::EAction::HitFront :
+				(Side > 0.f ? UZSPlayerBodyAnimInstance::EAction::HitRight : UZSPlayerBodyAnimInstance::EAction::HitLeft), 0.55f);
+		}
 	}
 }
 

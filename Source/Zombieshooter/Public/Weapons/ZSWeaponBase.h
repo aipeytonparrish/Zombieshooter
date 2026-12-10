@@ -100,6 +100,10 @@ public:
 	/** Wrist positions for the body's hand IK, weapon space. */
 	FVector TPRightGrip = FVector::ZeroVector;
 	FVector TPLeftGrip = FVector::ZeroVector;
+	/** Grip frames in weapon space (wrist -> knuckles, palm facing) and curls (middle-ring-pinky, index, thumb). */
+	FVector TPRightFingers = FVector(0.85f, -0.1f, -0.5f), TPRightPalm = FVector(0.f, -1.f, 0.f);
+	FVector TPLeftFingers = FVector(0.85f, 0.5f, -0.15f), TPLeftPalm = FVector(0.f, 1.f, 0.f);
+	FVector TPRightCurl = FVector(60.f, 25.f, 25.f), TPLeftCurl = FVector(65.f, 60.f, 20.f);
 	bool bThirdPersonReady = false;
 
 	/** Fire sound (random variation) + weapon fire clip + muzzle flash. */

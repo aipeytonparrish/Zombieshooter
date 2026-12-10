@@ -949,7 +949,7 @@ void UZSWeaponComponent::FireShot()
 		const float ToTarget = FVector::Dist(Muzzle, Target);
 		FHitResult Block;
 		const bool bBlocked = ToTarget > 40.f && GetWorld()->LineTraceSingleByChannel(Block, Muzzle, Target, ECC_Visibility, WallParams) &&
-			!Cast<APawn>(Block.GetActor()) && Block.Distance < ToTarget - 30.f && (!bAimHit || Block.GetActor() != AimHit.GetActor());
+			!Cast<APawn>(Block.GetActor()) && Block.Distance < ToTarget - 30.f;
 		if (bBlocked)
 		{
 			TraceBullet(Muzzle, (Target - Muzzle).GetSafeNormal(), S.Damage);

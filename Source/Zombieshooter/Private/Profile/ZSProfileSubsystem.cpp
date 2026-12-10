@@ -65,7 +65,8 @@ void UZSProfileSubsystem::Save()
 #if !UE_BUILD_SHIPPING
 	// Automated screenshot / test launches (-ZSAutoShot=...) quit mid-run; they must never touch the player's save
 	// (the next launch would count it as a force quit and take the deployed weapons).
-	static const bool bReadOnly = FCString::Strifind(FCommandLine::Get(), TEXT("ZSAutoShot=")) != nullptr || FParse::Param(FCommandLine::Get(), TEXT("ZSNoSave"));
+	// Any -ZSAuto... automation flag (substitute guns, cover tests, bots) counts as a test launch.
+	static const bool bReadOnly = FCString::Strifind(FCommandLine::Get(), TEXT("-ZSAuto")) != nullptr || FParse::Param(FCommandLine::Get(), TEXT("ZSNoSave"));
 	if (bReadOnly)
 	{
 		return;

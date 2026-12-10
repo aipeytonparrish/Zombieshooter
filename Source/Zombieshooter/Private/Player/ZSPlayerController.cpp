@@ -23,6 +23,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/DamageType.h"
 #include "Rounds/ZSGameMode_Survival.h"
+#include "Bunker/ZSBunkerGameMode.h"
 #include "Rounds/ZSRoundManagerComponent.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "Rounds/ZSGameState_Survival.h"
@@ -258,7 +259,8 @@ void AZSPlayerController::StartAutoShotIfRequested()
 		}), FMath::Max(0.1f, ExecAt), false);
 	}
 	FString TeleportStr;
-	if (FParse::Value(Cmd, TEXT("ZSAutoTeleport="), TeleportStr, false))
+	const bool bInMatch = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>() != nullptr || GetWorld()->GetAuthGameMode<AZSBunkerGameMode>() == nullptr;
+	if (bInMatch && FParse::Value(Cmd, TEXT("ZSAutoTeleport="), TeleportStr, false))
 	{
 		TArray<FString> Parts;
 		TeleportStr.ParseIntoArray(Parts, TEXT(","));
@@ -299,7 +301,7 @@ void AZSPlayerController::StartAutoShotIfRequested()
 	}
 	// -ZSAutoCover=<seconds>[ -ZSAutoCoverAction=2 at +1.5 s]: take cover toward the view (cover / vault tests).
 	float AutoCoverAt = 0.f;
-	if (FParse::Value(Cmd, TEXT("ZSAutoCover="), AutoCoverAt))
+	if (GetWorld()->GetAuthGameMode<AZSBunkerGameMode>() == nullptr && FParse::Value(Cmd, TEXT("ZSAutoCover="), AutoCoverAt))
 	{
 		FTimerHandle CoverTimer;
 		GetWorldTimerManager().SetTimer(CoverTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { ZSCover(0); }), FMath::Max(0.1f, AutoCoverAt), false);
@@ -502,8 +504,13 @@ void AZSPlayerController::StartAutoShotIfRequested()
 		// Frame stats between reports: frames, worst frame, hitches (> 50 ms).
 		struct FFrameStats { int32 Frames = 0; double Time = 0.0; double Worst = 0.0; int32 Hitches = 0; };
 		TSharedRef<FFrameStats> Stats = MakeShared<FFrameStats>();
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Stats](float Dt)
+		TWeakObjectPtr<AZSPlayerController> WeakPC(this);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Stats, WeakPC](float Dt)
 		{
+			if (!WeakPC.IsValid())
+			{
+				return false;
+			}
 			++Stats->Frames;
 			Stats->Time += Dt;
 			Stats->Worst = FMath::Max(Stats->Worst, (double)Dt);
@@ -546,7 +553,10 @@ void AZSPlayerController::StartAutoShotIfRequested()
 		{
 			const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
 			if (!Char) { return; }
-			const FVector Eye = Char->GetFirstPersonCamera()->GetComponentLocation();
+			// Third person: sight lines from the head (the camera orbits it); a target between the camera and the player
+			// can't be shot from the shoulder, so the bot swings the view round to put it in front first.
+			const FVector Cam = Char->GetFirstPersonCamera()->GetComponentLocation();
+			const FVector Eye = Char->GetActorLocation() + FVector(0.f, 0.f, Char->BaseEyeHeight);
 			const AZSZombieBase* Best = nullptr;
 			float BestD = 1.e9f;
 			for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
@@ -571,7 +581,9 @@ void AZSPlayerController::StartAutoShotIfRequested()
 			}
 			if (Best)
 			{
-				SetControlRotation((Best->GetMesh()->GetBoneLocation(VisibleAimBone(Best->GetMesh(), AimBone)) - Eye).Rotation());
+				const FVector Chest = Best->GetMesh()->GetBoneLocation(VisibleAimBone(Best->GetMesh(), AimBone));
+				const bool bInFront = FVector::DotProduct(Chest - Char->GetActorLocation(), (Chest - Cam).GetSafeNormal()) > 40.f;
+				SetControlRotation((Chest - (bInFront ? Cam : Eye)).Rotation());
 			}
 		}), 0.02f, true);
 	}

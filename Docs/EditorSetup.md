@@ -894,3 +894,27 @@ own idle / run and the log says so).
 
 **Dev commands:** `ZSCover 0/1/2` (take / leave / vault, logs what it found), `ZSShoulder`, `zs.LogHeld 1` (where the
 held gun and hand targets are), `zs.ShowImpacts 2` (muzzle line: cyan clear, red blocked).
+- In the safe house (no gun) the survivor uses their own relaxed idle / run; the rifle set is for matches.
+
+**Dev commands (more):** `-ZSAutoGuns=AR_M4,AR_SCARL` carries those guns in a test launch, `-ZSAutoTeleport=x,y,z,yaw`,
+`-ZSAutoCover=3 [-ZSAutoCoverAction=2]`, `-ZSAutoLeftShoulder`, `-ZSNoBodyAnim`. Any `-ZSAuto...` flag keeps the save
+read-only.
+
+### Test pass after the conversion (2026-12-09, ~50 min of play)
+- New York, god mode, bot player with M4 / SCAR-L / P9, 16 min: round 14, 483 kills, no crashes or stuck rounds, clean
+  exit. 129 fps average over the run, ~98 fps with 25+ zombies alive, worst 10-s window 20 fps (one frame), 6 hitches
+  over 50 ms (4 of them while loading), memory 5.9-6.5 GB and flat.
+- New York, real damage, fighting from the start-room barrier with SCAR-L: rounds 1-6 in 5.5 min, 119 kills, died in
+  round 6; the run ended, the deployed gear and run earnings were lost and you went back to the safe house as designed
+  (the test can't write the save, and it didn't). ~159 fps average.
+- Rooftop: 7 loads, all clean (load and exit), ~145 fps.
+- Fixed from the test: the test bot shot at zombies between the camera and the player (impossible from the shoulder, it
+  fired into the floor for minutes) - it now swings the view round first, which is what a player has to do too.
+- Fixed from the Fable audit: vaults check the whole path and only go over thin cover, and land with the standing
+  capsule; cover and vaults reset on death / respawn; zombies between you and the wall no longer kick you out of cover;
+  a sprint press cancels the post-shot "keep facing the crosshair" hold so you can turn and run at once; the camera hide
+  no longer un-hides scope-only parts; a muzzle blocked by part of the same mesh as the target still counts as blocked;
+  no flinch animation over a vault; running past a wall at an angle stays a slide instead of grabbing cover.
+- Open: the hands keep the rifle clip's grip (the support hand can look open on some guns); ~1 "null world context"
+  script warning a minute (old, harmless); Windows Smart App Control sometimes blocks a freshly built game DLL on its
+  first load (error 4551) - launching again a few minutes later works.

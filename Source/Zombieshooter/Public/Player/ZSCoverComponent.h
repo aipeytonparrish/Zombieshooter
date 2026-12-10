@@ -33,6 +33,8 @@ public:
 	/** Looks for cover in PreferredDir (else the camera's facing) and starts moving into it. False when there is none. */
 	bool TryEnterCover(const FVector& PreferredDir);
 	void ExitCover();
+	/** Out of cover / out of a vault now, whatever state (death, respawn, teleports). */
+	void ForceReset();
 	/** Over low cover (A in cover). False when it's high cover or there's no room on the far side. */
 	bool TryVault();
 

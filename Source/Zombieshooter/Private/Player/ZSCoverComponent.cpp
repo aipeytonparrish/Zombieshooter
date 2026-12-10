@@ -49,12 +49,22 @@ bool UZSCoverComponent::WallAt(const FVector& Origin, const FVector& IntoWall, f
 			Params.AddIgnoredActor(WC->GetCurrentWeapon());
 		}
 	}
-	if (!GetWorld()->LineTraceSingleByChannel(OutHit, Origin, Origin + IntoWall * Distance, ECC_Pawn, Params))
+	// Zombies (or their ragdolls) between you and the wall are looked through, not taken for the wall or its edge.
+	for (int32 Try = 0; Try < 4; ++Try)
 	{
-		return false;
+		if (!GetWorld()->LineTraceSingleByChannel(OutHit, Origin, Origin + IntoWall * Distance, ECC_Pawn, Params))
+		{
+			return false;
+		}
+		const AActor* A = OutHit.GetActor();
+		if (!A || !(A->IsA<APawn>() || (A->GetOwner() && A->GetOwner()->IsA<APawn>())))
+		{
+			break;
+		}
+		Params.AddIgnoredActor(A);
 	}
-	// Walls only: not zombies, not slopes or floors.
-	return !Cast<APawn>(OutHit.GetActor()) && FMath::Abs(OutHit.ImpactNormal.Z) < 0.35f;
+	// Walls only: not slopes or floors.
+	return OutHit.bBlockingHit && !Cast<APawn>(OutHit.GetActor()) && FMath::Abs(OutHit.ImpactNormal.Z) < 0.35f;
 }
 
 bool UZSCoverComponent::ProbeCover(const FVector& Origin, const FVector& Dir, float Distance, FVector& OutPoint, FVector& OutNormal, float& OutTopZ, bool& bOutLow) const
@@ -131,6 +141,10 @@ bool UZSCoverComponent::TryEnterCover(const FVector& PreferredDir)
 	// Straight ahead first, then a little either side (cover a few degrees off the stick still counts).
 	for (const float Yaw : { 0.f, -22.f, 22.f, -40.f, 40.f })
 	{
+		if (bFast && FMath::Abs(Yaw) > 30.f)
+		{
+			continue;   // at a run only cover you're heading for counts (a slide past a wall stays a slide)
+		}
 		if (ProbeCover(C->GetActorLocation(), FRotator(0.f, Yaw, 0.f).RotateVector(Dir), Dist, Point, Normal, TopZ, bIsLow))
 		{
 			bFound = true;
@@ -192,6 +206,20 @@ void UZSCoverComponent::Settle()
 	}
 }
 
+void UZSCoverComponent::ForceReset()
+{
+	if (State == EZSCoverState::Vaulting)
+	{
+		State = EZSCoverState::None;
+		if (AZSPlayerCharacter* C = GetChar(); C && C->GetZSMovement() && C->GetZSMovement()->MovementMode == MOVE_Flying)
+		{
+			C->GetZSMovement()->SetMovementMode(MOVE_Falling);
+		}
+		return;
+	}
+	ExitCover();
+}
+
 void UZSCoverComponent::ExitCover()
 {
 	if (State == EZSCoverState::None || State == EZSCoverState::Vaulting)
@@ -243,7 +271,7 @@ bool UZSCoverComponent::TryVault()
 		return false;
 	}
 	const float Radius = C->GetCapsuleComponent()->GetScaledCapsuleRadius();
-	const float Half = C->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();   // standing height on landing
+	const float Half = C->GetDefaultHalfHeight();   // standing height on landing (low cover is vaulted from a crouch)
 	const float Feet = FeetZ();
 	const FVector Into = -WallNormal;
 	const FVector Front = Flat(C->GetActorLocation()) + Into * (Radius + 3.f) + FVector(0.f, 0.f, Feet + 50.f);
@@ -251,8 +279,11 @@ bool UZSCoverComponent::TryVault()
 	// Far face of the cover: trace back toward us from beyond it.
 	FHitResult Back;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSVault), false, C);
-	const FVector Beyond = Front + Into * 170.f;
-	if (!GetWorld()->LineTraceSingleByChannel(Back, Beyond, Front, ECC_Pawn, Params) || Cast<APawn>(Back.GetActor()))
+	// Only thin cover: the far face must be within MaxThickness of the near one (else this could reach through to the far
+	// side of something behind it).
+	const float MaxThickness = 110.f;
+	const FVector Beyond = Front + Into * MaxThickness;
+	if (!GetWorld()->LineTraceSingleByChannel(Back, Beyond, Front, ECC_Pawn, Params) || Cast<APawn>(Back.GetActor()) || Back.bStartPenetrating)
 	{
 		return false;   // thicker than a vault (or nothing there)
 	}
@@ -266,6 +297,24 @@ bool UZSCoverComponent::TryVault()
 	if (GetWorld()->OverlapBlockingTestByChannel(Land, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(Radius, Half), Params))
 	{
 		return false;   // no room on the far side
+	}
+	// The path itself: up over the top and across must be clear (no overhang, nothing beyond the cover in the way).
+	{
+		const FCollisionShape Body = FCollisionShape::MakeCapsule(Radius - 4.f, Half - 4.f);
+		const float OverZ = FMath::Max(CoverTopZ + Half + 6.f, Land.Z);
+		const FVector Start = C->GetActorLocation();
+		const FVector Up(Start.X, Start.Y, FMath::Max(Start.Z, OverZ));
+		const FVector Across(Land.X, Land.Y, OverZ);
+		FHitResult Block;
+		if (GetWorld()->SweepSingleByChannel(Block, FVector(Start.X, Start.Y, Start.Z + Half), Up, FQuat::Identity, ECC_Pawn, Body, Params) ||
+			GetWorld()->SweepSingleByChannel(Block, Up, Across, FQuat::Identity, ECC_Pawn, Body, Params) ||
+			GetWorld()->SweepSingleByChannel(Block, Across, Land, FQuat::Identity, ECC_Pawn, Body, Params))
+		{
+			if (!Cast<APawn>(Block.GetActor()))
+			{
+				return false;
+			}
+		}
 	}
 
 	ExitCover();

@@ -26,6 +26,7 @@
 #include "Animation/AnimSequence.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "Player/ZSCoverComponent.h"
+#include "Bunker/ZSBunkerGameMode.h"
 #include "Animation/ZSPlayerBodyAnimInstance.h"
 #include "Zombieshooter.h"
 
@@ -204,10 +205,15 @@ void AZSPlayerCharacter::ApplyLook()
 		BodyRun = ZSCharacterCatalog::LoadRun(Look.Body);
 		bBodyRunning = false;
 		const UZSPlayerBodyAnimInstance* BodyAnim = GetBodyAnim();
-		if (!BodyAnim || !BodyAnim->HasClips())
+		// The safe house is unarmed: the survivor's own relaxed idle / run there (the rifle set is for matches).
+		const bool bUnarmedHub = GetWorld() && GetWorld()->GetAuthGameMode<AZSBunkerGameMode>() != nullptr;
+		if (!BodyAnim || !BodyAnim->HasClips() || bUnarmedHub || FParse::Param(FCommandLine::Get(), TEXT("ZSNoBodyAnim")))
 		{
 			// Rifle pack missing on this PC: the survivor's own idle / run.
-			UE_LOG(LogZS, Warning, TEXT("Player body: RifleAnimsetPro clips missing - using the survivor's idle / run"));
+			if (!bUnarmedHub)
+			{
+				UE_LOG(LogZS, Warning, TEXT("Player body: RifleAnimsetPro clips missing - using the survivor's idle / run"));
+			}
 			GetMesh()->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 			if (BodyIdle) { GetMesh()->PlayAnimation(BodyIdle, true); }
 		}
@@ -368,7 +374,7 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 	{
 		bBodyHiddenForCamera = bHide;
 		GetMesh()->SetOwnerNoSee(bHide);
-		ViewModelRoot->SetVisibility(!bHide, true);
+		ViewModelRoot->SetHiddenInGame(bHide, true);   // (not SetVisibility: scoped-only parts keep their own visibility)
 	}
 }
 
@@ -779,6 +785,7 @@ void AZSPlayerCharacter::StopSprint(bool bToggleMode)
 
 void AZSPlayerCharacter::Input_SprintGamepadStarted(const FInputActionValue& Value)
 {
+	AimHoldUntil = -10.f;
 	StartSprint(UZSGameUserSettings::Get()->bToggleSprintGamepad);
 }
 
@@ -789,6 +796,7 @@ void AZSPlayerCharacter::Input_SprintGamepadCompleted(const FInputActionValue& V
 
 void AZSPlayerCharacter::Input_SprintKeyboardStarted(const FInputActionValue& Value)
 {
+	AimHoldUntil = -10.f;
 	StartSprint(UZSGameUserSettings::Get()->bToggleSprintKeyboard);
 }
 
@@ -901,7 +909,8 @@ void AZSPlayerCharacter::HandleDamaged(UZSHealthComponent* InHealth, float Damag
 	}
 	// Flinch from the side the hit came from (upper body only; never over a reload or a melee swing).
 	if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim(); Body && Damage >= 8.f && DamageCauser &&
-		!Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Reload) && !Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Melee))
+		!Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Reload) && !Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Melee) &&
+		!Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Vault) && !(Cover && Cover->IsVaulting()))
 	{
 		const FVector To = (DamageCauser->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 		const float Side = FVector::DotProduct(To, GetActorRightVector());
@@ -923,6 +932,10 @@ void AZSPlayerCharacter::HandleDeath(UZSHealthComponent* InHealth, AController* 
 		DisableInput(PC);
 	}
 	CancelSprint();
+	if (Cover)
+	{
+		Cover->ForceReset();
+	}
 	if (WeaponComponent)
 	{
 		WeaponComponent->SetTriggerHeld(false);
@@ -938,6 +951,10 @@ void AZSPlayerCharacter::HandleDeath(UZSHealthComponent* InHealth, AController* 
 
 void AZSPlayerCharacter::SandboxRespawn()
 {
+	if (Cover)
+	{
+		Cover->ForceReset();
+	}
 	if (AGameModeBase* GM = GetWorld()->GetAuthGameMode())
 	{
 		if (AActor* Start = GM->FindPlayerStart(GetController()))

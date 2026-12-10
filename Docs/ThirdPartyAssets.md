@@ -101,7 +101,7 @@ Restore on another PC by adding them to the project again from Fab / the Epic la
 | `RealisticFireFX` | ~50 fire / spark Niagara systems | — | — | Burning city (M14), Exploder / boss (M11/M12) |
 | `CityCore_HongKong` | 5.4 GB city kit: buildings, roads, sidewalks, market, pipes, trash, poles; day/night maps | — | GeometryScripting (editor tools) | Street filler props (M14); signage is Asian, not NYC |
 | `UltimateTraversals` | Vault / climb / ladder / window traversal anims (UE4 + UE5) | UE4 / UE5 Manny | ControlRig | Possible mantle polish later |
-| `MC_Idles_Pack`, `MaleLocomotionSet`, `MovementAnimsetPro`, `RifleAnimsetPro`, `RifleMotionMatchingLoco` | Third-person civilian idles / locomotion / rifle motion matching | various | RifleMotionMatchingLoco needs PoseSearch, Chooser, MotionWarping, AnimationWarping, BlendStack | Mostly not needed for a first-person game (over-shoulder camera / NPCs later) |
+| `MC_Idles_Pack`, `MaleLocomotionSet`, `MovementAnimsetPro`, `RifleAnimsetPro`, `RifleMotionMatchingLoco` | Third-person civilian idles / locomotion / rifle motion matching | various | RifleMotionMatchingLoco needs PoseSearch, Chooser, MotionWarping, AnimationWarping, BlendStack | **RifleAnimsetPro is used**: the third-person player body (locomotion, aim offsets, reload, melee, hit reacts, vault). The others are unused |
 | `ModularSciFi`, `FastParallaxOcclusionMapping` | Sci-fi gun parts; parallax material functions | — | — | Probably unused (maybe boss ray gun); material polish |
 | `Characters`, `Input`, `LevelPrototyping`, `ThirdPerson` | UE5 third-person template content pulled in by the packs | UE5 Manny | — | Dependency of Hitreact etc. — leave in place |
 

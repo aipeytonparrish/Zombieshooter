@@ -16,6 +16,8 @@ struct FZSAnimLayerSample
 	bool bLoop = true;
 	/** Additive clips are applied on top of the blended base pose instead of blending with it. */
 	bool bAdditive = false;
+	/** Upper-body clips replace only spine_01 and everything above it (reloads over the legs' locomotion). */
+	bool bUpperBody = false;
 };
 
 using FZSAnimLayerArray = TArray<FZSAnimLayerSample, TInlineAllocator<8>>;
@@ -29,7 +31,15 @@ struct FZSLayeredAnimProxy : public FAnimInstanceProxy
 	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
 	virtual bool Evaluate(FPoseContext& Output) override;
 
+	/** After all layers are blended (local space). Subclasses add IK here. */
+	virtual void PostBlend(FPoseContext& Output) {}
+
 	FZSAnimLayerArray Layers;
+
+	/** Bone named UpperBodyRoot and everything under it, per compact pose index (rebuilt when the bone set changes). */
+	TArray<bool> UpperMask;
+	int32 UpperMaskBones = -1;
+	FName UpperBodyRoot = TEXT("spine_01");
 };
 
 /**
@@ -50,5 +60,5 @@ protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 	virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override;
 
-	static void AddLayer(FZSAnimLayerArray& Out, const UAnimSequence* Anim, float Time, float Weight, bool bLoop);
+	static void AddLayer(FZSAnimLayerArray& Out, const UAnimSequence* Anim, float Time, float Weight, bool bLoop, bool bUpperBody = false);
 };

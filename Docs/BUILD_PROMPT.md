@@ -1,17 +1,20 @@
-# Build Prompt: "Zombieshooter" — Unreal Engine 5.8 Single-Player Wave Survival FPS
+# Build Prompt: "Zombieshooter" — Unreal Engine 5.8 Single-Player Wave Survival Third-Person Shooter
 
 > Paste everything below the line into a new Claude Code session opened on a clone of
 > https://github.com/aipeytonparrish/Zombieshooter.git
 > Items marked **(confirmed by owner)** were inferred from the owner's answers and confirmed by the owner on 2026-11-26.
+> **2026-12-09 (owner request):** the game is now a **third-person, over-the-shoulder cover shooter**. The camera,
+> combat and cover sections below replace the original first-person design.
 
 ---
 
 ## Role and goal
 
 You are a senior Unreal Engine 5 gameplay programmer and you do **all** of the engineering work. Build an
-**original**, single-player, first-person, round-based zombie survival shooter for **PC, released on
-Steam**. The genre references are classic "survive the waves" zombie modes, fast hero-shooter movement and
-gory co-op horde shooters — but every name, character, map, piece of art, sound and UI we ship is our own.
+**original**, single-player, **third-person (over-the-shoulder) cover shooter** with round-based zombie survival
+for **PC, released on Steam**. The genre references are classic "survive the waves" zombie modes, heavy
+third-person cover shooters, fast hero-shooter movement and gory co-op horde shooters — but every name,
+character, map, piece of art, sound and UI we ship is our own.
 
 Long-term progression, high-stakes runs: you bring your own gear into a match, and **if you die you lose
 the gear you brought and everything you earned in that run.**
@@ -64,7 +67,7 @@ plus pickups found on the map.
 ## Systems to build
 
 ### 1. Home base — the bunker (walkable)
-- The main menu **is** a fully walkable underground **bunker** in first person (same movement as in game,
+- The main menu **is** a fully walkable underground **bunker** in third person (same camera and movement as in game,
   but calmer: no sprint-slide needed indoors is fine to allow).
 - Interactable stations (look at + press interact): **Mirror/Locker** (character creator), **Weapon Bench**
   (loadouts + attachments), **Market Terminal** (daily rotating shop), **Mission Board** (dailies, weeklies,
@@ -77,9 +80,15 @@ plus pickups found on the map.
   gloves, footwear, headgear, eyewear/mask, backpack, accessories. Color/tint per part via material params.
 - Built on a shared skeleton with **Leader Pose / Mutable (Customizable Object)** — pick one and document why.
 - Part rows in a DataTable: ID, slot, body-type compatibility, mesh, icon, price, required level, prestige lock.
-- **Camera in game:** default first person showing **arms and gloves that match the outfit**. Also build an
-  experimental **tight over-the-shoulder third-person camera** toggle (settings + debug key) so the owner can
-  compare both — keep aiming, recoil and hit detection correct in both modes.
+- **Camera in game (third person, the only gameplay camera):** the whole survivor in their chosen outfit is
+  visible. Right-shoulder camera on a collision-tested spring arm (never clips into walls), **shoulder swap**
+  button, a tight push-in when aiming, a low bouncing camera when sprinting ("roadie run"), and a slightly
+  wider framing in cover. High-power scopes move the view to the eye and show the scope picture.
+- **Aiming:** the crosshair ray from the camera decides what you hit (hit what you see); bullets leave the
+  muzzle toward that point, and if something solid sits between the muzzle and the target (a wall at your
+  shoulder, the lip of your cover) the bullet hits that instead and the crosshair turns red.
+- **Body animation:** code-driven rifle locomotion (walk / jog / sprint / crouch in 4 directions), aim-pitch
+  offsets, two-hand IK onto the held gun, upper-body reload / melee / hit-react / equip clips, vault.
 
 ### 3. Loadout
 - Slots: **Primary, Secondary, Lethal (grenade), Tactical, Melee**.
@@ -152,12 +161,22 @@ plus pickups found on the map.
 - Downed state is not needed (single player) — death ends the run.
 
 ### 12. Movement — all of it
-- First person, **80° FOV default**, adjustable 70–110 in settings.
+- Third person, **80° FOV setting default** (the shoulder camera runs 8° narrower), adjustable 70–110.
 - Sprint, crouch, **slide** (momentum preserved, slide-hop), **mantle/climb**, jump with air control,
   **double jump**, **wall-run**, **dash**. All in a custom `UCharacterMovementComponent` subclass with
   tunable values and cooldowns, replicated-ready code style even though we're single player.
-- Camera feel: head bob (toggle), slide tilt, wall-run tilt, landing dip, weapon sway/inertia, FOV kick on
-  sprint/slide/dash. Controller: tune response curves and deadzones for fast movement.
+- Camera feel: sprint bob (toggle), slide tilt, wall-run tilt, landing dip, FOV kick on sprint/slide/dash.
+  Controller: tune response curves and deadzones for fast movement.
+
+### 12b. Cover (the core of combat)
+- **Take cover** with a button (pad **B**, keyboard **C / Ctrl / F**) at any waist-high or full-height wall,
+  barrier, sandbag line or wreck within reach; from a sprint the reach is longer and you slide into it.
+  With no cover in reach the same button crouches / slides as before.
+- In cover: move along it with the stick (stops at the ends), **aim to pop up** over low cover or **step out**
+  round the edge of high cover, **blind fire** by shooting without aiming (wild spread), **vault** low cover
+  with **A / Space**, roll out with **dash**, sprint or push away from the wall to leave.
+- The movement kit stays: sprint is the roadie run between cover, slide into cover, and wall-run, double jump,
+  dash and mantle work as before outside cover.
 
 ### 13. Weapons and gunplay
 - Hitscan bullets, projectile grenades/launchers. Per weapon: damage, headshot multiplier, fire rate, fire modes,
@@ -195,7 +214,8 @@ plus pickups found on the map.
 ## Suggested C++ architecture
 
 - `AZSPlayerCharacter`, `UZSMovementComponent` (slide/mantle/wall-run/dash/double jump),
-  `UZSCameraModeComponent` (first person / over-shoulder), `UZSWeaponComponent`, `AZSWeaponBase`
+  `UZSCoverComponent` (cover / blind fire / vault), `UZSPlayerBodyAnimInstance` (third-person body),
+  `UZSWeaponComponent`, `AZSWeaponBase`
 - `UZSHealthComponent` (health + armor + regen; shared by player and zombies)
 - `AZSZombieBase`, `AZSZombieAIController`, StateTree tasks, `UZSGoreComponent`, `AZSBossBase`
 - `AZSGameMode_Survival`, `UZSRoundManagerComponent`, `AZSSpawnPoint`, `AZSAmmoCrate`, `AZSPickupBase`, `UZSPowerUpSubsystem`
@@ -216,7 +236,8 @@ plus pickups found on the map.
 6. **Profile + economy + risk:** save game, XP/cash/level, win/lose rules, results screen.
 7. **Bunker:** walkable home base, stations, deploy flow, level select with level-based unlocks.
 8. **Loadouts + market:** 5 presets, per-gun attachments (max 5), daily rotating market.
-9. **Character creator:** body type/gender, all part slots, tints, matching arms; over-shoulder camera experiment.
+9. **Character creator:** body type/gender, all part slots, tints.
+9b. **Third-person conversion (2026-12):** shoulder camera, visible body animation, muzzle-aware aiming, cover system, HUD.
 10. **Objectives:** dailies, weeklies, story chain, in-run tasks.
 11. **Gore + all specials:** dismemberment, decals, crawler/exploder/spitter/tank/screamer, power-ups.
 12. **Boss + win condition:** multi-phase round 20 boss, victory flow, tune run length to 40–75 min.

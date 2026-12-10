@@ -25,6 +25,8 @@
 #include "Camera/CameraComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Weapons/ZSWeaponBase.h"
+#include "Player/ZSCoverComponent.h"
+#include "Animation/ZSPlayerBodyAnimInstance.h"
 #include "Zombieshooter.h"
 
 AZSPlayerCharacter::AZSPlayerCharacter(const FObjectInitializer& ObjectInitializer)
@@ -41,19 +43,44 @@ AZSPlayerCharacter::AZSPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	JumpMaxCount = 2;       // ground jump + double jump
 	JumpMaxHoldTime = 0.f;  // every press is a discrete jump
 
-	bUseControllerRotationYaw = true;
+	// Third person: the body turns itself (toward the crosshair when aiming, toward travel otherwise) - see UpdateFacing.
+	bUseControllerRotationYaw = false;
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationRoll = false;
 
+	ShoulderBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("ShoulderBoom"));
+	ShoulderBoom->SetupAttachment(GetCapsuleComponent());
+	ShoulderBoom->SetRelativeLocation(FVector(0.f, 0.f, BaseEyeHeight));
+	ShoulderBoom->TargetArmLength = ArmLength;
+	ShoulderBoom->SocketOffset = ShoulderOffset;
+	ShoulderBoom->bUsePawnControlRotation = true;
+	ShoulderBoom->bDoCollisionTest = true;
+	ShoulderBoom->ProbeSize = 14.f;
+	ShoulderBoom->ProbeChannel = ECC_Camera;
+	ShoulderBoom->bEnableCameraLag = true;
+	ShoulderBoom->CameraLagSpeed = 22.f;
+	ShoulderBoom->CameraLagMaxDistance = 60.f;
+
 	FirstPersonCamera = CreateDefaultSubobject<UZSCameraComponent>(TEXT("FirstPersonCamera"));
-	FirstPersonCamera->SetupAttachment(GetCapsuleComponent());
-	FirstPersonCamera->SetRelativeLocation(FVector(0.f, 0.f, BaseEyeHeight));
+	FirstPersonCamera->SetupAttachment(ShoulderBoom, USpringArmComponent::SocketName);
+	// Movement feel tuned down for a camera behind the body: a little roadie-run bounce, no strafe lean.
+	FirstPersonCamera->BobVerticalAmplitude = 0.9f;
+	FirstPersonCamera->BobHorizontalAmplitude = 0.5f;
+	FirstPersonCamera->BobSprintAmplitudeScale = 2.6f;
+	FirstPersonCamera->StrafeTilt = 0.f;
+	FirstPersonCamera->SlideTilt = 3.f;
+	FirstPersonCamera->WallRunTilt = 7.f;
+	FirstPersonCamera->SprintFOVKick = 4.f;
+	FirstPersonCamera->BaseFOVOffset = ThirdPersonFOVOffset;
 
+	// Retired first-person arms (kept so old code paths stay valid; never shown).
 	FirstPersonArms = CreateDefaultSubobject<UZSFirstPersonArmsComponent>(TEXT("FirstPersonArms"));
-	FirstPersonArms->SetupAttachment(FirstPersonCamera);
+	FirstPersonArms->SetupAttachment(GetCapsuleComponent());
+	FirstPersonArms->SetHiddenInGame(true);
 
+	// The held gun hangs off this; UZSWeaponComponent places it in world space every frame (in the hands, on the aim).
 	ViewModelRoot = CreateDefaultSubobject<USceneComponent>(TEXT("ViewModelRoot"));
-	ViewModelRoot->SetupAttachment(FirstPersonCamera);
+	ViewModelRoot->SetupAttachment(GetCapsuleComponent());
 
 	AnimatedArms = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("AnimatedArms"));
 	AnimatedArms->SetupAttachment(ViewModelRoot);
@@ -61,6 +88,7 @@ AZSPlayerCharacter::AZSPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	AnimatedArms->SetCastShadow(false);
 	AnimatedArms->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	AnimatedArms->SetVisibility(false);
+	AnimatedArms->SetHiddenInGame(true);
 	AnimatedArms->bUseAttachParentBound = false;
 	AnimatedArms->SetBoundsScale(4.f);
 
@@ -76,25 +104,43 @@ AZSPlayerCharacter::AZSPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	HealthComponent->ArmorAbsorption = 0.7f;
 
 	Interaction = CreateDefaultSubobject<UZSInteractionComponent>(TEXT("Interaction"));
+	Cover = CreateDefaultSubobject<UZSCoverComponent>(TEXT("Cover"));
 
-	// Full body (outfit) is for shadows / mirrors / third person; the owner never sees it directly.
-	GetMesh()->SetOwnerNoSee(true);
-	GetMesh()->bCastHiddenShadow = true;
+	// The survivor body (profile look) is the player you see.
+	GetMesh()->SetOwnerNoSee(false);
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -90.f), FRotator(0.f, -90.f, 0.f));
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+}
 
-	ShoulderBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("ShoulderBoom"));
-	ShoulderBoom->SetupAttachment(GetCapsuleComponent());
-	ShoulderBoom->SetRelativeLocation(FVector(0.f, 0.f, 60.f));
-	ShoulderBoom->TargetArmLength = 220.f;
-	ShoulderBoom->SocketOffset = FVector(0.f, 55.f, 10.f);
-	ShoulderBoom->bUsePawnControlRotation = true;
-	ShoulderBoom->bEnableCameraLag = true;
-	ShoulderBoom->CameraLagSpeed = 18.f;
-	ShoulderCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ShoulderCamera"));
-	ShoulderCamera->SetupAttachment(ShoulderBoom);
-	ShoulderCamera->SetAutoActivate(false);
+UZSPlayerBodyAnimInstance* AZSPlayerCharacter::GetBodyAnim() const
+{
+	return GetMesh() ? Cast<UZSPlayerBodyAnimInstance>(GetMesh()->GetAnimInstance()) : nullptr;
+}
+
+FVector AZSPlayerCharacter::GetAimRayStart(const FVector& Dir) const
+{
+	const FVector Cam = FirstPersonCamera->GetComponentLocation();
+	// Where the ray passes the player (a little before, so a zombie in your face still counts).
+	const float Along = FVector::DotProduct(GetActorLocation() - Cam, Dir) - 45.f;
+	return Cam + Dir * FMath::Max(0.f, Along);
+}
+
+FVector AZSPlayerCharacter::GetAimPoint(float MaxRange) const
+{
+	const FVector Dir = GetControlRotation().Vector();
+	const FVector Start = GetAimRayStart(Dir);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSAimPoint), true, this);
+	if (WeaponComponent)
+	{
+		if (AZSWeaponBase* W = WeaponComponent->GetCurrentWeapon()) { Params.AddIgnoredActor(W); }
+	}
+	FHitResult Hit;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, Start + Dir * MaxRange, ZS_TRACE_WEAPON, Params))
+	{
+		return Hit.ImpactPoint;
+	}
+	return Start + Dir * MaxRange;
 }
 
 UZSMovementComponent* AZSPlayerCharacter::GetZSMovement() const
@@ -148,15 +194,23 @@ void AZSPlayerCharacter::ApplyLook()
 	}
 	const FZSCharacterLook& Look = Profile->GetLook();
 
-	// Body: shadow in first person, visible in third person.
+	// Body: the survivor you play as, animated by the rifle set (code-driven, UZSPlayerBodyAnimInstance).
 	if (USkeletalMesh* Body = ZSCharacterCatalog::LoadBody(Look.Body))
 	{
 		GetMesh()->SetSkeletalMeshAsset(Body);
-		GetMesh()->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+		GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		GetMesh()->SetAnimInstanceClass(UZSPlayerBodyAnimInstance::StaticClass());
 		BodyIdle = ZSCharacterCatalog::LoadIdle(Look.Body);
 		BodyRun = ZSCharacterCatalog::LoadRun(Look.Body);
 		bBodyRunning = false;
-		if (BodyIdle) { GetMesh()->PlayAnimation(BodyIdle, true); }
+		const UZSPlayerBodyAnimInstance* BodyAnim = GetBodyAnim();
+		if (!BodyAnim || !BodyAnim->HasClips())
+		{
+			// Rifle pack missing on this PC: the survivor's own idle / run.
+			UE_LOG(LogZS, Warning, TEXT("Player body: RifleAnimsetPro clips missing - using the survivor's idle / run"));
+			GetMesh()->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+			if (BodyIdle) { GetMesh()->PlayAnimation(BodyIdle, true); }
+		}
 	}
 
 	// Arms set + tint (both the code-posed and the animated-rig arms).
@@ -189,6 +243,23 @@ void AZSPlayerCharacter::ApplyLook()
 
 void AZSPlayerCharacter::UpdateBodyAnim()
 {
+	if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim())
+	{
+		const UZSMovementComponent* Move = GetZSMovement();
+		FZSBodyAnimInput In;
+		In.LocalVelocity = GetActorRotation().UnrotateVector(GetVelocity());
+		In.bCrouched = bIsCrouched;
+		In.bFalling = Move && Move->IsFalling();
+		In.bSliding = Move && Move->IsSliding();
+		In.bSprinting = Move && Move->IsSprinting();
+		In.bWallRunning = Move && Move->IsWallRunning();
+		In.AimPitch = FRotator::NormalizeAxis(GetControlRotation().Pitch);
+		In.AimAlpha = AimAlpha;
+		In.bLowCover = Cover && Cover->IsLowCover() && !Cover->IsPoppedOut();
+		In.bHighCover = Cover && Cover->IsHighCover();
+		Body->SetInput(In);
+		return;
+	}
 	const bool bRun = GetVelocity().Size2D() > 120.f;
 	if (bRun != bBodyRunning && GetMesh()->GetSkinnedAsset())
 	{
@@ -200,15 +271,105 @@ void AZSPlayerCharacter::UpdateBodyAnim()
 	}
 }
 
-void AZSPlayerCharacter::SetThirdPerson(bool bEnable)
+void AZSPlayerCharacter::UpdateFacing(float DeltaSeconds)
 {
-	bThirdPerson = bEnable;
-	ShoulderCamera->SetActive(bEnable);
-	FirstPersonCamera->SetActive(!bEnable);
-	GetMesh()->SetOwnerNoSee(!bEnable);
-	ViewModelRoot->SetVisibility(!bEnable, true);
-	FirstPersonArms->SetHiddenInGame(bEnable);
-	AnimatedArms->SetHiddenInGame(bEnable);
+	const UZSMovementComponent* Move = GetZSMovement();
+	const UWorld* World = GetWorld();
+	if (!Controller || !Move || !World)
+	{
+		return;
+	}
+	const float Now = World->GetTimeSeconds();
+	const UZSWeaponComponent* WC = WeaponComponent;
+	const bool bHasGun = WC && WC->GetCurrentWeapon();
+	const bool bMovementOwnsYaw = Move->IsSprinting() || Move->IsSliding() || Move->IsWallRunning() || Move->IsMantling() || Move->IsDashing() ||
+		(Cover && Cover->IsVaulting());
+	const bool bCoverRelaxed = Cover && Cover->IsInCover() && !Cover->IsPoppedOut() && !Cover->IsBlindFiring();
+	const bool bWantsAim = bHasGun && !bMovementOwnsYaw && !bCoverRelaxed &&
+		(WC->IsADSHeld() || WC->IsTriggerHeld() || Now < AimHoldUntil || WC->GetWeaponState() == EZSWeaponState::Melee);
+	AimAlpha = FMath::FInterpTo(AimAlpha, bWantsAim ? 1.f : 0.f, DeltaSeconds, bWantsAim ? 14.f : 5.f);
+
+	const float ControlYaw = GetControlRotation().Yaw;
+	const float ActorYaw = GetActorRotation().Yaw;
+	float TargetYaw = ActorYaw;
+	float Speed = 10.f;
+	const FVector Vel2D(GetVelocity().X, GetVelocity().Y, 0.f);
+	if (Cover && Cover->IsInCover() && !bWantsAim)
+	{
+		TargetYaw = Cover->GetFacingYaw();
+		Speed = 12.f;
+	}
+	else if (bWantsAim)
+	{
+		TargetYaw = ControlYaw;
+		Speed = 24.f;
+	}
+	else if (bMovementOwnsYaw && Vel2D.SizeSquared() > 40.f * 40.f)
+	{
+		TargetYaw = Vel2D.Rotation().Yaw;
+		Speed = 14.f;
+	}
+	else if (!LastMoveInput.IsNearlyZero())
+	{
+		// Turn toward the stick (not the velocity) so a sprint starts at once in any direction.
+		TargetYaw = GetWorldMoveInput().Rotation().Yaw;
+		Speed = 11.f;
+	}
+	else if (FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, ControlYaw)) > 110.f)
+	{
+		// Standing still and the camera swung round behind: turn to face where we're looking.
+		TargetYaw = ControlYaw;
+		Speed = 5.f;
+	}
+	const float NewYaw = FMath::FixedTurn(ActorYaw, TargetYaw, FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, TargetYaw)) * FMath::Min(1.f, Speed * DeltaSeconds) + 60.f * DeltaSeconds);
+	SetActorRotation(FRotator(0.f, NewYaw, 0.f));
+}
+
+void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
+{
+	const UZSMovementComponent* Move = GetZSMovement();
+	const UZSWeaponComponent* WC = WeaponComponent;
+	const AZSWeaponBase* W = WC ? WC->GetCurrentWeapon() : nullptr;
+	const float Ads = WC ? WC->GetADSAlpha() : 0.f;
+	const float AdsEase = Ads * Ads * (3.f - 2.f * Ads);
+	RigSprint = FMath::FInterpTo(RigSprint, Move && Move->IsSprinting() ? 1.f : 0.f, DeltaSeconds, 5.f);
+	RigCover = FMath::FInterpTo(RigCover, Cover && Cover->IsInCover() && Ads < 0.3f ? 1.f : 0.f, DeltaSeconds, 5.f);
+	ShoulderSide = FMath::FInterpTo(ShoulderSide, bRightShoulder ? 1.f : -1.f, DeltaSeconds, 9.f);
+
+	float Arm = ArmLength;
+	FVector Offset = ShoulderOffset;
+	Arm = FMath::Lerp(Arm, SprintArmLength, RigSprint);
+	Offset = FMath::Lerp(Offset, SprintShoulderOffset, RigSprint);
+	Arm = FMath::Lerp(Arm, CoverArmLength, RigCover);
+	Offset = FMath::Lerp(Offset, CoverShoulderOffset, RigCover);
+	Arm = FMath::Lerp(Arm, AimArmLength, AdsEase);
+	Offset = FMath::Lerp(Offset, AimShoulderOffset, AdsEase);
+
+	// High-power scopes: fully in, the view moves to the eye (the HUD draws the scope picture).
+	const bool bScoped = W && W->bScopeOverlay && W->IsScopedView();
+	if (bScoped != bScopedFP)
+	{
+		bScopedFP = bScoped;
+		ShoulderBoom->bEnableCameraLag = !bScoped;
+	}
+	if (bScopedFP)
+	{
+		Arm = 0.f;
+		Offset = FVector(18.f, 0.f, 4.f);
+	}
+	Offset.Y *= ShoulderSide;
+	ShoulderBoom->TargetArmLength = Arm;
+	ShoulderBoom->SocketOffset = Offset;
+
+	// Never look out from inside the body's own head (backed into a corner, or scoped).
+	const float HeadDist = FVector::Dist(FirstPersonCamera->GetComponentLocation(), GetMesh()->GetSocketLocation(TEXT("head")));
+	const bool bHide = bScopedFP || HeadDist < 38.f;
+	if (bHide != bBodyHiddenForCamera)
+	{
+		bBodyHiddenForCamera = bHide;
+		GetMesh()->SetOwnerNoSee(bHide);
+		ViewModelRoot->SetVisibility(!bHide, true);
+	}
 }
 
 // =============================================================================================
@@ -218,7 +379,9 @@ void AZSPlayerCharacter::SetThirdPerson(bool bEnable)
 void AZSPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateFacing(DeltaSeconds);
 	UpdateBodyAnim();
+	UpdateCameraRig(DeltaSeconds);
 
 	UZSMovementComponent* Move = GetZSMovement();
 
@@ -276,7 +439,8 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 void AZSPlayerCharacter::UpdateEyeHeight(float DeltaSeconds)
 {
 	CurrentEyeHeight = FMath::FInterpTo(CurrentEyeHeight, BaseEyeHeight, DeltaSeconds, EyeHeightInterpSpeed);
-	FirstPersonCamera->SetRelativeLocation(FVector(0.f, 0.f, CurrentEyeHeight));
+	// The boom pivots at head height and follows crouches / slides / low cover down.
+	ShoulderBoom->SetRelativeLocation(FVector(0.f, 0.f, CurrentEyeHeight - 4.f));
 }
 
 void AZSPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
@@ -375,6 +539,39 @@ void AZSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	EIC->BindAction(Set->FireMode, ETriggerEvent::Started, this, &ThisClass::Input_FireMode);
 	EIC->BindAction(Set->Interact, ETriggerEvent::Started, this, &ThisClass::Input_Interact);
 	EIC->BindAction(Set->Melee, ETriggerEvent::Started, this, &ThisClass::Input_Melee);
+	EIC->BindAction(Set->Cover, ETriggerEvent::Started, this, &ThisClass::Input_Cover);
+	EIC->BindAction(Set->ShoulderSwap, ETriggerEvent::Started, this, &ThisClass::Input_ShoulderSwap);
+}
+
+FVector AZSPlayerCharacter::GetWorldMoveInput() const
+{
+	if (!Controller || LastMoveInput.IsNearlyZero())
+	{
+		return FVector::ZeroVector;
+	}
+	const FRotationMatrix YawMatrix(FRotator(0.f, Controller->GetControlRotation().Yaw, 0.f));
+	return YawMatrix.GetUnitAxis(EAxis::X) * LastMoveInput.Y + YawMatrix.GetUnitAxis(EAxis::Y) * LastMoveInput.X;
+}
+
+void AZSPlayerCharacter::Input_Cover(const FInputActionValue& Value)
+{
+	if (!Cover)
+	{
+		return;
+	}
+	if (Cover->IsInCover())
+	{
+		Cover->ExitCover();
+	}
+	else
+	{
+		Cover->TryEnterCover(GetWorldMoveInput());
+	}
+}
+
+void AZSPlayerCharacter::Input_ShoulderSwap(const FInputActionValue& Value)
+{
+	SwapShoulder();
 }
 
 FVector2D AZSPlayerCharacter::ApplyRadialDeadZone(const FVector2D& Raw, float Inner, float Outer)
@@ -402,6 +599,16 @@ void AZSPlayerCharacter::Input_Move(const FInputActionValue& Value)
 
 	const FRotator YawRotation(0.f, Controller->GetControlRotation().Yaw, 0.f);
 	const FRotationMatrix YawMatrix(YawRotation);
+	if (Cover && Cover->IsInCover())
+	{
+		// The cover component turns the stick into moving along the wall (or leaving it).
+		Cover->HandleMoveInput(YawMatrix.GetUnitAxis(EAxis::X) * Input.Y + YawMatrix.GetUnitAxis(EAxis::Y) * Input.X);
+		return;
+	}
+	if (Cover && Cover->IsVaulting())
+	{
+		return;
+	}
 	AddMovementInput(YawMatrix.GetUnitAxis(EAxis::X), Input.Y);
 	AddMovementInput(YawMatrix.GetUnitAxis(EAxis::Y), Input.X);
 }
@@ -473,6 +680,19 @@ void AZSPlayerCharacter::Input_LookGamepadCompleted(const FInputActionValue& Val
 
 void AZSPlayerCharacter::Input_JumpStarted(const FInputActionValue& Value)
 {
+	if (Cover && Cover->IsVaulting())
+	{
+		return;
+	}
+	if (Cover && Cover->IsInCover())
+	{
+		// A in cover: vault low cover; at high cover it just steps off the wall.
+		if (!Cover->TryVault())
+		{
+			Cover->ExitCover();
+		}
+		return;
+	}
 	Jump();
 }
 
@@ -483,6 +703,19 @@ void AZSPlayerCharacter::Input_JumpCompleted(const FInputActionValue& Value)
 
 void AZSPlayerCharacter::Input_CrouchStarted(const FInputActionValue& Value)
 {
+	// B / C is the cover button when there's cover in reach (a sprint slides you into it), otherwise crouch / slide.
+	bCrouchPressWasCover = false;
+	if (Cover && Cover->IsInCover())
+	{
+		Cover->ExitCover();
+		bCrouchPressWasCover = true;
+		return;
+	}
+	if (Cover && !bIsCrouched && Cover->TryEnterCover(GetWorldMoveInput()))
+	{
+		bCrouchPressWasCover = true;
+		return;
+	}
 	if (UZSMovementComponent* Move = GetZSMovement())
 	{
 		Move->HandleCrouchPressed(UZSGameUserSettings::Get()->bToggleCrouch);
@@ -491,6 +724,11 @@ void AZSPlayerCharacter::Input_CrouchStarted(const FInputActionValue& Value)
 
 void AZSPlayerCharacter::Input_CrouchCompleted(const FInputActionValue& Value)
 {
+	if (bCrouchPressWasCover)
+	{
+		bCrouchPressWasCover = false;
+		return;
+	}
 	if (UZSMovementComponent* Move = GetZSMovement())
 	{
 		Move->HandleCrouchReleased(UZSGameUserSettings::Get()->bToggleCrouch);
@@ -505,6 +743,11 @@ void AZSPlayerCharacter::StartSprint(bool bToggleMode)
 		return;
 	}
 
+	// Sprinting out of cover: roadie-run away from it.
+	if (Cover && Cover->IsInCover())
+	{
+		Cover->ExitCover();
+	}
 	// Sprinting from a crouch stands you up.
 	if (bIsCrouched && !Move->IsSliding())
 	{
@@ -556,6 +799,15 @@ void AZSPlayerCharacter::Input_SprintKeyboardCompleted(const FInputActionValue& 
 
 void AZSPlayerCharacter::Input_Dash(const FInputActionValue& Value)
 {
+	if (Cover && Cover->IsVaulting())
+	{
+		return;
+	}
+	if (Cover && Cover->IsInCover())
+	{
+		// Roll out of cover in the stick's direction (dash keeps its own cooldown).
+		Cover->ExitCover();
+	}
 	if (UZSMovementComponent* Move = GetZSMovement())
 	{
 		Move->RequestDash();
@@ -602,7 +854,14 @@ void AZSPlayerCharacter::Input_Interact(const FInputActionValue& Value)
 }
 void AZSPlayerCharacter::Input_SwitchWeapon(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->RequestSwitchWeapon(); } }
 void AZSPlayerCharacter::Input_FireMode(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->RequestCycleFireMode(); } }
-void AZSPlayerCharacter::Input_Melee(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->RequestMelee(); } }
+void AZSPlayerCharacter::Input_Melee(const FInputActionValue& Value)
+{
+	if (WeaponComponent)
+	{
+		HoldAim(0.7f);
+		WeaponComponent->RequestMelee();
+	}
+}
 
 // =============================================================================================
 // Debug
@@ -626,7 +885,7 @@ void AZSPlayerCharacter::DrawMovementDebug() const
 		Settings->FieldOfView, FirstPersonCamera->FieldOfView - Settings->FieldOfView, CurrentEyeHeight,
 		LastMoveInput.X, LastMoveInput.Y, bSprintToggled ? TEXT("on") : TEXT("off")));
 	GEngine->AddOnScreenDebugMessage(7003, 0.f, FColor::Silver,
-		TEXT("[ZS] Pad: L3 sprint | A jump x2 / mantle | B crouch-slide | LB dash | D-pad Down hide.   KB: Shift / Space / Ctrl,C / Alt / F3"));
+		TEXT("[ZS] Pad: L3 roadie run | A jump x2 / vault | B cover / crouch-slide | LB dash | D-pad Right shoulder.   KB: Shift / Space / C,Ctrl,F / Alt / X"));
 }
 
 // =============================================================================================
@@ -639,6 +898,15 @@ void AZSPlayerCharacter::HandleDamaged(UZSHealthComponent* InHealth, float Damag
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		PC->PlayDynamicForceFeedback(0.7f, 0.2f, true, true, true, true);
+	}
+	// Flinch from the side the hit came from (upper body only; never over a reload or a melee swing).
+	if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim(); Body && Damage >= 8.f && DamageCauser &&
+		!Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Reload) && !Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Melee))
+	{
+		const FVector To = (DamageCauser->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		const float Side = FVector::DotProduct(To, GetActorRightVector());
+		Body->PlayAction(FMath::Abs(Side) < 0.5f ? UZSPlayerBodyAnimInstance::EAction::HitFront :
+			(Side > 0.f ? UZSPlayerBodyAnimInstance::EAction::HitRight : UZSPlayerBodyAnimInstance::EAction::HitLeft), 0.55f);
 	}
 }
 

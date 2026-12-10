@@ -100,6 +100,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera|FOV")
 	float FOVInterpSpeed = 9.f;
 
+	/** Added to the settings FOV (third person reads better a little narrower than first person). */
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera|FOV", meta = (ForceUnits = "deg"))
+	float BaseFOVOffset = 0.f;
+
 private:
 	float BobPhase = 0.f;
 	float BobWeight = 0.f;

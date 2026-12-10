@@ -108,7 +108,7 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 	CurrentRoll = FMath::FInterpTo(CurrentRoll, TargetRoll * EffectScale, DeltaTime, TiltInterpSpeed);
 	CurrentFOVKick = FMath::FInterpTo(CurrentFOVKick, TargetFOVKick * EffectScale, DeltaTime, FOVInterpSpeed);
 
-	SetFieldOfView((Settings->FieldOfView + CurrentFOVKick * (1.f - ADSAlpha)) * ADSFOVMultiplier);
+	SetFieldOfView((Settings->FieldOfView + BaseFOVOffset + CurrentFOVKick * (1.f - ADSAlpha)) * ADSFOVMultiplier);
 }
 
 void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView)

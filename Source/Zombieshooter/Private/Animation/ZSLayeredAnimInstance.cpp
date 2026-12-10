@@ -18,7 +18,7 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 	float Accumulated = 0.f;
 	for (const FZSAnimLayerSample& L : Layers)
 	{
-		if (!L.Anim || L.Weight <= KINDA_SMALL_NUMBER || L.bAdditive)
+		if (!L.Anim || L.Weight <= KINDA_SMALL_NUMBER || L.bAdditive || L.bUpperBody)
 		{
 			continue;
 		}
@@ -45,6 +45,49 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 		Output.ResetToRefPose();
 	}
 
+	// Upper-body layers: blended over the base pose from the spine up, in order.
+	bool bAnyUpper = false;
+	for (const FZSAnimLayerSample& L : Layers)
+	{
+		bAnyUpper |= L.Anim && L.bUpperBody && !L.bAdditive && L.Weight > KINDA_SMALL_NUMBER;
+	}
+	if (bAnyUpper)
+	{
+		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+		const int32 Num = Output.Pose.GetNumBones();
+		if (UpperMaskBones != Num || UpperMask.Num() != Num)
+		{
+			UpperMask.Init(false, Num);
+			UpperMaskBones = Num;
+			const FReferenceSkeleton& Ref = Bones.GetReferenceSkeleton();
+			for (FCompactPoseBoneIndex I : Output.Pose.ForEachBoneIndex())
+			{
+				const int32 MeshIndex = Bones.MakeMeshPoseIndex(I).GetInt();
+				const FCompactPoseBoneIndex Parent = Output.Pose.GetParentBoneIndex(I);
+				UpperMask[I.GetInt()] = (MeshIndex != INDEX_NONE && Ref.GetBoneName(MeshIndex) == UpperBodyRoot) ||
+					(Parent.GetInt() != INDEX_NONE && UpperMask[Parent.GetInt()]);
+			}
+		}
+		for (const FZSAnimLayerSample& L : Layers)
+		{
+			if (!L.Anim || !L.bUpperBody || L.bAdditive || L.Weight <= KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+			FPoseContext Temp(Output);
+			FAnimationPoseData TempData(Temp);
+			L.Anim->GetAnimationPose(TempData, FAnimExtractContext(static_cast<double>(L.Time), false, FDeltaTimeRecord(), L.bLoop));
+			const float W = FMath::Clamp(L.Weight, 0.f, 1.f);
+			for (FCompactPoseBoneIndex I : Output.Pose.ForEachBoneIndex())
+			{
+				if (UpperMask[I.GetInt()])
+				{
+					Output.Pose[I].BlendWith(Temp.Pose[I], W);
+				}
+			}
+		}
+	}
+
 	// Additive layers (e.g. fire / reload clips authored as deltas over an idle or aim pose).
 	for (const FZSAnimLayerSample& L : Layers)
 	{
@@ -59,6 +102,7 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 		FAnimationRuntime::AccumulateAdditivePose(OutData, AdditiveData, FMath::Min(L.Weight, 1.f), L.Anim->GetAdditiveAnimType());
 		Output.Pose.NormalizeRotations();
 	}
+	PostBlend(Output);
 	return true;
 }
 
@@ -72,7 +116,7 @@ void UZSLayeredAnimInstance::DestroyAnimInstanceProxy(FAnimInstanceProxy* InProx
 	delete InProxy;
 }
 
-void UZSLayeredAnimInstance::AddLayer(FZSAnimLayerArray& Out, const UAnimSequence* Anim, float Time, float Weight, bool bLoop)
+void UZSLayeredAnimInstance::AddLayer(FZSAnimLayerArray& Out, const UAnimSequence* Anim, float Time, float Weight, bool bLoop, bool bUpperBody)
 {
 	if (Anim && Weight > 0.001f)
 	{
@@ -83,5 +127,6 @@ void UZSLayeredAnimInstance::AddLayer(FZSAnimLayerArray& Out, const UAnimSequenc
 		S.Weight = Weight;
 		S.bLoop = bLoop;
 		S.bAdditive = Anim->IsValidAdditive();
+		S.bUpperBody = bUpperBody;
 	}
 }

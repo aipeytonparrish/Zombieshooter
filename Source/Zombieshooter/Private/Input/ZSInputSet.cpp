@@ -63,6 +63,8 @@ void UZSInputSet::Build()
 	SprintGamepad       = MakeAction(TEXT("IA_SprintGamepad"), EInputActionValueType::Boolean);
 	SprintKeyboard      = MakeAction(TEXT("IA_SprintKeyboard"), EInputActionValueType::Boolean);
 	Dash                = MakeAction(TEXT("IA_Dash"), EInputActionValueType::Boolean);
+	Cover               = MakeAction(TEXT("IA_Cover"), EInputActionValueType::Boolean);
+	ShoulderSwap        = MakeAction(TEXT("IA_ShoulderSwap"), EInputActionValueType::Boolean);
 
 	Fire                = MakeAction(TEXT("IA_Fire"), EInputActionValueType::Boolean);
 	AimDownSights       = MakeAction(TEXT("IA_AimDownSights"), EInputActionValueType::Boolean);
@@ -104,6 +106,7 @@ void UZSInputSet::Build()
 	MapKey(FireMode,            EKeys::Gamepad_DPad_Up);
 	MapKey(Pause,               EKeys::Gamepad_Special_Right);
 	MapKey(ToggleMovementDebug, EKeys::Gamepad_DPad_Down);
+	MapKey(ShoulderSwap,        EKeys::Gamepad_DPad_Right);
 	MapKey(MenuConfirm,         EKeys::Gamepad_FaceButton_Bottom);
 	MapKey(MenuBack,            EKeys::Gamepad_FaceButton_Right);
 	MapKey(MenuUp,              EKeys::Gamepad_DPad_Up);
@@ -133,6 +136,8 @@ void UZSInputSet::Build()
 	MapKey(FireMode,            EKeys::B);
 	MapKey(Pause,               EKeys::Escape);
 	MapKey(ToggleMovementDebug, EKeys::F3);
+	MapKey(Cover,               EKeys::F);
+	MapKey(ShoulderSwap,        EKeys::X);
 	MapKey(MenuConfirm,         EKeys::Enter);
 	MapKey(MenuConfirm,         EKeys::SpaceBar);
 	MapKey(MenuBack,            EKeys::BackSpace);

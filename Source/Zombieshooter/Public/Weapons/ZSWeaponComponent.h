@@ -75,6 +75,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ZS|Weapons")
 	bool IsWeaponLowered() const;
 
+	bool IsADSHeld() const { return bADSHeld; }
+	bool IsTriggerHeld() const { return bTriggerHeld; }
+
 	const TArray<FZSHitInfo>& GetRecentHits() const { return RecentHits; }
 	float GetLastHitTime() const { return LastHitTime; }
 
@@ -92,10 +95,10 @@ public:
 
 	// ---- Aim assist tuning (controller only) ----
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
-	float AssistAngleHip = 6.f;
+	float AssistAngleHip = 7.f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
-	float AssistAngleADS = 4.5f;
+	float AssistAngleADS = 5.f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "cm"))
 	float AssistMaxRange = 6000.f;
@@ -246,6 +249,10 @@ private:
 	float FrictionScale = 1.f;
 	FRotator SnapRemaining = FRotator::ZeroRotator;
 	float SnapTimeLeft = 0.f;
+
+	// Third-person gun placement
+	FQuat HeldRotation = FQuat::Identity;
+	bool bHasHeldRotation = false;
 
 	// View model
 	FRotator SwayRotation = FRotator::ZeroRotator;

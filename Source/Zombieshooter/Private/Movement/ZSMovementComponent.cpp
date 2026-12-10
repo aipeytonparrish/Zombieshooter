@@ -158,9 +158,9 @@ float UZSMovementComponent::GetMaxSpeed() const
 	case MOVE_NavWalking:
 		if (IsCrouching())
 		{
-			return CrouchSpeed * ExternalSpeedScale;
+			return CrouchSpeed * ExternalSpeedScale * CoverSpeedScale;
 		}
-		return IsSprinting() ? SprintSpeed : JogSpeed * ExternalSpeedScale;
+		return IsSprinting() ? SprintSpeed : JogSpeed * ExternalSpeedScale * CoverSpeedScale;
 
 	case MOVE_Falling:
 		return JogSpeed;

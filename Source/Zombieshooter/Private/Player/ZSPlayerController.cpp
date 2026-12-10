@@ -1,4 +1,5 @@
 #include "Player/ZSPlayerController.h"
+#include "Player/ZSCoverComponent.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Input/ZSInputSet.h"
@@ -261,11 +262,13 @@ void AZSPlayerController::StartAutoShotIfRequested()
 	{
 		TArray<FString> Parts;
 		TeleportStr.ParseIntoArray(Parts, TEXT(","));
-		if (Parts.Num() == 3)
+		if (Parts.Num() >= 3)
 		{
 			const FVector Where(FCString::Atof(*Parts[0]), FCString::Atof(*Parts[1]), FCString::Atof(*Parts[2]));
+			// Optional 4th value: face that yaw (and look slightly down).
+			const float FaceYaw = Parts.Num() >= 4 ? FCString::Atof(*Parts[3]) : TNumericLimits<float>::Max();
 			FTimerHandle TeleportTimer;
-			GetWorldTimerManager().SetTimer(TeleportTimer, FTimerDelegate::CreateWeakLambda(this, [this, Where]() { if (APawn* P = GetPawn()) { bool bOk = false; for (const float Up : { 0.f, 100.f, 250.f, 500.f }) { if ((bOk = P->TeleportTo(Where + FVector(0.f, 0.f, Up), P->GetActorRotation()))) { break; } } UE_LOG(LogZS, Warning, TEXT("Teleport %s -> %s"), bOk ? TEXT("ok") : TEXT("FAILED"), *P->GetActorLocation().ToCompactString()); } }), 0.7f, false);
+			GetWorldTimerManager().SetTimer(TeleportTimer, FTimerDelegate::CreateWeakLambda(this, [this, Where, FaceYaw]() { if (FaceYaw != TNumericLimits<float>::Max()) { SetControlRotation(FRotator(-8.f, FaceYaw, 0.f)); if (APawn* P = GetPawn()) { P->SetActorRotation(FRotator(0.f, FaceYaw, 0.f)); } } if (APawn* P = GetPawn()) { bool bOk = false; for (const float Up : { 0.f, 100.f, 250.f, 500.f }) { if ((bOk = P->TeleportTo(Where + FVector(0.f, 0.f, Up), P->GetActorRotation()))) { break; } } UE_LOG(LogZS, Warning, TEXT("Teleport %s -> %s"), bOk ? TEXT("ok") : TEXT("FAILED"), *P->GetActorLocation().ToCompactString()); } }), 0.7f, false);
 		}
 	}
 	// -ZSAutoProbe="x,y,z;x,y,z": teleport to each point and log ZSProbe.
@@ -289,10 +292,23 @@ void AZSPlayerController::StartAutoShotIfRequested()
 			}), 1.5f + i * 0.6f, false);
 		}
 	}
-	if (FParse::Param(Cmd, TEXT("ZSAutoThirdPerson")))
+	if (FParse::Param(Cmd, TEXT("ZSAutoLeftShoulder")))
 	{
 		FTimerHandle TPTimer;
-		GetWorldTimerManager().SetTimer(TPTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { ZSThirdPerson(); }), 1.0f, false);
+		GetWorldTimerManager().SetTimer(TPTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { ZSShoulder(); }), 0.6f, false);
+	}
+	// -ZSAutoCover=<seconds>[ -ZSAutoCoverAction=2 at +1.5 s]: take cover toward the view (cover / vault tests).
+	float AutoCoverAt = 0.f;
+	if (FParse::Value(Cmd, TEXT("ZSAutoCover="), AutoCoverAt))
+	{
+		FTimerHandle CoverTimer;
+		GetWorldTimerManager().SetTimer(CoverTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { ZSCover(0); }), FMath::Max(0.1f, AutoCoverAt), false);
+		int32 Then = -1;
+		if (FParse::Value(Cmd, TEXT("ZSAutoCoverAction="), Then) && Then >= 0)
+		{
+			FTimerHandle ThenTimer;
+			GetWorldTimerManager().SetTimer(ThenTimer, FTimerDelegate::CreateWeakLambda(this, [this, Then]() { ZSCover(Then); }), FMath::Max(0.1f, AutoCoverAt) + 1.5f, false);
+		}
 	}
 	// -ZSAutoHurt="bone,damage;bone,damage" one entry per second from 3 s (gore tests).
 	FString AutoHurt;
@@ -483,17 +499,33 @@ void AZSPlayerController::StartAutoShotIfRequested()
 	// allows. Combine with -ZSAutoAim -ZSAutoBursts -ZSAutoGod and a long -ZSAutoShot.
 	if (FParse::Param(Cmd, TEXT("ZSAutoPlay")))
 	{
+		// Frame stats between reports: frames, worst frame, hitches (> 50 ms).
+		struct FFrameStats { int32 Frames = 0; double Time = 0.0; double Worst = 0.0; int32 Hitches = 0; };
+		TSharedRef<FFrameStats> Stats = MakeShared<FFrameStats>();
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Stats](float Dt)
+		{
+			++Stats->Frames;
+			Stats->Time += Dt;
+			Stats->Worst = FMath::Max(Stats->Worst, (double)Dt);
+			Stats->Hitches += Dt > 0.05f ? 1 : 0;
+			return true;
+		}));
 		FTimerHandle StatsTimer;
-		GetWorldTimerManager().SetTimer(StatsTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		GetWorldTimerManager().SetTimer(StatsTimer, FTimerDelegate::CreateWeakLambda(this, [this, Stats]()
 		{
 			const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
 			const AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>();
 			const UZSRoundManagerComponent* RM = GM ? GM->GetRoundManager() : nullptr;
-			const float Fps = 1.f / FMath::Max(0.0001f, GetWorld()->GetDeltaSeconds());
+			const float Avg = Stats->Time > 0.0 ? Stats->Frames / Stats->Time : 0.f;
+			const float Min = Stats->Worst > 0.0 ? 1.0 / Stats->Worst : 0.f;
+			const FPlatformMemoryStats Mem = FPlatformMemory::GetStats();
 			const APawn* P = GetPawn();
-			UE_LOG(LogZS, Warning, TEXT("AutoPlay t=%.0f round=%d left=%d alive=%d kills=%d cash=%d fps=%.0f at %s"), GetWorld()->GetTimeSeconds(),
-				GS ? GS->Round : -1, GS ? GS->ZombiesRemaining : -1, RM ? RM->GetAliveCount() : -1, GS ? GS->Kills : -1, GS ? GS->RunCash : -1, Fps,
+			const AZSPlayerCharacter* PC = Cast<AZSPlayerCharacter>(P);
+			UE_LOG(LogZS, Warning, TEXT("AutoPlay t=%.0f round=%d left=%d alive=%d kills=%d cash=%d fps=%.0f min=%.0f hitches=%d mem=%.0fMB cover=%d at %s"), GetWorld()->GetTimeSeconds(),
+				GS ? GS->Round : -1, GS ? GS->ZombiesRemaining : -1, RM ? RM->GetAliveCount() : -1, GS ? GS->Kills : -1, GS ? GS->RunCash : -1, Avg, Min,
+				Stats->Hitches, Mem.UsedPhysical / (1024.0 * 1024.0), PC && PC->GetCover() && PC->GetCover()->IsInCover() ? 1 : 0,
 				P ? *P->GetActorLocation().ToCompactString() : TEXT("-"));
+			*Stats = FFrameStats();
 		}), 10.f, true);
 		FTimerHandle UpkeepTimer;
 		GetWorldTimerManager().SetTimer(UpkeepTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
@@ -1163,12 +1195,32 @@ void AZSPlayerController::ZSWinRun()
 	}
 }
 
-void AZSPlayerController::ZSThirdPerson()
+void AZSPlayerController::ZSShoulder()
 {
 	if (AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn()))
 	{
-		Char->SetThirdPerson(!Char->IsThirdPerson());
+		Char->SwapShoulder();
 	}
+}
+
+void AZSPlayerController::ZSCover(int32 Action)
+{
+	AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	UZSCoverComponent* Cover = Char ? Char->GetCover() : nullptr;
+	if (!Cover)
+	{
+		return;
+	}
+	bool bOk = false;
+	switch (Action)
+	{
+	case 0: bOk = Cover->TryEnterCover(FRotator(0.f, GetControlRotation().Yaw, 0.f).Vector()); break;
+	case 1: Cover->ExitCover(); bOk = true; break;
+	case 2: bOk = Cover->TryVault(); break;
+	default: break;
+	}
+	UE_LOG(LogZS, Warning, TEXT("ZSCover %d: %s (in cover %d, low %d, edge %d)"), Action, bOk ? TEXT("ok") : TEXT("nothing"),
+		Cover->IsInCover() ? 1 : 0, Cover->IsLowCover() ? 1 : 0, Cover->IsAtEdge() ? 1 : 0);
 }
 
 void AZSPlayerController::ZSProbe()

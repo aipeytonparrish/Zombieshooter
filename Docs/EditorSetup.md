@@ -405,8 +405,8 @@ Bunker → **LOCKER**. The camera swings to your survivor standing next to the b
 Your choice is saved in the profile and is **never lost** on a failed run. In a run your first-person arms use the
 chosen gloves and tint, and the survivor body casts your shadow.
 
-**Over-the-shoulder camera (experiment):** type `ZSThirdPerson` in the console to toggle a third-person view of your
-survivor (idle / run animations only, no aiming poses yet). First person stays the real game camera.
+**Camera:** since the third-person conversion (end of this file) the shoulder camera is the only camera; the glove
+choice is kept in the profile but the survivor's own hands are what you see.
 
 ### Bunker art (Bunker Fab pack)
 The bunker now uses the **Bunker** pack you supplied (`Content/Bunker`, UE 4.25 content, gitignored like the other
@@ -857,3 +857,40 @@ used). It's the game's default map and where runs return to.
   trap lever you were immune to melee); the attack-landing wall check is fresh, not cached from the swing start;
   fire-trap kills aren't counted as headshots; the corpse cap only removes bodies down for 2 s+ and never an unexploded
   bloater; blitz keeps runners out of no-runner windows and the alive cap; the mystery box won't land on anyone.
+
+---
+
+## Third-person conversion (2026-12-09)
+
+The game is now a **third-person, over-the-shoulder cover shooter**: in the bunker and in every match you see your
+survivor (the look from the mirror) from behind the right shoulder. Nothing to set up in the editor: the rifle
+animations come from `Content/RifleAnimsetPro` (gitignored pack - if it's missing the body falls back to the survivor's
+own idle / run and the log says so).
+
+**Controls (pad / keyboard)**
+
+| Action | Pad | Keyboard |
+| --- | --- | --- |
+| Take cover / leave cover (crouch / slide when there's no cover in reach) | B | C or Ctrl |
+| Take / leave cover only | - | F |
+| Pop up / step out and aim (in cover) | LT | RMB |
+| Blind fire (in cover) | RT without LT | LMB without RMB |
+| Vault low cover | A | Space |
+| Roll out of cover | LB | Alt |
+| Leave cover | push the stick away / sprint | push away / Shift |
+| Swap shoulder | D-pad right | X |
+
+**How it plays**
+- The camera rides a collision-tested arm (no clipping into walls), pushes in tight when you aim, drops low and bounces
+  when you sprint ("roadie run"), and pulls a little wider in cover. Sniper scopes still go to the scope picture.
+- The crosshair decides what you hit (hit what you see). If something solid is between your gun's muzzle and the
+  target - a wall at your shoulder, the top of your cover - the crosshair turns red and a small red X marks what the
+  bullet will hit instead.
+- The body faces the crosshair while you aim, fire or melee (and for a moment after), and its running direction
+  otherwise. Interact still works by looking at things; standing close and facing something also works.
+- Cover: walls, concrete barriers, sandbags and wrecks from waist height up. Move along it with the stick (you stop at
+  the ends). Low cover: you crouch; aim to pop up over it. High cover: you stand; at an end, aim to step out round it.
+- The movement kit is unchanged outside cover: sprint, slide (and slide into cover), wall-run, double jump, dash, mantle.
+
+**Dev commands:** `ZSCover 0/1/2` (take / leave / vault, logs what it found), `ZSShoulder`, `zs.LogHeld 1` (where the
+held gun and hand targets are), `zs.ShowImpacts 2` (muzzle line: cyan clear, red blocked).

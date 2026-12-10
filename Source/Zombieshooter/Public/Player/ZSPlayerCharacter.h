@@ -10,14 +10,19 @@ class UZSFirstPersonArmsComponent;
 class UZSWeaponComponent;
 class UZSHealthComponent;
 class UZSInteractionComponent;
+class UZSCoverComponent;
+class UZSPlayerBodyAnimInstance;
 class USpringArmComponent;
 class UCameraComponent;
 class UAnimSequence;
 struct FInputActionValue;
 
 /**
- * The player. Milestone 2: first-person camera, full movement kit, controller-first look handling.
- * Weapons (M3), health/armor (M5) and outfit-matched arms (M9) attach to this class later.
+ * The player: a third-person, over-the-shoulder shooter. The survivor body (profile look) is always visible; the camera
+ * rides a collision-tested spring arm over the right (or left) shoulder and pushes in tight when aiming. The body
+ * faces the crosshair while aiming / firing and its movement direction otherwise. Cover (UZSCoverComponent) and the
+ * full movement kit (sprint = roadie run, slide, wall-run, dash, double jump, mantle) share the same controls.
+ * GetFirstPersonCamera() is the view camera (historical name; it sits on the shoulder boom).
  */
 UCLASS()
 class ZOMBIESHOOTER_API AZSPlayerCharacter : public ACharacter
@@ -59,9 +64,24 @@ public:
 	/** Applies the profile's character look: survivor body (shadow / third person), arms set and tint. */
 	void ApplyLook();
 
-	/** Over-the-shoulder camera experiment (console: ZSThirdPerson). */
-	void SetThirdPerson(bool bEnable);
-	bool IsThirdPerson() const { return bThirdPerson; }
+	/** Left / right shoulder (pad: D-pad right, keyboard: X). */
+	void SwapShoulder() { bRightShoulder = !bRightShoulder; }
+	bool IsRightShoulder() const { return bRightShoulder; }
+
+	UZSCoverComponent* GetCover() const { return Cover; }
+	UZSPlayerBodyAnimInstance* GetBodyAnim() const;
+
+	/** Start of a crosshair ray along Dir, moved up to the player so traces never hit what's between camera and player. */
+	FVector GetAimRayStart(const FVector& Dir) const;
+	/** What the crosshair is on: the first blocking hit of the camera ray past the player (or MaxRange out). */
+	FVector GetAimPoint(float MaxRange = 30000.f) const;
+
+	/** 0 relaxed .. 1 the body faces the crosshair with the gun up (aiming, firing, meleeing, popped out of cover). */
+	float GetAimAlpha() const { return AimAlpha; }
+	/** Keeps the body squared to the crosshair for a moment after a shot / melee. */
+	void HoldAim(float Seconds) { AimHoldUntil = FMath::Max(AimHoldUntil, GetWorld() ? GetWorld()->GetTimeSeconds() + Seconds : 0.f); }
+	/** High-power scope fully in: the camera moves to the eye and the body is hidden. */
+	bool IsScopedFirstPerson() const { return bScopedFP; }
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
@@ -98,12 +118,25 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Player")
 	TObjectPtr<UZSInteractionComponent> Interaction;
 
-	/** Third-person experiment camera (inactive by default). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Player")
+	TObjectPtr<UZSCoverComponent> Cover;
+
+	/** Over-the-shoulder camera arm (collision-tested so the view never clips into walls). */
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Player")
 	TObjectPtr<USpringArmComponent> ShoulderBoom;
 
-	UPROPERTY(VisibleAnywhere, Category = "ZS|Player")
-	TObjectPtr<UCameraComponent> ShoulderCamera;
+	// ---- Third-person camera rig (arm length cm, socket offset: Y = shoulder side, Z = up) ----
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float ArmLength = 255.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") FVector ShoulderOffset = FVector(0.f, 62.f, 22.f);
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float AimArmLength = 135.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") FVector AimShoulderOffset = FVector(0.f, 64.f, 12.f);
+	/** Roadie run: low and close, with the camera bouncing. */
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float SprintArmLength = 215.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") FVector SprintShoulderOffset = FVector(0.f, 48.f, 2.f);
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float CoverArmLength = 230.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") FVector CoverShoulderOffset = FVector(0.f, 70.f, 34.f);
+	/** Third person reads better narrower than the first-person setting: final FOV = setting + this. */
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera") float ThirdPersonFOVOffset = -8.f;
 
 	/** Sandbox only: seconds before respawning after death (the round system replaces this with game over). */
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Player")
@@ -138,8 +171,17 @@ protected:
 
 private:
 	void UpdateBodyAnim();
+	void UpdateFacing(float DeltaSeconds);
+	void UpdateCameraRig(float DeltaSeconds);
 
-	bool bThirdPerson = false;
+	bool bRightShoulder = true;
+	float ShoulderSide = 1.f;
+	float AimAlpha = 0.f;
+	float AimHoldUntil = -10.f;
+	float RigAds = 0.f, RigSprint = 0.f, RigCover = 0.f;
+	bool bScopedFP = false;
+	bool bBodyHiddenForCamera = false;
+	bool bCrouchPressWasCover = false;
 	bool bBodyRunning = false;
 	FDelegateHandle LookChangedHandle;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> BodyIdle;
@@ -170,6 +212,10 @@ private:
 	void Input_FireMode(const FInputActionValue& Value);
 	void Input_Interact(const FInputActionValue& Value);
 	void Input_Melee(const FInputActionValue& Value);
+	void Input_Cover(const FInputActionValue& Value);
+	void Input_ShoulderSwap(const FInputActionValue& Value);
+	/** World-space movement wish from the stick / keys (camera-relative). */
+	FVector GetWorldMoveInput() const;
 	float SlideDustTimer = 0.f;
 	float LowHealthSaturation = 1.f;
 

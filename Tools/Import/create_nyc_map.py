@@ -19,6 +19,7 @@ import zs_import_common as zs  # noqa: E402
 import nyc_compound  # noqa: E402
 import nyc_dressing  # noqa: E402
 import nyc_fortify  # noqa: E402
+import nyc_cover  # noqa: E402
 
 MAP = "/Game/ZS/Maps/L_NYC"
 ART = "/Game/NYC_PostApoc/Maps/L_NYC_Art"
@@ -249,6 +250,7 @@ rooms = [(nyc_compound.wx(a), nyc_compound.wy(b), nyc_compound.wx(c), nyc_compou
 nyc_dressing.dress(eas, rooms)
 nyc_dressing.dress_compound(nyc_dressing.Dresser(eas), nyc_compound.wx, nyc_compound.wy)
 nyc_fortify.fortify(nyc_dressing.Dresser(eas), nyc_compound.wx, nyc_compound.wy, rooms)   # the war-zone pass (new packs)
+nyc_cover.add_cover(eas, zs.log)   # third-person cover in the indoor fight rooms
 
 les.save_current_level()
 zs.log("Saved " + MAP)

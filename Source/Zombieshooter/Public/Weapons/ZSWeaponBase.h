@@ -91,6 +91,17 @@ public:
 	/** Animated mode: keep the camera socket on the camera (call after the pose updates). */
 	void UpdateDriverPlacement();
 
+	// ---- Third person (the gun is held by the visible body) ----
+	/** Freezes the gun's own mesh in weapon space (animated guns leave their first-person rig) and works out the points
+	 *  below. Weapon space: X along the sight line, Z up. Called once after spawning. */
+	void PrepareThirdPerson();
+	/** Where the shooter's eye sits behind the sights (the cheek weld), weapon space. */
+	FVector TPEyeAnchor = FVector::ZeroVector;
+	/** Wrist positions for the body's hand IK, weapon space. */
+	FVector TPRightGrip = FVector::ZeroVector;
+	FVector TPLeftGrip = FVector::ZeroVector;
+	bool bThirdPersonReady = false;
+
 	/** Fire sound (random variation) + weapon fire clip + muzzle flash. */
 	void PlayShotEffects(bool bAimed);
 	void PlayFireTail();

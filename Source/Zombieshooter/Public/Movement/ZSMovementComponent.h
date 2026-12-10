@@ -52,6 +52,8 @@ public:
 
 	/** Multiplier on ground jog / crouch speed (aiming down sights slows the player). */
 	void SetExternalSpeedScale(float Scale) { ExternalSpeedScale = FMath::Clamp(Scale, 0.1f, 2.f); }
+	/** Cover: slower shuffling along the wall (applies on top of the weapon's ADS scale). */
+	void SetCoverSpeedScale(float Scale) { CoverSpeedScale = FMath::Clamp(Scale, 0.1f, 1.f); }
 
 	void SetSprintInput(bool bWantsSprint) { bWantsToSprint = bWantsSprint; }
 	bool GetSprintInput() const { return bWantsToSprint; }
@@ -303,6 +305,7 @@ public:
 	float ZSAirControl = 0.55f;
 
 	float ExternalSpeedScale = 1.f;
+	float CoverSpeedScale = 1.f;
 
 private:
 	// ---- Intent (replicated-ready via compressed flags) ----

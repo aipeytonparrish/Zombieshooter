@@ -194,7 +194,8 @@ void AZSHUD::DrawScopeOverlay(float Scale)
 void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 {
 	const float ADS = Weapons->GetADSAlpha();
-	if (ADS > 0.6f || Weapons->IsWeaponLowered())
+	const AZSWeaponBase* Cur = Weapons->GetCurrentWeapon();
+	if (Weapons->IsWeaponLowered() || (Cur && Cur->bScopeOverlay && Cur->IsScopedView()))
 	{
 		return;
 	}
@@ -206,11 +207,31 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 
 	// Spread angle -> pixels on screen.
 	const float SpreadPx = FMath::Tan(FMath::DegreesToRadians(Weapons->GetCurrentSpread())) / FMath::Tan(FMath::DegreesToRadians(FOV * 0.5f)) * HalfW;
-	const float Gap = FMath::Max(SpreadPx, 4.f * Scale);
-	const float Len = 11.f * Scale;
+	const float Gap = FMath::Max(SpreadPx, 3.f * Scale);
+	const float Len = FMath::Lerp(9.f, 6.f, ADS) * Scale;
 	const float Thick = 2.f * Scale;
 	FLinearColor Color = HudWhite;
-	Color.A *= 1.f - ADS / 0.6f;
+	// Third person: if the gun's own line to the target is blocked (a wall at the shoulder, the lip of cover), go red.
+	if (const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetOwningPawn()); Char && Cur)
+	{
+		const FVector Muzzle = Cur->GetMuzzleWorldLocation();
+		const FVector Target = Char->GetAimPoint(8000.f);
+		FHitResult Hit;
+		FCollisionQueryParams P(SCENE_QUERY_STAT(ZSHudMuzzle), false, Char);
+		P.AddIgnoredActor(Cur);
+		if (FVector::Dist(Muzzle, Target) > 80.f && GetWorld()->LineTraceSingleByChannel(Hit, Muzzle, Target, ECC_Visibility, P) &&
+			!Cast<APawn>(Hit.GetActor()) && Hit.Distance < FVector::Dist(Muzzle, Target) - 40.f)
+		{
+			Color = KillRed;
+			FVector2D S;
+			if (GetOwningPlayerController()->ProjectWorldLocationToScreen(Hit.ImpactPoint, S, false))
+			{
+				const float D = 6.f * Scale;
+				DrawLine(S.X - D, S.Y - D, S.X + D, S.Y + D, KillRed, 2.f * Scale);
+				DrawLine(S.X - D, S.Y + D, S.X + D, S.Y - D, KillRed, 2.f * Scale);
+			}
+		}
+	}
 
 	auto Line = [this, Thick](float X1, float Y1, float X2, float Y2, const FLinearColor& C)
 	{
@@ -296,9 +317,9 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 	UFont* Big = GEngine->GetLargeFont();
 	UFont* Small = GEngine->GetMediumFont();
 
-	// Weapon card, bottom right: a grungy plate with the name, a big magazine count, reserve, and a row of rounds.
-	const float CardW = 400.f * Scale, CardH = 118.f * Scale;
-	const float CardX = Canvas->ClipX - 40.f * Scale - CardW, CardY = Canvas->ClipY - 36.f * Scale - CardH;
+	// Weapon card, top right: a grungy plate with the name, a big magazine count, reserve, and a row of rounds.
+	const float CardW = 380.f * Scale, CardH = 112.f * Scale;
+	const float CardX = Canvas->ClipX - 40.f * Scale - CardW, CardY = 30.f * Scale;
 	DrawPlate(CardX, CardY, CardW, CardH, PlateTint);
 	const float Right = CardX + CardW - 22.f * Scale;
 	const float Bottom = CardY + CardH - 16.f * Scale;
@@ -572,21 +593,59 @@ void AZSHUD::DrawSurvival(const AZSGameState_Survival* GS, const AZSPlayerCharac
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FLinearColor RoundRed(0.75f, 0.06f, 0.04f, 0.95f);
 
-	// Top-left: round number, zombies left, kills.
+	// Top-left objective bar: the task if one is running, else what the round wants from you.
+	if (GS->Phase != EZSRoundPhase::GameOver && !GS->bShowResults)
+	{
+		FString Obj;
+		FLinearColor ObjColor = HudWhite;
+		if (GS->bTaskActive)
+		{
+			Obj = FString::Printf(TEXT("%s  -  %s"), *GS->TaskTitle.ToString(), *GS->TaskStatus.ToString());
+			ObjColor = FLinearColor(1.f, 0.72f, 0.3f, 1.f);
+		}
+		else if (GS->Phase == EZSRoundPhase::PreGame)
+		{
+			Obj = TEXT("Get ready - find cover and check your gear");
+		}
+		else if (GS->Phase == EZSRoundPhase::Break)
+		{
+			Obj = FString::Printf(TEXT("Restock and regroup - next wave in %d s"), FMath::CeilToInt(GS->PhaseTimeLeft));
+		}
+		else if (GS->bBossActive)
+		{
+			Obj = TEXT("Kill the Abomination");
+			ObjColor = FLinearColor(1.f, 0.45f, 0.35f, 1.f);
+		}
+		else
+		{
+			Obj = FString::Printf(TEXT("Survive round %d - %d infected left"), GS->Round, GS->ZombiesRemaining);
+		}
+		float OW, OH;
+		GetTextSize(Obj, OW, OH, Small, 1.15f * Scale);
+		const float BarW = FMath::Max(OW + 120.f * Scale, 380.f * Scale);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 30.f * Scale, 30.f * Scale, BarW, 40.f * Scale);
+		DrawRect(FLinearColor(0.75f, 0.1f, 0.06f, 0.9f), 30.f * Scale, 30.f * Scale, 5.f * Scale, 40.f * Scale);
+		DrawText(TEXT("OBJECTIVE"), LabelColor * FLinearColor(1, 1, 1, 0.8f), 46.f * Scale, 41.f * Scale, Small, 0.85f * Scale);
+		DrawText(Obj, HudShadow, 148.f * Scale, 39.f * Scale, Small, 1.15f * Scale);
+		DrawText(Obj, ObjColor, 146.f * Scale, 37.f * Scale, Small, 1.15f * Scale);
+	}
+
+	// Under it: round number, zombies left, kills.
 	if (GS->Round > 0)
 	{
 		// The round number painted over a dried blood smear; it throbs when a new round starts.
 		const float RoundAge = Now - GS->RoundStartTime;
 		const float Throb = GS->Phase == EZSRoundPhase::Active && RoundAge < 2.f ? 1.f + 0.15f * FMath::Sin(RoundAge * 12.f) * (1.f - RoundAge / 2.f) : 1.f;
-		DrawSmear(10.f * Scale, 0.f, 360.f * Scale, 210.f * Scale, 0.85f);
+		const float Top = 70.f * Scale;
+		DrawSmear(10.f * Scale, Top, 280.f * Scale, 150.f * Scale, 0.8f);
 		const FString RoundText = FString::Printf(TEXT("%d"), GS->Round);
-		DrawText(TEXT("ROUND"), HudShadow, 46.f * Scale, 36.f * Scale, Small, 1.1f * Scale);
-		DrawText(TEXT("ROUND"), LabelColor, 44.f * Scale, 34.f * Scale, Small, 1.1f * Scale);
-		const float RS = 7.5f * Scale * Throb;
-		DrawText(RoundText, FLinearColor(0.f, 0.f, 0.f, 0.75f), 48.f * Scale, 52.f * Scale, Big, RS);
-		DrawText(RoundText, FLinearColor(0.95f, 0.9f, 0.82f, 0.97f), 44.f * Scale, 48.f * Scale, Big, RS);
+		DrawText(TEXT("ROUND"), HudShadow, 46.f * Scale, Top + 22.f * Scale, Small, 1.f * Scale);
+		DrawText(TEXT("ROUND"), LabelColor, 44.f * Scale, Top + 20.f * Scale, Small, 1.f * Scale);
+		const float RS = 5.f * Scale * Throb;
+		DrawText(RoundText, FLinearColor(0.f, 0.f, 0.f, 0.75f), 48.f * Scale, Top + 38.f * Scale, Big, RS);
+		DrawText(RoundText, FLinearColor(0.95f, 0.9f, 0.82f, 0.97f), 44.f * Scale, Top + 34.f * Scale, Big, RS);
 
-		const float InfoY = 215.f * Scale;
+		const float InfoY = 222.f * Scale;
 		DrawPlate(30.f * Scale, InfoY - 6.f * Scale, 260.f * Scale, (GS->Phase == EZSRoundPhase::Active ? 64.f : 38.f) * Scale, PlateTint * FLinearColor(1, 1, 1, 0.8f));
 		if (GS->Phase == EZSRoundPhase::Active)
 		{
@@ -718,8 +777,8 @@ void AZSHUD::DrawTask(const AZSGameState_Survival* GS, float Scale)
 {
 	UFont* Font = GEngine->GetMediumFont();
 	const float Now = GetWorld()->GetTimeSeconds();
-	const float X = 72.f * Scale;
-	float Y = 215.f * Scale;
+	const float X = 46.f * Scale;
+	float Y = 300.f * Scale;
 	auto Text = [&](const FString& S, float TextScale, const FLinearColor& C)
 	{
 		DrawText(S, HudShadow, X + 2.f, Y + 2.f, Font, TextScale * Scale);
@@ -1031,10 +1090,11 @@ void AZSHUD::DrawRunEconomy(const AZSGameState_Survival* GS, float Scale)
 		DrawText(Text, HudShadow, Right - TW + 2.f, Y + 2.f, Small, TextScale);
 		DrawText(Text, Color, Right - TW, Y, Small, TextScale);
 	};
-	DrawPlate(Right - 230.f * Scale, 36.f * Scale, 250.f * Scale, 112.f * Scale, PlateTint);
-	RightText(FString::Printf(TEXT("$%d"), GS->RunCash), 50.f * Scale, 2.f * Scale, FLinearColor(0.55f, 0.95f, 0.45f, 0.95f));
-	RightText(FString::Printf(TEXT("%d XP"), GS->RunXP), 92.f * Scale, 1.4f * Scale, HudWhite);
-	RightText(TEXT("AT RISK"), 122.f * Scale, 1.f * Scale, FLinearColor(0.9f, 0.4f, 0.3f, 0.8f));
+	// Under the weapon card (top right).
+	const float EY = 152.f * Scale;
+	DrawPlate(Right - 200.f * Scale, EY, 230.f * Scale, 62.f * Scale, PlateTint * FLinearColor(1, 1, 1, 0.85f));
+	RightText(FString::Printf(TEXT("$%d"), GS->RunCash), EY + 6.f * Scale, 1.6f * Scale, FLinearColor(0.55f, 0.95f, 0.45f, 0.95f));
+	RightText(FString::Printf(TEXT("%d XP  -  AT RISK"), GS->RunXP), EY + 38.f * Scale, 0.95f * Scale, FLinearColor(0.9f, 0.75f, 0.65f, 0.85f));
 
 	// Reward popups, right of the crosshair, drifting up.
 	float Y = Canvas->ClipY * 0.5f - 20.f * Scale;

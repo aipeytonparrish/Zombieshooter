@@ -202,9 +202,13 @@ public:
 	UFUNCTION(Exec)
 	void ZSTask(int32 Type);
 
-	/** Over-the-shoulder camera experiment (Milestone 9). */
+	/** Swap the camera to the other shoulder. */
 	UFUNCTION(Exec)
-	void ZSThirdPerson();
+	void ZSShoulder();
+
+	/** Take cover toward where you're looking (0) / leave it (1) / vault (2). Logs what it found. */
+	UFUNCTION(Exec)
+	void ZSCover(int32 Action = 0);
 
 	/** ZSGod -> toggles player invulnerability (testing). */
 	UFUNCTION(Exec)

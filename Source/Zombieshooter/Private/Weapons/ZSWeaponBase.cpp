@@ -311,7 +311,7 @@ void AZSWeaponBase::Tick(float DeltaSeconds)
 		}
 	}
 	// Optic housings flatten against their rear face over the last part of aiming in (see FZSWeaponPart::bFlattenWhenAiming).
-	if (FlatParts.Num() > 0)
+	if (FlatParts.Num() > 0 && !bThirdPersonReady)
 	{
 		const AActor* Holder = GetOwner();
 		const UZSWeaponComponent* WC = Holder ? Holder->FindComponentByClass<UZSWeaponComponent>() : nullptr;
@@ -549,6 +549,63 @@ UZSFPAnimInstance* AZSWeaponBase::GetArmsAnim() const
 UZSFPAnimInstance* AZSWeaponBase::GetWeaponAnim() const
 {
 	return WeaponMesh ? Cast<UZSFPAnimInstance>(WeaponMesh->GetAnimInstance()) : nullptr;
+}
+
+void AZSWeaponBase::PrepareThirdPerson()
+{
+	if (bThirdPersonReady)
+	{
+		return;
+	}
+	bThirdPersonReady = true;
+	// Seen from outside now: everyone sees the gun and it casts a shadow.
+	for (UStaticMeshComponent* Part : PartComponents)
+	{
+		if (Part) { Part->SetOnlyOwnerSee(false); Part->SetCastShadow(true); }
+	}
+	if (WeaponMesh) { WeaponMesh->SetOnlyOwnerSee(false); WeaponMesh->SetCastShadow(true); }
+	if (!bAnimated)
+	{
+		// Code-built guns already live in weapon space; at full ADS the eye is ADSEyeRelief behind the sight point.
+		TPEyeAnchor = Stats.SightPoint - FVector(Stats.ADSEyeRelief, 0.f, 0.f);
+		TPRightGrip = Stats.RightHand.Location;
+		TPLeftGrip = Stats.LeftHand.Location;
+		return;
+	}
+	// Animated guns: pose the first-person rig fully aimed, where the sight line is the camera's axis, and keep the gun
+	// mesh exactly there in weapon space (camera at the origin). The hands' wrists in that pose become the grips.
+	UZSFPAnimInstance* Arms = GetArmsAnim();
+	if (Arms)
+	{
+		Arms->SetLocomotionState(0.f, 0.f, 1.f);
+	}
+	const FTransform Saved = GetActorTransform();
+	SetActorTransform(FTransform::Identity);
+	DriverMesh->TickAnimation(0.f, false);
+	DriverMesh->RefreshBoneTransforms();
+	UpdateDriverPlacement();
+	DriverMesh->UpdateComponentToWorld();
+	WeaponMesh->UpdateComponentToWorld();
+	const FVector Offset = AnimSet.ADSViewOffset;   // view root -> camera at full ADS
+	FTransform GunRel = WeaponMesh->GetComponentTransform();
+	GunRel.AddToTranslation(Offset);
+	auto Wrist = [this, &Offset](const TCHAR* Bone, const FVector& Fallback)
+	{
+		return DriverMesh->DoesSocketExist(Bone) ? DriverMesh->GetSocketLocation(Bone) + Offset : Fallback;
+	};
+	TPRightGrip = Wrist(TEXT("hand_r"), Stats.RightHand.Location);
+	TPLeftGrip = Wrist(TEXT("hand_l"), Stats.LeftHand.Location);
+	TPEyeAnchor = FVector::ZeroVector;
+	WeaponMesh->AttachToComponent(WeaponRoot, FAttachmentTransformRules::KeepRelativeTransform);
+	WeaponMesh->SetRelativeTransform(GunRel);
+	DriverMesh->SetVisibility(false);
+	SetActorTransform(Saved);
+	if (Arms)
+	{
+		Arms->SetLocomotionState(0.f, 0.f, 0.f);
+	}
+	UE_LOG(LogZS, Log, TEXT("%s third person: grips R %s L %s, gun at %s"), *GetName(), *TPRightGrip.ToCompactString(), *TPLeftGrip.ToCompactString(),
+		*GunRel.GetLocation().ToCompactString());
 }
 
 void AZSWeaponBase::UpdateDriverPlacement()

@@ -151,7 +151,9 @@ plus pickups found on the map.
 - **Levels unlock as the player levels up** — the map table in the bunker shows locked/unlocked levels with
   their required level. Build the system for multiple levels now even though only one exists.
 - **Built:** Training Yard (graybox), New York - Riverside Ruins, Site 9 - Cold War Bunker (two-floor bunker
-  from the Underground Bunker pack, `create_coldwar_map.py`). The map table shows a thumbnail of each.
+  from the Underground Bunker pack plus a built wing of rooms, corridors, boarded spawn rooms, buy doors, wall buys,
+  perks, box and power: `create_coldwar_map.py`, `coldwar_wing.py`). The map table shows a thumbnail of each.
+- **Hub:** The Rooftop stands over a real street grid (`rooftop_city.py`): roads, sidewalks, wrecks, rubble, lights.
 - **Run length target: 40–75 minutes** to clear round 20. Tune round scaling, zombie counts and break times to hit this.
 
 ### 9. Round system and boss

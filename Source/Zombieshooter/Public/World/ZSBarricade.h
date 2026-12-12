@@ -55,6 +55,9 @@ public:
 	FVector GetSillPoint() const;
 	FVector GetInsidePoint() const;
 
+	/** One climber at a time: two landing on the same spot used to squeeze one through the floor. */
+	double ClimbFreeAt = 0.0;
+
 	/** A zombie rips the next board off (flung inward). */
 	void TearBoard(AActor* Zombie);
 

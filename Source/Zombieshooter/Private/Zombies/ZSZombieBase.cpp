@@ -438,6 +438,28 @@ void AZSZombieBase::Tick(float DeltaSeconds)
 	StateTime += DeltaSeconds;
 	FlinchTimer = FMath::Max(0.f, FlinchTimer - DeltaSeconds);
 	UpdatePhysicalHit(DeltaSeconds);
+
+	// Fell out of the level (through a seam, or squeezed through a floor): put it back at a spawn point, or the round
+	// waits forever for a zombie falling under the map.
+	if (GetCharacterMovement()->IsMovingOnGround())
+	{
+		GroundZ = GetActorLocation().Z;
+		bHasGroundZ = true;
+	}
+	else if (bHasGroundZ && VaultTime < 0.f && GetActorLocation().Z < GroundZ - 2000.f)
+	{
+		bHasGroundZ = false;
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		GetCharacterMovement()->StopMovementImmediately();
+		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>();
+		UE_LOG(LogZS, Warning, TEXT("Zombie %s fell out of the level at %s"), *GetName(), *GetActorLocation().ToCompactString());
+		if (!GM || !GM->GetRoundManager() || !GM->GetRoundManager()->RelocateStraggler(this, true))
+		{
+			if (UZSHealthComponent* HC = UZSHealthComponent::FindOn(this)) { HC->Kill(nullptr, nullptr); }
+		}
+		return;
+	}
 	if (IsBoss())
 	{
 		UpdateBoss(DeltaSeconds);
@@ -670,6 +692,13 @@ bool AZSZombieBase::UpdateBarricade(float DeltaSeconds)
 			VaultTime = -1.f;
 			Barricade = nullptr;
 			GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			// Land clear of the sill, the jambs and anyone else who just came through: collision coming back on inside
+			// them could push the body down through the floor.
+			FVector Land = GetActorLocation();
+			if (GetWorld()->FindTeleportSpot(this, Land, GetActorRotation()))
+			{
+				SetActorLocation(Land, false, nullptr, ETeleportType::TeleportPhysics);
+			}
 			Move->SetMovementMode(MOVE_Walking);
 			RepathTimer = 0.f;
 			ProgressStartDist = 1.e9f;
@@ -741,6 +770,12 @@ bool AZSZombieBase::UpdateBarricade(float DeltaSeconds)
 		}
 		return true;
 	}
+	const double ClimbNow = GetWorld()->GetTimeSeconds();
+	if (ClimbNow < B->ClimbFreeAt)
+	{
+		return true;   // someone is coming through: wait at the window
+	}
+	B->ClimbFreeAt = ClimbNow + (ZombieType == EZSZombieType::Runner ? 0.55 : 0.9) + 0.35;
 	UE_LOG(LogZS, Log, TEXT("Zombie %s climbing in through %s"), *GetName(), *B->GetName());
 	BarricadeBestDist = 1.e9f;
 	BarricadeStuck = 0.f;

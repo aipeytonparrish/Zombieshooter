@@ -27,6 +27,7 @@ BOUNDS_MAX = (1950, 3450, 1000)
 # Filled in from the floor map (x, y, floor z). Spawns sit in the far rooms; crates by the main corridor.
 SPAWNS = []
 CRATES = []
+import coldwar_wing  # noqa: E402
 try:
     import coldwar_layout   # noqa: E402  (written after the floor-map pass)
     SPAWNS = coldwar_layout.SPAWNS
@@ -64,7 +65,78 @@ def make_art_level():
     zs.log("art level %s: removed %d cameras/starts, %d lights made shadowless" % (ART, removed, shadowless))
 
 
+def place_box(mesh, yaw, lo, hi, label):
+    """A mesh piece stretched to fill the world box lo..hi (its own bounds measured, then moved into place)."""
+    a = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, yaw))
+    a.static_mesh_component.set_static_mesh(mesh)
+    o, e = a.get_actor_bounds(False)
+    sc = a.get_actor_scale3d()
+    # The wall runs along x in the world (yaw 0 / 180) or y (yaw 90): scale its local axes to the box.
+    want = unreal.Vector(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+    have = unreal.Vector(max(1.0, 2 * e.x), max(1.0, 2 * e.y), max(1.0, 2 * e.z))
+    along_x = abs(round(yaw / 90.0)) % 2 == 0
+    sx = (want.x / have.x) if along_x else (want.y / have.y)
+    sy = (want.y / have.y) if along_x else (want.x / have.x)
+    a.set_actor_scale3d(unreal.Vector(sc.x * sx, sc.y * sy, sc.z * want.z / have.z))
+    o, e = a.get_actor_bounds(False)
+    a.set_actor_location(unreal.Vector((lo[0] + hi[0]) * 0.5 - o.x, (lo[1] + hi[1]) * 0.5 - o.y, lo[2] - (o.z - e.z)), False, False)
+    a.static_mesh_component.set_editor_property("cast_shadow", False)
+    a.set_actor_label(label)
+    return a
+
+
+def open_hall_door():
+    """The showcase hall is walled in at y -680: cut a doorway in its south-east wall so the south wing joins it."""
+    if not les.load_level(ART):
+        raise RuntimeError("cannot open " + ART)
+    actors = eas.get_all_level_actors()
+    # Clear the crates and barrels stacked against that wall, inside the hall.
+    cleared = 0
+    for a in actors:
+        if not isinstance(a, unreal.StaticMeshActor) or a.get_actor_label().startswith(("ZS_", "SM_Wall", "SM_Floor", "SM_Ceiling")):
+            continue
+        o, e = a.get_actor_bounds(False)
+        if 1200 < o.x < 1620 and -700 < o.y < -330 and o.z + e.z < 260 and e.z > 5:
+            eas.destroy_actor(a)
+            cleared += 1
+    if cleared:
+        les.save_current_level()
+        zs.log("hall door: cleared %d props" % cleared)
+    if any(a.get_actor_label().startswith("ZS_HallDoor") for a in eas.get_all_level_actors()):
+        zs.log("hall door already cut")
+        return
+    wall = next((a for a in actors if a.get_actor_label() == "SM_Wall82"), None)
+    if wall is None:
+        zs.log("hall door: SM_Wall82 not found")
+        return
+    mesh = wall.static_mesh_component.static_mesh
+    yaw = wall.get_actor_rotation().yaw
+    o, e = wall.get_actor_bounds(False)
+    x0, x1, y0, y1, z0, z1 = o.x - e.x, o.x + e.x, o.y - e.y, o.y + e.y, o.z - e.z, o.z + e.z
+    eas.destroy_actor(wall)
+    # 2 m wide, 2.3 m high opening in the middle of the 3 m segment.
+    cx = (x0 + x1) * 0.5
+    place_box(mesh, yaw, (x0, y0, z0), (cx - 100, y1, z1), "ZS_HallDoor_JambW")
+    place_box(mesh, yaw, (cx + 100, y0, z0), (x1, y1, z1), "ZS_HallDoor_JambE")
+    place_box(mesh, yaw, (cx - 100, y0, z0 + 230), (cx + 100, y1, z1), "ZS_HallDoor_Header")
+    # Light the passage behind it (the showcase left it dark).
+    for i, ly in enumerate((-900.0, -1200.0)):
+        la = eas.spawn_actor_from_class(unreal.RectLight, unreal.Vector(cx, ly, z1 - 15), unreal.Rotator(0, -90, 0))
+        lc = la.get_component_by_class(unreal.RectLightComponent)
+        lc.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+        lc.set_editor_property("intensity", 2.0)
+        lc.set_editor_property("attenuation_radius", 650.0)
+        lc.set_editor_property("source_width", 140.0)
+        lc.set_editor_property("source_height", 24.0)
+        lc.set_editor_property("light_color", unreal.Color(200, 225, 255, 255))
+        lc.set_cast_shadows(False)
+        la.set_actor_label("ZS_HallDoor_Light%d" % i)
+    les.save_current_level()
+    zs.log("hall door cut at x %.0f y %.0f" % (cx, (y0 + y1) * 0.5))
+
+
 make_art_level()
+open_hall_door()
 
 if zs.eal.does_asset_exist(MAP):
     zs.eal.delete_asset(MAP)
@@ -80,21 +152,32 @@ x, y, z, yaw = PLAYER_START
 ps = eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(x, y, z), unreal.Rotator(0, 0, yaw))
 ps.set_actor_label("PlayerStart")
 
-cx = [(BOUNDS_MIN[i] + BOUNDS_MAX[i]) * 0.5 for i in range(3)]
-ex = [(BOUNDS_MAX[i] - BOUNDS_MIN[i]) for i in range(3)]
+# The south wing (its own walls close it; the hall's invisible walls stop where it starts).
+wing = coldwar_wing.Wing(eas).build()
+(wx0, wy0), (wx1, wy1) = wing.bounds()
+HALL_SOUTH = -1400.0
+zs.log("wing: %d pieces, %d spawn rooms, bounds x %.0f..%.0f y %.0f..%.0f" % (wing.count, len(wing.spawns), wx0, wx1, wy0, wy1))
+NAV_MIN = (min(BOUNDS_MIN[0], wx0), min(BOUNDS_MIN[1], wy0), BOUNDS_MIN[2])
+NAV_MAX = (max(BOUNDS_MAX[0], wx1), BOUNDS_MAX[1], BOUNDS_MAX[2])
+cx = [(NAV_MIN[i] + NAV_MAX[i]) * 0.5 for i in range(3)]
+ex = [(NAV_MAX[i] - NAV_MIN[i]) for i in range(3)]
 nav = eas.spawn_actor_from_class(unreal.NavMeshBoundsVolume, unreal.Vector(*cx), unreal.Rotator(0, 0, 0))
 nav.set_actor_scale3d(unreal.Vector(ex[0] / 200.0, ex[1] / 200.0, ex[2] / 200.0))   # default brush is 200 cm
 nav.set_actor_label("NavMeshBounds")
 
-# Invisible walls just outside the bunker (nothing walks out through a gap in the art).
+# Invisible walls just outside the old hall (nothing walks out through a gap in the art). The south side is the wing.
 cube = unreal.load_object(None, "/Engine/BasicShapes/Cube.Cube")
+hx = (BOUNDS_MIN[0] + BOUNDS_MAX[0]) * 0.5
+hy = (HALL_SOUTH + BOUNDS_MAX[1]) * 0.5
+hlen = BOUNDS_MAX[1] - HALL_SOUTH
+hz = (BOUNDS_MIN[2] + BOUNDS_MAX[2]) * 0.5
 for i, (wx, wy, sx, sy) in enumerate([
-    (cx[0], BOUNDS_MIN[1] - 50, ex[0] + 200, 100), (cx[0], BOUNDS_MAX[1] + 50, ex[0] + 200, 100),
-    (BOUNDS_MIN[0] - 50, cx[1], 100, ex[1] + 200), (BOUNDS_MAX[0] + 50, cx[1], 100, ex[1] + 200),
+    (hx, BOUNDS_MAX[1] + 50, BOUNDS_MAX[0] - BOUNDS_MIN[0] + 200, 100),
+    (BOUNDS_MIN[0] - 50, hy, 100, hlen), (BOUNDS_MAX[0] + 50, hy, 100, hlen),
 ]):
-    w = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(wx, wy, cx[2]), unreal.Rotator(0, 0, 0))
+    w = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(wx, wy, hz), unreal.Rotator(0, 0, 0))
     w.static_mesh_component.set_static_mesh(cube)
-    w.set_actor_scale3d(unreal.Vector(sx / 100.0, sy / 100.0, ex[2] / 100.0 + 2))
+    w.set_actor_scale3d(unreal.Vector(sx / 100.0, sy / 100.0, (BOUNDS_MAX[2] - BOUNDS_MIN[2]) / 100.0 + 2))
     w.set_actor_hidden_in_game(True)
     w.static_mesh_component.set_editor_property("cast_shadow", False)
     w.set_actor_label("PlayAreaWall_%d" % i)
@@ -102,7 +185,7 @@ for i, (wx, wy, sx, sy) in enumerate([
 for i, (sx, sy, sz) in enumerate(SPAWNS):
     sp = eas.spawn_actor_from_class(unreal.ZSSpawnPoint, unreal.Vector(sx, sy, sz + 95), unreal.Rotator(0, 0, 0))
     sp.set_actor_label("ZSSpawnPoint_%02d" % i)
-for i, (cx_, cy_, cz_, cyaw) in enumerate(CRATES):
+for i, (cx_, cy_, cz_, cyaw) in enumerate(list(CRATES) + wing.crates):
     c = eas.spawn_actor_from_class(unreal.ZSAmmoCrate, unreal.Vector(cx_, cy_, cz_), unreal.Rotator(0, 0, cyaw))
     c.set_actor_label("ZSAmmoCrate_%02d" % i)
 

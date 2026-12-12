@@ -255,7 +255,7 @@ void UZSBloodSubsystem::SpawnEmber(const FVector& Location, const FVector& Veloc
 	P->Color = FLinearColor(1.f, 0.42f, 0.1f);
 }
 
-void UZSBloodSubsystem::SpawnMuzzleFlash(const FVector& Location, const FVector& Forward, float Scale)
+void UZSBloodSubsystem::SpawnMuzzleFlash(const FVector& Location, const FVector& Forward, float Scale, float Brightness)
 {
 	EnsureResources();
 	const FVector F = Forward.GetSafeNormal();
@@ -271,7 +271,7 @@ void UZSBloodSubsystem::SpawnMuzzleFlash(const FVector& Location, const FVector&
 		P->Drag = 18.f;
 		P->Stretch = 0.012f;
 		P->Opacity = 1.f;
-		P->Color = FLinearColor(1.f, 0.78f, 0.45f) * 2.2f;
+		P->Color = FLinearColor(1.f, 0.78f, 0.45f) * 1.3f * Brightness;
 	}
 	// Star points out the sides of the muzzle.
 	const FVector Side = FVector::CrossProduct(F, FVector::UpVector).GetSafeNormal();
@@ -289,7 +289,7 @@ void UZSBloodSubsystem::SpawnMuzzleFlash(const FVector& Location, const FVector&
 		P->Drag = 25.f;
 		P->Stretch = 0.02f;
 		P->Opacity = 1.f;
-		P->Color = FLinearColor(1.f, 0.85f, 0.6f) * 1.8f;
+		P->Color = FLinearColor(1.f, 0.85f, 0.6f) * 1.05f * Brightness;
 	}
 }
 

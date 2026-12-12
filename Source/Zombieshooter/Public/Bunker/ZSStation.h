@@ -39,8 +39,14 @@ public:
 
 	static FText StationName(EZSStationType Type);
 
-	/** Locker: the camera the character menu looks through. */
+	/** Locker: the camera the character menu looks through (the armory's frames the gun on display). */
 	UCameraComponent* GetPreviewCamera() const { return PreviewCamera; }
+
+	/** Armory gunsmith: put this gun, with these attachments, on display in front of the preview camera. */
+	void ShowWeaponPreview(FName ItemId, const TArray<FName>& Attachments);
+	void HideWeaponPreview();
+	/** Dev: the gun on display, if any. */
+	bool HasWeaponPreview() const { return PreviewWeapon != nullptr; }
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -62,4 +68,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Station") TObjectPtr<USkeletalMeshComponent> Preview;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PreviewGear;
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Station") TObjectPtr<UCameraComponent> PreviewCamera;
+	UPROPERTY(Transient) TObjectPtr<class AZSWeaponBase> PreviewWeapon;
+	FVector PreviewWeaponOffset = FVector::ZeroVector;   // actor origin to the gun's bounds centre
+	float PreviewWeaponTime = 0.f;
+	float PreviewWeaponDistance = 100.f;
+	FName PreviewItemId;
+	TArray<FName> PreviewAttachments;
+	void PlaceWeaponPreview();
 };

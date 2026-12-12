@@ -320,6 +320,9 @@ private:
 	float BarricadeBestDist = 1.e9f;   // closest it has got to its window (progress, not speed: sliding along a pole isn't progress)
 	int32 NoProgressStrikes = 0;
 	float VaultTime = -1.f;
+	/** Where it last stood on the ground: far below that means it fell out of the level. */
+	float GroundZ = 0.f;
+	bool bHasGroundZ = false;
 	FVector VaultStart = FVector::ZeroVector;
 
 	void StartPhysicalHit(FName Bone, const FVector& Direction, float Damage);

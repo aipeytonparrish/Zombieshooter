@@ -17,6 +17,8 @@
 #include "Misc/Paths.h"
 #include "Kismet/GameplayStatics.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Weapons/ZSWeaponBase.h"
+#include "Weapons/ZSWeaponCatalog.h"
 
 namespace
 {
@@ -198,9 +200,100 @@ void AZSStation::OnConstruction(const FTransform& Transform)
 	ApplyVisuals();
 }
 
+void AZSStation::ShowWeaponPreview(FName ItemId, const TArray<FName>& Attachments)
+{
+	// The page refreshes after every selection: keep the same gun turning if nothing on it changed.
+	if (PreviewWeapon && PreviewItemId == ItemId && PreviewAttachments == Attachments)
+	{
+		if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this)) { PreviewWeapon->ApplyCamo(Profile->GetWeaponCamo(ItemId)); }
+		return;
+	}
+	if (PreviewItemId != ItemId)
+	{
+		PreviewWeaponTime = 0.f;
+	}
+	HideWeaponPreview();
+	PreviewItemId = ItemId;
+	PreviewAttachments = Attachments;
+	const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(ItemId);
+	if (!E || !E->Class || !PreviewCamera)
+	{
+		return;
+	}
+	AZSWeaponBase* W = GetWorld()->SpawnActorDeferred<AZSWeaponBase>(E->Class, FTransform::Identity, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!W)
+	{
+		return;
+	}
+	W->Attachments = Attachments;
+	W->ItemId = ItemId;
+	W->FinishSpawning(FTransform::Identity);
+	W->PrepareThirdPerson();
+	W->SetActorEnableCollision(false);
+	if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this)) { W->ApplyCamo(Profile->GetWeaponCamo(ItemId)); }
+	PreviewWeapon = W;
+	// Centre the visible gun (actor origins sit at the grip or the rig root; the borrowed hand rig is hidden but has
+	// bounds of its own, so only visible parts count) and back the camera off far enough to fit its length.
+	FBox Box(ForceInit);
+	TArray<UPrimitiveComponent*> Prims;
+	W->GetComponents<UPrimitiveComponent>(Prims);
+	for (UPrimitiveComponent* Prim : Prims)
+	{
+		// The driver rig (the borrowed first-person arms skeleton) is not part of the gun.
+		if (Prim && Prim->IsRegistered() && Prim->IsVisible() && !Prim->bHiddenInGame && Prim->GetFName() != TEXT("DriverMesh"))
+		{
+			Prim->SetCastShadow(false);
+			// Undo any inflated bounds (the animated gun mesh uses a bounds scale of 3 for its swinging rig).
+			const FBoxSphereBounds B = Prim->Bounds;
+			Box += FBox::BuildAABB(B.Origin, B.BoxExtent / FMath::Max(1.f, Prim->BoundsScale));
+		}
+	}
+	if (!Box.IsValid)
+	{
+		W->GetActorBounds(false, Box.Min, Box.Max);
+		Box = FBox::BuildAABB(Box.Min, Box.Max);
+	}
+	PreviewWeaponOffset = Box.GetCenter() - W->GetActorLocation();
+	const float HalfLen = FMath::Max(Box.GetExtent().GetMax(), 15.f);
+	PreviewWeaponDistance = FMath::Clamp(HalfLen / FMath::Tan(FMath::DegreesToRadians(PreviewCamera->FieldOfView * 0.5f)) * 2.4f, 70.f, 420.f);   // fits the open lower-right of the screen
+	PlaceWeaponPreview();   // no frame at the world origin
+}
+
+void AZSStation::PlaceWeaponPreview()
+{
+	if (!PreviewWeapon || !PreviewCamera)
+	{
+		return;
+	}
+	// On display: side-on to the camera, barrel to the right, turning slowly to show both sides of the receiver.
+	const FTransform Cam = PreviewCamera->GetComponentTransform();
+	// Lower right of the screen: the menu list fills the left and the stat card the upper right.
+	const float D = PreviewWeaponDistance;
+	const FVector Spot = Cam.GetLocation() + Cam.GetUnitAxis(EAxis::X) * D + Cam.GetUnitAxis(EAxis::Y) * D * 0.36f - Cam.GetUnitAxis(EAxis::Z) * D * 0.2f;
+	const FRotator Rot(0.f, Cam.Rotator().Yaw + 90.f + 28.f * FMath::Sin(PreviewWeaponTime * 0.7f), 6.f * FMath::Sin(PreviewWeaponTime * 0.5f));
+	PreviewWeapon->SetActorRotation(Rot);
+	PreviewWeapon->SetActorLocation(Spot - Rot.RotateVector(PreviewWeaponOffset));   // the offset was measured unrotated
+}
+
+void AZSStation::HideWeaponPreview()
+{
+	if (PreviewWeapon)
+	{
+		PreviewWeapon->Destroy();
+		PreviewWeapon = nullptr;
+	}
+	PreviewItemId = NAME_None;
+	PreviewAttachments.Reset();
+}
+
 void AZSStation::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (PreviewWeapon)
+	{
+		PreviewWeaponTime += DeltaSeconds;
+		PlaceWeaponPreview();
+	}
 	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
 	{
 		const FVector ToCam = Cam->GetCameraLocation() - Sign->GetComponentLocation();
@@ -224,6 +317,7 @@ void AZSStation::BeginPlay()
 
 void AZSStation::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	HideWeaponPreview();
 	if (UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this))
 	{
 		Profile->OnLookChanged.Remove(LookChangedHandle);

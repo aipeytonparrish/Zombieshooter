@@ -17,6 +17,8 @@
 #include "Engine/World.h"
 #include "Zombies/ZSZombieBase.h"
 #include "Player/ZSCameraComponent.h"
+#include "Bunker/ZSStation.h"
+#include "Camera/CameraComponent.h"
 #include "Movement/ZSMovementComponent.h"
 #include "World/ZSWallBuy.h"
 #include "World/ZSMysteryBox.h"
@@ -36,6 +38,10 @@
 #include "Combat/ZSHealthComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "PhysicsEngine/BodyInstance.h"
+#include "NavigationSystem.h"
+#include "NavigationPath.h"
+#include "World/ZSSpawnPoint.h"
+#include "World/ZSBarricade.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Zombieshooter.h"
@@ -280,8 +286,7 @@ void AZSPlayerController::StartAutoShotIfRequested()
 		}), FMath::Max(0.1f, ExecAt), false);
 	}
 	FString TeleportStr;
-	const bool bInMatch = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>() != nullptr || GetWorld()->GetAuthGameMode<AZSBunkerGameMode>() == nullptr;
-	if (bInMatch && FParse::Value(Cmd, TEXT("ZSAutoTeleport="), TeleportStr, false))
+	if (FParse::Value(Cmd, TEXT("ZSAutoTeleport="), TeleportStr, false))
 	{
 		TArray<FString> Parts;
 		TeleportStr.ParseIntoArray(Parts, TEXT(","));
@@ -676,6 +681,31 @@ void AZSPlayerController::ZSZombies(int32 Count, int32 Type, float SpreadDegrees
 		}
 	}
 	UE_LOG(LogZS, Log, TEXT("Spawned %d zombies (%d alive)."), Spawned, AZSZombieBase::GetLiveCount());
+}
+
+void AZSPlayerController::ZSPreviewGun(const FString& Args)
+{
+	TArray<FString> Parts;
+	Args.ParseIntoArrayWS(Parts);
+	if (Parts.Num() == 0)
+	{
+		// No gun: put it away and look through your own eyes again.
+		for (TActorIterator<AZSStation> It(GetWorld()); It; ++It) { It->HideWeaponPreview(); It->GetPreviewCamera()->SetActive(false); }
+		if (GetPawn()) { SetViewTargetWithBlend(GetPawn(), 0.f); }
+		return;
+	}
+	TArray<FName> Atts;
+	for (int32 i = 1; i < Parts.Num(); ++i) { Atts.Add(FName(*Parts[i])); }
+	for (TActorIterator<AZSStation> It(GetWorld()); It; ++It)
+	{
+		if (It->Type == EZSStationType::Armory)
+		{
+			It->GetPreviewCamera()->SetActive(true);
+			SetViewTargetWithBlend(*It, 0.f);
+			It->ShowWeaponPreview(FName(*Parts[0]), Atts);
+			return;
+		}
+	}
 }
 
 void AZSPlayerController::ZSKillZombies()
@@ -1373,4 +1403,28 @@ void AZSPlayerController::ZSBoss()
 			GM->GetRoundManager()->SkipToRound(GS->WinRound);
 		}
 	}
+}
+
+void AZSPlayerController::ZSNavCheck()
+{
+	const APawn* P = GetPawn();
+	if (!P)
+	{
+		return;
+	}
+	auto Check = [&](const FString& Name, const FVector& To)
+	{
+		UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(this, P->GetActorLocation(), To);
+		const bool bValid = Path && Path->IsValid();
+		const bool bPartial = bValid && Path->IsPartial();
+		FString Pts;
+		if (Path && (bPartial || !bValid))
+		{
+			for (const FVector& V : Path->PathPoints) { Pts += FString::Printf(TEXT(" (%.0f,%.0f,%.0f)"), V.X, V.Y, V.Z); }
+		}
+		UE_LOG(LogZS, Warning, TEXT("NavCheck %s at %s: %s len %.0f%s"), *Name, *To.ToCompactString(),
+			!bValid ? TEXT("NO PATH") : (bPartial ? TEXT("PARTIAL") : TEXT("ok")), Path ? Path->GetPathLength() : -1.f, *Pts);
+	};
+	for (TActorIterator<AZSSpawnPoint> It(GetWorld()); It; ++It) { Check(It->GetName(), It->GetActorLocation()); }
+	for (TActorIterator<AZSBarricade> It(GetWorld()); It; ++It) { Check(It->GetName() + TEXT(" inside"), It->GetInsidePoint()); }
 }

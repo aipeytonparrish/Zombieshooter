@@ -270,42 +270,10 @@ if paint:
                 bed.set_actor_scale3d(unreal.Vector(0.75, 1.9, 0.1))
                 bed.static_mesh_component.set_material(0, bedroll)
 
-# ---- The rest of the city around and below ---------------------------------------------------------------------------
-ring = [("SM_Building04", 9000, 25, 0), ("SM_Building06", 8000, 80, 0), ("SM_Building07", 11000, 140, 0),
-        ("SM_Building10", 7000, 200, 0), ("SM_Building12", 5500, 245, -2500), ("SM_Building13", 6000, 300, -2000),
-        ("SM_Building14", 6500, 335, -1500), ("SM_Building15", 4800, 170, -3000), ("SM_Building03", 10000, 270, 0),
-        ("SM_Building05", 12000, 110, 0), ("SM_Building08", 9500, 315, 0), ("SM_Building11", 7500, 50, -1000)]
-for name, dist, ang, dz in ring:
-    if name in (base_name, "SM_Building11"):
-        continue
-    m = mesh(KB % name)
-    if not m:
-        continue
-    b = m.get_bounding_box()
-    radius = 0.5 * math.hypot(b.max.x - b.min.x, b.max.y - b.min.y)
-    dist = max(dist, 7500 + radius)          # clear of the podium block
-    a = math.radians(ang)
-    place(KB % name, math.cos(a) * dist, math.sin(a) * dist, -b.min.z, ang + 90, 1.0, False, label="City_" + name, folder="City")
-
-# A denser city beyond: two more rings of towers (every kitbash building type, repeated), several burning with smoke
-# columns climbing into the evening sky. Shadowless (huge Nanite shadow casters hang this GPU).
-burning = []
-types = ["SM_Building%02d" % i for i in range(1, 16) if i not in (11, 12)]
-k = 0
-for ring_r, n in ((22000, 12), (36000, 18), (52000, 22)):
-    for j in range(n):
-        name = types[k % len(types)]
-        k += 1
-        m = mesh(KB % name)
-        if not m:
-            continue
-        b = m.get_bounding_box()
-        a = math.radians(j * 360.0 / n + (k * 37) % 23)
-        r = ring_r + ((k * 7919) % 6000) - 3000
-        x, y = math.cos(a) * r, math.sin(a) * r
-        place(KB % name, x, y, -b.min.z, (k * 47) % 360, 1.0, False, label="City_" + name, folder="City")
-        if k % 5 == 0:
-            burning.append((x, y, b.max.z - b.min.z))
+# ---- The city at street level: a street grid with sidewalks, road markings, wrecked cars, rubble and street lights,
+# and the city's buildings on their blocks (low ruins next to us, towers further out). See rooftop_city.py.
+import rooftop_city  # noqa: E402
+burning = rooftop_city.City(eas, zs, zs.log).build()
 
 fire_sys = unreal.load_asset("/Game/RealisticFireFX/FX/Floor/NS_FireFloor_03")
 for i, (x, y, h) in enumerate(burning):
@@ -379,13 +347,13 @@ for a in eas.get_all_level_actors():
         # instead of a bright orange wall that flattened every building.
         a.set_actor_location(unreal.Vector(0, 0, ROOF - 4500), False, False)
         fc = a.component
-        fc.set_editor_property("fog_density", 0.012)
+        fc.set_editor_property("fog_density", 0.0045)
         fc.set_editor_property("fog_height_falloff", 0.6)
         fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(0.22, 0.15, 0.11, 1))
         fc.set_editor_property("directional_inscattering_luminance", unreal.LinearColor(0.9, 0.5, 0.25, 1))
         fc.set_editor_property("directional_inscattering_exponent", 6.0)
-        fc.set_editor_property("start_distance", 3000.0)
-        fc.set_editor_property("fog_max_opacity", 0.85)
+        fc.set_editor_property("start_distance", 9000.0)
+        fc.set_editor_property("fog_max_opacity", 0.7)
         fc.set_editor_property("enable_volumetric_fog", True)
         fc.set_editor_property("volumetric_fog_scattering_distribution", 0.6)
         fc.set_editor_property("volumetric_fog_extinction_scale", 0.6)

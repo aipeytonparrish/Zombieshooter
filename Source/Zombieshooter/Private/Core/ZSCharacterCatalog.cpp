@@ -22,7 +22,7 @@ namespace ZSCharacterCatalog
 				TEXT("/Game/SurvivorsMegaPack/Survivor5/Animations/Demo/ThirdPersonIdle.ThirdPersonIdle"), TEXT("/Game/SurvivorsMegaPack/Survivor5/Animations/Demo/ThirdPersonRun.ThirdPersonRun"), 8, 1, 10 },
 			// The modular survivor (Post-Apocalyptic Survivor pack, UE5 Manny skeleton): every piece of kit is its own
 			// part, worn or not and recoloured from the locker (ZSGearCatalog outfit slots).
-			{ NSLOCTEXT("ZS", "Body6", "Scavenger (Modular)"), TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a.SK_Post_Apo_Survivor_a"),
+			{ NSLOCTEXT("ZS", "Body6", "Scavenger"), TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a.SK_Post_Apo_Survivor_a"),
 				TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle"), TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd"), 0, 1, 1 },
 		};
 		return List;

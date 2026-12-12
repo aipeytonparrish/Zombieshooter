@@ -164,6 +164,9 @@ public:
 	FTransform GetWeaponSpaceToWorld() const;
 	void PlayMuzzleFlash();
 
+	/** Flash size / light scale for the next shot (the weapon component shrinks it while aiming down sights). */
+	float MuzzleFlashScale = 1.f;
+
 	/** Offsets the magazine part(s) (weapon space) - used by the procedural reload. */
 	void SetMagazineOffset(const FVector& Offset, const FRotator& Rotation);
 

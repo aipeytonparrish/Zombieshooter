@@ -104,9 +104,20 @@ private:
 
 	// Round dial (top left): a ring that fills as the round's infected die, a stencilled numeral that stamps in.
 	void DrawRoundDial(const AZSGameState_Survival* GS, float Scale);
+
+	/**
+	 * Paints a number in the blood-brush digits (T_BloodDigits: 0-9 and a splatter, 256x384 cells). X is the centre,
+	 * Y the top, H the cell height. Reveal 0..1 grows the drips; bSplat paints a blood blot behind it.
+	 */
+	void DrawBloodNumber(int32 Number, float X, float Y, float H, float Alpha, float Reveal, bool bSplat);
+	/** Big banner words painted in blood (T_BloodLetters: A-Z ! - ' . ?), centred on X, top at Y, letters H tall. Returns the width. */
+	float DrawBloodText(const FString& Text, float X, float Y, float H, float Alpha, float Reveal = 1.f);
 	int32 DialRound = -1;
 	int32 DialTotal = 0;
 	float DialStampTime = -100.f;
+	/** When the HUD first saw the current round phase (banner animations). */
+	uint8 SeenPhase = 255;
+	float PhaseSeenTime = -100.f;
 
 	// Shapes.
 	void DrawQuad(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D, const FLinearColor& Color);

@@ -14,7 +14,7 @@ restored (see the bottom of this file) before maps that use them will look right
 | Content folder | Pack | Made in | What's inside | Skeleton | Used for |
 |---|---|---|---|---|---|
 | `MS_NewYorkCityKitbash_Assets/` | NYC Kitbash (Megascans) | UE 5.3 | 15 modular building bases + ~210 props: street pieces, signs (31), lights (16), trash/cans, AC units, rooftop parts, trees, traffic lights, billboards, stairs, cranes, water tanks, hydrants, benches, bus stops, mailbox, guardrails. Demo map. | — | New York level: buildings 04/06/07/10/12–15 line the street and form the skyline |
-| `RoadPack01/` | Road Pack | UE 5.5 | 14+ road / sidewalk / intersection meshes, electricity box. Demo map `RoadPack01Map`. | — | City streets |
+| `RoadPack01/` | Road Pack | UE 5.5 | 14+ road / sidewalk / intersection meshes, electricity box. Demo map `RoadPack01Map`. | — | City streets; Rooftop street level (`rooftop_city.py`: SM_Road14 tiles, street lights, signs, power boxes; asphalt textures in `M_ZS_WorldAsphalt`) |
 | `ZombieCity01/` | Zombie City 01 | UE 5.0 | Zombie mesh `SK_ZombieCity01` + separated parts (body, hoodie, pants, shirt, t-shirt) | **UE4 Mannequin** (`SKEL_ZombieCity01`) | Walker / Runner bodies (M4), modular variety |
 | `ZombieDoctor/` | Zombie Doctor | UE 5.0 | `SK_ZombieDoctor` + separated parts (body, robe, shirt, tie, pants, belt, shoes, accessories) | **UE4 Mannequin** (`SKEL_ZombieDoctor`) | Zombie variant (M4/M11) |
 | `Zombie_Animation_Pack_Vol01/` | Zombie Anim Vol 01 (mocap) | UE 5.3 | ~20 idle / twitch / walk anims + demo mannequin | **UE5 Manny** (own copy) | Zombie locomotion (M4) |
@@ -145,7 +145,7 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
 
 | Pack | Format | Where it went | Used for |
 |---|---|---|---|
-| UE5 Post-Apocalyptic City (`ue5-post-apocalyptic-city.zip`) | UE 5.0/5.1 project | `Content/PostApocalypticPack/` (git-ignored, copied as-is) | ~280 meshes: ruined buildings 1-10, broken highway + pillars, wrecked cars, concrete barriers, chain-link / barbed wire, gates, watchtower, spikes, billboards, rubble. New York checkpoint / overpass / skyline, Rooftop razor wire and lookout (`nyc_fortify.py`, `create_rooftop_map.py`) |
+| UE5 Post-Apocalyptic City (`ue5-post-apocalyptic-city.zip`) | UE 5.0/5.1 project | `Content/PostApocalypticPack/` (git-ignored, copied as-is) | ~280 meshes: ruined buildings 1-10, broken highway + pillars, wrecked cars, concrete barriers, chain-link / barbed wire, gates, watchtower, spikes, billboards, rubble. New York checkpoint / overpass / skyline, Rooftop razor wire and lookout (`nyc_fortify.py`, `create_rooftop_map.py`); Rooftop street level ruins, shop blocks, wrecked cars and rubble (`rooftop_city.py`) |
 | Modular Zombie Dismemberment Pack | FBX + UDIM PNG | `SourceArt/ThirdParty/ZombieDismember/` -> `/Game/ZS_Imported/Zombies/Dismember/` (`import_dismember_zombies.py`) | 5 new zombie bodies (UE5 mannequin skeleton), normal / toxic / burned skins, 9 clothing pieces. The ~80 gore pieces (4 damage variants per limb segment + wound caps) are not used yet |
 | Sandbags & Fortifications | FBX + TGA | `SourceArt/ThirdParty/Sandbags/` -> `/Game/ZS_Imported/Props/Sandbags/` (`import_fortifications.py`) | Gun nests, lookout posts |
 | Post-Apocalyptic Camaro | FBX + PNG (Unreal ORM set) | `SourceArt/ThirdParty/Camaro/` -> `/Game/ZS_Imported/Props/Camaro/` | Hero wreck outside the start building |

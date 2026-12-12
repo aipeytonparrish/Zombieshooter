@@ -98,31 +98,38 @@ public:
 
 	// ---- Aim assist tuning (controller only) ----
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
-	float AssistAngleHip = 7.f;
+	float AssistAngleHip = 10.f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
-	float AssistAngleADS = 5.f;
+	float AssistAngleADS = 7.f;
+
+	/** Bullet magnetism: how far (degrees, on top of the size of the target) a shot may be bent onto a zombie. */
+	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
+	float MagnetAngleHip = 2.2f;
+
+	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
+	float MagnetAngleADS = 1.4f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "cm"))
 	float AssistMaxRange = 6000.f;
 
 	/** Look-speed reduction at the centre of a target (0.45 = 45 % slower). */
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist")
-	float FrictionStrength = 0.45f;
+	float FrictionStrength = 0.55f;
 
 	/** Fraction of the angular error closed per second while the player is moving / looking. */
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist")
-	float TrackingRateHip = 1.2f;
+	float TrackingRateHip = 2.f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist")
-	float TrackingRateADS = 2.6f;
+	float TrackingRateADS = 4.f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
-	float SnapAngle = 9.f;
+	float SnapAngle = 12.f;
 
 	/** Fraction of the error removed by the ADS snap. */
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist")
-	float SnapStrength = 0.6f;
+	float SnapStrength = 0.8f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "s"))
 	float SnapTime = 0.14f;
@@ -180,6 +187,9 @@ private:
 	void ApplyControlDelta(const FRotator& Delta);
 
 	bool FindAimAssistTarget(FVector& OutPoint, float& OutAngle, float& OutCone) const;
+
+	/** Bullet magnetism: a shot that just misses a zombie is bent onto it (mouse and pad). */
+	FVector MagnetizeShot(const FVector& Eye, const FVector& Dir, float Range) const;
 	bool IsUsingGamepad() const;
 	void Rumble(float Intensity, float Duration) const;
 	void PlayHitConfirm(bool bKill, bool bHead);

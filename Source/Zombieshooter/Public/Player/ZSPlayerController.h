@@ -42,6 +42,9 @@ public:
 	/** ZSFov 95  -> sets field of view (70-110) and saves it. */
 	UFUNCTION(Exec)
 	void ZSFov(float NewFOV);
+	/** Dev: look at the armory bench with this gun on display (e.g. ZSPreviewGun AR_M4 MUZ_SUPPRESSOR UB_VGRIP). */
+	UFUNCTION(Exec)
+	void ZSPreviewGun(const FString& Args);
 
 	/** Dev: turn the power on / give a perk (0-4, EZSPerk) / forge the gun in hand (run only, never saved). */
 	UFUNCTION(Exec)
@@ -173,6 +176,10 @@ public:
 	/** Logs distances to walls in 16 directions and the floor height around the player (level layout work). */
 	UFUNCTION(Exec)
 	void ZSProbe();
+
+	/** Logs whether the NavMesh joins the player to every spawn point and barricade (map layout work). */
+	UFUNCTION(Exec)
+	void ZSNavCheck();
 
 	/** Debug: fires weapon-channel traces through every barricaded window (a grid over the opening) and logs what stops them. */
 	UFUNCTION(Exec)

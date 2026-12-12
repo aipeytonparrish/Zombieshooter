@@ -159,10 +159,16 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		if (ToSpawn > 0 && Alive < Tuning.MaxAlive + (SurgeLeft > 0 ? 6 : 0) && SpawnTimer <= 0.f)
 		{
 			const bool bSurging = SurgeLeft > 0;
-			SpawnOne();
-			SurgeLeft = FMath::Max(0, SurgeLeft - 1);
-			// In relief the trickle slows right down: a breather after a peak.
-			SpawnTimer = bSurging ? 0.2f : Tuning.SpawnInterval * FMath::FRandRange(0.7f, 1.3f) * GetReliefSpawnScale();
+			if (SpawnOne())
+			{
+				SurgeLeft = FMath::Max(0, SurgeLeft - 1);
+				// In relief the trickle slows right down: a breather after a peak.
+				SpawnTimer = bSurging ? 0.2f : Tuning.SpawnInterval * FMath::FRandRange(0.7f, 1.3f) * GetReliefSpawnScale();
+			}
+			else
+			{
+				SpawnTimer = 0.25f;   // every point in view: try again soon (the surge keeps its count)
+			}
 		}
 		GS->ZombiesRemaining = ToSpawn + Alive;
 		if (ToSpawn <= 0 && Alive <= 0 && !bBossRound)
@@ -208,6 +214,7 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 void UZSRoundManagerComponent::StartRound(int32 Round)
 {
+	SpawnBlockedSince = -1.f;
 	SpawnPoints.Reset();
 	for (TActorIterator<AZSSpawnPoint> It(GetWorld()); It; ++It)
 	{
@@ -469,6 +476,7 @@ bool UZSRoundManagerComponent::PickSpawnLocation(FVector& OutLocation, FRotator&
 		// arrives from varied directions without spawning on the far side of the map.
 		TArray<TPair<float, const AZSSpawnPoint*>> Valid;
 		TArray<const AZSSpawnPoint*> AnyOpen;   // last resort: an open point even if the player can see it
+		TArray<const AZSSpawnPoint*> TooClose;  // open but inside the minimum distance (the player is standing on them)
 		const AZSSpawnPoint* Fallback = nullptr;
 		float FallbackDist = 0.f;
 		bool bZoned = false;
@@ -482,6 +490,7 @@ bool UZSRoundManagerComponent::PickSpawnLocation(FVector& OutLocation, FRotator&
 			const float D = FVector::Dist(SP->GetActorLocation(), P);
 			if (D < (SP->MinPlayerDistance >= 0.f ? SP->MinPlayerDistance : MinSpawnDistance))
 			{
+				TooClose.Add(SP);
 				continue;
 			}
 			AnyOpen.Add(SP);
@@ -501,9 +510,27 @@ bool UZSRoundManagerComponent::PickSpawnLocation(FVector& OutLocation, FRotator&
 		}
 		Valid.Sort([](const TPair<float, const AZSSpawnPoint*>& A, const TPair<float, const AZSSpawnPoint*>& B) { return A.Key < B.Key; });
 		const AZSSpawnPoint* Chosen = Valid.Num() > 0 ? Valid[FMath::RandRange(0, FMath::Min(Valid.Num(), 4) - 1)].Value : Fallback;
-		if (!Chosen && AnyOpen.Num() > 0)
+		const float Now = GetWorld()->GetTimeSeconds();
+		if (Chosen)
 		{
-			Chosen = AnyOpen[FMath::RandRange(0, AnyOpen.Num() - 1)];
+			SpawnBlockedSince = -1.f;
+		}
+		else if (SpawnBlockedSince < 0.f)
+		{
+			SpawnBlockedSince = Now;
+		}
+		// Every point is in view: wait (the spawn timer retries) rather than pop a zombie in front of the player. Only
+		// if that goes on for a while (the player staring down the only open spawn, or standing on them) use one anyway:
+		// a boarded spawn room first (they still have to break in), else the farthest open point.
+		if (!Chosen && SpawnBlockedSince >= 0.f && Now - SpawnBlockedSince > VisibleSpawnGrace)
+		{
+			TArray<const AZSSpawnPoint*>& Pool = AnyOpen.Num() > 0 ? AnyOpen : TooClose;
+			float FarD = -1.f;
+			for (const AZSSpawnPoint* SP : Pool)
+			{
+				const float D = FVector::Dist(SP->GetActorLocation(), P) + (SP->Barricade ? 100000.f : 0.f);
+				if (D > FarD) { FarD = D; Chosen = SP; }
+			}
 		}
 		if (Chosen)
 		{
@@ -549,15 +576,20 @@ bool UZSRoundManagerComponent::PickSpawnLocation(FVector& OutLocation, FRotator&
 	return false;
 }
 
-void UZSRoundManagerComponent::SpawnOne()
+bool UZSRoundManagerComponent::SpawnOne()
 {
 	FVector Loc;
 	FRotator Rot;
 	bool bAllowRunners = true;
 	if (!PickSpawnLocation(Loc, Rot, bAllowRunners))
 	{
-		UE_LOG(LogZS, Warning, TEXT("SpawnOne: no spawn location (points=%d)"), SpawnPoints.Num());
-		return;
+		static double LastWarn = -100.0;
+		if (GetWorld()->GetTimeSeconds() - LastWarn > 10.0)
+		{
+			LastWarn = GetWorld()->GetTimeSeconds();
+			UE_LOG(LogZS, Log, TEXT("SpawnOne: no spawn point out of view yet (points=%d) - waiting"), SpawnPoints.Num());
+		}
+		return false;
 	}
 
 	const FTransform T(Rot, Loc);
@@ -566,7 +598,7 @@ void UZSRoundManagerComponent::SpawnOne()
 	if (!Z)
 	{
 		UE_LOG(LogZS, Warning, TEXT("SpawnOne: spawn blocked at %s"), *Loc.ToCompactString());
-		return;
+		return false;
 	}
 	const float RunnerChance = Tuning.RunnerChance + (SurgeLeft > 0 && Tuning.RunnerChance > 0.f ? 0.2f : 0.f);   // surges bring sprinters (from round 4)
 	Z->ZombieType = (bAllowRunners && (bBlitzRound || FMath::FRand() < RunnerChance)) ? EZSZombieType::Runner : EZSZombieType::Walker;
@@ -603,12 +635,14 @@ void UZSRoundManagerComponent::SpawnOne()
 	if (!IsValid(Z))
 	{
 		UE_LOG(LogZS, Warning, TEXT("SpawnOne: zombie invalid after FinishSpawning at %s"), *Loc.ToCompactString());
-		return;
+		--ToSpawn;   // counted as gone, so the round can still finish
+		return true;
 	}
 	Z->OnKilled.AddUObject(this, &ThisClass::HandleZombieKilled);
 	UE_LOG(LogZS, Log, TEXT("Spawned %s at %s%s"), *Z->GetName(), *Loc.ToCompactString(), Z->Barricade ? *FString::Printf(TEXT(" (outside %s)"), *Z->Barricade->GetName()) : TEXT(""));
 	--ToSpawn;
 	++Alive;
+	return true;
 }
 
 void UZSRoundManagerComponent::HandleZombieKilled(AZSZombieBase* Zombie, AController* Killer, bool bHeadshot)

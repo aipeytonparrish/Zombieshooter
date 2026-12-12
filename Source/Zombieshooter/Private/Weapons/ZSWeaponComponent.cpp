@@ -1000,12 +1000,14 @@ void UZSWeaponComponent::FireShot()
 	}
 	const bool bFirstPersonShot = Char->IsFirstPerson();
 	const FVector EyeShot = Char->GetFirstPersonCamera()->GetComponentLocation();
+	// First person: a crosshair that only just missed a zombie is bent onto its edge, once per trigger pull (the spread
+	// and the pellets still scatter around it).
+	const FVector Aim = bFirstPersonShot ? MagnetizeShot(EyeShot, Forward, S.MaxRange) : Forward;
 	for (int32 Pellet = 0; Pellet < FMath::Max(1, S.PelletCount); ++Pellet)
 	{
-		const FVector Dir = SpreadRad > KINDA_SMALL_NUMBER ? FMath::VRandCone(Forward, SpreadRad) : Forward;
+		const FVector Dir = SpreadRad > KINDA_SMALL_NUMBER ? FMath::VRandCone(Aim, SpreadRad) : Aim;
 		if (bFirstPersonShot)
 		{
-			// First person: the bullet leaves the eye along the crosshair.
 			TraceBullet(EyeShot, Dir, S.Damage);
 			continue;
 		}
@@ -1050,6 +1052,7 @@ void UZSWeaponComponent::FireShot()
 	KickBackVel += S.VisualKickBack * 60.f * FMath::Lerp(1.f, 0.5f, ADSAlpha);
 	KickPitchVel += S.VisualKickPitch * 60.f * FMath::Lerp(1.f, 0.4f, ADSAlpha);
 
+	W->MuzzleFlashScale = FMath::Lerp(1.f, 0.5f, ADSAlpha);   // down the sights the flash sits in the middle of the view
 	W->PlayMuzzleFlash();
 	if (W->Stats.WeaponClass != EZSWeaponClass::Shotgun && Char->IsFirstPerson())
 	{
@@ -1251,6 +1254,73 @@ namespace
 		}
 		return bFound;
 	}
+}
+
+FVector UZSWeaponComponent::MagnetizeShot(const FVector& Eye, const FVector& Dir, float Range) const
+{
+	UWorld* World = GetWorld();
+	UZSAimAssistSubsystem* Registry = World ? World->GetSubsystem<UZSAimAssistSubsystem>() : nullptr;
+	const AZSPlayerCharacter* Char = GetCharacter();
+	if (!Registry || !Char || MagnetAngleHip <= 0.f)
+	{
+		return Dir;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSMagnet), true, Char);
+	for (AZSWeaponBase* Carried : Weapons) { Params.AddIgnoredActor(Carried); }
+	FHitResult Hit;
+	const bool bHit = World->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * Range, ZS_TRACE_WEAPON, Params);
+	if (bHit && Cast<AZSZombieBase>(Hit.GetActor()))
+	{
+		return Dir;   // already on a zombie
+	}
+	const float WallDist = bHit ? Hit.Distance : Range;
+	const float Allow = FMath::Lerp(MagnetAngleHip, MagnetAngleADS, ADSAlpha);
+	float Best = TNumericLimits<float>::Max();
+	FVector BestDir = Dir;
+	for (const FZSAimTarget& T : Registry->GetTargets())
+	{
+		if (!T.Actor.IsValid())
+		{
+			continue;
+		}
+		const UZSHealthComponent* Health = UZSHealthComponent::FindOn(T.Actor.Get());
+		if (Health && Health->IsDead())
+		{
+			continue;
+		}
+		USceneComponent* Points[2] = { T.Head.Get(), T.Body.Get() };
+		for (int32 k = 0; k < 2; ++k)
+		{
+			USceneComponent* P = Points[k];
+			if (!P) { continue; }
+			const FVector To = P->GetComponentLocation() - Eye;
+			const float D = To.Size();
+			if (D < 60.f || D > FMath::Min(Range, WallDist + 80.f))
+			{
+				continue;
+			}
+			// The head is a small target: it only pulls when you were already almost on it.
+			const float Size = FMath::RadiansToDegrees(FMath::Atan((k == 0 ? 14.f : T.Radius) / D));
+			const float Cone = (k == 0 ? 0.35f : 1.f) * Allow + Size;
+			const float Ang = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, To / D), -1.f, 1.f)));
+			if (Ang <= Cone && Ang < Best)
+			{
+				FHitResult Block;
+				FCollisionQueryParams LOS(SCENE_QUERY_STAT(ZSMagnetLOS), false, Char);
+				LOS.AddIgnoredActor(T.Actor.Get());
+				for (AZSWeaponBase* Carried : Weapons) { LOS.AddIgnoredActor(Carried); }
+				if (!World->LineTraceSingleByChannel(Block, Eye, P->GetComponentLocation(), ECC_Visibility, LOS))
+				{
+					// Bend only as far as just inside the target's edge, not to its centre. Already inside its outline but
+					// the trace slipped through a gap (between the legs, under an arm): take the point itself.
+					Best = Ang;
+					const float Bend = Ang <= KINDA_SMALL_NUMBER ? 0.f : (Ang <= Size * 0.7f ? 1.f : (Ang - Size * 0.7f) / Ang);
+					BestDir = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Dir, To / D), Bend).RotateVector(Dir);
+				}
+			}
+		}
+	}
+	return BestDir;
 }
 
 void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direction, float BaseDamage)

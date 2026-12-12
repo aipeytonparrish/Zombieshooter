@@ -135,12 +135,18 @@ namespace ZSBunkerMenus
 			if (!Profile) { return; }
 			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "MapSub", "Choose where to deploy.   Your level: {0}"), FText::AsNumber(Profile->GetLevel()));
 			P.Items.Reset();
-			for (const ZSLevelCatalog::FEntry& L : ZSLevelCatalog::All())
+			// Real maps first; the graybox training yard goes last, as practice.
+			TArray<const ZSLevelCatalog::FEntry*> Order;
+			for (const ZSLevelCatalog::FEntry& L : ZSLevelCatalog::All()) { if (L.Id != TEXT("TestCourse")) { Order.Add(&L); } }
+			for (const ZSLevelCatalog::FEntry& L : ZSLevelCatalog::All()) { if (L.Id == TEXT("TestCourse")) { Order.Add(&L); } }
+			for (const ZSLevelCatalog::FEntry* LP : Order)
 			{
+				const ZSLevelCatalog::FEntry& L = *LP;
 				const bool bUnlocked = Profile->GetUnlockLevel() >= L.RequiredLevel;
 				const bool bBuilt = !L.MapURL.IsEmpty();
 				FText Value = !bUnlocked ? FText::Format(NSLOCTEXT("ZS", "LockedLvl", "LOCKED - LEVEL {0}"), FText::AsNumber(L.RequiredLevel))
-					: (bBuilt ? NSLOCTEXT("ZS", "Available", "AVAILABLE") : NSLOCTEXT("ZS", "ComingSoon", "COMING SOON"));
+					: (!bBuilt ? NSLOCTEXT("ZS", "ComingSoon", "COMING SOON")
+					: (L.Id == TEXT("TestCourse") ? NSLOCTEXT("ZS", "Practice", "PRACTICE") : NSLOCTEXT("ZS", "Available", "AVAILABLE")));
 				const FName Id = L.Id;
 				P.Items.Emplace(L.DisplayName, [WeakPC, Id]()
 				{
@@ -176,6 +182,16 @@ namespace ZSBunkerMenus
 	// ---- Armory ---------------------------------------------------------------------------------
 
 	static void OpenWeaponPage(const FWeakPC& WeakPC, FGuid WeaponId);
+
+	static AZSStation* FindStation(const FWeakPC& WeakPC, EZSStationType Type)
+	{
+		if (!WeakPC.IsValid()) { return nullptr; }
+		for (TActorIterator<AZSStation> It(WeakPC->GetWorld()); It; ++It)
+		{
+			if (It->Type == Type) { return *It; }
+		}
+		return nullptr;
+	}
 
 	/** Pick which owned weapon goes in a preset's primary / sidearm slot. */
 	static void OpenSlotPicker(const FWeakPC& WeakPC, int32 Loadout, bool bPrimary)
@@ -388,7 +404,23 @@ namespace ZSBunkerMenus
 			{
 				I.Detail = I.Detail.IsEmpty() ? Card : FText::Format(NSLOCTEXT("ZS", "DetailWithCard", "{0}\n\n{1}"), I.Detail, Card);
 			}
+			// Gunsmith: the gun on the armory bench shows what is fitted right now.
+			if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory))
+			{
+				Bench->ShowWeaponPreview(W->ItemId, W->Attachments);
+			}
 		};
+		if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory))
+		{
+			Bench->GetPreviewCamera()->SetActive(true);
+			WeakPC->SetViewTargetWithBlend(Bench, 0.35f, VTBlend_Cubic);
+			TWeakObjectPtr<AZSStation> WeakBench(Bench);
+			Page.OnClosed = [WeakPC, WeakBench]()
+			{
+				if (WeakPC.IsValid() && WeakPC->GetPawn()) { WeakPC->SetViewTargetWithBlend(WeakPC->GetPawn(), 0.3f, VTBlend_Cubic); }
+				if (WeakBench.IsValid()) { WeakBench->HideWeaponPreview(); WeakBench->GetPreviewCamera()->SetActive(false); }
+			};
+		}
 		WeakPC->PushMenu(Page);
 	}
 

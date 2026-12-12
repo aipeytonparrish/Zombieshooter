@@ -57,6 +57,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ZS|Spawning", meta = (ForceUnits = "cm"))
 	float MaxSpawnDistance = 3500.f;
 
+	/** How long (s) spawning waits for a point out of view before it uses one the player can see. */
+	UPROPERTY(EditAnywhere, Category = "ZS|Spawning")
+	float VisibleSpawnGrace = 8.f;
+
 	/** Chance a killed zombie drops a pickup, and the split between health and armor. */
 	UPROPERTY(EditAnywhere, Category = "ZS|Pickups")
 	float PickupDropChance = 0.07f;
@@ -119,7 +123,8 @@ protected:
 
 private:
 	void StartRound(int32 Round);
-	void SpawnOne();
+	/** False if no spawn point could be used right now (the caller retries shortly). */
+	bool SpawnOne();
 	bool PickSpawnLocation(FVector& OutLocation, FRotator& OutRotation, bool& bOutAllowRunners) const;
 	bool IsVisibleToPlayer(const FVector& Point) const;
 	void HandleZombieKilled(AZSZombieBase* Zombie, AController* Killer, bool bHeadshot);
@@ -140,6 +145,10 @@ private:
 	TSet<FName> OpenZones;
 	/** The spawn point PickSpawnLocation chose last (for its barricade). */
 	mutable TWeakObjectPtr<const class AZSSpawnPoint> LastPickedPoint;
+
+	/** Last time a spawn point out of view of the player was found. */
+	/** When spawning started failing because every open point was in view or too close (-1 = not blocked). */
+	mutable float SpawnBlockedSince = -1.f;
 	float SurgeTimer = 0.f;
 	int32 SurgeLeft = 0;
 	void StartSurge();

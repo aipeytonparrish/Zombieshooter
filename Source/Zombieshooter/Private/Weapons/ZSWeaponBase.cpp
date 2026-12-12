@@ -19,6 +19,34 @@
 #include "Combat/ZSBloodSubsystem.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
+#include "Engine/PostProcessVolume.h"
+#include "EngineUtils.h"
+
+// Peak muzzle light (candelas). It was 120: in the dark bunker, with the eye adapted to the dark, every shot
+// whited out the hands and the near walls.
+static constexpr float MuzzleLightPeak = 24.f;
+
+// Maps with a dark interior push their exposure up (the bunker's unbound post-process volume has bias +4 and its lamps
+// are ~1 cd), which turned a daylight-sized flash into a white-out. Undo the map's exposure bias for the flash.
+static float MapFlashScale(UWorld* World)
+{
+	static TWeakObjectPtr<UWorld> CachedWorld;
+	static float Cached = 1.f;
+	if (CachedWorld.Get() == World)
+	{
+		return Cached;
+	}
+	CachedWorld = World;
+	Cached = 1.f;
+	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	{
+		if (It->bUnbound && It->bEnabled && It->Settings.bOverride_AutoExposureBias && It->Settings.AutoExposureBias > 0.f)
+		{
+			Cached = FMath::Min(Cached, FMath::Pow(2.f, -It->Settings.AutoExposureBias));
+		}
+	}
+	return Cached;
+}
 
 static TAutoConsoleVariable<int32> CVarZSMuzzleFX(TEXT("zs.MuzzleFX"), 0, TEXT("Pack muzzle flash Niagara: 0 off (our own spark flash), 1 pack flame, 2 pack flame + smoke. The pack's flame reads as a pink smudge 70 cm in front of the camera in daylight."));
 #include "Sound/SoundBase.h"
@@ -45,7 +73,7 @@ AZSWeaponBase::AZSWeaponBase()
 	MuzzleLight->SetupAttachment(WeaponRoot);
 	MuzzleLight->SetIntensityUnits(ELightUnits::Candelas);
 	MuzzleLight->SetIntensity(0.f);
-	MuzzleLight->SetAttenuationRadius(450.f);
+	MuzzleLight->SetAttenuationRadius(380.f);
 	MuzzleLight->SetLightColor(FLinearColor(1.f, 0.62f, 0.25f));
 	MuzzleLight->SetCastShadows(false);
 
@@ -254,7 +282,7 @@ void AZSWeaponBase::BuildVisuals()
 		SolveBorrowedRig();
 		MuzzleLight->AttachToComponent(BorrowRoot, FAttachmentTransformRules::KeepRelativeTransform);
 	}
-	MuzzleLight->SetRelativeLocation(Stats.MuzzlePoint + FVector(25.f, 0.f, 0.f));
+	MuzzleLight->SetRelativeLocation(Stats.MuzzlePoint + FVector(70.f, 0.f, 0.f));   // ahead of the gun: lights the room, not the hands
 }
 
 void AZSWeaponBase::SolveBorrowedRig()
@@ -440,7 +468,7 @@ void AZSWeaponBase::Tick(float DeltaSeconds)
 	{
 		MuzzleFlashTime = FMath::Max(0.f, MuzzleFlashTime - DeltaSeconds);
 		const float Alpha = MuzzleFlashTime / 0.05f;
-		MuzzleLight->SetIntensity(Alpha * 120.f);
+		MuzzleLight->SetIntensity(Alpha * MuzzleLightPeak * MuzzleFlashScale * MapFlashScale(GetWorld()));
 	}
 }
 
@@ -514,13 +542,13 @@ FVector AZSWeaponBase::GetMuzzleWorldLocation() const
 void AZSWeaponBase::PlayMuzzleFlash()
 {
 	MuzzleFlashTime = 0.05f;
-	MuzzleLight->SetIntensity(120.f);
+	MuzzleLight->SetIntensity(MuzzleLightPeak * MuzzleFlashScale * MapFlashScale(GetWorld()));
 	if (CVarZSMuzzleFX.GetValueOnGameThread() == 0)
 	{
 		if (UZSBloodSubsystem* FX = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
 		{
 			FVector Muzzle = GetMuzzleWorldLocation();
-			float Size = Stats.WeaponClass == EZSWeaponClass::Pistol ? 0.7f : 1.f;
+			float Size = (Stats.WeaponClass == EZSWeaponClass::Pistol ? 0.6f : 0.8f) * MuzzleFlashScale;
 			FVector Fwd = GetActorForwardVector();
 			if (const APawn* P = Cast<APawn>(GetOwner()))
 			{
@@ -533,7 +561,7 @@ void AZSWeaponBase::PlayMuzzleFlash()
 				Muzzle = PC->ViewModelVisualLocation(Muzzle, &Depth);
 				Size *= FMath::Max(Depth, 0.4f);
 			}
-			FX->SpawnMuzzleFlash(Muzzle, Fwd, Size);
+			FX->SpawnMuzzleFlash(Muzzle, Fwd, Size, FMath::Pow(MapFlashScale(GetWorld()), 0.8f));
 		}
 	}
 }

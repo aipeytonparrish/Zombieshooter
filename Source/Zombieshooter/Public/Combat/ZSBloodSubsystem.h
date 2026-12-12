@@ -50,7 +50,8 @@ public:
 	/** A glowing ember drifting up. */
 	void SpawnEmber(const FVector& Location, const FVector& Velocity);
 	/** Muzzle flash: a hot white-yellow star of short additive streaks at the muzzle, mostly forward. */
-	void SpawnMuzzleFlash(const FVector& Location, const FVector& Forward, float Scale = 1.f);
+	/** Brightness scales the flame colour (the weapon passes the map exposure compensation). */
+	void SpawnMuzzleFlash(const FVector& Location, const FVector& Forward, float Scale = 1.f, float Brightness = 1.f);
 
 	/** A puff of dust (slides, landings). */
 	void SpawnDust(const FVector& Location, const FVector& Velocity, float Scale = 1.f);

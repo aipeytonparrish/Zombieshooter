@@ -328,6 +328,7 @@ void UZSMovementComponent::HandleCrouchPressed(bool bToggleMode)
 		return;
 	}
 
+	bCrouchHeld = true;
 	bWantsToCrouch = bToggleMode ? !bWantsToCrouch : true;
 	if (bWantsToCrouch)
 	{
@@ -337,6 +338,7 @@ void UZSMovementComponent::HandleCrouchPressed(bool bToggleMode)
 
 void UZSMovementComponent::HandleCrouchReleased(bool bToggleMode)
 {
+	bCrouchHeld = false;
 	if (!bToggleMode && IsSliding())
 	{
 		// Apex-style: a tap is a full slide. Letting go only means "stand up when it ends".
@@ -592,7 +594,8 @@ void UZSMovementComponent::PhysSlide(float DeltaTime, int32 Iterations)
 
 	if (GetHorizontalSpeed() < SlideMinSpeed)
 	{
-		ExitSlide(bStandAfterSlide || (bWantsToSprint && IsMovingForward(SprintMaxAngle)));
+		// A slide ends with you getting back up (unless crouch is still held down; the capsule only stands with head room).
+		ExitSlide(!bCrouchHeld);
 		StartNewPhysics(DeltaTime, Iterations);
 		return;
 	}

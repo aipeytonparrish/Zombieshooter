@@ -84,6 +84,17 @@ public:
 	/** High-power scope fully in: the camera moves to the eye and the body is hidden. */
 	bool IsScopedFirstPerson() const { return bScopedFP; }
 
+	/** First person (the game's view): eye camera, arms and gun on screen, body only in the shadow. zs.ThirdPerson 1 = old shoulder cam. */
+	bool IsFirstPerson() const { return bFirstPerson; }
+	/**
+	 * Where a point on the held gun is actually seen: the arms and gun are drawn with their own FOV and pulled toward
+	 * the eye, so world-space effects (muzzle flash) must be moved to match. Returns the point unchanged in third person.
+	 * OutDepthScale: how much nearer it is drawn (scale the effect by it).
+	 */
+	FVector ViewModelVisualLocation(const FVector& WorldPoint, float* OutDepthScale = nullptr) const;
+	/** Last ordinary zombie swipe that landed (they share a short gate). */
+	double LastZombieSwipeTime = -100.0;
+
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void Landed(const FHitResult& Hit) override;
@@ -179,7 +190,10 @@ private:
 	void UpdateBodyAnim();
 	void UpdateFacing(float DeltaSeconds);
 	void UpdateCameraRig(float DeltaSeconds);
+	/** Puts the camera at the eye with the arms / gun on it (first person), or leaves the shoulder rig (third person). */
+	void ApplyViewMode();
 
+	bool bFirstPerson = true;
 	bool bRightShoulder = true;
 	float ShoulderSide = 1.f;
 	float AimAlpha = 0.f;

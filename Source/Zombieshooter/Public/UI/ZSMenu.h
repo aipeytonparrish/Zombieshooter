@@ -16,6 +16,8 @@ struct FZSMenuItem
 	FText Detail;
 	bool bEnabled = true;
 	TFunction<void()> OnSelect;
+	/** Optional picture for the detail panel (texture object path), e.g. a map's thumbnail. */
+	FString Image;
 
 	FZSMenuItem() = default;
 	FZSMenuItem(const FText& InLabel, TFunction<void()> InSelect, const FText& InValue = FText::GetEmpty(), const FText& InDetail = FText::GetEmpty(), bool bInEnabled = true)

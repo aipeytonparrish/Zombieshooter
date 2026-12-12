@@ -166,6 +166,7 @@ namespace ZSBunkerMenus
 					};
 					WeakPC->PushMenu(Confirm);
 				}, Value, L.Description, bUnlocked && bBuilt);
+				P.Items.Last().Image = L.Thumbnail;
 			}
 			P.Items.Add(BackItem(WeakPC));
 		};
@@ -487,16 +488,18 @@ namespace ZSBunkerMenus
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
 			if (!Profile) { return; }
 			const FZSCharacterLook Look = Profile->GetLook();
-			const FName Worn = Slot == ZSGearCatalog::ESlot::Face ? Look.Face : Look.Head;
+			const FName Worn = ZSGearCatalog::WornIn(Look, Slot);
+			const bool bModularLook = Look.Body == ZSCharacterCatalog::ModularBody;
 			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "GearSub", "{0}   Gear is never lost. Each piece adds armor in a run (and you start with that much)."), CashLine(Profile));
 			P.Items.Reset();
 			P.Items.Emplace(NSLOCTEXT("ZS", "GearNone", "NOTHING"), [WeakPC, Slot]()
 			{
-				if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->ClearGear(Slot == ZSGearCatalog::ESlot::Face ? 0 : 1); }
-			}, Worn.IsNone() ? NSLOCTEXT("ZS", "GearWorn", "WORN") : FText::GetEmpty(), FText::GetEmpty(), !Worn.IsNone());
+				if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->ClearGear((int32)Slot); }
+			}, Worn.IsNone() ? NSLOCTEXT("ZS", "GearWorn", "WORN") : FText::GetEmpty(),
+				Slot == ZSGearCatalog::ESlot::Top || Slot == ZSGearCatalog::ESlot::Legs ? NSLOCTEXT("ZS", "GearIssue", "Standard issue colours.") : FText::GetEmpty(), !Worn.IsNone());
 			for (const ZSGearCatalog::FGear& G : ZSGearCatalog::All())
 			{
-				if (G.Slot != Slot) { continue; }
+				if (G.Slot != Slot || (G.bModularOnly && !bModularLook)) { continue; }
 				const bool bOwned = Profile->OwnsGear(G.Id);
 				const bool bLocked = Profile->GetUnlockLevel() < G.RequiredLevel;
 				const FText Value = G.Id == Worn ? NSLOCTEXT("ZS", "GearWorn", "WORN")
@@ -613,9 +616,11 @@ namespace ZSBunkerMenus
 				L.Tint = Next(L.Tint, ZSCharacterCatalog::Tints().Num(), [Rank](int32 I) { return Rank >= ZSCharacterCatalog::Tints()[I].RequiredPrestige; });
 				Pr->SetLook(L);
 			}, Tints[TintShown].DisplayName, FText::GetEmpty(), !Look.bMatchArms);
-			for (const ZSGearCatalog::ESlot Slot : { ZSGearCatalog::ESlot::Face, ZSGearCatalog::ESlot::Head })
+			for (int32 SlotI = 0; SlotI < (int32)ZSGearCatalog::ESlot::Count; ++SlotI)
 			{
-				const ZSGearCatalog::FGear* Worn = ZSGearCatalog::Find(Slot == ZSGearCatalog::ESlot::Face ? Look.Face : Look.Head);
+				const ZSGearCatalog::ESlot Slot = (ZSGearCatalog::ESlot)SlotI;
+				if (Slot >= ZSGearCatalog::ESlot::Top && Look.Body != ZSCharacterCatalog::ModularBody) { continue; }   // only the modular survivor has these parts
+				const ZSGearCatalog::FGear* Worn = ZSGearCatalog::Find(ZSGearCatalog::WornIn(Look, Slot));
 				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "LkGear", "{0} GEAR"), ZSGearCatalog::SlotName(Slot)), [WeakPC, Slot]() { OpenGearPage(WeakPC, Slot); },
 					Worn ? Worn->DisplayName : NSLOCTEXT("ZS", "GearNoneV", "None"));
 			}

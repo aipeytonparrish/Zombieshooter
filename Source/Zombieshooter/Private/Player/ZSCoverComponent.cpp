@@ -467,9 +467,11 @@ void UZSCoverComponent::UpdateInCover(float DeltaTime)
 
 	// ---- Aim / blind fire ----
 	const UZSWeaponComponent* WC = C->GetWeaponComponent();
-	const bool bAim = WC && WC->IsADSHeld() && WC->GetCurrentWeapon();
 	const bool bTrigger = WC && WC->IsTriggerHeld();
-	bBlindFire = bTrigger && !bAim && (bLow || IsAtEdge());
+	// First person: pulling the trigger pops you up / out too (blind fire from the eye would only hit the cover).
+	const bool bFP = C->IsFirstPerson();
+	const bool bAim = WC && WC->GetCurrentWeapon() && (WC->IsADSHeld() || (bFP && bTrigger));
+	bBlindFire = !bFP && bTrigger && !bAim && (bLow || IsAtEdge());
 	PopAlpha = FMath::FInterpTo(PopAlpha, bAim ? 1.f : 0.f, DeltaTime, 12.f);
 	if (bLow)
 	{

@@ -5,6 +5,9 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
+#include "Animation/AnimNodeBase.h"
+#include "BonePose.h"
+#include "TwoBoneIK.h"
 
 void UZSFPAnimInstance::SetLoops(UAnimSequence* InIdle, UAnimSequence* InWalk, UAnimSequence* InSprint, UAnimSequence* InAimIdle, UAnimSequence* InAimWalk)
 {
@@ -109,9 +112,85 @@ void UZSFPAnimInstance::FireSounds(float FromTime, float ToTime)
 	}
 }
 
+void UZSFPAnimInstance::SetLeftHandIK(bool bWant, const FTransform& GunInBone, const FVector& LeftGrip, FName GunBone)
+{
+	HandIKTarget = bWant && GunBone != NAME_None && !LeftGrip.IsNearlyZero() ? 1.f : 0.f;
+	HandIK.GunInBone = GunInBone;
+	HandIK.LeftGrip = LeftGrip;
+	HandIK.GunBone = GunBone;
+}
+
+FAnimInstanceProxy* UZSFPAnimInstance::CreateAnimInstanceProxy()
+{
+	return new FZSFPAnimProxy(this);
+}
+
+void FZSFPAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
+{
+	FZSLayeredAnimProxy::PreUpdate(InAnimInstance, DeltaSeconds);
+	if (const UZSFPAnimInstance* FP = Cast<UZSFPAnimInstance>(InAnimInstance))
+	{
+		IK = FP->GetHandIK();
+	}
+}
+
+void FZSFPAnimProxy::PostBlend(FPoseContext& Output)
+{
+	if (IK.Alpha <= 0.001f || IK.GunBone == NAME_None)
+	{
+		return;
+	}
+	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+	const FReferenceSkeleton& Ref = Bones.GetReferenceSkeleton();
+	auto Find = [&Bones, &Ref](FName Name)
+	{
+		const int32 MeshIndex = Ref.FindBoneIndex(Name);
+		return MeshIndex == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIndex));
+	};
+	const FCompactPoseBoneIndex Gun = Find(IK.GunBone);
+	const FCompactPoseBoneIndex A = Find(TEXT("upperarm_l")), B = Find(TEXT("lowerarm_l")), C = Find(TEXT("hand_l"));
+	if (Gun.GetInt() == INDEX_NONE || A.GetInt() == INDEX_NONE || B.GetInt() == INDEX_NONE || C.GetInt() == INDEX_NONE)
+	{
+		return;
+	}
+	FCSPose<FCompactPose> CS;
+	CS.InitPose(Output.Pose);
+	// The gun rides this bone, so its grip is exact for this very pose (no frame of lag against recoil or sway).
+	const FTransform GunXf = IK.GunInBone * CS.GetComponentSpaceTransform(Gun);
+	FVector Target = GunXf.TransformPosition(IK.LeftGrip);
+	FTransform TA = CS.GetComponentSpaceTransform(A);
+	FTransform TB = CS.GetComponentSpaceTransform(B);
+	FTransform TC = CS.GetComponentSpaceTransform(C);
+	{
+		// The hand holds the handguard where the clip's hand already is (slid along the barrel, never past the grip
+		// point), and never further out than the arm reaches: long guns (marksman rifles) are held further back
+		// instead of the arm locking straight with an open hand.
+		const FVector Barrel = GunXf.GetUnitAxis(EAxis::Y);
+		const float Along = FMath::Clamp(FVector::DotProduct(TC.GetLocation() - Target, Barrel), -30.f, 4.f);
+		Target += Barrel * Along;
+	}
+	// Out of the arm's reach (a long gun held far out): keep the clip's own hold rather than a straight arm and a
+	// hand hanging in the air.
+	const float Reach = 0.97f * (FVector::Dist(TA.GetLocation(), TB.GetLocation()) + FVector::Dist(TB.GetLocation(), TC.GetLocation()));
+	const float ReachAlpha = FMath::Clamp(1.f - (FVector::Dist(TA.GetLocation(), Target) - Reach) / 8.f, 0.f, 1.f);
+	if (ReachAlpha <= 0.001f)
+	{
+		return;
+	}
+	const FQuat HandRot = TC.GetRotation();
+	const FVector Effector = FMath::Lerp(TC.GetLocation(), Target, FMath::Clamp(IK.Alpha, 0.f, 1.f) * ReachAlpha);
+	const FVector Hint = TB.GetLocation() + FVector(0.f, 0.f, -10.f);
+	AnimationCore::SolveTwoBoneIK(TA, TB, TC, Hint, Effector, false, 1.0, 1.0);
+	TC.SetRotation(HandRot);   // the clip's hand angle already matches a rifle handguard
+	TArray<FBoneTransform> Set = { FBoneTransform(A, TA), FBoneTransform(B, TB), FBoneTransform(C, TC) };
+	CS.SafeSetCSBoneTransforms(Set);
+	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(CS, Output.Pose);
+}
+
 void UZSFPAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeUpdateAnimation(DeltaSeconds);
+	HandIK.Alpha = FMath::FInterpTo(HandIK.Alpha, HandIKTarget, DeltaSeconds, 10.f);
 
 	IdleTime += DeltaSeconds;
 	WalkTime += DeltaSeconds * FMath::Clamp(Speed01, 0.6f, 1.3f);

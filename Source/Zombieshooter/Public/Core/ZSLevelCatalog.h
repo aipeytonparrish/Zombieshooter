@@ -16,6 +16,8 @@ namespace ZSLevelCatalog
 		/** Map URL; empty = not built yet (shown as "coming soon"). */
 		FString MapURL;
 		int32 RequiredLevel = 1;
+		/** Map-table thumbnail (texture object path; empty = a "classified" card). */
+		FString Thumbnail;
 	};
 
 	ZOMBIESHOOTER_API const TArray<FEntry>& All();

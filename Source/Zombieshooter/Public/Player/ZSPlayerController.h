@@ -158,6 +158,13 @@ public:
 	/** ZSHeightMap X0 X1 Y0 Y1 Step -> traces a floor-height grid and writes Saved/ZSHeightMap.txt (level layout work). */
 	UFUNCTION(Exec)
 	void ZSHeightMap(int32 X0, int32 X1, int32 Y0, int32 Y1, int32 Step = 250);
+	/** ZSFloorMap X0 X1 Y0 Y1 Step TopZ -> like ZSHeightMap but from TopZ down, and only floors with standing room
+	 *  (multi-storey interiors: run once per storey). Writes Saved/ZSFloorMap_<TopZ>.txt. */
+	/** ZSThumb -> hides the HUD, your body, arms and guns (clean screenshots, e.g. map thumbnails). */
+	UFUNCTION(Exec)
+	void ZSThumb();
+	UFUNCTION(Exec)
+	void ZSFloorMap(int32 X0, int32 X1, int32 Y0, int32 Y1, int32 Step, int32 TopZ);
 
 	/** ZSWinRun -> survival: end the run as a win now (testing). */
 	UFUNCTION(Exec)

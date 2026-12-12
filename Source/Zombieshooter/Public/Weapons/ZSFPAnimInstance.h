@@ -8,6 +8,26 @@ class UAnimSequence;
 class UAnimMontage;
 class USoundBase;
 
+/** Support-hand IK for guns that borrow another gun's rig: the left hand is pulled onto this gun's handguard. */
+struct FZSFPHandIK
+{
+	float Alpha = 0.f;
+	/** The gun's frame relative to the bone it hangs from, and the support grip in the gun's frame. */
+	FTransform GunInBone = FTransform::Identity;
+	FVector LeftGrip = FVector::ZeroVector;
+	FName GunBone = NAME_None;
+};
+
+/** Worker-thread side: blend the clips, then pull the support hand onto the gun. */
+struct FZSFPAnimProxy : public FZSLayeredAnimProxy
+{
+	FZSFPAnimProxy() = default;
+	explicit FZSFPAnimProxy(UAnimInstance* Instance) : FZSLayeredAnimProxy(Instance) {}
+	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
+	virtual void PostBlend(FPoseContext& Output) override;
+	FZSFPHandIK IK;
+};
+
 /** A sound to play at a point (0..1) of an action. */
 struct FZSActionSound
 {
@@ -43,10 +63,15 @@ public:
 
 	bool IsPlayingAction() const { return ActionAnim != nullptr && !bActionEnding; }
 
+	/** Every frame for borrowed-rig guns: where the support hand goes (bWant = false lets the clip have it, e.g. reloads). */
+	void SetLeftHandIK(bool bWant, const FTransform& GunInBone, const FVector& LeftGrip, FName GunBone);
+	const FZSFPHandIK& GetHandIK() const { return HandIK; }
+
 	virtual void GatherLayers(FZSAnimLayerArray& Out) const override;
 
 protected:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
+	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 
 private:
 	void FireSounds(float FromTime, float ToTime);
@@ -70,4 +95,6 @@ private:
 	float ActionBlendOut = 0.2f;
 	float ActionWeight = 0.f;
 	bool bActionEnding = false;
+	FZSFPHandIK HandIK;
+	float HandIKTarget = 0.f;
 };

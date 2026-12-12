@@ -1,4 +1,5 @@
 #include "Zombies/ZSZombieBase.h"
+#include "Player/ZSPlayerCharacter.h"
 #include "Zombies/ZSZombieAnimInstance.h"
 #include "Zombies/ZSZombieAIController.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -391,7 +392,7 @@ void AZSZombieBase::ApplyTypeDefaults()
 	case EZSZombieType::Brute:
 		Health->MaxHealth = 700.f * HealthMultiplier;
 		MoveSpeed = FMath::FRandRange(130.f, 160.f) * SpeedMultiplier;
-		AttackDamage = 40.f;
+		AttackDamage = 55.f;
 		AttackRange = 175.f;
 		FlinchChance = 0.f;
 		DeathImpulse = 3000.f;
@@ -789,7 +790,15 @@ void AZSZombieBase::UpdateAttack(float DeltaSeconds)
 			const float Angle = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(GetActorForwardVector(), ToTarget.GetSafeNormal2D())));
 			if (ToTarget.Size2D() <= AttackRange + AttackReachBonus && FMath::Abs(ToTarget.Z) < 140.f && Angle < 70.f && CanReachTarget(Target, true))
 			{
-				UGameplayStatics::ApplyDamage(Target, AttackDamage, GetController(), this, UDamageType::StaticClass());
+				// Swipes share a short gate on the player, so a doorway of three zombies can't land three hits in one frame.
+				AZSPlayerCharacter* HitPlayer = Cast<AZSPlayerCharacter>(Target);
+				const double SwipeNow = GetWorld()->GetTimeSeconds();
+				const bool bHeavy = ZombieType == EZSZombieType::Brute || IsBoss();
+				if (bHeavy || !HitPlayer || SwipeNow - HitPlayer->LastZombieSwipeTime >= 0.35)
+				{
+					if (HitPlayer) { HitPlayer->LastZombieSwipeTime = SwipeNow; }
+					UGameplayStatics::ApplyDamage(Target, AttackDamage, GetController(), this, UDamageType::StaticClass());
+				}
 				if (ZombieType == EZSZombieType::Brute || IsBoss())
 				{
 					if (ACharacter* Char = Cast<ACharacter>(Target))

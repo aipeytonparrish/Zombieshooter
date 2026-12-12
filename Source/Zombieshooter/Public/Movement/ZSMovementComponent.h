@@ -64,6 +64,8 @@ public:
 	/** Crouch button pressed. While sprinting fast enough this starts a slide instead of a crouch. */
 	void HandleCrouchPressed(bool bToggleMode);
 	void HandleCrouchReleased(bool bToggleMode);
+	/** The crouch button is physically down right now (either input mode). */
+	bool bCrouchHeld = false;
 
 	// ---- State queries -----------------------------------------------------------------------
 
@@ -145,13 +147,13 @@ public:
 
 	// ---- Ground speeds ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ForceUnits = "cm/s"))
-	float JogSpeed = 600.f;
+	float JogSpeed = 480.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ForceUnits = "cm/s"))
-	float SprintSpeed = 900.f;
+	float SprintSpeed = 720.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ForceUnits = "cm/s"))
-	float CrouchSpeed = 345.f;
+	float CrouchSpeed = 276.f;
 
 	/** Sprint only applies when moving within this angle of the camera's forward. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ClampMax = "90", ForceUnits = "deg"))
@@ -163,26 +165,26 @@ public:
 	// ---- Slide ----
 	/** Minimum horizontal speed needed to start a slide from a sprint. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))
-	float SlideMinEnterSpeed = 640.f;
+	float SlideMinEnterSpeed = 520.f;
 
 	/** Slide ends (becomes a crouch) below this speed. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))
-	float SlideMinSpeed = 340.f;
+	float SlideMinSpeed = 260.f;
 
 	/** Speed added along the movement direction when a slide starts. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))
-	float SlideEnterBoost = 460.f;
+	float SlideEnterBoost = 300.f;
 
 	/** Absolute cap on slide speed (protects against slope + slide-hop runaway). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))
-	float SlideMaxSpeed = 1500.f;
+	float SlideMaxSpeed = 1150.f;
 
 	/** Downhill pull while sliding. Sliding down slopes gains speed, uphill loses it. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide")
 	float SlideGravityForce = 4000.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide")
-	float SlideFriction = 0.7f;
+	float SlideFriction = 1.6f;   // ~0.85 s from a sprint
 
 	/** Sideways steering acceleration while sliding. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide")
@@ -210,7 +212,7 @@ public:
 
 	// ---- Wall-run ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|WallRun", meta = (ForceUnits = "cm/s"))
-	float WallRunSpeed = 820.f;
+	float WallRunSpeed = 660.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|WallRun", meta = (ForceUnits = "cm/s"))
 	float WallRunMinEnterSpeed = 450.f;
@@ -284,7 +286,7 @@ public:
 
 	// ---- Dash ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Dash", meta = (ForceUnits = "cm/s"))
-	float DashSpeed = 1900.f;
+	float DashSpeed = 1520.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Dash", meta = (ForceUnits = "s"))
 	float DashDuration = 0.16f;

@@ -88,6 +88,7 @@ AZSWeapon_Pistol::AZSWeapon_Pistol()
 		A.WeaponAttachBone = TEXT("hand_r");
 		A.WeaponAttachOffset = FTransform(FRotator(17.6f, 81.f, 6.6f), FVector(-17.42f, 4.47f, 2.14f));
 		A.DriverRelativeToCamera = FTransform(FRotator(0.f, -90.f, 0.f), FVector(15.f, 0.f, -162.61f));
+		A.HipViewOffset = FVector(6.f, 3.f, -2.f);   // a touch further out and right at the hip
 
 		A.Idle = Soft<UAnimSequence>(An + TEXT("AS_Player_PistolV2_Idle"));
 		A.Walk = Soft<UAnimSequence>(An + TEXT("AS_Player_PistolV2_Walk"));

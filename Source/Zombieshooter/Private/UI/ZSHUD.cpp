@@ -26,6 +26,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "EngineUtils.h"
+#include "UI/ZSFonts.h"
 
 namespace
 {
@@ -109,7 +110,9 @@ void AZSHUD::DrawHUD()
 		{
 			DrawAnnouncement(GS, Scale);
 			DrawCombo(GS, Scale);
+			DrawBand(Scale);
 		}
+		BandMsgs.Reset();
 	}
 	else
 	{
@@ -124,6 +127,16 @@ void AZSHUD::DrawHUD()
 	DrawHitMarkers(Weapons, Scale);
 	DrawDamageNumbers(Weapons, Scale);
 	DrawAmmo(Weapons, Scale);
+}
+
+void AZSHUD::DrawText(const FString& Text, FLinearColor TextColor, float ScreenX, float ScreenY, UFont* Font, float Scale, bool bScalePosition)
+{
+	Super::DrawText(Text, TextColor, ScreenX, ScreenY, Font, Scale * ZSFonts::ScaleFor(Font), bScalePosition);
+}
+
+void AZSHUD::GetTextSize(const FString& Text, float& OutWidth, float& OutHeight, UFont* Font, float Scale) const
+{
+	Super::GetTextSize(Text, OutWidth, OutHeight, Font, Scale * ZSFonts::ScaleFor(Font));
 }
 
 void AZSHUD::EnsureHudTextures()
@@ -230,7 +243,7 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 	const float Thick = 2.f * Scale;
 	FLinearColor Color = HudWhite;
 	// Third person: if the gun's own line to the target is blocked (a wall at the shoulder, the lip of cover), go red.
-	if (const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetOwningPawn()); Char && Cur)
+	if (const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetOwningPawn()); Char && Cur && !Char->IsFirstPerson())
 	{
 		const FVector Muzzle = Cur->GetMuzzleWorldLocation();
 		const FVector Target = Char->GetAimPoint(8000.f);
@@ -267,37 +280,201 @@ void AZSHUD::DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale)
 {
 	const UWorld* World = GetWorld();
 	const float Now = World->GetTimeSeconds();
-	const float Age = Now - Weapons->GetLastHitTime();
-	const float Duration = 0.22f;
-	if (Age > Duration)
+	bool bKill = false, bHead = false;
+	float Newest = -100.f, NewestKill = -100.f;
+	for (const FZSHitInfo& H : Weapons->GetRecentHits())
+	{
+		if (Now - H.Time <= 0.4f)
+		{
+			bHead |= H.bHeadshot && Now - H.Time <= 0.2f;
+			Newest = FMath::Max(Newest, H.Time);
+			if (H.bKill) { bKill = true; NewestKill = FMath::Max(NewestKill, H.Time); }
+		}
+	}
+	const float Age = bKill ? Now - NewestKill : Now - Newest;
+	const float Duration = bKill ? 0.4f : 0.2f;
+	if (Age < 0.f || Age > Duration)
 	{
 		return;
 	}
 
-	bool bKill = false, bHead = false;
-	for (const FZSHitInfo& H : Weapons->GetRecentHits())
+	// Four thick outlined bars; a kill is bigger, red, and throws four sparks outward; a headshot is gold.
+	const float T = Age / Duration;
+	const float Alpha = 1.f - T * T;
+	const float Pop = 1.f + (bKill ? 0.7f : 0.45f) * FMath::Square(FMath::Clamp(1.f - Age / 0.08f, 0.f, 1.f));
+	const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f;
+	const float Inner = (bKill ? 9.f : 7.f) * Scale * Pop, Outer = (bKill ? 24.f : 17.f) * Scale * Pop;
+	FLinearColor Color = bKill ? FLinearColor(1.f, 0.12f, 0.08f, 1.f) : (bHead ? HeadGold : FLinearColor(1.f, 1.f, 1.f, 1.f));
+	Color.A = Alpha;
+	const float Thick = (bKill ? 4.5f : 3.2f) * Scale;
+	const FLinearColor Outline(0.f, 0.f, 0.f, 0.7f * Alpha);
+	for (int32 Pass = 0; Pass < 2; ++Pass)
 	{
-		if (Now - H.Time <= Duration)
+		for (int32 i = 0; i < 4; ++i)
 		{
-			bKill |= H.bKill;
-			bHead |= H.bHeadshot;
+			const float SX = (i & 1) ? 1.f : -1.f;
+			const float SY = (i & 2) ? 1.f : -1.f;
+			const float D = Pass == 0 ? 1.2f * Scale : 0.f;
+			DrawThickLine(CX + SX * (Inner - D), CY + SY * (Inner - D), CX + SX * (Outer + D), CY + SY * (Outer + D),
+				Pass == 0 ? Thick + 2.5f * Scale : Thick, Pass == 0 ? Outline : Color);
 		}
 	}
-
-	const float Alpha = 1.f - Age / Duration;
-	const float Pop = 1.f + 0.4f * Alpha;
-	const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f;
-	const float Inner = 7.f * Scale * Pop, Outer = (bKill ? 19.f : 15.f) * Scale * Pop;
-	FLinearColor Color = bKill ? KillRed : (bHead ? HeadGold : HudWhite);
-	Color.A = Alpha;
-	const float Thick = (bKill ? 3.5f : 2.5f) * Scale;
-
-	for (int32 i = 0; i < 4; ++i)
+	if (bKill)
 	{
-		const float SX = (i & 1) ? 1.f : -1.f;
-		const float SY = (i & 2) ? 1.f : -1.f;
-		DrawLine(CX + SX * Inner, CY + SY * Inner, CX + SX * Outer, CY + SY * Outer, Color, Thick);
+		// Sparks fly out along the axes.
+		const float R0 = (22.f + 40.f * T) * Scale, R1 = R0 + 9.f * Scale * (1.f - T);
+		FLinearColor S = FLinearColor(1.f, 0.75f, 0.3f, Alpha);
+		DrawThickLine(CX, CY - R0, CX, CY - R1, 2.5f * Scale, S);
+		DrawThickLine(CX, CY + R0, CX, CY + R1, 2.5f * Scale, S);
+		DrawThickLine(CX - R0, CY, CX - R1, CY, 2.5f * Scale, S);
+		DrawThickLine(CX + R0, CY, CX + R1, CY, 2.5f * Scale, S);
 	}
+	else if (bHead)
+	{
+		// A small diamond in the middle for the crit.
+		const float R = 4.f * Scale * Pop;
+		DrawQuad(FVector2D(CX, CY - R), FVector2D(CX + R, CY), FVector2D(CX, CY + R), FVector2D(CX - R, CY), Color);
+	}
+}
+
+void AZSHUD::DrawQuad(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D, const FLinearColor& Color)
+{
+	FCanvasTriangleItem T1(A, B, C, GWhiteTexture);
+	T1.SetColor(Color);
+	T1.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(T1);
+	FCanvasTriangleItem T2(A, C, D, GWhiteTexture);
+	T2.SetColor(Color);
+	T2.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(T2);
+}
+
+void AZSHUD::DrawThickLine(float X1, float Y1, float X2, float Y2, float Thick, const FLinearColor& Color)
+{
+	const FVector2D P1(X1, Y1), P2(X2, Y2);
+	const FVector2D Dir = (P2 - P1).GetSafeNormal();
+	const FVector2D N(-Dir.Y * Thick * 0.5f, Dir.X * Thick * 0.5f);
+	DrawQuad(P1 + N, P2 + N, P2 - N, P1 - N, Color);
+}
+
+void AZSHUD::PostBand(const FString& Text, const FLinearColor& Color, float TextScale, float Start, const FString& SubText)
+{
+	FBandMsg& M = BandMsgs.AddDefaulted_GetRef();
+	M.Text = Text;
+	M.SubText = SubText;
+	M.Color = Color;
+	M.TextScale = TextScale;
+	M.Start = Start;
+}
+
+void AZSHUD::DrawBand(float Scale)
+{
+	if (BandMsgs.Num() == 0)
+	{
+		return;
+	}
+	const FBandMsg* Best = &BandMsgs[0];
+	for (const FBandMsg& M : BandMsgs)
+	{
+		if (M.Start > Best->Start) { Best = &M; }
+	}
+	const float Age = GetWorld()->GetTimeSeconds() - Best->Start;
+	const float Punch = 1.f + 0.35f * FMath::Square(FMath::Clamp(1.f - Age / 0.14f, 0.f, 1.f));
+	const float Y = Canvas->ClipY * 0.4f;
+	DrawPunchText(Best->Text, Canvas->ClipX * 0.5f, Y, ZSFonts::Display(), Best->TextScale * 0.8f * Punch * Scale, Best->Color);
+	if (!Best->SubText.IsEmpty())
+	{
+		DrawPunchText(Best->SubText, Canvas->ClipX * 0.5f, Y + 46.f * Scale, ZSFonts::Condensed(), 1.5f * Scale, HudWhite * FLinearColor(1, 1, 1, Best->Color.A));
+	}
+}
+
+void AZSHUD::DrawRoundDial(const AZSGameState_Survival* GS, float Scale)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (GS->Round != DialRound)
+	{
+		DialRound = GS->Round;
+		DialTotal = 0;
+		DialStampTime = Now;
+	}
+	if (GS->Phase == EZSRoundPhase::Active)
+	{
+		DialTotal = FMath::Max(DialTotal, GS->ZombiesRemaining);
+	}
+	const bool bActive = GS->Phase == EZSRoundPhase::Active;
+	const float Progress = bActive ? (DialTotal > 0 ? 1.f - float(GS->ZombiesRemaining) / DialTotal : 0.f) : 1.f;
+
+	const float CX = 104.f * Scale, CY = 160.f * Scale;
+	const float R1 = 62.f * Scale, R0 = 50.f * Scale;
+	// Backing disc.
+	{
+		const int32 N = 32;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const float A0 = 2.f * PI * i / N, A1 = 2.f * PI * (i + 1) / N;
+			FCanvasTriangleItem Tri(FVector2D(CX, CY), FVector2D(CX + FMath::Cos(A0) * (R1 + 6.f * Scale), CY + FMath::Sin(A0) * (R1 + 6.f * Scale)),
+				FVector2D(CX + FMath::Cos(A1) * (R1 + 6.f * Scale), CY + FMath::Sin(A1) * (R1 + 6.f * Scale)), GWhiteTexture);
+			Tri.SetColor(FLinearColor(0.02f, 0.015f, 0.015f, 0.72f));
+			Tri.BlendMode = SE_BLEND_Translucent;
+			Canvas->DrawItem(Tri);
+		}
+	}
+	// Segmented ring: 24 notches, lit clockwise from the top as the round's infected die.
+	const int32 Segs = 24;
+	const float GapAng = 0.035f;
+	const float Stamp = FMath::Clamp((Now - DialStampTime) / 0.3f, 0.f, 1.f);
+	for (int32 i = 0; i < Segs; ++i)
+	{
+		const float F0 = float(i) / Segs, F1 = float(i + 1) / Segs;
+		const float A0 = -PI * 0.5f + 2.f * PI * F0 + GapAng, A1 = -PI * 0.5f + 2.f * PI * F1 - GapAng;
+		const bool bLit = (i + 0.5f) / Segs <= Progress;
+		FLinearColor C = bLit ? FLinearColor(0.85f, 0.08f, 0.05f, 0.95f) : FLinearColor(0.35f, 0.3f, 0.28f, 0.35f);
+		if (!bActive && GS->Phase == EZSRoundPhase::Break)
+		{
+			C = FLinearColor(0.9f, 0.75f, 0.35f, 0.85f);   // round cleared: the ring goes gold
+		}
+		const FVector2D P0(CX + FMath::Cos(A0) * R0, CY + FMath::Sin(A0) * R0), P1(CX + FMath::Cos(A0) * R1, CY + FMath::Sin(A0) * R1);
+		const FVector2D P2(CX + FMath::Cos(A1) * R1, CY + FMath::Sin(A1) * R1), P3(CX + FMath::Cos(A1) * R0, CY + FMath::Sin(A1) * R0);
+		DrawQuad(P0, P1, P2, P3, C);
+	}
+	// New round: a white shock ring expands out of the dial.
+	if (Stamp < 1.f)
+	{
+		const float RR = R1 + 50.f * Scale * Stamp;
+		const int32 N = 40;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const float A0 = 2.f * PI * i / N, A1 = 2.f * PI * (i + 1) / N;
+			DrawThickLine(CX + FMath::Cos(A0) * RR, CY + FMath::Sin(A0) * RR, CX + FMath::Cos(A1) * RR, CY + FMath::Sin(A1) * RR,
+				4.f * Scale * (1.f - Stamp), FLinearColor(1.f, 0.9f, 0.8f, 0.8f * (1.f - Stamp)));
+		}
+	}
+	// The numeral stamps in: big and white-hot, then slams down to size and cools to blood red.
+	{
+		const float Slam = FMath::Square(1.f - Stamp);
+		const float NS = (2.6f + 2.4f * Slam) * Scale;
+		const FLinearColor Hot(1.f, 0.95f, 0.85f, 1.f), Cold(0.92f, 0.12f, 0.08f, 1.f);
+		FLinearColor C = FMath::Lerp(Cold, Hot, Slam);
+		const float Jit = Slam * 5.f * Scale;
+		DrawPunchText(FString::Printf(TEXT("%d"), GS->Round), CX + FMath::Sin(Now * 80.f) * Jit, CY + 2.f * Scale, ZSFonts::Display(), NS, C, true);
+	}
+	// Right of the dial: the label and the round's counts.
+	UFont* Label = ZSFonts::Condensed();
+	const float TX = CX + R1 + 22.f * Scale;
+	DrawText(TEXT("ROUND"), HudShadow, TX + 2.f, CY - 52.f * Scale + 2.f, Label, 1.1f * Scale);
+	DrawText(TEXT("ROUND"), LabelColor, TX, CY - 52.f * Scale, Label, 1.1f * Scale);
+	if (bActive)
+	{
+		DrawText(TEXT("INFECTED"), LabelColor * FLinearColor(1, 1, 1, 0.8f), TX, CY - 20.f * Scale, Label, 1.f * Scale);
+		const FString Left = FString::Printf(TEXT("%d"), GS->ZombiesRemaining);
+		DrawPunchText(Left, TX + 92.f * Scale, CY - 23.f * Scale, ZSFonts::Display(), 1.25f * Scale, FLinearColor(1.f, 0.32f, 0.22f, 1.f), false);
+	}
+	else if (GS->Phase == EZSRoundPhase::Break)
+	{
+		DrawText(TEXT("CLEARED"), FLinearColor(0.95f, 0.8f, 0.4f, 1.f), TX, CY - 20.f * Scale, Label, 1.1f * Scale);
+	}
+	DrawText(TEXT("KILLS"), LabelColor * FLinearColor(1, 1, 1, 0.8f), TX, CY + 12.f * Scale, Label, 1.f * Scale);
+	DrawPunchText(FString::Printf(TEXT("%d"), GS->Kills), TX + 92.f * Scale, CY + 9.f * Scale, ZSFonts::Display(), 1.25f * Scale, HudWhite, false);
 }
 
 void AZSHUD::DrawDamageNumbers(UZSWeaponComponent* Weapons, float Scale)
@@ -307,7 +484,7 @@ void AZSHUD::DrawDamageNumbers(UZSWeaponComponent* Weapons, float Scale)
 		return;
 	}
 	const float Now = GetWorld()->GetTimeSeconds();
-	UFont* Font = GEngine->GetLargeFont();
+	UFont* Font = ZSFonts::Display();
 	for (const FZSHitInfo& H : Weapons->GetRecentHits())
 	{
 		const float Age = Now - H.Time;
@@ -380,8 +557,8 @@ void AZSHUD::DrawCombo(const AZSGameState_Survival* GS, float Scale)
 	const float A = FMath::Clamp(Left / 0.6f, 0.f, 1.f);
 	const float X = Canvas->ClipX * 0.5f + 190.f * Scale;
 	const float Y = Canvas->ClipY * 0.5f + 40.f * Scale;
-	UFont* Big = GEngine->GetLargeFont();
-	UFont* Small = GEngine->GetSmallFont();
+	UFont* Big = ZSFonts::Display();
+	UFont* Small = ZSFonts::Condensed();
 	DrawPunchText(FString::Printf(TEXT("x%.1f"), Mul), X, Y, Big, (1.5f + 0.5f * Bump) * Scale, FLinearColor(Col.R, Col.G, Col.B, A), false);
 	DrawPunchText(FString::Printf(TEXT("COMBO %d"), GS->Combo), X + 2.f * Scale, Y + 38.f * Scale, Small, 1.15f * Scale, FLinearColor(1.f, 1.f, 1.f, 0.85f * A), false);
 	// Draining timer bar.
@@ -419,8 +596,8 @@ void AZSHUD::DrawAnnouncement(const AZSGameState_Survival* GS, float Scale)
 	const float Punch = 1.f + 0.6f * FMath::Square(FMath::Clamp(1.f - Age / 0.16f, 0.f, 1.f));
 	const float Shake = A.Tier >= 4 ? FMath::Clamp(1.f - Age / 0.35f, 0.f, 1.f) * 7.f * Scale : 0.f;
 	const float X = Canvas->ClipX * 0.5f + FMath::Sin(Age * 90.f) * Shake;
-	const float Y = Canvas->ClipY * 0.25f + FMath::Cos(Age * 77.f) * Shake;
-	UFont* Big = GEngine->GetLargeFont();
+	const float Y = Canvas->ClipY * 0.29f + FMath::Cos(Age * 77.f) * Shake;
+	UFont* Big = ZSFonts::Display();
 	const float TextScale = (A.Tier == 0 ? 1.8f : 2.6f + 0.2f * A.Tier) * Punch * Scale;
 	DrawPunchText(A.Text.ToString(), X, Y, Big, TextScale, C);
 	if (!A.SubText.IsEmpty())
@@ -429,14 +606,14 @@ void AZSHUD::DrawAnnouncement(const AZSGameState_Survival* GS, float Scale)
 		S.A *= C.A;
 		float TW, TH;
 		GetTextSize(A.Text.ToString(), TW, TH, Big, TextScale);
-		DrawPunchText(A.SubText.ToString(), Canvas->ClipX * 0.5f, Y + TH * 0.5f + 16.f * Scale, GEngine->GetMediumFont(), 1.05f * Scale, S);
+		DrawPunchText(A.SubText.ToString(), Canvas->ClipX * 0.5f, Y + TH * 0.5f + 16.f * Scale, ZSFonts::Condensed(), 1.05f * Scale, S);
 	}
 }
 
 void AZSHUD::DrawWorldPopups(const AZSGameState_Survival* GS, float Scale)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
-	UFont* Font = GEngine->GetLargeFont();
+	UFont* Font = ZSFonts::Display();
 	for (const FZSWorldPopup& P : GS->WorldPopups)
 	{
 		const float Age = Now - P.Time;
@@ -468,7 +645,7 @@ void AZSHUD::DrawEnemyBars(float Scale)
 	const float Dt = FMath::Clamp(Now - LastBarTime, 0.f, 0.1f);
 	LastBarTime = Now;
 	const FVector Eye = PlayerOwner->PlayerCameraManager ? PlayerOwner->PlayerCameraManager->GetCameraLocation() : Pawn->GetActorLocation();
-	UFont* Small = GEngine->GetSmallFont();
+	UFont* Small = ZSFonts::Condensed();
 	static const FName HeadBone(TEXT("head"));
 
 	for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
@@ -545,12 +722,12 @@ void AZSHUD::DrawEnemyBars(float Scale)
 void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 {
 	const AZSWeaponBase* W = Weapons->GetCurrentWeapon();
-	UFont* Big = GEngine->GetLargeFont();
-	UFont* Small = GEngine->GetMediumFont();
+	UFont* Big = ZSFonts::Display();
+	UFont* Small = ZSFonts::Condensed();
 
-	// Weapon card, top right: a grungy plate with the name, a big magazine count, reserve, and a row of rounds.
+	// Weapon card, bottom right: a grungy plate with the name, a big magazine count, reserve, and a row of rounds.
 	const float CardW = 380.f * Scale, CardH = 112.f * Scale;
-	const float CardX = Canvas->ClipX - 40.f * Scale - CardW, CardY = 30.f * Scale;
+	const float CardX = Canvas->ClipX - 40.f * Scale - CardW, CardY = Canvas->ClipY - 36.f * Scale - CardH;
 	DrawPlate(CardX, CardY, CardW, CardH, PlateTint);
 	const float Right = CardX + CardW - 22.f * Scale;
 	const float Bottom = CardY + CardH - 16.f * Scale;
@@ -667,8 +844,8 @@ void AZSHUD::DrawHealth(const AZSPlayerCharacter* Char, float Scale)
 	const float CardW = 440.f * Scale, CardH = 118.f * Scale;
 	const float CardX = 40.f * Scale, CardY = Canvas->ClipY - 36.f * Scale - CardH;
 	DrawPlate(CardX, CardY, CardW, CardH, PlateTint);
-	UFont* Small = GEngine->GetMediumFont();
-	UFont* BigFont = GEngine->GetLargeFont();
+	UFont* Small = ZSFonts::Condensed();
+	UFont* BigFont = ZSFonts::Display();
 	const FLinearColor HC = HealthColor(Frac);
 
 	FString Name = TEXT("SURVIVOR");
@@ -748,7 +925,7 @@ void AZSHUD::DrawHealth(const AZSPlayerCharacter* Char, float Scale)
 		DrawRect(FLinearColor(0.15f, 0.f, 0.f, 0.45f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 		const FString Text = TEXT("YOU WERE KILLED");
 		float TW, TH;
-		UFont* Big = GEngine->GetLargeFont();
+		UFont* Big = ZSFonts::Display();
 		GetTextSize(Text, TW, TH, Big, 4.f * Scale);
 		DrawText(Text, KillRed, Canvas->ClipX * 0.5f - TW * 0.5f, Canvas->ClipY * 0.38f, Big, 4.f * Scale);
 	}
@@ -791,7 +968,7 @@ void AZSHUD::DrawToasts(float Scale)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
 	Toasts.RemoveAll([Now](const FToast& T) { return Now - T.Time > 1.8f; });
-	UFont* Font = GEngine->GetMediumFont();
+	UFont* Font = ZSFonts::Condensed();
 	float Y = Canvas->ClipY * 0.72f;
 	for (int32 i = Toasts.Num() - 1; i >= 0; --i)
 	{
@@ -819,13 +996,13 @@ void AZSHUD::DrawInteractPrompt(const AZSPlayerCharacter* Char, float Scale)
 		}
 	}
 	const FString Text = FString::Printf(TEXT("[%s]  %s"), bGamepad ? TEXT("X") : TEXT("E"), *Interaction->GetPrompt().ToString());
-	DrawCentered(Text, Canvas->ClipY * 0.58f, GEngine->GetMediumFont(), 1.5f * Scale, HeadGold);
+	DrawCentered(Text, Canvas->ClipY * 0.58f, ZSFonts::Condensed(), 1.5f * Scale, HeadGold);
 }
 
 void AZSHUD::DrawSurvival(const AZSGameState_Survival* GS, const AZSPlayerCharacter* Char, float Scale)
 {
-	UFont* Big = GEngine->GetLargeFont();
-	UFont* Small = GEngine->GetMediumFont();
+	UFont* Big = ZSFonts::Display();
+	UFont* Small = ZSFonts::Condensed();
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FLinearColor RoundRed(0.75f, 0.06f, 0.04f, 0.95f);
 
@@ -866,68 +1043,43 @@ void AZSHUD::DrawSurvival(const AZSGameState_Survival* GS, const AZSPlayerCharac
 		DrawText(Obj, ObjColor, 146.f * Scale, 37.f * Scale, Small, 1.15f * Scale);
 	}
 
-	// Under it: round number, zombies left, kills.
+	// Under it: the round dial with infected left and kills.
 	if (GS->Round > 0)
 	{
-		// The round number painted over a dried blood smear; it throbs when a new round starts.
-		const float RoundAge = Now - GS->RoundStartTime;
-		const float Throb = GS->Phase == EZSRoundPhase::Active && RoundAge < 2.f ? 1.f + 0.15f * FMath::Sin(RoundAge * 12.f) * (1.f - RoundAge / 2.f) : 1.f;
-		const float Top = 70.f * Scale;
-		DrawSmear(10.f * Scale, Top, 280.f * Scale, 150.f * Scale, 0.8f);
-		const FString RoundText = FString::Printf(TEXT("%d"), GS->Round);
-		DrawText(TEXT("ROUND"), HudShadow, 46.f * Scale, Top + 22.f * Scale, Small, 1.f * Scale);
-		DrawText(TEXT("ROUND"), LabelColor, 44.f * Scale, Top + 20.f * Scale, Small, 1.f * Scale);
-		const float RS = 5.f * Scale * Throb;
-		DrawText(RoundText, FLinearColor(0.f, 0.f, 0.f, 0.75f), 48.f * Scale, Top + 38.f * Scale, Big, RS);
-		DrawText(RoundText, FLinearColor(0.95f, 0.9f, 0.82f, 0.97f), 44.f * Scale, Top + 34.f * Scale, Big, RS);
-
-		const float InfoY = 222.f * Scale;
-		DrawPlate(30.f * Scale, InfoY - 6.f * Scale, 260.f * Scale, (GS->Phase == EZSRoundPhase::Active ? 64.f : 38.f) * Scale, PlateTint * FLinearColor(1, 1, 1, 0.8f));
-		if (GS->Phase == EZSRoundPhase::Active)
-		{
-			DrawText(TEXT("INFECTED"), LabelColor, 46.f * Scale, InfoY, Small, 1.05f * Scale);
-			const FString Left = FString::Printf(TEXT("%d"), GS->ZombiesRemaining);
-			float LW, LH;
-			GetTextSize(Left, LW, LH, Small, 1.35f * Scale);
-			DrawText(Left, FLinearColor(0.95f, 0.3f, 0.2f, 1.f), 270.f * Scale - LW, InfoY - 3.f * Scale, Small, 1.35f * Scale);
-		}
-		const float KY = InfoY + (GS->Phase == EZSRoundPhase::Active ? 28.f : 0.f) * Scale;
-		DrawText(TEXT("KILLS"), LabelColor * FLinearColor(1, 1, 1, 0.8f), 46.f * Scale, KY, Small, 1.05f * Scale);
-		const FString KillsText = FString::Printf(TEXT("%d"), GS->Kills);
-		float KW, KH;
-		GetTextSize(KillsText, KW, KH, Small, 1.15f * Scale);
-		DrawText(KillsText, HudWhite, 270.f * Scale - KW, KY - 1.f * Scale, Small, 1.15f * Scale);
+		DrawRoundDial(GS, Scale);
 	}
 
-	const float CY = Canvas->ClipY * 0.26f;
+	const float CY = Canvas->ClipY * 0.15f;   // the round banner band (the announcer has its own, lower)
 	switch (GS->Phase)
 	{
 	case EZSRoundPhase::PreGame:
-		DrawCentered(TEXT("GET READY"), CY, Big, 2.2f * Scale, HudWhite);
-		DrawCentered(FString::Printf(TEXT("%d"), FMath::CeilToInt(GS->PhaseTimeLeft)), CY + 60.f * Scale, Big, 1.6f * Scale, HeadGold);
+		DrawPunchText(TEXT("GET READY"), Canvas->ClipX * 0.5f, CY, Big, 2.2f * Scale, HudWhite);
+		DrawPunchText(FString::Printf(TEXT("%d"), FMath::CeilToInt(GS->PhaseTimeLeft)), Canvas->ClipX * 0.5f, CY + 62.f * Scale, Big, 1.7f * Scale, HeadGold);
 		break;
 
 	case EZSRoundPhase::Active:
 	{
+		// The round banner slams in and holds for a beat (the dial stamps at the same moment).
 		const float Age = Now - GS->RoundStartTime;
-		if (Age < 3.5f)
+		if (Age < 3.f)
 		{
 			FLinearColor C = RoundRed;
-			C.A = FMath::Clamp(3.5f - Age, 0.f, 1.f);
-			DrawCentered(FString::Printf(TEXT("ROUND %d"), GS->Round), CY, Big, 3.f * Scale, C);
+			C.A = FMath::Clamp(3.f - Age, 0.f, 1.f);
+			const float Slam = 1.f + 0.8f * FMath::Square(FMath::Clamp(1.f - Age / 0.18f, 0.f, 1.f));
+			DrawPunchText(FString::Printf(TEXT("ROUND %d"), GS->Round), Canvas->ClipX * 0.5f, CY, Big, 3.f * Slam * Scale, C);
 			if (GS->bBlitzRound)
 			{
 				FLinearColor B = HeadGold;
 				B.A = C.A;
-				DrawCentered(TEXT("BLITZ - THEY ALL RUN"), CY + 70.f * Scale, Big, 1.5f * Scale, B);
+				DrawPunchText(TEXT("BLITZ - THEY ALL RUN"), Canvas->ClipX * 0.5f, CY + 66.f * Scale, Small, 1.6f * Scale, B);
 			}
 		}
 		break;
 	}
 
 	case EZSRoundPhase::Break:
-		DrawCentered(FString::Printf(TEXT("ROUND %d SURVIVED"), GS->Round), CY, Big, 2.2f * Scale, HudWhite);
-		DrawCentered(FString::Printf(TEXT("NEXT ROUND IN %d"), FMath::CeilToInt(GS->PhaseTimeLeft)), CY + 60.f * Scale, Small, 1.5f * Scale, HeadGold);
+		DrawPunchText(FString::Printf(TEXT("ROUND %d SURVIVED"), GS->Round), Canvas->ClipX * 0.5f, CY, Big, 2.2f * Scale, HudWhite);
+		DrawPunchText(FString::Printf(TEXT("NEXT ROUND IN %d"), FMath::CeilToInt(GS->PhaseTimeLeft)), Canvas->ClipX * 0.5f, CY + 58.f * Scale, Small, 1.5f * Scale, HeadGold);
 		break;
 
 	case EZSRoundPhase::GameOver:
@@ -954,7 +1106,7 @@ void AZSHUD::DrawBunker(AZSBunkerGameMode* GM, float Scale)
 	{
 		return;
 	}
-	UFont* Font = GEngine->GetMediumFont();
+	UFont* Font = ZSFonts::Condensed();
 	const float X = 70.f * Scale;
 	float Y = 50.f * Scale;
 	DrawPlate(40.f * Scale, 30.f * Scale, 380.f * Scale, 220.f * Scale, PlateTint);
@@ -1011,10 +1163,10 @@ void AZSHUD::DrawBunker(AZSBunkerGameMode* GM, float Scale)
 
 void AZSHUD::DrawTask(const AZSGameState_Survival* GS, float Scale)
 {
-	UFont* Font = GEngine->GetMediumFont();
+	UFont* Font = ZSFonts::Condensed();
 	const float Now = GetWorld()->GetTimeSeconds();
 	const float X = 46.f * Scale;
-	float Y = 300.f * Scale;
+	float Y = 262.f * Scale;
 	auto Text = [&](const FString& S, float TextScale, const FLinearColor& C)
 	{
 		DrawText(S, HudShadow, X + 2.f, Y + 2.f, Font, TextScale * Scale);
@@ -1040,7 +1192,7 @@ void AZSHUD::DrawTask(const AZSGameState_Survival* GS, float Scale)
 		Text(FString::Printf(TEXT("%d s"), FMath::CeilToInt(GS->TaskTimeLeft)), 1.2f, bHurry ? KillRed : HudWhite);
 		if (Now - GS->TaskStartTime < 3.f)
 		{
-			DrawCentered(FString::Printf(TEXT("NEW TASK: %s"), *GS->TaskTitle.ToString()), Canvas->ClipY * 0.34f, Font, 1.8f * Scale, Orange);
+			PostBand(FString::Printf(TEXT("NEW TASK: %s"), *GS->TaskTitle.ToString()), Orange, 1.8f, GS->TaskStartTime);
 		}
 
 		// Beacon indicator: on screen above the marker, or clamped to the screen edge.
@@ -1078,7 +1230,9 @@ void AZSHUD::DrawTask(const AZSGameState_Survival* GS, float Scale)
 	else if (Now - GS->TaskResultTime < 3.f && !GS->TaskResult.IsEmpty())
 	{
 		const bool bOk = GS->TaskResult.ToString().Contains(TEXT("COMPLETE"));
-		DrawCentered(GS->TaskResult.ToString(), Canvas->ClipY * 0.34f, Font, 2.f * Scale, bOk ? HeadGold : KillRed);
+		FLinearColor C = bOk ? HeadGold : KillRed;
+		C.A = FMath::Clamp(3.f - (Now - GS->TaskResultTime), 0.f, 1.f);
+		PostBand(GS->TaskResult.ToString(), C, 2.f, GS->TaskResultTime);
 	}
 }
 
@@ -1187,8 +1341,8 @@ void AZSHUD::DrawScreenBlood(float DeltaTime)
 
 void AZSHUD::DrawBoss(const AZSGameState_Survival* GS, float Scale)
 {
-	UFont* Font = GEngine->GetMediumFont();
-	UFont* Big = GEngine->GetLargeFont();
+	UFont* Font = ZSFonts::Condensed();
+	UFont* Big = ZSFonts::Display();
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (GS->bBossActive)
 	{
@@ -1213,18 +1367,17 @@ void AZSHUD::DrawBoss(const AZSGameState_Survival* GS, float Scale)
 	if (Now - GS->BossCalloutTime < 2.5f && !GS->BossCallout.IsEmpty())
 	{
 		FLinearColor C(1.f, 0.4f, 0.25f, FMath::Clamp(2.5f - (Now - GS->BossCalloutTime), 0.f, 1.f));
-		DrawCentered(GS->BossCallout.ToString(), Canvas->ClipY * 0.2f, Font, 1.6f * Scale, C);
+		PostBand(GS->BossCallout.ToString(), C, 1.8f, GS->BossCalloutTime);
 	}
 	if (Now - GS->BossDeathTime < 1.5f)   // world seconds (slow motion makes this ~3 s)
 	{
-		DrawCentered(TEXT("THE ABOMINATION IS DEAD"), Canvas->ClipY * 0.3f, Big, 3.f * Scale, HeadGold);
-		DrawCentered(TEXT("YOU SURVIVED"), Canvas->ClipY * 0.3f + 80.f * Scale, Big, 1.8f * Scale, HudWhite);
+		PostBand(TEXT("THE ABOMINATION IS DEAD"), HeadGold, 3.f, GS->BossDeathTime, TEXT("YOU SURVIVED"));
 	}
 }
 
 void AZSHUD::DrawPowerUps(const AZSGameState_Survival* GS, float Scale)
 {
-	UFont* Font = GEngine->GetMediumFont();
+	UFont* Font = ZSFonts::Condensed();
 	const float Now = GetWorld()->GetTimeSeconds();
 	TArray<EZSPowerUp> Active;
 	for (int32 i = 1; i < (int32)EZSPowerUp::MAX; ++i)
@@ -1281,7 +1434,7 @@ void AZSHUD::DrawPowerUps(const AZSGameState_Survival* GS, float Scale)
 	{
 		FLinearColor C = HeadGold;
 		C.A = FMath::Clamp(2.f - (Now - GS->PowerUpFlashTime), 0.f, 1.f);
-		DrawCentered(GS->PowerUpFlash.ToString(), Canvas->ClipY * 0.4f, GEngine->GetLargeFont(), 2.4f * Scale, C);
+		PostBand(GS->PowerUpFlash.ToString(), C, 2.4f, GS->PowerUpFlashTime);
 	}
 }
 
@@ -1292,9 +1445,16 @@ void AZSHUD::DrawMissionTracker(float Scale)
 	{
 		return;
 	}
-	UFont* Font = GEngine->GetMediumFont();
-	const float X = 72.f * Scale;
-	float Y = Canvas->ClipY * 0.52f;
+	const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
+	if (!GS || GS->bTaskActive || GS->Phase == EZSRoundPhase::Active)
+	{
+		return;   // mid-round the left column belongs to the round and the task
+	}
+	UFont* Font = ZSFonts::Condensed();
+	const float X = 46.f * Scale;
+	float Y = 262.f * Scale;
+	DrawText(TEXT("CHALLENGES"), LabelColor * FLinearColor(1, 1, 1, 0.7f), X, Y, Font, 0.9f * Scale);
+	Y += 24.f * Scale;
 	int32 Shown = 0;
 	for (const FZSMissionStatus& St : Missions->GetActive())
 	{
@@ -1314,7 +1474,7 @@ void AZSHUD::DrawMissionTracker(float Scale)
 
 void AZSHUD::DrawRunEconomy(const AZSGameState_Survival* GS, float Scale)
 {
-	UFont* Small = GEngine->GetMediumFont();
+	UFont* Small = ZSFonts::Condensed();
 	const float Now = GetWorld()->GetTimeSeconds();
 	const float Right = Canvas->ClipX - 70.f * Scale;
 
@@ -1326,8 +1486,8 @@ void AZSHUD::DrawRunEconomy(const AZSGameState_Survival* GS, float Scale)
 		DrawText(Text, HudShadow, Right - TW + 2.f, Y + 2.f, Small, TextScale);
 		DrawText(Text, Color, Right - TW, Y, Small, TextScale);
 	};
-	// Under the weapon card (top right).
-	const float EY = 152.f * Scale;
+	// Above the weapon card (bottom right): cash big, XP under it.
+	const float EY = Canvas->ClipY - 36.f * Scale - 112.f * Scale - 10.f * Scale - 62.f * Scale;
 	DrawPlate(Right - 200.f * Scale, EY, 230.f * Scale, 62.f * Scale, PlateTint * FLinearColor(1, 1, 1, 0.85f));
 	RightText(FString::Printf(TEXT("$%d"), GS->RunCash), EY + 6.f * Scale, 1.6f * Scale, FLinearColor(0.55f, 0.95f, 0.45f, 0.95f));
 	RightText(FString::Printf(TEXT("%d XP  -  AT RISK"), GS->RunXP), EY + 38.f * Scale, 0.95f * Scale, FLinearColor(0.9f, 0.75f, 0.65f, 0.85f));
@@ -1336,7 +1496,7 @@ void AZSHUD::DrawRunEconomy(const AZSGameState_Survival* GS, float Scale)
 	{
 		EZSRarity Best = EZSRarity::Common;
 		for (const FZSInventoryWeapon& L : GS->RunLoot) { Best = FMath::Max(Best, L.Rarity); }
-		const float LY = EY + 66.f * Scale;
+		const float LY = EY - 32.f * Scale;
 		DrawPlate(Right - 200.f * Scale, LY, 230.f * Scale, 28.f * Scale, PlateTint * FLinearColor(1, 1, 1, 0.85f));
 		RightText(FString::Printf(TEXT("LOOT x%d  -  AT RISK"), GS->RunLoot.Num()), LY + 5.f * Scale, 1.f * Scale, ZSLoot::RarityColor(Best));
 	}
@@ -1372,20 +1532,20 @@ void AZSHUD::DrawRunEconomy(const AZSGameState_Survival* GS, float Scale)
 		}
 		if (!Risk.IsEmpty())
 		{
-			DrawCentered(FString::Printf(TEXT("AT RISK:  %s"), *Risk), Canvas->ClipY * 0.26f + 120.f * Scale, Small, 1.3f * Scale, FLinearColor(0.95f, 0.45f, 0.35f, 1.f));
-			DrawCentered(TEXT("Die or abandon and you lose this gear and everything you earn this run."), Canvas->ClipY * 0.26f + 152.f * Scale, Small, 1.05f * Scale, FLinearColor(0.8f, 0.8f, 0.8f, 0.9f));
+			DrawCentered(FString::Printf(TEXT("AT RISK:  %s"), *Risk), Canvas->ClipY * 0.76f, Small, 1.3f * Scale, FLinearColor(0.95f, 0.45f, 0.35f, 1.f));
+			DrawCentered(TEXT("Die or abandon and you lose this gear and everything you earn this run."), Canvas->ClipY * 0.76f + 34.f * Scale, Small, 1.05f * Scale, FLinearColor(0.8f, 0.8f, 0.8f, 0.9f));
 		}
 		if (!GS->Notice.IsEmpty())
 		{
-			DrawCentered(GS->Notice.ToString(), Canvas->ClipY * 0.26f + 190.f * Scale, Small, 1.1f * Scale, HeadGold);
+			DrawCentered(GS->Notice.ToString(), Canvas->ClipY * 0.76f + 66.f * Scale, Small, 1.1f * Scale, HeadGold);
 		}
 	}
 }
 
 void AZSHUD::DrawResults(const AZSGameState_Survival* GS, float Scale)
 {
-	UFont* Big = GEngine->GetLargeFont();
-	UFont* Small = GEngine->GetMediumFont();
+	UFont* Big = ZSFonts::Display();
+	UFont* Small = ZSFonts::Condensed();
 	const FZSRunResult& R = GS->Result;
 	const bool bWon = R.Outcome == EZSRunOutcome::Won;
 
@@ -1459,6 +1619,53 @@ void AZSHUD::DrawResults(const AZSGameState_Survival* GS, float Scale)
 	DrawCentered(FString::Printf(TEXT("Press A / Enter to continue   (%d)"), FMath::CeilToInt(GS->RestartIn)), Canvas->ClipY * 0.88f, Small, 1.3f * Scale, HeadGold);
 }
 
+UTexture2D* AZSHUD::GetMenuImage(const FString& Path)
+{
+	if (Path.IsEmpty())
+	{
+		return nullptr;
+	}
+	if (const TObjectPtr<UTexture2D>* Found = MenuImages.Find(Path))
+	{
+		return Found->Get();
+	}
+	UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	MenuImages.Add(Path, Tex);   // a missing picture is remembered too (no reload every frame)
+	return Tex;
+}
+
+float AZSHUD::DrawWrapped(const FString& Text, float X, float Y, float MaxW, UFont* Font, float TextScale, float LineH, const FLinearColor& Color)
+{
+	const float Y0 = Y;
+	TArray<FString> Paras;
+	Text.ParseIntoArrayLines(Paras);
+	for (const FString& Para : Paras)
+	{
+		TArray<FString> Words;
+		Para.ParseIntoArrayWS(Words);
+		FString Line;
+		for (const FString& W : Words)
+		{
+			const FString Test = Line.IsEmpty() ? W : Line + TEXT(" ") + W;
+			float TW, TH;
+			GetTextSize(Test, TW, TH, Font, TextScale);
+			if (TW > MaxW && !Line.IsEmpty())
+			{
+				DrawText(Line, Color, X, Y, Font, TextScale);
+				Y += LineH;
+				Line = W;
+			}
+			else
+			{
+				Line = Test;
+			}
+		}
+		DrawText(Line, Color, X, Y, Font, TextScale);
+		Y += LineH * 1.3f;
+	}
+	return Y - Y0;
+}
+
 void AZSHUD::DrawPauseMenu(float Scale)
 {
 	const AZSPlayerController* PC = Cast<AZSPlayerController>(GetOwningPlayerController());
@@ -1467,79 +1674,110 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	{
 		return;
 	}
-	UFont* Big = GEngine->GetLargeFont();
-	UFont* Small = GEngine->GetMediumFont();
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.68f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+	// Survival front-end look: a dark slab on the left with a blood-red spine, a big slanted title, slanted red
+	// selection bars, and a picture card on the right (map thumbnails on the map table).
+	UFont* Big = ZSFonts::Display();
+	UFont* Small = ZSFonts::Condensed();
+	const float W = Canvas->ClipX, H = Canvas->ClipY;
+	const FLinearColor Blood(0.62f, 0.04f, 0.03f, 1.f), BloodDim(0.35f, 0.02f, 0.02f, 1.f);
+	const FLinearColor Bone(0.88f, 0.86f, 0.8f, 1.f), Dim(0.55f, 0.55f, 0.55f, 1.f);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0.f, 0.f, W, H);
+	const float PanelR = W * 0.52f;
+	DrawQuad(FVector2D(0.f, 0.f), FVector2D(PanelR + 60.f * Scale, 0.f), FVector2D(PanelR, H), FVector2D(0.f, H), FLinearColor(0.01f, 0.01f, 0.012f, 0.78f));
+	DrawQuad(FVector2D(PanelR + 60.f * Scale, 0.f), FVector2D(PanelR + 66.f * Scale, 0.f), FVector2D(PanelR + 6.f * Scale, H), FVector2D(PanelR, H), Blood);
+	DrawRect(Blood, W * 0.06f, H * 0.1f, 6.f * Scale, H * 0.78f);
 
-	// Left: title + list. Right: detail of the highlighted item.
-	const float ListX = Canvas->ClipX * 0.12f;
-	const float ListW = Canvas->ClipX * 0.42f;
-	float Y = Canvas->ClipY * 0.14f;
-	DrawText(Page->Title.ToString(), HudShadow, ListX + 2.f, Y + 2.f, Big, 2.6f * Scale);
-	DrawText(Page->Title.ToString(), HudWhite, ListX, Y, Big, 2.6f * Scale);
-	Y += 80.f * Scale;
+	const float ListX = W * 0.09f;
+	const float ListW = W * 0.38f;
+	float Y = H * 0.1f;
+	// Title: big, slanted bar under it.
+	const FString Title = Page->Title.ToString();
+	float TW, TH;
+	GetTextSize(Title, TW, TH, Big, 2.9f * Scale);
+	DrawQuad(FVector2D(ListX - 10.f * Scale, Y + TH * 0.62f), FVector2D(ListX + TW + 40.f * Scale, Y + TH * 0.62f),
+		FVector2D(ListX + TW + 20.f * Scale, Y + TH * 0.98f), FVector2D(ListX - 30.f * Scale, Y + TH * 0.98f), BloodDim);
+	DrawText(Title, FLinearColor(0.f, 0.f, 0.f, 0.8f), ListX + 4.f * Scale, Y + 4.f * Scale, Big, 2.9f * Scale);
+	DrawText(Title, Bone, ListX, Y, Big, 2.9f * Scale);
+	Y += TH + 14.f * Scale;
 	if (!Page->Subtitle.IsEmpty())
 	{
-		DrawText(Page->Subtitle.ToString(), FLinearColor(0.75f, 0.75f, 0.75f, 1.f), ListX, Y, Small, 1.15f * Scale);
-		Y += 40.f * Scale;
+		Y += DrawWrapped(Page->Subtitle.ToString(), ListX, Y, ListW, Small, 1.1f * Scale, 28.f * Scale, FLinearColor(0.7f, 0.68f, 0.64f, 1.f));
 	}
+	Y += 10.f * Scale;
 
-	// Scroll so the selection stays visible.
-	const int32 MaxRows = 11;
+	// Rows (scroll so the selection stays visible).
+	const float RowH = 48.f * Scale;
+	const int32 MaxRows = FMath::Max(4, FMath::FloorToInt((H * 0.86f - Y) / RowH));
 	const int32 First = FMath::Clamp(Page->Index - MaxRows / 2, 0, FMath::Max(0, Page->Items.Num() - MaxRows));
+	const double Now = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
 	for (int32 i = First; i < FMath::Min(Page->Items.Num(), First + MaxRows); ++i)
 	{
 		const FZSMenuItem& Item = Page->Items[i];
 		const bool bSel = i == Page->Index;
-		const float RowH = 44.f * Scale;
+		const float Top = Y, Bot = Y + RowH - 6.f * Scale;
 		if (bSel)
 		{
-			DrawRect(FLinearColor(1.f, 0.8f, 0.2f, 0.18f), ListX - 12.f * Scale, Y - 4.f * Scale, ListW + 24.f * Scale, RowH - 4.f * Scale);
+			const float Pulse = 0.85f + 0.15f * FMath::Sin(Now * 5.0);
+			const float L = ListX - 18.f * Scale, R = ListX + ListW + 18.f * Scale, K = 14.f * Scale;
+			DrawQuad(FVector2D(L + K, Top), FVector2D(R + K, Top), FVector2D(R, Bot), FVector2D(L, Bot), FLinearColor(Blood.R * Pulse, Blood.G, Blood.B, 0.92f));
+			DrawQuad(FVector2D(L - 6.f * Scale + K, Top), FVector2D(L + K, Top), FVector2D(L, Bot), FVector2D(L - 6.f * Scale, Bot), FLinearColor(1.f, 0.78f, 0.25f, 1.f));
 		}
-		FLinearColor C = !Item.bEnabled ? FLinearColor(0.45f, 0.45f, 0.45f, 1.f) : (bSel ? HeadGold : HudWhite);
-		DrawText(Item.Label.ToString(), C, ListX, Y, Small, 1.4f * Scale);
+		else
+		{
+			DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.035f), ListX - 18.f * Scale, Top, ListW + 36.f * Scale, RowH - 6.f * Scale);
+		}
+		const FLinearColor C = !Item.bEnabled ? FLinearColor(0.4f, 0.4f, 0.4f, 1.f) : (bSel ? FLinearColor::White : Bone);
+		DrawText(Item.Label.ToString().ToUpper(), C, ListX, Top + 6.f * Scale, Small, 1.45f * Scale);
 		if (!Item.Value.IsEmpty())
 		{
 			float VW, VH;
-			GetTextSize(Item.Value.ToString(), VW, VH, Small, 1.25f * Scale);
-			DrawText(Item.Value.ToString(), Item.bEnabled ? FLinearColor(0.75f, 0.9f, 0.75f, 1.f) : C, ListX + ListW - VW, Y + 2.f * Scale, Small, 1.25f * Scale);
+			GetTextSize(Item.Value.ToString(), VW, VH, Small, 1.2f * Scale);
+			const FLinearColor VC = bSel ? FLinearColor(1.f, 0.85f, 0.45f, 1.f) : (Item.bEnabled ? FLinearColor(0.72f, 0.85f, 0.62f, 1.f) : Dim);
+			DrawText(Item.Value.ToString(), VC, ListX + ListW - VW, Top + 9.f * Scale, Small, 1.2f * Scale);
 		}
 		Y += RowH;
 	}
-	if (!Page->bHideDetail && Page->Items.IsValidIndex(Page->Index) && !Page->Items[Page->Index].Detail.IsEmpty())
+	if (Page->Items.Num() > MaxRows)
 	{
-		const float DX = Canvas->ClipX * 0.6f;
-		const float DY = Canvas->ClipY * 0.3f;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), DX - 20.f * Scale, DY - 20.f * Scale, Canvas->ClipX * 0.3f + 40.f * Scale, Canvas->ClipY * 0.4f);
-		// Simple word wrap.
-		TArray<FString> Lines;
-		Page->Items[Page->Index].Detail.ToString().ParseIntoArrayLines(Lines);
-		float LY = DY;
-		const float MaxW = Canvas->ClipX * 0.3f;
-		for (const FString& Para : Lines)
+		DrawText(FString::Printf(TEXT("%d / %d"), Page->Index + 1, Page->Items.Num()), Dim, ListX, Y + 4.f * Scale, Small, 1.f * Scale);
+	}
+
+	// Detail card: picture (if any), the highlighted item's name, then its text.
+	if (!Page->bHideDetail && Page->Items.IsValidIndex(Page->Index))
+	{
+		const FZSMenuItem& Item = Page->Items[Page->Index];
+		UTexture2D* Img = GetMenuImage(Item.Image);
+		if (Img || !Item.Detail.IsEmpty())
 		{
-			TArray<FString> Words;
-			Para.ParseIntoArrayWS(Words);
-			FString Line;
-			for (const FString& W : Words)
+			const float CX = W * 0.58f, CW = W * 0.36f;
+			float CY = H * 0.16f;
+			if (Img)
 			{
-				const FString Test = Line.IsEmpty() ? W : Line + TEXT(" ") + W;
-				float TW, TH;
-				GetTextSize(Test, TW, TH, Small, 1.15f * Scale);
-				if (TW > MaxW && !Line.IsEmpty())
-				{
-					DrawText(Line, HudWhite, DX, LY, Small, 1.15f * Scale);
-					LY += 30.f * Scale;
-					Line = W;
-				}
-				else
-				{
-					Line = Test;
-				}
+				const float IH = CW * 9.f / 16.f;
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), CX - 6.f * Scale, CY - 6.f * Scale, CW + 12.f * Scale, IH + 12.f * Scale);
+				DrawTexture(Img, CX, CY, CW, IH, 0.f, 0.f, 1.f, 1.f, Item.bEnabled ? FLinearColor::White : FLinearColor(0.35f, 0.35f, 0.35f, 1.f));
+				// Name plate across the bottom of the picture.
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), CX, CY + IH - 56.f * Scale, CW, 56.f * Scale);
+				DrawRect(Blood, CX, CY + IH - 56.f * Scale, 6.f * Scale, 56.f * Scale);
+				DrawText(Item.Label.ToString().ToUpper(), Bone, CX + 18.f * Scale, CY + IH - 50.f * Scale, Big, 1.25f * Scale);
+				CY += IH + 26.f * Scale;
 			}
-			DrawText(Line, HudWhite, DX, LY, Small, 1.15f * Scale);
-			LY += 38.f * Scale;
+			else
+			{
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), CX - 20.f * Scale, CY - 20.f * Scale, CW + 40.f * Scale, H * 0.42f);
+				DrawRect(Blood, CX - 20.f * Scale, CY - 20.f * Scale, 6.f * Scale, H * 0.42f);
+				DrawText(Item.Label.ToString().ToUpper(), Bone, CX, CY, Big, 1.25f * Scale);
+				CY += 54.f * Scale;
+			}
+			if (!Item.Detail.IsEmpty())
+			{
+				DrawWrapped(Item.Detail.ToString(), CX, CY, CW, Small, 1.12f * Scale, 29.f * Scale, FLinearColor(0.86f, 0.84f, 0.8f, 1.f));
+			}
 		}
 	}
-	DrawCentered(TEXT("D-pad / arrows: choose      A / Enter: select      B / Backspace: back"), Canvas->ClipY * 0.92f, Small, 1.05f * Scale, FLinearColor(0.7f, 0.7f, 0.7f, 1.f));
+
+	// Button hints in a bar at the bottom.
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), 0.f, H * 0.93f, W, H * 0.07f);
+	DrawRect(BloodDim, 0.f, H * 0.93f, W, 2.f * Scale);
+	DrawCentered(TEXT("[D-PAD]  CHOOSE        [A]  SELECT        [B]  BACK"), H * 0.948f, Small, 1.1f * Scale, FLinearColor(0.75f, 0.72f, 0.68f, 1.f));
 }

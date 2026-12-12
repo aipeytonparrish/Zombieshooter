@@ -3,7 +3,7 @@
 
 UZSGameUserSettings::UZSGameUserSettings()
 {
-	FieldOfView = 80.f;
+	FieldOfView = 90.f;
 	bHeadBob = true;
 	CameraEffectsScale = 1.f;
 
@@ -72,6 +72,15 @@ void UZSGameUserSettings::SetToDefaults()
 void UZSGameUserSettings::LoadSettings(bool bForceReload)
 {
 	Super::LoadSettings(bForceReload);
+	if (SettingsVersion < 2)
+	{
+		// First person again, at 90 (the old 80 default moves up; a value someone picked themselves stays).
+		if (FMath::IsNearlyEqual(FieldOfView, 80.f))
+		{
+			FieldOfView = 90.f;
+		}
+		SettingsVersion = 2;
+	}
 	if (ScalabilityQuality.ResolutionQuality <= 0.f)
 	{
 		ScalabilityQuality.ResolutionQuality = 100.f;   // 0 = "engine default", which upscales from ~60% on desktop

@@ -81,6 +81,14 @@ struct FZSCharacterLook
 	/** Worn gear (ZSGearCatalog ids; None = nothing). */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") FName Face;
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") FName Head;
+	/** Modular survivor outfit (ZSGearCatalog ids; None = the standard issue / nothing). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") FName Top;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") FName Legs;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") FName Back;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") FName Belt;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") FName Kit;
+	/** 1 = moved onto the modular survivor (2026-12 seven builds). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") int32 LookVersion = 0;
 };
 
 UENUM(BlueprintType)

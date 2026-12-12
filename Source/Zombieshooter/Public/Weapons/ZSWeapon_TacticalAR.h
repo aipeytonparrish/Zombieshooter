@@ -15,4 +15,7 @@ class ZOMBIESHOOTER_API AZSWeapon_TacticalAR : public AZSWeaponBase
 
 public:
 	AZSWeapon_TacticalAR();
+
+	/** The pack's rifle rig (arms clips, AR mesh, audio, muzzle flash). Code-built rifles borrow it (bBorrowedRig). */
+	static void ApplyRifleRig(FZSWeaponAnimSet& A);
 };

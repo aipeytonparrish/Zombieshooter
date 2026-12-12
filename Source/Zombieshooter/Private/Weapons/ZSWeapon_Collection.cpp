@@ -1,4 +1,5 @@
 #include "Weapons/ZSWeapon_Collection.h"
+#include "Weapons/ZSWeapon_TacticalAR.h"
 #include "Sound/SoundBase.h"
 #include "Misc/Paths.h"
 #include "Zombieshooter.h"
@@ -89,6 +90,8 @@ TArray<FName> AZSWeapon_Collection::AttachmentsFor(const TCHAR* Gun)
 
 void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 {
+	// Hands from motion capture: every collection gun rides the rifle rig (see AZSWeaponBase::SolveBorrowedRig).
+	BorrowRifleRig();
 	const FGunSpec* Spec = nullptr;
 	for (const FGunSpec& S : GunSpecs)
 	{

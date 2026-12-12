@@ -65,6 +65,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera|Tilt", meta = (ForceUnits = "deg"))
 	float SlideTilt = 6.f;
 
+	/** Lean (degrees of roll) while peeking round the edge of high cover. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ZS|Camera|Feel")
+	float CoverLeanRoll = 8.f;
+
+
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera|Tilt", meta = (ForceUnits = "deg"))
 	float WallRunTilt = 12.f;
 
@@ -113,6 +118,7 @@ private:
 	float CurrentFOVKick = 0.f;
 	float DipOffset = 0.f;
 	float DipVelocity = 0.f;
+	bool bWasSliding = false;
 
 	/** Camera-space additive offset: Y = right, Z = up. */
 	FVector FeelOffset = FVector::ZeroVector;

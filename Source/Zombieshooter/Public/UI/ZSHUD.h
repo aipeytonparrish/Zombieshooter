@@ -55,6 +55,9 @@ private:
 	float LastDrawTime = 0.f;
 	void DrawMissionTracker(float Scale);
 	void DrawCentered(const FString& Text, float Y, class UFont* Font, float TextScale, const FLinearColor& Color);
+	/** AHUD's text calls, corrected for the HUD fonts' large raster size (see ZSFonts::ScaleFor). Hides the base ones. */
+	void DrawText(const FString& Text, FLinearColor TextColor, float ScreenX, float ScreenY, class UFont* Font = nullptr, float Scale = 1.f, bool bScalePosition = false);
+	void GetTextSize(const FString& Text, float& OutWidth, float& OutHeight, class UFont* Font = nullptr, float Scale = 1.f) const;
 
 	struct FToast
 	{
@@ -89,8 +92,39 @@ private:
 	void EnsureHudTextures();
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> PlateTex;
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> SmearTex;
+	/** Menu pictures (map thumbnails), loaded once each. */
+	UPROPERTY(Transient) TMap<FString, TObjectPtr<class UTexture2D>> MenuImages;
+	class UTexture2D* GetMenuImage(const FString& Path);
+	/** Word-wraps Text into MaxW; returns the height used. */
+	float DrawWrapped(const FString& Text, float X, float Y, float MaxW, class UFont* Font, float TextScale, float LineH, const FLinearColor& Color);
 	bool bTriedHudTextures = false;
 	float HealthTrail = -1.f;     // the white "damage taken" trail behind the health bar
 	float LastHealthSeen = -1.f;
 	float HealthTrailHold = 0.f;
+
+	// Round dial (top left): a ring that fills as the round's infected die, a stencilled numeral that stamps in.
+	void DrawRoundDial(const AZSGameState_Survival* GS, float Scale);
+	int32 DialRound = -1;
+	int32 DialTotal = 0;
+	float DialStampTime = -100.f;
+
+	// Shapes.
+	void DrawQuad(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D, const FLinearColor& Color);
+	void DrawThickLine(float X1, float Y1, float X2, float Y2, float Thick, const FLinearColor& Color);
+
+	/**
+	 * The centre event band (task, power-up, boss call-outs): every message posts here during the frame and only the
+	 * newest one is drawn, so they can never pile on top of each other.
+	 */
+	struct FBandMsg
+	{
+		FString Text;
+		FString SubText;
+		FLinearColor Color = FLinearColor::White;
+		float TextScale = 1.f;
+		float Start = 0.f;
+	};
+	TArray<FBandMsg> BandMsgs;
+	void PostBand(const FString& Text, const FLinearColor& Color, float TextScale, float Start, const FString& SubText = FString());
+	void DrawBand(float Scale);
 };

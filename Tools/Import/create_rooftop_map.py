@@ -358,30 +358,49 @@ for a in eas.get_all_level_actors():
         a.set_actor_location(unreal.Vector(sx + 450, sy + 150, ROOF + 100), False, False)
         a.set_actor_rotation(unreal.Rotator(0, 0, math.degrees(math.atan2(cy - sy, cx - sx))), False)
     elif isinstance(a, unreal.DirectionalLight):
-        a.set_actor_rotation(unreal.Rotator(-9, 205, 0), False)
+        a.set_actor_rotation(unreal.Rotator(-7, 205, 0), False)
         lc = a.light_component
-        lc.set_intensity(7.0)
-        lc.set_light_color(unreal.LinearColor(1.0, 0.68, 0.42, 1))
-        lc.set_editor_property("light_source_angle", 2.0)
+        lc.set_intensity(8.5)
+        lc.set_light_color(unreal.LinearColor(1.0, 0.62, 0.36, 1))
+        lc.set_editor_property("light_source_angle", 1.2)
+        # God rays through the smoke and the gaps between towers.
+        lc.set_editor_property("volumetric_scattering_intensity", 2.5)
+        lc.set_editor_property("enable_light_shaft_bloom", True)
+        lc.set_editor_property("bloom_scale", 0.25)
+        lc.set_editor_property("bloom_threshold", 4.0)
+        lc.set_editor_property("cast_cloud_shadows", True)
+        lc.set_editor_property("atmosphere_sun_light", True)
     elif isinstance(a, unreal.SkyLight):
         sc = a.light_component
         sc.set_editor_property("real_time_capture", True)
-        sc.set_intensity(1.2)
+        sc.set_intensity(0.85)   # deeper shadows on the street side of the towers
     elif isinstance(a, unreal.ExponentialHeightFog):
-        a.set_actor_location(unreal.Vector(0, 0, ROOF - 2500), False, False)
+        # Thin haze that hugs the streets far below (towers stand out against it, the skyline fades with distance)
+        # instead of a bright orange wall that flattened every building.
+        a.set_actor_location(unreal.Vector(0, 0, ROOF - 4500), False, False)
         fc = a.component
-        fc.set_editor_property("fog_density", 0.02)
-        fc.set_editor_property("fog_height_falloff", 0.25)
-        fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(0.55, 0.38, 0.25, 1))
-        fc.set_editor_property("start_distance", 1500.0)
+        fc.set_editor_property("fog_density", 0.012)
+        fc.set_editor_property("fog_height_falloff", 0.6)
+        fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(0.22, 0.15, 0.11, 1))
+        fc.set_editor_property("directional_inscattering_luminance", unreal.LinearColor(0.9, 0.5, 0.25, 1))
+        fc.set_editor_property("directional_inscattering_exponent", 6.0)
+        fc.set_editor_property("start_distance", 3000.0)
+        fc.set_editor_property("fog_max_opacity", 0.85)
+        fc.set_editor_property("enable_volumetric_fog", True)
+        fc.set_editor_property("volumetric_fog_scattering_distribution", 0.6)
+        fc.set_editor_property("volumetric_fog_extinction_scale", 0.6)
+    elif isinstance(a, unreal.VolumetricCloud):
+        cc = a.get_component_by_class(unreal.VolumetricCloudComponent)
+        cc.set_editor_property("layer_bottom_altitude", 2.5)
+        cc.set_editor_property("layer_height", 7.0)
 
 ppv = eas.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, ROOF + 200), unreal.Rotator(0, 0, 0))
 ppv.set_actor_label("PPV_GoldenHour")
 ppv.set_editor_property("unbound", True)
 s = ppv.get_editor_property("settings")
-for prop_name, val in [("color_saturation", unreal.Vector4(1.05, 1.0, 0.95, 1.0)), ("color_gain", unreal.Vector4(1.04, 0.99, 0.92, 1.0)),
-                       ("color_contrast", unreal.Vector4(1.08, 1.08, 1.08, 1.0)), ("vignette_intensity", 0.45),
-                       ("bloom_intensity", 0.7), ("film_grain_intensity", 0.12), ("auto_exposure_bias", -0.3)]:
+for prop_name, val in [("color_saturation", unreal.Vector4(1.08, 1.0, 0.92, 1.0)), ("color_gain", unreal.Vector4(1.05, 0.98, 0.9, 1.0)),
+                       ("color_contrast", unreal.Vector4(1.16, 1.16, 1.16, 1.0)), ("color_gamma_shadows", unreal.Vector4(0.92, 0.95, 1.05, 1.0)),
+                       ("vignette_intensity", 0.5), ("bloom_intensity", 0.8), ("film_grain_intensity", 0.1), ("auto_exposure_bias", -0.6)]:
     s.set_editor_property("override_" + prop_name, True)
     s.set_editor_property(prop_name, val)
 ppv.set_editor_property("settings", s)

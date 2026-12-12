@@ -34,6 +34,8 @@ void UZSProfileSubsystem::Load()
 	if (!Profile)
 	{
 		Profile = Cast<UZSSaveGame>(UGameplayStatics::CreateSaveGameObject(UZSSaveGame::StaticClass()));
+		Profile->Look.Body = ZSCharacterCatalog::ModularBody;
+		Profile->Look.LookVersion = 1;
 		EnsureStarterWeapons();
 		EnsureLoadouts();
 		UE_LOG(LogZS, Log, TEXT("New profile created."));
@@ -43,6 +45,12 @@ void UZSProfileSubsystem::Load()
 
 	EnsureLoadouts();   // version 1 saves had a single loadout
 	Profile->Version = UZSSaveGame::CurrentVersion;
+	if (Profile->Look.LookVersion < 1)
+	{
+		// The main character is now the modular survivor (its kit is bought piece by piece in the locker).
+		Profile->Look.Body = ZSCharacterCatalog::ModularBody;
+		Profile->Look.LookVersion = 1;
+	}
 
 	// The previous session ended mid-run: that is a fail (force quit).
 	if (Profile->bRunActive)
@@ -209,7 +217,8 @@ void UZSProfileSubsystem::SetLook(const FZSCharacterLook& Look)
 
 bool UZSProfileSubsystem::OwnsGear(FName Id) const
 {
-	return Profile && Profile->OwnedGear.Contains(Id);
+	const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Id);
+	return Profile && (Profile->OwnedGear.Contains(Id) || (G && G->Price <= 0));
 }
 
 bool UZSProfileSubsystem::BuyGear(FName Id, FText& OutMessage)
@@ -249,8 +258,7 @@ void UZSProfileSubsystem::WearGear(FName Id, bool bWear)
 		return;
 	}
 	FZSCharacterLook L = Profile->Look;
-	FName& Slot = G->Slot == ZSGearCatalog::ESlot::Face ? L.Face : L.Head;
-	Slot = bWear ? Id : NAME_None;
+	ZSGearCatalog::WornIn(L, G->Slot) = bWear ? Id : NAME_None;
 	SetLook(L);
 }
 
@@ -261,7 +269,7 @@ void UZSProfileSubsystem::ClearGear(int32 Slot)
 		return;
 	}
 	FZSCharacterLook L = Profile->Look;
-	(Slot == 0 ? L.Face : L.Head) = NAME_None;
+	ZSGearCatalog::WornIn(L, (ZSGearCatalog::ESlot)FMath::Clamp(Slot, 0, (int32)ZSGearCatalog::ESlot::Count - 1)) = NAME_None;
 	SetLook(L);
 }
 

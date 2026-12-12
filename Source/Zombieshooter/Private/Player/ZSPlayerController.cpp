@@ -1,4 +1,5 @@
 #include "Player/ZSPlayerController.h"
+#include "GameFramework/HUD.h"
 #include "Player/ZSCoverComponent.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -1196,6 +1197,41 @@ void AZSPlayerController::ZSHeightMap(int32 X0, int32 X1, int32 Y0, int32 Y1, in
 	const FString Path = FPaths::ProjectSavedDir() / TEXT("ZSHeightMap.txt");
 	FFileHelper::SaveStringToFile(Out, *Path);
 	UE_LOG(LogZS, Warning, TEXT("Height map written to %s"), *Path);
+}
+
+void AZSPlayerController::ZSThumb()
+{
+	if (AHUD* H = GetHUD()) { H->bShowHUD = false; }
+	if (APawn* P = GetPawn())
+	{
+		TArray<AActor*> Attached;
+		P->GetAttachedActors(Attached, true, true);
+		for (AActor* A : Attached) { if (A) { A->SetActorHiddenInGame(true); } }
+		P->SetActorHiddenInGame(true);
+	}
+}
+
+void AZSPlayerController::ZSFloorMap(int32 X0, int32 X1, int32 Y0, int32 Y1, int32 Step, int32 TopZ)
+{
+	Step = FMath::Max(Step, 25);
+	FString Out = FString::Printf(TEXT("x %d..%d y %d..%d step %d top %d  (floor z in dm with 180 cm headroom; '.' = none)\n"), X0, X1, Y0, Y1, Step, TopZ);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSFloorMap), true, GetPawn());
+	for (int32 X = X0; X <= X1; X += Step)
+	{
+		Out += FString::Printf(TEXT("%6d "), X);
+		for (int32 Y = Y0; Y <= Y1; Y += Step)
+		{
+			FHitResult Hit, Up;
+			const bool bFloor = GetWorld()->LineTraceSingleByChannel(Hit, FVector(X, Y, TopZ), FVector(X, Y, TopZ - 1500.f), ECC_Visibility, Params)
+				&& Hit.ImpactNormal.Z > 0.75f
+				&& !GetWorld()->LineTraceSingleByChannel(Up, Hit.ImpactPoint + FVector(0, 0, 15), Hit.ImpactPoint + FVector(0, 0, 185), ECC_Visibility, Params);
+			Out += bFloor ? FString::Printf(TEXT("%4d"), FMath::RoundToInt(Hit.ImpactPoint.Z / 10.f)) : FString(TEXT("   ."));
+		}
+		Out += TEXT("\n");
+	}
+	const FString Path = FPaths::ProjectSavedDir() / FString::Printf(TEXT("ZSFloorMap_%d.txt"), TopZ);
+	FFileHelper::SaveStringToFile(Out, *Path);
+	UE_LOG(LogZS, Warning, TEXT("Floor map written to %s"), *Path);
 }
 
 void AZSPlayerController::ZSPrestige(int32 Rank)

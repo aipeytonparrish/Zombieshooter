@@ -26,6 +26,9 @@ namespace ZSCharacterCatalog
 		int32 RequiredLevel = 1;
 	};
 
+	/** The modular survivor's index in Bodies() (the default body). */
+	constexpr int32 ModularBody = 5;
+
 	struct FArms
 	{
 		FText DisplayName;

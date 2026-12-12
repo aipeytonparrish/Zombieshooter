@@ -2,6 +2,7 @@
 
 AZSWeapon_RD704::AZSWeapon_RD704()
 {
+	BorrowRifleRig();   // motion-capture hands (AZSWeaponBase::SolveBorrowedRig)
 	FZSWeaponStats& S = Stats;
 	S.DisplayName = NSLOCTEXT("ZS", "RD704", "RD-704");
 	S.WeaponClass = EZSWeaponClass::AssaultRifle;

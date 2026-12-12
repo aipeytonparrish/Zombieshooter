@@ -35,6 +35,10 @@ public:
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Camera")
 	float FieldOfView;
 
+	/** Settings migrations already applied (2 = first-person default FOV 90). */
+	UPROPERTY(Config)
+	int32 SettingsVersion = 0;
+
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Camera")
 	bool bHeadBob;
 

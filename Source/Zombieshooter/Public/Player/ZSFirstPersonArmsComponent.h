@@ -45,6 +45,9 @@ public:
 
 	bool HasArms() const { return bBonesValid; }
 
+	/** Puts the skeleton so its head sits HeadOffsetFromCamera from the camera (call after attaching to the camera). */
+	void PlaceRelativeToCamera();
+
 	/** Pose both arms for this frame. */
 	void UpdateArms(const FZSArmTarget& Right, const FZSArmTarget& Left);
 
@@ -72,7 +75,6 @@ private:
 
 	bool InitBones();
 	bool InitArm(FArmBones& Arm, const TCHAR* Side, bool bRight);
-	void PlaceRelativeToCamera();
 	void RecomputeComponentSpace();
 	void RecomputeChildren(int32 FromIndex);
 	void SetComponentSpace(int32 Bone, const FTransform& CS);

@@ -18,7 +18,7 @@ class ZOMBIESHOOTER_API AZSSpitProjectile : public AActor
 public:
 	AZSSpitProjectile();
 
-	float ImpactDamage = 12.f;
+	float ImpactDamage = 16.f;
 	float PoolDamagePerSecond = 10.f;
 	float PoolLifetime = 5.f;
 	float PoolRadius = 130.f;

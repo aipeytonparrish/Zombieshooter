@@ -1,4 +1,5 @@
 #include "Player/ZSCameraComponent.h"
+#include "Player/ZSCoverComponent.h"
 #include "Movement/ZSMovementComponent.h"
 #include "Core/ZSGameUserSettings.h"
 #include "Camera/CameraTypes.h"
@@ -6,7 +7,7 @@
 UZSCameraComponent::UZSCameraComponent()
 {
 	bUsePawnControlRotation = true;
-	FieldOfView = 80.f;
+	FieldOfView = 90.f;
 }
 
 void UZSCameraComponent::AddLandingImpact(float FallSpeed)
@@ -77,10 +78,33 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 			// Lean away from the wall.
 			TargetRoll = Movement->GetWallRunSide() == EZSWallSide::Right ? -WallRunTilt : WallRunTilt;
 		}
+		else if (const UZSCoverComponent* CoverComp = GetOwner() ? GetOwner()->FindComponentByClass<UZSCoverComponent>() : nullptr;
+			CoverComp && CoverComp->IsInCover() && CoverComp->IsHighCover())
+		{
+			// Peeking round the edge of high cover leans the view out that way (and back in when you let go).
+			TargetRoll = CoverComp->GetEdgeSide() * CoverLeanRoll * CoverComp->GetPopAlpha();
+		}
 		else if (const AActor* Owner = GetOwner())
 		{
 			const float Strafe = FVector::DotProduct(Movement->Velocity, Owner->GetActorRightVector()) / FMath::Max(Movement->SprintSpeed, 1.f);
 			TargetRoll = FMath::Clamp(Strafe, -1.f, 1.f) * StrafeTilt;
+		}
+
+		// Dropping into a slide sinks the view and nods it forward; standing back up pushes it up a touch.
+		const bool bSlidingNow = Movement->IsSliding();
+		if (bSlidingNow != bWasSliding)
+		{
+			if (bSlidingNow)
+			{
+				DipVelocity -= 140.f * EffectScale;
+				PunchVel.Pitch -= 22.f * EffectScale;
+			}
+			else
+			{
+				DipVelocity += 70.f * EffectScale;
+				PunchVel.Pitch += 10.f * EffectScale;
+			}
+			bWasSliding = bSlidingNow;
 		}
 
 		// FOV kick (largest active effect wins)

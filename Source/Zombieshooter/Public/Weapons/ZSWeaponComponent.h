@@ -175,6 +175,8 @@ private:
 	void UpdateRecoil(float DeltaTime, const FRotator& PlayerLookDelta);
 	void UpdateAimAssist(float DeltaTime, const FRotator& PlayerLookDelta);
 	void UpdateViewModel(float DeltaTime, const FRotator& PlayerLookDelta);
+	/** First person: the gun and arms on the camera (hip / ADS placement, sway, bob, kick, procedural reload, hand IK). */
+	void UpdateViewModelFP(float DeltaTime, const FRotator& PlayerLookDelta);
 	void ApplyControlDelta(const FRotator& Delta);
 
 	bool FindAimAssistTarget(FVector& OutPoint, float& OutAngle, float& OutCone) const;
@@ -183,6 +185,13 @@ private:
 	void PlayHitConfirm(bool bKill, bool bHead);
 	/** Kill feel: the victim freezes for a few frames, then is knocked back; the camera punches in. */
 	void KillFeel(AActor* Victim, const FVector& Direction, bool bHead);
+	/** Spits a brass casing out of the right side of the gun (pooled, physics, a tinkle when it lands). */
+	void EjectCasing(AZSWeaponBase* Weapon);
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> CasingPool;
+	UPROPERTY(Transient) TObjectPtr<class UStaticMesh> CasingMesh;
+	UPROPERTY(Transient) TObjectPtr<class USoundBase> CasingSound;
+	bool bCasingAssetsTried = false;
+	int32 NextCasing = 0;
 	double LastKillFeelTime = -1.0;
 	void DoMeleeHit();
 	AZSWeaponBase* SpawnWeapon(TSubclassOf<AZSWeaponBase> Class, FName ItemId, const TArray<FName>& Attachments, const FZSInventoryWeapon* Loot = nullptr);
@@ -193,6 +202,8 @@ private:
 	double LastConfirmSoundTime = -1.0;
 	UPROPERTY(Transient) TObjectPtr<class USoundBase> HitConfirmSound;
 	UPROPERTY(Transient) TObjectPtr<class USoundBase> KillConfirmSound;
+	UPROPERTY(Transient) TObjectPtr<class USoundBase> FleshHitSound;
+	UPROPERTY(Transient) TObjectPtr<class USoundBase> HeadPingSound;
 
 	AZSPlayerCharacter* GetCharacter() const;
 	APlayerController* GetPC() const;
@@ -237,6 +248,8 @@ private:
 	float TimeSinceSprint = 10.f;
 	float SprintAlpha = 0.f;
 	float LowerAlpha = 0.f;
+	/** 0..1 while sliding: the gun cants over and drops a little. */
+	float SlideAlpha = 0.f;
 
 	// Spread
 	float Bloom = 0.f;

@@ -104,6 +104,8 @@ FZSRoundTuning UZSRoundManagerComponent::GetTuning(int32 Round) const
 		T.SpawnInterval = Eval(TEXT("SpawnInterval"), T.SpawnInterval);
 		T.MaxAlive = FMath::RoundToInt(Eval(TEXT("MaxAlive"), T.MaxAlive));
 	}
+	// Rounds 1-3 shamble (no sprinters at all, even in surges); sprinters ease in from round 4 (owner playtest).
+	T.RunnerChance = R < 4.f ? 0.f : FMath::Min(T.RunnerChance, 0.04f + 0.04f * (R - 3.f));
 	T.MaxAlive = FMath::Clamp(T.MaxAlive, 1, MaxAliveCeiling);
 	return T;
 }
@@ -226,7 +228,7 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 		Tuning.MaxAlive = FMath::Min(Tuning.MaxAlive, 18);
 	}
 	// Blitz: every 5th round before the boss, the whole round sprints (a few fewer of them, more at once).
-	bBlitzRound = !bBossRound && Round >= 5 && Round % 5 == 0;
+	bBlitzRound = !bBossRound && Round >= 10 && Round % 5 == 0;
 	if (bBlitzRound)
 	{
 		ToSpawn = FMath::Max(6, FMath::RoundToInt(ToSpawn * 0.7f));
@@ -566,7 +568,7 @@ void UZSRoundManagerComponent::SpawnOne()
 		UE_LOG(LogZS, Warning, TEXT("SpawnOne: spawn blocked at %s"), *Loc.ToCompactString());
 		return;
 	}
-	const float RunnerChance = Tuning.RunnerChance + (SurgeLeft > 0 ? 0.25f : 0.f);   // surges bring sprinters
+	const float RunnerChance = Tuning.RunnerChance + (SurgeLeft > 0 && Tuning.RunnerChance > 0.f ? 0.2f : 0.f);   // surges bring sprinters (from round 4)
 	Z->ZombieType = (bAllowRunners && (bBlitzRound || FMath::FRand() < RunnerChance)) ? EZSZombieType::Runner : EZSZombieType::Walker;
 	// Specials join from round 4 on (Brutes from round 10, at most 2 alive).
 	if (const AZSGameState_Survival* RoundGS = GetState())

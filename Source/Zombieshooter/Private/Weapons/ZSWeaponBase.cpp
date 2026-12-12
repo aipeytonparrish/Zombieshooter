@@ -1,4 +1,6 @@
 #include "Weapons/ZSWeaponBase.h"
+#include "Player/ZSPlayerCharacter.h"
+#include "Weapons/ZSWeapon_TacticalAR.h"
 #include "Profile/ZSLoot.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -125,9 +127,38 @@ void AZSWeaponBase::BeginPlay()
 	BuildVisuals();
 }
 
+void AZSWeaponBase::BorrowRifleRig()
+{
+	AZSWeapon_TacticalAR::ApplyRifleRig(AnimSet);
+	AnimSet.bBorrowedRig = true;
+	AnimSet.FireSounds.Reset();          // the gun's own shot sound plays instead
+	AnimSet.FireTail.Reset();            // (and not the AR's tail)
+	AnimSet.MuzzleFlash.Reset();         // the rig's flash sits on the hidden rig gun's muzzle
+	AnimSet.ADSViewOffset = FVector::ZeroVector;   // solved per gun
+}
+
 void AZSWeaponBase::BuildVisuals()
 {
-	if (TryBuildAnimated())
+	USceneComponent* PartsParent = WeaponRoot;
+	// A borrowed rig is a first-person thing: in the (dev) third-person view the gun is built the old way.
+	const AZSPlayerCharacter* OwnerChar = Cast<AZSPlayerCharacter>(GetOwner());
+	const bool bSkipBorrowed = AnimSet.bBorrowedRig && OwnerChar && !OwnerChar->IsFirstPerson();
+	if (bSkipBorrowed)
+	{
+		AnimSet.bBorrowedRig = false;
+		AnimSet.DriverMesh.Reset();
+	}
+	const bool bAnimatedRig = !bSkipBorrowed && TryBuildAnimated();
+	if (bAnimatedRig && AnimSet.bBorrowedRig)
+	{
+		// The rig's own gun keeps animating (hidden); this gun's parts ride the weapon bone.
+		WeaponMesh->SetVisibility(false);
+		BorrowRoot = NewObject<USceneComponent>(this, TEXT("BorrowRoot"));
+		BorrowRoot->SetupAttachment(DriverMesh, AnimSet.WeaponAttachBone);
+		BorrowRoot->RegisterComponent();
+		PartsParent = BorrowRoot;
+	}
+	else if (bAnimatedRig)
 	{
 		MuzzleLight->AttachToComponent(WeaponMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale,
 			WeaponMesh->DoesSocketExist(AnimSet.MuzzleSocket) ? AnimSet.MuzzleSocket : NAME_None);
@@ -168,7 +199,7 @@ void AZSWeaponBase::BuildVisuals()
 		}
 
 		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, NAME_None);
-		Comp->SetupAttachment(WeaponRoot);
+		Comp->SetupAttachment(PartsParent);
 		Comp->SetStaticMesh(Mesh);
 		Comp->SetRelativeTransform(Offset);
 		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -218,7 +249,78 @@ void AZSWeaponBase::BuildVisuals()
 			*GetName(), Missing);
 	}
 
+	if (BorrowRoot)
+	{
+		SolveBorrowedRig();
+		MuzzleLight->AttachToComponent(BorrowRoot, FAttachmentTransformRules::KeepRelativeTransform);
+	}
 	MuzzleLight->SetRelativeLocation(Stats.MuzzlePoint + FVector(25.f, 0.f, 0.f));
+}
+
+void AZSWeaponBase::SolveBorrowedRig()
+{
+	// Pose the rig fully aimed with the camera at the origin (actor at identity: view root = camera, X fwd, Z up).
+	UZSFPAnimInstance* Arms = GetArmsAnim();
+	if (Arms)
+	{
+		Arms->SetLocomotionState(0.f, 0.f, 1.f);
+	}
+	const FTransform Saved = GetActorTransform();
+	SetActorTransform(FTransform::Identity);
+	DriverMesh->TickAnimation(0.f, false);
+	DriverMesh->RefreshBoneTransforms();
+	UpdateDriverPlacement();
+	DriverMesh->UpdateComponentToWorld();
+	const FName HandBone = TEXT("hand_r");
+	if (!DriverMesh->DoesSocketExist(HandBone) || !DriverMesh->DoesSocketExist(AnimSet.WeaponAttachBone))
+	{
+		SetActorTransform(Saved);
+		return;
+	}
+	const FTransform Hand = DriverMesh->GetSocketTransform(HandBone);
+	const FTransform Bone = DriverMesh->GetSocketTransform(AnimSet.WeaponAttachBone);
+	// The gun lies along the sight line (camera X); its wrist point goes where the animated right wrist is.
+	const FTransform GunInCam(FQuat::Identity, Hand.GetLocation() - Stats.RightHand.Location + BorrowGripNudge);
+	FTransform Rel = GunInCam.GetRelativeTransform(Bone);
+	Rel.SetScale3D(FVector::OneVector);
+	BorrowRoot->SetRelativeTransform(Rel);
+	// At full ADS the sight point sits on the camera axis, ADSEyeRelief ahead of the eye.
+	const FVector Sight = GunInCam.TransformPosition(Stats.SightPoint);
+	AnimSet.ADSViewOffset = FVector(Stats.ADSEyeRelief, 0.f, 0.f) - Sight;
+	// Magazines follow the rig's magazine bone through reloads (offset to where this gun's magazine sits).
+	if (WeaponMesh && WeaponMesh->GetSkinnedAsset())
+	{
+		WeaponMesh->UpdateComponentToWorld();
+		FName MagBone = NAME_None;
+		for (const FName& Candidate : { FName(TEXT("magazine")), FName(TEXT("Magazine")), FName(TEXT("b_Magazine")), FName(TEXT("magazine_01")) })
+		{
+			if (WeaponMesh->GetBoneIndex(Candidate) != INDEX_NONE) { MagBone = Candidate; break; }
+		}
+		if (MagBone.IsNone())
+		{
+			const FReferenceSkeleton& RS = WeaponMesh->GetSkinnedAsset()->GetRefSkeleton();
+			for (int32 i = 0; i < RS.GetNum(); ++i)
+			{
+				if (RS.GetBoneName(i).ToString().Contains(TEXT("mag"), ESearchCase::IgnoreCase)) { MagBone = RS.GetBoneName(i); break; }
+			}
+		}
+		if (!MagBone.IsNone())
+		{
+			BorrowRoot->UpdateComponentToWorld();
+			for (UStaticMeshComponent* Mag : MagazineComponents)
+			{
+				if (Mag)
+				{
+					Mag->UpdateComponentToWorld();
+					Mag->AttachToComponent(WeaponMesh, FAttachmentTransformRules::KeepWorldTransform, MagBone);
+				}
+			}
+			MagazineComponents.Reset();   // (the procedural magazine drop is for code-posed guns)
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("%s: borrowed rifle rig, grip %s, ADS offset %s"), *GetName(), *Rel.GetLocation().ToCompactString(),
+		*AnimSet.ADSViewOffset.ToCompactString());
+	SetActorTransform(Saved);
 }
 
 void AZSWeaponBase::ApplyCamo(FName CamoId)
@@ -392,12 +494,16 @@ void AZSWeaponBase::CycleFireMode()
 
 FTransform AZSWeaponBase::GetWeaponSpaceToWorld() const
 {
+	if (BorrowRoot)
+	{
+		return BorrowRoot->GetComponentTransform();
+	}
 	return WeaponRoot->GetComponentTransform();
 }
 
 FVector AZSWeaponBase::GetMuzzleWorldLocation() const
 {
-	if (bAnimated)
+	if (bAnimated && !BorrowRoot)
 	{
 		return WeaponMesh->DoesSocketExist(AnimSet.MuzzleSocket) ? WeaponMesh->GetSocketLocation(AnimSet.MuzzleSocket)
 			: WeaponMesh->GetComponentTransform().TransformPosition(AnimSet.MuzzleOffset);
@@ -413,13 +519,21 @@ void AZSWeaponBase::PlayMuzzleFlash()
 	{
 		if (UZSBloodSubsystem* FX = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
 		{
-			const FVector Muzzle = GetMuzzleWorldLocation();
+			FVector Muzzle = GetMuzzleWorldLocation();
+			float Size = Stats.WeaponClass == EZSWeaponClass::Pistol ? 0.7f : 1.f;
 			FVector Fwd = GetActorForwardVector();
 			if (const APawn* P = Cast<APawn>(GetOwner()))
 			{
 				if (P->GetController()) { Fwd = P->GetController()->GetControlRotation().Vector(); }
 			}
-			FX->SpawnMuzzleFlash(Muzzle, Fwd, Stats.WeaponClass == EZSWeaponClass::Pistol ? 0.7f : 1.f);
+			// First person: put the flash on the muzzle as drawn (view-model FOV and depth squash), sized to match.
+			if (const AZSPlayerCharacter* PC = Cast<AZSPlayerCharacter>(GetOwner()))
+			{
+				float Depth = 1.f;
+				Muzzle = PC->ViewModelVisualLocation(Muzzle, &Depth);
+				Size *= FMath::Max(Depth, 0.4f);
+			}
+			FX->SpawnMuzzleFlash(Muzzle, Fwd, Size);
 		}
 	}
 }

@@ -38,8 +38,27 @@
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarZSCamInspect(TEXT("zs.CamInspect"), 0,
 	TEXT("Dev: look at the player's hands up close. 1 = from the right, 2 = from the front-left, 3 = from above-right, 4 = from the left. 5 = the nearest living zombie's face. 6 = overhead. 7 / 8 = the head from the front / side."));
+static TAutoConsoleVariable<int32> CVarZSThirdPerson(TEXT("zs.ThirdPerson"), 0,
+	TEXT("Dev: 1 = the retired over-the-shoulder camera (read when the player spawns). 0 = first person (the game)."));
 static TAutoConsoleVariable<float> CVarZSCamInspectDist(TEXT("zs.CamInspectDist"), 75.f, TEXT("Dev: zs.CamInspect distance (cm)."));
 #endif
+static TAutoConsoleVariable<float> CVarZSViewModelFOV(TEXT("zs.ViewModelFOV"), 80.f,
+	TEXT("Field of view the arms and held gun are drawn with (the world uses the settings FOV). 0 = same as the world."));
+static TAutoConsoleVariable<float> CVarZSViewModelScale(TEXT("zs.ViewModelScale"), 0.6f,
+	TEXT("Depth squash of the arms / held gun toward the camera (keeps them out of walls). 1 = none."));
+
+namespace
+{
+	/** First person is the game; the over-the-shoulder camera survives only as a dev option. */
+	bool ZSWantsFirstPerson()
+	{
+#if UE_BUILD_SHIPPING
+		return true;
+#else
+		return CVarZSThirdPerson.GetValueOnGameThread() == 0;
+#endif
+	}
+}
 
 AZSPlayerCharacter::AZSPlayerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UZSMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -108,8 +127,8 @@ AZSPlayerCharacter::AZSPlayerCharacter(const FObjectInitializer& ObjectInitializ
 
 	HealthComponent = CreateDefaultSubobject<UZSHealthComponent>(TEXT("Health"));
 	HealthComponent->MaxHealth = 100.f;
-	HealthComponent->RegenDelay = 4.f;
-	HealthComponent->RegenRate = 30.f;
+	HealthComponent->RegenDelay = 3.f;
+	HealthComponent->RegenRate = 50.f;
 	// Armor plates (pickups): 3 x 50, starts empty.
 	HealthComponent->MaxArmor = 150.f;
 	HealthComponent->StartingArmor = 0.f;
@@ -133,6 +152,10 @@ UZSPlayerBodyAnimInstance* AZSPlayerCharacter::GetBodyAnim() const
 FVector AZSPlayerCharacter::GetAimRayStart(const FVector& Dir) const
 {
 	const FVector Cam = FirstPersonCamera->GetComponentLocation();
+	if (bFirstPerson)
+	{
+		return Cam;
+	}
 	// Where the ray passes the player (a little before, so a zombie in your face still counts).
 	const float Along = FVector::DotProduct(GetActorLocation() - Cam, Dir) - 45.f;
 	return Cam + Dir * FMath::Max(0.f, Along);
@@ -160,6 +183,28 @@ UZSMovementComponent* AZSPlayerCharacter::GetZSMovement() const
 	return Cast<UZSMovementComponent>(GetCharacterMovement());
 }
 
+FVector AZSPlayerCharacter::ViewModelVisualLocation(const FVector& WorldPoint, float* OutDepthScale) const
+{
+	if (OutDepthScale) { *OutDepthScale = 1.f; }
+	const UCameraComponent* Cam = FirstPersonCamera;
+	if (!bFirstPerson || !Cam)
+	{
+		return WorldPoint;
+	}
+	const float S = Cam->bEnableFirstPersonScale ? FMath::Clamp(Cam->FirstPersonScale, 0.05f, 1.f) : 1.f;
+	float K = 1.f;
+	if (Cam->bEnableFirstPersonFieldOfView && Cam->FirstPersonFieldOfView > 1.f)
+	{
+		K = FMath::Tan(FMath::DegreesToRadians(Cam->FieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(Cam->FirstPersonFieldOfView * 0.5f));
+	}
+	const FTransform View = Cam->GetComponentTransform();
+	FVector L = View.InverseTransformPosition(WorldPoint) * S;
+	L.Y *= K;
+	L.Z *= K;
+	if (OutDepthScale) { *OutDepthScale = S; }
+	return View.TransformPosition(L);
+}
+
 void AZSPlayerCharacter::BeginPlay()
 {
 	// The arms set must be chosen before the arms component's own BeginPlay picks its default.
@@ -171,8 +216,10 @@ void AZSPlayerCharacter::BeginPlay()
 			FirstPersonArms->ArmsMesh = Arms;
 		}
 	}
+	bFirstPerson = ZSWantsFirstPerson();
 	Super::BeginPlay();
 	CurrentEyeHeight = BaseEyeHeight;
+	ApplyViewMode();   // (bFirstPerson itself is read before Super::BeginPlay, so the weapons spawn in the right mode)
 	// Same gloved arms mesh as the code-posed arms; used with animated weapons.
 	if (USkeletalMesh* ArmsMesh = FirstPersonArms->ArmsMesh.LoadSynchronous())
 	{
@@ -210,7 +257,7 @@ void AZSPlayerCharacter::ApplyLook()
 #endif
 
 	// Body: the survivor you play as, animated by the rifle set (code-driven, UZSPlayerBodyAnimInstance).
-	if (USkeletalMesh* Body = ZSCharacterCatalog::LoadBody(Look.Body))
+	if (USkeletalMesh* Body = ZSGearCatalog::OutfitMesh(ZSCharacterCatalog::LoadBody(Look.Body), Look.Face))
 	{
 		GetMesh()->SetSkeletalMeshAsset(Body);
 		GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
@@ -234,7 +281,7 @@ void AZSPlayerCharacter::ApplyLook()
 	}
 
 	// Worn gear on the head; in a match it also adds armor (capacity, and that much to start with).
-	FName Face = Look.Face, Head = Look.Head;
+	FZSCharacterLook Worn = Look;
 #if !UE_BUILD_SHIPPING
 	// Tests: -ZSGear=FACE_BANDANA_RED,HEAD_HOOD_BLK wears those (nothing is saved).
 	FString GearStr;
@@ -246,16 +293,20 @@ void AZSPlayerCharacter::ApplyLook()
 		{
 			if (const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(FName(*Id)))
 			{
-				(G->Slot == ZSGearCatalog::ESlot::Face ? Face : Head) = G->Id;
+				ZSGearCatalog::WornIn(Worn, G->Slot) = G->Id;
 			}
 		}
 	}
 #endif
-	ZSGearCatalog::ApplyToBody(this, GetMesh(), Face, Head, GearParts);
-	for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bBodyHiddenForCamera); } }
+	// The modular survivor shows its own parts (mask, pack, kit...) instead of the bolt-on head pieces.
+	const bool bModular = ZSGearCatalog::IsModularBody(GetMesh());
+	ZSGearCatalog::ApplyOutfit(GetMesh(), Worn);
+	auto BoltOn = [](FName Id) { const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Id); return G && !G->bModularOnly ? Id : NAME_None; };
+	ZSGearCatalog::ApplyToBody(this, GetMesh(), BoltOn(Worn.Face), BoltOn(Worn.Head), GearParts);
+	for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bBodyHiddenForCamera); Part->bCastHiddenShadow = true; } }
 	if (GetWorld() && GetWorld()->GetAuthGameMode<AZSGameMode_Survival>() && HealthComponent)
 	{
-		const float GearArmor = ZSGearCatalog::ArmorBonus(Face, Head);
+		const float GearArmor = ZSGearCatalog::ArmorBonus(Worn, bModular);
 		HealthComponent->MaxArmor = 150.f + GearArmor;
 		if (!bGearArmorGiven && GearArmor > 0.f)
 		{
@@ -385,6 +436,61 @@ void AZSPlayerCharacter::UpdateFacing(float DeltaSeconds)
 	SetActorRotation(FRotator(0.f, NewYaw, 0.f));
 }
 
+void AZSPlayerCharacter::ApplyViewMode()
+{
+	bFirstPerson = ZSWantsFirstPerson();
+	if (!bFirstPerson)
+	{
+		return;
+	}
+	// First person: the camera rides the capsule at eye height and the controller turns the body.
+	bUseControllerRotationYaw = true;
+	ShoulderBoom->SetActive(false);
+	FirstPersonCamera->AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+	FirstPersonCamera->SetRelativeLocationAndRotation(FVector(0.f, 0.f, CurrentEyeHeight), FRotator::ZeroRotator);
+	FirstPersonCamera->bUsePawnControlRotation = true;
+	// The camera's own first-person feel (the constructor toned it down for the shoulder camera).
+	const UZSCameraComponent* Def = GetDefault<UZSCameraComponent>();
+	FirstPersonCamera->BobVerticalAmplitude = Def->BobVerticalAmplitude;
+	FirstPersonCamera->BobHorizontalAmplitude = Def->BobHorizontalAmplitude;
+	FirstPersonCamera->BobSprintAmplitudeScale = Def->BobSprintAmplitudeScale;
+	FirstPersonCamera->StrafeTilt = Def->StrafeTilt;
+	FirstPersonCamera->SlideTilt = Def->SlideTilt;
+	FirstPersonCamera->WallRunTilt = Def->WallRunTilt;
+	FirstPersonCamera->SprintFOVKick = Def->SprintFOVKick;
+	FirstPersonCamera->BaseFOVOffset = 0.f;
+	// The arms and gun are drawn with their own, narrower field of view (and squashed toward the lens so they never
+	// poke through walls) - the world keeps the player's FOV.
+	const float VMFOV = CVarZSViewModelFOV.GetValueOnGameThread();
+	FirstPersonCamera->SetEnableFirstPersonFieldOfView(VMFOV > 1.f);
+	FirstPersonCamera->SetFirstPersonFieldOfView(FMath::Clamp(VMFOV, 40.f, 120.f));
+	const float VMScale = CVarZSViewModelScale.GetValueOnGameThread();
+	FirstPersonCamera->SetEnableFirstPersonScale(VMScale < 0.999f);
+	FirstPersonCamera->SetFirstPersonScale(FMath::Clamp(VMScale, 0.05f, 1.f));
+	FirstPersonArms->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+	AnimatedArms->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+	// Arms and the held gun hang off the camera; the body is only seen in its shadow.
+	FirstPersonArms->AttachToComponent(FirstPersonCamera, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	if (FirstPersonArms->HasArms())
+	{
+		FirstPersonArms->PlaceRelativeToCamera();
+	}
+	FirstPersonArms->SetHiddenInGame(false);
+	ViewModelRoot->AttachToComponent(FirstPersonCamera, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	ViewModelRoot->SetHiddenInGame(false);   // (not propagated: the guns' rig driver meshes stay hidden)
+	// Cover in first person: only a wall right next to you (a sprint + B near a wall still slides into it).
+	if (Cover)
+	{
+		Cover->Reach = 120.f;
+		Cover->SprintReach = 160.f;
+	}
+	AnimatedArms->SetHiddenInGame(false);
+	GetMesh()->SetOwnerNoSee(true);
+	GetMesh()->bCastHiddenShadow = true;
+	bBodyHiddenForCamera = true;
+	for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(true); Part->bCastHiddenShadow = true; } }
+}
+
 void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 {
 	const UZSMovementComponent* Move = GetZSMovement();
@@ -478,9 +584,20 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 void AZSPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	UpdateFacing(DeltaSeconds);
+	if (!bFirstPerson)
+	{
+		UpdateFacing(DeltaSeconds);
+	}
+	else
+	{
+		// The shadow carries the gun up (the body itself is never seen in first person).
+		AimAlpha = WeaponComponent && WeaponComponent->GetCurrentWeapon() ? 1.f : 0.f;
+	}
 	UpdateBodyAnim();
-	UpdateCameraRig(DeltaSeconds);
+	if (!bFirstPerson)
+	{
+		UpdateCameraRig(DeltaSeconds);
+	}
 
 	UZSMovementComponent* Move = GetZSMovement();
 
@@ -538,6 +655,11 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 void AZSPlayerCharacter::UpdateEyeHeight(float DeltaSeconds)
 {
 	CurrentEyeHeight = FMath::FInterpTo(CurrentEyeHeight, BaseEyeHeight, DeltaSeconds, EyeHeightInterpSpeed);
+	if (bFirstPerson)
+	{
+		FirstPersonCamera->SetRelativeLocation(FVector(0.f, 0.f, CurrentEyeHeight));
+		return;
+	}
 	// The boom pivots at head height and follows crouches / slides / low cover down.
 	ShoulderBoom->SetRelativeLocation(FVector(0.f, 0.f, CurrentEyeHeight - 4.f));
 }

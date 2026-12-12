@@ -42,7 +42,7 @@ void AZSZombieBase::ApplyBossDefaults()
 	SetActorScale3D(FVector(2.3f));
 	Health->MaxHealth = BossMaxHealth;
 	MoveSpeed = 150.f;
-	AttackDamage = 35.f;
+	AttackDamage = 60.f;
 	AttackRange = 210.f;   // scaled capsule: ~2 m reach
 	AttackReachBonus = 80.f;
 	FlinchChance = 0.f;

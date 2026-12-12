@@ -235,7 +235,7 @@ void AZSStation::RefreshPreview()
 {
 	const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this);
 	const int32 Body = Profile ? Profile->GetLook().Body : 0;
-	if (USkeletalMesh* Mesh = ZSCharacterCatalog::LoadBody(Body))
+	if (USkeletalMesh* Mesh = ZSGearCatalog::OutfitMesh(ZSCharacterCatalog::LoadBody(Body), Profile ? Profile->GetLook().Face : NAME_None))
 	{
 		Preview->SetSkeletalMeshAsset(Mesh);
 		Preview->SetAnimationMode(EAnimationMode::AnimationSingleNode);
@@ -246,7 +246,9 @@ void AZSStation::RefreshPreview()
 	}
 	{
 		const FZSCharacterLook Look = Profile ? Profile->GetLook() : FZSCharacterLook();
-		ZSGearCatalog::ApplyToBody(this, Preview, Look.Face, Look.Head, PreviewGear);
+		ZSGearCatalog::ApplyOutfit(Preview, Look);
+		auto BoltOn = [](FName Id) { const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Id); return G && !G->bModularOnly ? Id : NAME_None; };
+		ZSGearCatalog::ApplyToBody(this, Preview, BoltOn(Look.Face), BoltOn(Look.Head), PreviewGear);
 	}
 }
 

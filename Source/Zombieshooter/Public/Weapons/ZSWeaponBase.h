@@ -98,6 +98,13 @@ public:
 	/** Animated mode: keep the camera socket on the camera (call after the pose updates). */
 	void UpdateDriverPlacement();
 
+	/** Code-built gun on the rifle animation rig (AZSWeapon_TacticalAR::ApplyRifleRig); its parts ride the rig's weapon bone. */
+	void BorrowRifleRig();
+	bool IsBorrowedRig() const { return bAnimated && BorrowRoot != nullptr; }
+	USceneComponent* GetBorrowRoot() const { return BorrowRoot; }
+	/** Weapon-space nudge of a borrowed rig's grip (tuning; +X moves the gun back in the hand). */
+	FVector BorrowGripNudge = FVector::ZeroVector;
+
 	// ---- Third person (the gun is held by the visible body) ----
 	/** Freezes the gun's own mesh in weapon space (animated guns leave their first-person rig) and works out the points
 	 *  below. Weapon space: X along the sight line, Z up. Called once after spawning. */
@@ -197,6 +204,12 @@ protected:
 private:
 	void BuildVisuals();
 	bool TryBuildAnimated();
+	/** Places BorrowRoot on the weapon bone so the gun's grip sits in the aimed right hand, and solves ADSViewOffset. */
+	void SolveBorrowedRig();
+
+	/** Parent of a borrowed-rig gun's parts (on the driver's weapon bone). */
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> BorrowRoot;
 
 	FZSLoadedAnimSet Loaded;
 	bool bAnimated = false;

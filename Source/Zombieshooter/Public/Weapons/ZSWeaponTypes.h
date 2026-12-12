@@ -175,6 +175,11 @@ struct FZSWeaponAnimSet
 	/** Extra view-space offset (X forward, Y right, Z up, cm) blended in while aiming: moves the sights to a comfortable eye
 	 *  distance and puts the sight picture on the screen centre. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rig") FVector ADSViewOffset = FVector::ZeroVector;
+	/** Code-built gun on another gun's animation rig: the rig's own gun mesh is hidden and this gun's parts ride the
+	 *  rig's weapon bone, placed so its grip sits in the animated right hand (ADSViewOffset is then solved per gun). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rig") bool bBorrowedRig = false;
+	/** View-space offset of the whole rig at the hip (fades out while aiming), X forward, Y right, Z up, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rig") FVector HipViewOffset = FVector::ZeroVector;
 	/** Used when CameraSocket is None: fixed driver transform relative to the camera. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rig") FTransform DriverRelativeToCamera;
 

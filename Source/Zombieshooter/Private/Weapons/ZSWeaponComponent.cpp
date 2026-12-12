@@ -34,11 +34,17 @@
 #include "DrawDebugHelpers.h"
 #include "Zombies/ZSZombieBase.h"
 #include "HAL/IConsoleManager.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Zombieshooter.h"
 
 static TAutoConsoleVariable<int32> CVarZSLogHits(TEXT("zs.LogHits"), 0, TEXT("Log what every bullet segment hits (actor, component, bone)."));
 static TAutoConsoleVariable<int32> CVarZSLogBlocked(TEXT("zs.LogBlocked"), 0,
 	TEXT("Log every bullet stopped by scenery while a live zombie stood behind it on the same line (what ate the shot)."));
+static TAutoConsoleVariable<FString> CVarZSFPArmsMesh(TEXT("zs.FPArmsMesh"), TEXT(""),
+	TEXT("Dev: arms mesh for animated guns. Empty = the profile's arms; 'driver' = the animation pack's own arms; or an asset path."));
+static TAutoConsoleVariable<FString> CVarZSVMOffset(TEXT("zs.VMOffset"), TEXT(""),
+	TEXT("Dev: extra view-model offset for animated rigs at the hip, 'x,y,z' cm (X forward, Y right, Z up; '_' also separates)."));
 static TAutoConsoleVariable<int32> CVarZSLogHeld(TEXT("zs.LogHeld"), 0, TEXT("Log where the held gun and the hand targets are (third person), every second."));
 static TAutoConsoleVariable<int32> CVarZSShowImpacts(TEXT("zs.ShowImpacts"), 0,
 	TEXT("Draw bullet impact points (1) and tracers (2)."));
@@ -219,7 +225,20 @@ AZSWeaponBase* UZSWeaponComponent::SpawnWeapon(TSubclassOf<AZSWeaponBase> Class,
 	}
 	Weapon->FinishSpawning(FTransform::Identity);
 	Weapon->AttachToComponent(ViewModelRoot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-	Weapon->PrepareThirdPerson();
+	if (!Char->IsFirstPerson())
+	{
+		Weapon->PrepareThirdPerson();
+	}
+	else
+	{
+		// Drawn with the view-model field of view (see AZSPlayerCharacter::ApplyViewMode).
+		TArray<UPrimitiveComponent*> Prims;
+		Weapon->GetComponents<UPrimitiveComponent>(Prims);
+		for (UPrimitiveComponent* Prim : Prims)
+		{
+			Prim->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+		}
+	}
 	Weapon->SetWeaponVisible(false);
 	if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this))
 	{
@@ -405,6 +424,17 @@ void UZSWeaponComponent::RequestMelee()
 	bMeleeHitDone = false;
 	bMeleeAnimated = false;
 	Char->HoldAim(MeleeDuration + 0.3f);
+	if (Char->IsFirstPerson() && W->IsAnimated())
+	{
+		const FZSLoadedAnimSet& L = W->GetLoadedAnims();
+		if (UZSFPAnimInstance* ArmsAnim = W->GetArmsAnim(); ArmsAnim && L.Melee)
+		{
+			// Play the bash at a speed that fits our melee window.
+			const float Rate = FMath::Clamp(L.Melee->GetPlayLength() / (MeleeDuration * 1.15f), 1.f, 2.2f);
+			ArmsAnim->PlayAction(L.Melee, Rate, 0.04f, 0.12f);
+			bMeleeAnimated = true;
+		}
+	}
 	if (UZSPlayerBodyAnimInstance* Body = Char->GetBodyAnim())
 	{
 		Body->PlayAction(UZSPlayerBodyAnimInstance::EAction::Melee, MeleeDuration * 1.2f);
@@ -425,9 +455,13 @@ void UZSWeaponComponent::DoMeleeHit()
 		return;
 	}
 	// From the chest, along the crosshair (the body has turned to face it).
-	const FVector Eye = Char->GetActorLocation() + FVector(0.f, 0.f, 35.f);
+	const bool bFPMelee = Char->IsFirstPerson();
+	const FVector Eye = bFPMelee ? Char->GetFirstPersonCamera()->GetComponentLocation() : Char->GetActorLocation() + FVector(0.f, 0.f, 35.f);
 	FVector Fwd = GetPC()->GetControlRotation().Vector();
-	Fwd = FVector(Fwd.X, Fwd.Y, FMath::Clamp(Fwd.Z, -0.5f, 0.5f)).GetSafeNormal();
+	if (!bFPMelee)
+	{
+		Fwd = FVector(Fwd.X, Fwd.Y, FMath::Clamp(Fwd.Z, -0.5f, 0.5f)).GetSafeNormal();
+	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSMelee), false, Char);
 	for (AZSWeaponBase* Carried : Weapons) { Params.AddIgnoredActor(Carried); }
 
@@ -964,9 +998,17 @@ void UZSWeaponComponent::FireShot()
 			Muzzle = Poke.ImpactPoint - (Muzzle - Chest).GetSafeNormal() * 2.f;
 		}
 	}
+	const bool bFirstPersonShot = Char->IsFirstPerson();
+	const FVector EyeShot = Char->GetFirstPersonCamera()->GetComponentLocation();
 	for (int32 Pellet = 0; Pellet < FMath::Max(1, S.PelletCount); ++Pellet)
 	{
 		const FVector Dir = SpreadRad > KINDA_SMALL_NUMBER ? FMath::VRandCone(Forward, SpreadRad) : Forward;
+		if (bFirstPersonShot)
+		{
+			// First person: the bullet leaves the eye along the crosshair.
+			TraceBullet(EyeShot, Dir, S.Damage);
+			continue;
+		}
 		const FVector RayStart = Char->GetAimRayStart(Dir);
 		FHitResult AimHit;
 		FCollisionQueryParams AimParams(SCENE_QUERY_STAT(ZSAimRay), true, Char);
@@ -1009,6 +1051,10 @@ void UZSWeaponComponent::FireShot()
 	KickPitchVel += S.VisualKickPitch * 60.f * FMath::Lerp(1.f, 0.4f, ADSAlpha);
 
 	W->PlayMuzzleFlash();
+	if (W->Stats.WeaponClass != EZSWeaponClass::Shotgun && Char->IsFirstPerson())
+	{
+		EjectCasing(W);
+	}
 	if (W->IsAnimated())
 	{
 		const bool bAimed = ADSAlpha > 0.5f;
@@ -1021,7 +1067,7 @@ void UZSWeaponComponent::FireShot()
 		}
 		bTailPending = true;
 	}
-	else if (W->FireSound)
+	if ((!W->IsAnimated() || W->IsBorrowedRig()) && W->FireSound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, W->FireSound, W->GetMuzzleWorldLocation());
 	}
@@ -1029,7 +1075,9 @@ void UZSWeaponComponent::FireShot()
 	if (UZSCameraComponent* PunchCam = Cast<UZSCameraComponent>(Char->GetFirstPersonCamera()))
 	{
 		const float Heavy = FMath::Clamp(S.Damage * FMath::Max(1, S.PelletCount) / 40.f, 0.6f, 2.f);
-		PunchCam->AddShotPunch(0.32f * Heavy * FMath::Lerp(1.f, 0.55f, ADSAlpha));
+		// First person reads the punch straight through the eye, so it carries more of the gun's weight.
+		const float FPBoost = Char->IsFirstPerson() ? 1.35f : 1.f;
+		PunchCam->AddShotPunch(0.32f * FPBoost * Heavy * FMath::Lerp(1.f, 0.55f, ADSAlpha));
 	}
 }
 
@@ -1046,6 +1094,17 @@ void UZSWeaponComponent::PlayHitConfirm(bool bKill, bool bHead)
 	{
 		HitConfirmSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/RealWeaponSoundFX/Bullet_Sound_FX/Combained_Cues/Cue_Bullet_on_soft.Cue_Bullet_on_soft"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 		KillConfirmSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/InfimaGames/TacticalFPSAnimations/Common/Audio/Melee/A_TFA_Melee_Impact_Cue.A_TFA_Melee_Impact_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		FleshHitSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/RealWeaponSoundFX/Bullet_Sound_FX/Combained_Cues/Cue_Bullet_on_body.Cue_Bullet_on_body"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		HeadPingSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/RealWeaponSoundFX/Bullet_Sound_FX/Combained_Cues/Cue_Bullet_on_tinplate.Cue_Bullet_on_tinplate"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	// Three tiers you can tell apart with your eyes shut: a wet body thud, a bright ping for the head, a heavy thump for the kill.
+	if (FleshHitSound)
+	{
+		UGameplayStatics::PlaySound2D(this, FleshHitSound, bKill ? 0.7f : 0.5f, FMath::FRandRange(0.9f, 1.05f));
+	}
+	if (bHead && HeadPingSound)
+	{
+		UGameplayStatics::PlaySound2D(this, HeadPingSound, 0.45f, 1.7f);
 	}
 	if (bKill && KillConfirmSound)
 	{
@@ -1057,6 +1116,83 @@ void UZSWeaponComponent::PlayHitConfirm(bool bKill, bool bHead)
 	if (HitConfirmSound)
 	{
 		UGameplayStatics::PlaySound2D(this, HitConfirmSound, bHead ? 0.5f : 0.35f, bHead ? 1.9f : 1.6f);
+	}
+}
+
+void UZSWeaponComponent::EjectCasing(AZSWeaponBase* Weapon)
+{
+	AZSPlayerCharacter* Char = GetCharacter();
+	APlayerController* PC = GetPC();
+	if (!Weapon || !Char || !PC)
+	{
+		return;
+	}
+	if (!bCasingAssetsTried)
+	{
+		bCasingAssetsTried = true;
+		CasingMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/InfimaGames/TacticalFPSAnimations/Weapons/AssaultRifle/Meshes/SM_TFA_AR_Bullet_Casing.SM_TFA_AR_Bullet_Casing"),
+			nullptr, LOAD_NoWarn | LOAD_Quiet);
+		CasingSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/InfimaGames/TacticalFPSAnimations/Weapons/AssaultRifle/Audio/Firing/A_TFA_AR_EmptyCasing_Cue.A_TFA_AR_EmptyCasing_Cue"),
+			nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	if (!CasingMesh)
+	{
+		return;
+	}
+	// A small pool of physics casings: the oldest one is reused.
+	constexpr int32 PoolSize = 14;
+	if (CasingPool.Num() < PoolSize)
+	{
+		UStaticMeshComponent* New = NewObject<UStaticMeshComponent>(Char, NAME_None);
+		New->SetStaticMesh(CasingMesh);
+		// Bounces off the level only: never blocks bullets, interaction traces, pawns or the camera.
+		New->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+		New->SetCollisionObjectType(ECC_PhysicsBody);
+		New->SetCollisionResponseToAllChannels(ECR_Ignore);
+		New->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		New->SetCastShadow(false);
+		New->SetUsingAbsoluteLocation(true);
+		New->SetUsingAbsoluteRotation(true);
+		New->SetUsingAbsoluteScale(true);
+		New->SetupAttachment(Char->GetRootComponent());
+		New->RegisterComponent();
+		New->SetSimulatePhysics(true);
+		New->SetMassOverrideInKg(NAME_None, 0.02f, true);
+		New->SetLinearDamping(0.4f);
+		New->SetAngularDamping(1.f);
+		CasingPool.Add(New);
+	}
+	UStaticMeshComponent* Casing = CasingPool[NextCasing % CasingPool.Num()];
+	NextCasing = (NextCasing + 1) % PoolSize;
+	if (!Casing)
+	{
+		return;
+	}
+	// Out of the ejection port: right of the sight line, a little ahead of the eye and below it.
+	const FRotator View = PC->GetControlRotation();
+	const FVector Fwd = View.Vector();
+	const FVector Right = FRotationMatrix(View).GetUnitAxis(EAxis::Y);
+	const FVector Up = FRotationMatrix(View).GetUnitAxis(EAxis::Z);
+	const FVector Eye = Char->GetFirstPersonCamera()->GetComponentLocation();
+	const float AdsT = ADSAlpha;
+	const FVector Port = Eye + Fwd * FMath::Lerp(32.f, 26.f, AdsT) + Right * FMath::Lerp(9.f, 4.f, AdsT) - Up * FMath::Lerp(9.f, 5.f, AdsT);
+	Casing->SetWorldLocationAndRotation(Port, (Right).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	const FVector Vel = Char->GetVelocity() + Right * FMath::FRandRange(170.f, 240.f) + Up * FMath::FRandRange(90.f, 150.f) - Fwd * FMath::FRandRange(10.f, 50.f);
+	Casing->SetPhysicsLinearVelocity(Vel);
+	Casing->SetPhysicsAngularVelocityInDegrees(FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(600.f, 1400.f), FMath::FRandRange(-900.f, 900.f)));
+	if (CasingSound && FMath::FRand() < 0.6f)
+	{
+		// The tinkle as it lands, a beat later.
+		FTimerHandle T;
+		TWeakObjectPtr<UStaticMeshComponent> WeakCasing(Casing);
+		TWeakObjectPtr<USoundBase> Sound = CasingSound.Get();
+		GetWorld()->GetTimerManager().SetTimer(T, FTimerDelegate::CreateWeakLambda(this, [this, WeakCasing, Sound]()
+		{
+			if (WeakCasing.IsValid() && Sound.IsValid())
+			{
+				UGameplayStatics::PlaySoundAtLocation(this, Sound.Get(), WeakCasing->GetComponentLocation(), 0.45f, FMath::FRandRange(0.9f, 1.1f));
+			}
+		}), FMath::FRandRange(0.45f, 0.65f), false);
 	}
 }
 
@@ -1508,6 +1644,11 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 {
 	AZSWeaponBase* W = GetCurrentWeapon();
 	AZSPlayerCharacter* Char = GetCharacter();
+	if (Char && Char->IsFirstPerson())
+	{
+		UpdateViewModelFP(DeltaTime, PlayerLookDelta);
+		return;
+	}
 	USkeletalMeshComponent* Body = Char ? Char->GetMesh() : nullptr;
 	if (!ViewModelRoot || !W || !Body || !Body->GetSkinnedAsset())
 	{
@@ -1652,6 +1793,148 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 	(void)Move;
 }
 
+void UZSWeaponComponent::UpdateViewModelFP(float DeltaTime, const FRotator& PlayerLookDelta)
+{
+	AZSWeaponBase* W = GetCurrentWeapon();
+	AZSPlayerCharacter* Char = GetCharacter();
+	if (!ViewModelRoot || !W)
+	{
+		return;
+	}
+	if (W->IsAnimated())
+	{
+		UpdateAnimatedViewModel(DeltaTime, PlayerLookDelta);
+		return;
+	}
+	const FZSWeaponStats& S = W->Stats;
+	const float AdsEase = EaseInOut(ADSAlpha);
+	const UZSGameUserSettings* Settings = UZSGameUserSettings::Get();
+	const float Comfort = FMath::Clamp(Settings->CameraEffectsScale, 0.f, 1.f);
+
+	// Hip vs ADS placement. At ADS the sight point sits on the camera axis, ADSEyeRelief ahead of the eye.
+	const FVector HipLoc = S.HipOffset;
+	const FVector AdsLoc = FVector(S.ADSEyeRelief, 0.f, 0.f) - S.SightPoint;
+	FVector Loc = FMath::Lerp(HipLoc, AdsLoc, AdsEase);
+	FRotator Rot = FMath::Lerp(S.HipRotation, FRotator::ZeroRotator, AdsEase);
+
+	// Sway: the gun lags behind look motion.
+	const float YawRate = PlayerLookDelta.Yaw / DeltaTime;
+	const float PitchRate = PlayerLookDelta.Pitch / DeltaTime;
+	const float SwayScale = S.SwayScale * FMath::Lerp(1.f, 0.2f, AdsEase) * Comfort;
+	const FRotator SwayTarget(
+		FMath::Clamp(-PitchRate * SwayPerDegPerSec, -SwayMax, SwayMax) * SwayScale,
+		FMath::Clamp(-YawRate * SwayPerDegPerSec, -SwayMax, SwayMax) * SwayScale,
+		FMath::Clamp(-YawRate * SwayPerDegPerSec * 0.8f, -SwayMax, SwayMax) * SwayScale);
+	SwayRotation = FMath::RInterpTo(SwayRotation, SwayTarget, DeltaTime, SwayInterpSpeed);
+	Rot += SwayRotation;
+	Loc.Y += SwayRotation.Yaw * 0.15f;
+	Loc.Z += SwayRotation.Pitch * 0.12f;
+
+	// Walk bob (figure eight), stronger when sprinting, almost none when aiming.
+	const UZSMovementComponent* Move = Char->GetZSMovement();
+	const bool bGrounded = Move && Move->IsMovingOnGround() && !Move->IsSliding();
+	const float Speed = Move ? Move->Velocity.Size2D() : 0.f;
+	const float SpeedAlpha = bGrounded ? FMath::Clamp(Speed / FMath::Max(Move->JogSpeed, 1.f), 0.f, 1.6f) : 0.f;
+	BobPhase += DeltaTime * (6.f + 5.f * SpeedAlpha) * (SpeedAlpha > 0.05f ? 1.f : 0.3f);
+	const float BobAmp = BobAmount * (0.15f + SpeedAlpha) * FMath::Lerp(1.f, 0.12f, AdsEase) * Comfort;
+	Loc.Z += FMath::Sin(BobPhase * 2.f) * BobAmp;
+	Loc.Y += FMath::Sin(BobPhase) * BobAmp * 1.2f;
+	Rot.Roll += FMath::Sin(BobPhase) * BobAmp * 1.5f;
+
+	// Sprint / mantle poses.
+	Loc += SprintPoseOffset * SprintAlpha;
+	Rot += SprintPoseRotation * SprintAlpha;
+	Loc += FVector(16.f, -9.f, 2.f) * MeleeAlpha;
+	Rot += FRotator(-28.f, 18.f, -35.f) * MeleeAlpha;
+	Loc += FVector(-6.f, 0.f, -18.f) * LowerAlpha;
+	Rot.Pitch -= 35.f * LowerAlpha;
+
+	// Equip / unequip: rise from below.
+	const float Hidden = 1.f - EaseInOut(EquipAlpha);
+	Loc.Z -= 28.f * Hidden;
+	Rot.Pitch -= 55.f * Hidden;
+
+	// Procedural reload: tilt the gun, drop the mag out and bring a new one in.
+	FVector MagOffset = FVector::ZeroVector;
+	float LeftHandToMag = 0.f;
+	if (State == EZSWeaponState::Reloading)
+	{
+		const float T = GetReloadProgress();
+		const float Tilt = Window(T, 0.05f, 0.95f, 0.15f);
+		Rot.Roll += 22.f * Tilt;
+		Rot.Pitch += 8.f * Tilt;
+		Rot.Yaw -= 6.f * Tilt;
+		Loc += FVector(-3.f, -2.f, -4.f) * Tilt;
+
+		const float Commit = S.ReloadCommitFraction;
+		const float Out = FMath::Clamp((T - 0.12f) / 0.18f, 0.f, 1.f);          // old mag out
+		const float In = FMath::Clamp((T - (Commit - 0.22f)) / 0.2f, 0.f, 1.f);   // new mag in
+		const float MagDown = T < Commit - 0.22f ? EaseInOut(Out) : 1.f - EaseInOut(In);
+		MagOffset = FVector(0.f, 0.f, -30.f) * MagDown;
+		LeftHandToMag = Window(T, 0.1f, Commit + 0.08f, 0.1f);
+		// An empty reload also racks the action at the end.
+		if (bReloadWasEmpty)
+		{
+			const float Rack = Window(T, 0.78f, 0.93f, 0.05f);
+			Loc.X -= 2.5f * Rack;
+			Rot.Roll -= 6.f * Rack;
+		}
+	}
+	W->SetMagazineOffset(MagOffset, FRotator::ZeroRotator);
+
+	// Firing kick (springs).
+	SpringStep(KickBack, KickBackVel, 380.f, 24.f, DeltaTime);
+	SpringStep(KickPitch, KickPitchVel, 300.f, 20.f, DeltaTime);
+	Loc.X -= KickBack;
+	Rot.Pitch += KickPitch;
+
+	// Behind a high-power scope's overlay the gun (and the arms on it) drop out of view.
+	if (W->bScopeOverlay && W->IsScopedView())
+	{
+		Loc.Z -= 120.f;
+	}
+
+	// Lock to the camera's bob / roll so the gun moves with the view.
+	const FTransform Feel = Char->GetFirstPersonCamera()->GetViewFeelLocalTransform();
+	const FTransform ViewModel(Rot, Loc);
+	ViewModelRoot->SetRelativeTransform(ViewModel * Feel);
+
+	// ---- Arms: IK onto the grips ----
+	if (Arms && Arms->HasArms())
+	{
+		const FTransform WeaponToWorld = W->GetWeaponSpaceToWorld();
+		auto MakeTarget = [&WeaponToWorld](const FZSHandGrip& G)
+		{
+			FZSArmTarget T;
+			T.Wrist = WeaponToWorld.TransformPosition(G.Location);
+			T.FingerDirection = WeaponToWorld.TransformVectorNoScale(G.FingerDirection.GetSafeNormal());
+			T.PalmNormal = WeaponToWorld.TransformVectorNoScale(G.PalmNormal.GetSafeNormal());
+			T.ElbowHint = T.Wrist + WeaponToWorld.TransformVectorNoScale(G.ElbowHint);
+			T.FingerCurl = G.FingerCurl;
+			T.IndexCurl = G.IndexCurl;
+			T.ThumbCurl = G.ThumbCurl;
+			return T;
+		};
+
+		const FZSArmTarget Right = MakeTarget(S.RightHand);
+		FZSArmTarget Left = MakeTarget(S.LeftHand);
+		if (LeftHandToMag > 0.f)
+		{
+			// Reach down to the magazine.
+			FZSHandGrip MagGrip = S.LeftHand;
+			MagGrip.Location = FVector(0.f, -5.f, -2.f) + MagOffset;
+			MagGrip.FingerDirection = FVector(0.3f, 0.6f, -0.7f);
+			MagGrip.PalmNormal = FVector(0.f, 1.f, 0.f);
+			const FZSArmTarget MagTarget = MakeTarget(MagGrip);
+			Left.Wrist = FMath::Lerp(Left.Wrist, MagTarget.Wrist, LeftHandToMag);
+			Left.FingerDirection = FMath::Lerp(Left.FingerDirection, MagTarget.FingerDirection, LeftHandToMag).GetSafeNormal();
+			Left.PalmNormal = FMath::Lerp(Left.PalmNormal, MagTarget.PalmNormal, LeftHandToMag).GetSafeNormal();
+		}
+		Arms->SetVisibility(!W->IsHidden());
+		Arms->UpdateArms(Right, Left);
+	}
+}
+
 void UZSWeaponComponent::Rumble(float Intensity, float Duration) const
 {
 	if (APlayerController* PC = GetPC())
@@ -1664,10 +1947,14 @@ void UZSWeaponComponent::Rumble(float Intensity, float Duration) const
 
 void UZSWeaponComponent::SetupArmsFor(AZSWeaponBase* Weapon)
 {
-	// Third person: the body's own arms hold the gun; the first-person arms rigs stay hidden.
-	if (AnimatedArms) { AnimatedArms->SetLeaderPoseComponent(nullptr); AnimatedArms->SetVisibility(false); }
-	if (Arms) { Arms->SetVisibility(false); }
-	if (Weapon) { return; }
+	const AZSPlayerCharacter* ArmsChar = GetCharacter();
+	if (!ArmsChar || !ArmsChar->IsFirstPerson())
+	{
+		// Third person: the body's own arms hold the gun; the first-person arms rigs stay hidden.
+		if (AnimatedArms) { AnimatedArms->SetLeaderPoseComponent(nullptr); AnimatedArms->SetVisibility(false); }
+		if (Arms) { Arms->SetVisibility(false); }
+		if (Weapon) { return; }
+	}
 	const bool bAnimated = Weapon && Weapon->IsAnimated();
 	if (AnimatedArms)
 	{
@@ -1677,6 +1964,24 @@ void UZSWeaponComponent::SetupArmsFor(AZSWeaponBase* Weapon)
 			{
 				AnimatedArms->SetSkeletalMeshAsset(Arms->ArmsMesh.LoadSynchronous());
 			}
+#if !UE_BUILD_SHIPPING
+			const FString ArmsOverride = CVarZSFPArmsMesh.GetValueOnGameThread();
+			if (ArmsOverride == TEXT("driver"))
+			{
+				Weapon->GetDriverMesh()->SetHiddenInGame(false);
+				Weapon->GetDriverMesh()->SetOnlyOwnerSee(true);
+				AnimatedArms->SetLeaderPoseComponent(nullptr);
+				AnimatedArms->SetVisibility(false);
+				return;
+			}
+			if (!ArmsOverride.IsEmpty())
+			{
+				if (USkeletalMesh* Override = LoadObject<USkeletalMesh>(nullptr, *ArmsOverride))
+				{
+					AnimatedArms->SetSkeletalMeshAsset(Override);
+				}
+			}
+#endif
 			// Same component transform as the driver, bones copied by name every frame.
 			AnimatedArms->AttachToComponent(Weapon->GetDriverMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 			AnimatedArms->SetLeaderPoseComponent(Weapon->GetDriverMesh());
@@ -1725,19 +2030,58 @@ void UZSWeaponComponent::UpdateAnimatedViewModel(float DeltaTime, const FRotator
 	SwayRotation = FMath::RInterpTo(SwayRotation, SwayTarget, DeltaTime, SwayInterpSpeed);
 	Rot += SwayRotation;
 
-	Loc += W->AnimSet.ADSViewOffset * AdsEase;
+	// A borrowed rig's offset is how far this gun's sight sits from the rig gun's: applied at the hip too, so a compact SMG
+	// is held where the rifle was (in view) instead of sinking below the screen with its grip in the rifle's hand.
+	Loc += W->AnimSet.ADSViewOffset * (W->IsBorrowedRig() ? 1.f : AdsEase);
+	// Hip placement: the rigs were authored for a closer, narrower camera; this sets the hands at a natural distance.
+	FVector Hip = W->AnimSet.HipViewOffset;
+#if !UE_BUILD_SHIPPING
+	{
+		FString Str = CVarZSVMOffset.GetValueOnGameThread().Replace(TEXT("_"), TEXT(","));
+		TArray<FString> Parts;
+		if (Str.ParseIntoArray(Parts, TEXT(",")) == 3)
+		{
+			Hip = FVector(FCString::Atof(*Parts[0]), FCString::Atof(*Parts[1]), FCString::Atof(*Parts[2]));
+		}
+	}
+#endif
+	Loc += Hip * (1.f - AdsEase);
 	Loc += FVector(16.f, -9.f, 2.f) * MeleeAlpha;
 	Rot += FRotator(-28.f, 18.f, -35.f) * MeleeAlpha;
 	Loc += FVector(-6.f, 0.f, -18.f) * LowerAlpha;
 	Rot.Pitch -= 35.f * LowerAlpha;
+	{
+		// Sliding: the gun cants toward the floor and tucks in, then rolls back as you stand.
+		const bool bSlidingNow = Move && Move->IsSliding();
+		SlideAlpha = FMath::FInterpTo(SlideAlpha, bSlidingNow ? 1.f : 0.f, DeltaTime, bSlidingNow ? 9.f : 6.f);
+		const float SlideE = EaseInOut(SlideAlpha) * (1.f - AdsEase) * FMath::Lerp(0.5f, 1.f, Comfort);
+		Loc += FVector(-3.f, -2.5f, -3.5f) * SlideE;
+		Rot += FRotator(3.f, -5.f, -16.f) * SlideE;
+	}
 
 	SpringStep(KickBack, KickBackVel, 380.f, 24.f, DeltaTime);
 	SpringStep(KickPitch, KickPitchVel, 300.f, 20.f, DeltaTime);
 	Loc.X -= KickBack;
 	Rot.Pitch += KickPitch;
 
+	// Behind a high-power scope's overlay the gun (and the arms on it) drop out of view.
+	if (W->bScopeOverlay && W->IsScopedView())
+	{
+		Loc.Z -= 120.f;
+	}
+
 	const FTransform Feel = Char->GetFirstPersonCamera()->GetViewFeelLocalTransform();
 	ViewModelRoot->SetRelativeTransform(FTransform(Rot, Loc) * Feel);
+
+	// Borrowed rig: the support hand goes onto this gun's own handguard (the clip's hand is placed for the AR's).
+	if (W->IsBorrowedRig())
+	{
+		if (UZSFPAnimInstance* ArmsAnim = W->GetArmsAnim())
+		{
+			const bool bWant = GetReloadProgress() <= 0.f && MeleeAlpha < 0.05f;
+			ArmsAnim->SetLeftHandIK(bWant, W->GetBorrowRoot()->GetRelativeTransform(), S.LeftHand.Location, W->AnimSet.WeaponAttachBone);
+		}
+	}
 
 	W->UpdateDriverPlacement();
 	if (AnimatedArms)

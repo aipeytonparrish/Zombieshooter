@@ -29,7 +29,7 @@ public:
 
 	// ---- Economy tuning ----
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 KillXP = 10;
-	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 KillCash = 20;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 KillCash = 30;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 RunnerBonus = 10;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 HeadshotBonus = 10;
 	/** Per extra kill within MultiKillWindow of the previous one. */

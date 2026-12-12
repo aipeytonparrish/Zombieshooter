@@ -102,10 +102,10 @@ public:
 	FVector2D WalkerSpeedRange = FVector2D(95.f, 140.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Zombie")
-	FVector2D RunnerSpeedRange = FVector2D(390.f, 470.f);
+	FVector2D RunnerSpeedRange = FVector2D(320.f, 385.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Zombie")
-	float AttackDamage = 20.f;
+	float AttackDamage = 34.f;   // 3 swipes down an unarmoured survivor
 
 	/** Start an attack when the player is this close (2D, cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Zombie")

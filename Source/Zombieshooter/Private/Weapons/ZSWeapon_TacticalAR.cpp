@@ -16,6 +16,45 @@ namespace
 	const FString AUD = TFA + TEXT("/Weapons/AssaultRifle/Audio/");
 }
 
+void AZSWeapon_TacticalAR::ApplyRifleRig(FZSWeaponAnimSet& A)
+{
+	A.DriverMesh = Soft<USkeletalMesh>(TFA + TEXT("/Common/Characters/Mannequins/Meshes/SKM_FP_Manny_Simple"));
+	A.WeaponMesh = Soft<USkeletalMesh>(TFA + TEXT("/Weapons/AssaultRifle/Meshes/SK_TFA_AR_Default_Combined"));
+	A.WeaponAttachBone = TEXT("ik_hand_gun");
+	A.CameraSocket = TEXT("SOCKET_CameraFP");
+	A.HipViewOffset = FVector(14.f, 3.f, -5.f);   // further out, lower and right at the hip: the sight sits right of centre
+	A.CameraFromSocket = FTransform(FRotator(0.f, 90.f, -90.f));   // as in the pack's BP_TFA_BaseCharacter
+	A.ADSViewOffset = FVector(6.f, 0.f, 0.3f);    // the aim pose puts the rear aperture right on the eye: push the sights out
+
+	A.Idle = Soft<UAnimSequence>(FP + TEXT("Locomotion/A_TFA_FP_AR_Idle_Loop_Standing"));
+	A.Walk = Soft<UAnimSequence>(FP + TEXT("Locomotion/A_TFA_FP_AR_Walk_F_Loop_Standing"));
+	A.Sprint = Soft<UAnimSequence>(FP + TEXT("Locomotion/A_TFA_FP_AR_Sprint_F_Loop"));
+	A.AimIdle = Soft<UAnimSequence>(FP + TEXT("Poses/A_TFA_FP_AR_Aim_Pose"));   // the aimed loops are motion layers over this pose
+	A.AimWalk = A.AimIdle;
+	A.Fire = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Fire_Semi"));
+	A.FireAimed = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Fire_Aimed"));
+	A.Reload = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Reload"));
+	A.ReloadEmpty = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Reload_Empty"));
+	A.Equip = Soft<UAnimSequence>(FP + TEXT("Transitions/A_TFA_FP_AR_Equip_Quick"));
+	A.Holster = Soft<UAnimSequence>(FP + TEXT("Transitions/A_TFA_FP_AR_Holster"));
+	A.Melee = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Melee_Bash_F"));
+
+	A.WeaponIdle = Soft<UAnimSequence>(WEP + TEXT("Common/A_TFA_WEP_AR_Reference"));
+	A.WeaponFire = Soft<UAnimSequence>(WEP + TEXT("FP/A_TFA_FP_WEP_AR_Fire"));
+	A.WeaponReload = Soft<UAnimSequence>(WEP + TEXT("FP/A_TFA_FP_WEP_AR_Reload"));
+	A.WeaponReloadEmpty = Soft<UAnimSequence>(WEP + TEXT("FP/A_TFA_FP_WEP_AR_Reload_Empty"));
+	A.ReloadSoundMontage = Soft<UAnimMontage>(WEP + TEXT("FP/AM_TFA_FP_WEP_AR_Reload"));
+	A.ReloadEmptySoundMontage = Soft<UAnimMontage>(WEP + TEXT("FP/AM_TFA_FP_WEP_AR_Reload_Empty"));
+
+	A.FireSounds = { Soft<USoundBase>(AUD + TEXT("Firing/A_TFA_AR_Fire_Single_Cue")) };
+	A.FireTail = Soft<USoundBase>(AUD + TEXT("Firing/A_TFA_AR_Fire_Tail_Short_Cue"));
+	A.DryFire = Soft<USoundBase>(AUD + TEXT("Firing/A_TFA_AR_Fire_Empty_Cue"));
+	A.EquipSound = Soft<USoundBase>(AUD + TEXT("Handling/Foley/A_TFA_AR_Handling_Cue"));
+
+	A.MuzzleFlash = Soft<UNiagaraSystem>(TFA + TEXT("/Common/VFX/Systems/NS_TFA_MuzzleFlash"));
+	A.MuzzleSocket = TEXT("SOCKET_Muzzle");
+}
+
 AZSWeapon_TacticalAR::AZSWeapon_TacticalAR()
 {
 	FZSWeaponStats& S = Stats;
@@ -58,41 +97,7 @@ AZSWeapon_TacticalAR::AZSWeapon_TacticalAR()
 	S.SwayScale = 0.7f;
 
 	// ---- Animated rig (InfimaGames TFA) ----
-	FZSWeaponAnimSet& A = AnimSet;
-	A.DriverMesh = Soft<USkeletalMesh>(TFA + TEXT("/Common/Characters/Mannequins/Meshes/SKM_FP_Manny_Simple"));
-	A.WeaponMesh = Soft<USkeletalMesh>(TFA + TEXT("/Weapons/AssaultRifle/Meshes/SK_TFA_AR_Default_Combined"));
-	A.WeaponAttachBone = TEXT("ik_hand_gun");
-	A.CameraSocket = TEXT("SOCKET_CameraFP");
-	A.CameraFromSocket = FTransform(FRotator(0.f, 90.f, -90.f));   // as in the pack's BP_TFA_BaseCharacter
-	A.ADSViewOffset = FVector(6.f, 0.f, 0.3f);    // the aim pose puts the rear aperture right on the eye: push the sights out
-
-	A.Idle = Soft<UAnimSequence>(FP + TEXT("Locomotion/A_TFA_FP_AR_Idle_Loop_Standing"));
-	A.Walk = Soft<UAnimSequence>(FP + TEXT("Locomotion/A_TFA_FP_AR_Walk_F_Loop_Standing"));
-	A.Sprint = Soft<UAnimSequence>(FP + TEXT("Locomotion/A_TFA_FP_AR_Sprint_F_Loop"));
-	A.AimIdle = Soft<UAnimSequence>(FP + TEXT("Poses/A_TFA_FP_AR_Aim_Pose"));   // the aimed loops are motion layers over this pose
-	A.AimWalk = A.AimIdle;
-	A.Fire = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Fire_Semi"));
-	A.FireAimed = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Fire_Aimed"));
-	A.Reload = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Reload"));
-	A.ReloadEmpty = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Reload_Empty"));
-	A.Equip = Soft<UAnimSequence>(FP + TEXT("Transitions/A_TFA_FP_AR_Equip_Quick"));
-	A.Holster = Soft<UAnimSequence>(FP + TEXT("Transitions/A_TFA_FP_AR_Holster"));
-	A.Melee = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Melee_Bash_F"));
-
-	A.WeaponIdle = Soft<UAnimSequence>(WEP + TEXT("Common/A_TFA_WEP_AR_Reference"));
-	A.WeaponFire = Soft<UAnimSequence>(WEP + TEXT("FP/A_TFA_FP_WEP_AR_Fire"));
-	A.WeaponReload = Soft<UAnimSequence>(WEP + TEXT("FP/A_TFA_FP_WEP_AR_Reload"));
-	A.WeaponReloadEmpty = Soft<UAnimSequence>(WEP + TEXT("FP/A_TFA_FP_WEP_AR_Reload_Empty"));
-	A.ReloadSoundMontage = Soft<UAnimMontage>(WEP + TEXT("FP/AM_TFA_FP_WEP_AR_Reload"));
-	A.ReloadEmptySoundMontage = Soft<UAnimMontage>(WEP + TEXT("FP/AM_TFA_FP_WEP_AR_Reload_Empty"));
-
-	A.FireSounds = { Soft<USoundBase>(AUD + TEXT("Firing/A_TFA_AR_Fire_Single_Cue")) };
-	A.FireTail = Soft<USoundBase>(AUD + TEXT("Firing/A_TFA_AR_Fire_Tail_Short_Cue"));
-	A.DryFire = Soft<USoundBase>(AUD + TEXT("Firing/A_TFA_AR_Fire_Empty_Cue"));
-	A.EquipSound = Soft<USoundBase>(AUD + TEXT("Handling/Foley/A_TFA_AR_Handling_Cue"));
-
-	A.MuzzleFlash = Soft<UNiagaraSystem>(TFA + TEXT("/Common/VFX/Systems/NS_TFA_MuzzleFlash"));
-	A.MuzzleSocket = TEXT("SOCKET_Muzzle");
+	ApplyRifleRig(AnimSet);
 
 	// ---- Fallback (pack missing): grey boxes, code-posed arms ----
 	S.HipOffset = FVector(45.f, 10.f, -26.f);

@@ -15,6 +15,12 @@
 #include "Components/TextRenderComponent.h"
 #include "Rounds/ZSGameMode_Survival.h"
 #include "Rounds/ZSGameState_Survival.h"
+#include "Profile/ZSLoot.h"
+#include "Weapons/ZSWeaponCatalog.h"
+
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<float> CVarLootMagnet(TEXT("zs.LootMagnet"), 0.f, TEXT("Dev: collect loot pickups within this range (cm)."));
+#endif
 
 AZSPickup::AZSPickup()
 {
@@ -50,6 +56,12 @@ AZSPickup::AZSPickup()
 	Label->SetWorldSize(18.f);
 	Label->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Label->SetVisibility(false);
+
+	Beam = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Beam"));
+	Beam->SetupAttachment(Trigger);
+	Beam->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Beam->SetCastShadow(false);
+	Beam->SetVisibility(false);
 }
 
 void AZSPickup::BeginPlay()
@@ -57,7 +69,47 @@ void AZSPickup::BeginPlay()
 	Super::BeginPlay();
 	BaseZ = Mesh->GetRelativeLocation().Z + 40.f;
 
-	if (Type >= EZSPickupType::Overkill)
+	if (Type == EZSPickupType::Loot)
+	{
+		// Loot: the gun's name in its rarity colour over a spinning case, and a beam of light up into the sky.
+		const FLinearColor C = ZSLoot::RarityColor(Loot.Rarity);
+		Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Mesh->SetRelativeScale3D(FVector(0.55f, 0.2f, 0.12f));
+		UMaterialInterface* GlowMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Glow.M_ZS_Glow"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Paint.M_ZS_Paint")))
+		{
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Paint, this);
+			MID->SetVectorParameterValue(TEXT("Color"), C * 0.35f);
+			MID->SetVectorParameterValue(TEXT("Emissive"), C * 2.f);
+			Mesh->SetMaterial(0, MID);
+		}
+		Beam->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+		const float Tall = 6.f + 3.f * (int32)Loot.Rarity;   // x100 cm
+		Beam->SetRelativeLocation(FVector(0.f, 0.f, Tall * 50.f));
+		Beam->SetRelativeScale3D(FVector(0.12f + 0.03f * (int32)Loot.Rarity, 0.12f + 0.03f * (int32)Loot.Rarity, Tall));
+		if (GlowMat)
+		{
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(GlowMat, this);
+			MID->SetVectorParameterValue(TEXT("Color"), C);
+			MID->SetScalarParameterValue(TEXT("Opacity"), 0.35f);
+			MID->SetScalarParameterValue(TEXT("Fresnel"), 2.f);
+			Beam->SetMaterial(0, MID);
+		}
+		Beam->SetVisibility(true);
+		Glow->SetLightColor(C);
+		Glow->SetIntensity(40.f + 15.f * (int32)Loot.Rarity);
+		Glow->SetAttenuationRadius(350.f);
+		Label->SetText(ZSLoot::Describe(Loot));
+		Label->SetTextRenderColor(C.ToFColor(true));
+		Label->SetWorldSize(16.f);
+		Label->SetVisibility(true);
+		Lifetime = 45.f;
+		BaseZ = Mesh->GetRelativeLocation().Z + 45.f;
+		Trigger->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleOverlap);
+		return;
+	}
+
+	if (ZSIsPowerUpPickup(Type))
 	{
 		// Power-up: a glowing orb with its name floating above it.
 		const EZSPowerUp PU = static_cast<EZSPowerUp>(static_cast<int32>(EZSPowerUp::Overkill) + (static_cast<int32>(Type) - static_cast<int32>(EZSPickupType::Overkill)));
@@ -129,6 +181,17 @@ void AZSPickup::Tick(float DeltaSeconds)
 		Mesh->SetVisibility(bVisible);
 	}
 
+#if !UE_BUILD_SHIPPING
+	// Tests: zs.LootMagnet <cm> collects loot within that range (the bot player never walks to it).
+	if (Type == EZSPickupType::Loot && CVarLootMagnet.GetValueOnGameThread() > 0.f)
+	{
+		AActor* P = UGameplayStatics::GetPlayerPawn(this, 0);
+		if (P && FVector::Dist(P->GetActorLocation(), GetActorLocation()) < CVarLootMagnet.GetValueOnGameThread() && TryApply(P))
+		{
+			return;
+		}
+	}
+#endif
 	// Standing on it when it becomes useful (e.g. after taking damage) also collects it.
 	TArray<AActor*> Overlapping;
 	Trigger->GetOverlappingActors(Overlapping, AZSPlayerCharacter::StaticClass());
@@ -156,7 +219,26 @@ bool AZSPickup::TryApply(AActor* Other)
 	}
 
 	FText Message;
-	if (Type >= EZSPickupType::Overkill)
+	if (Type == EZSPickupType::Loot)
+	{
+		AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
+		if (!GS || GS->Phase == EZSRoundPhase::GameOver)
+		{
+			return false;   // the run's loot was already counted
+		}
+		GS->RunLoot.Add(Loot);
+		Message = FText::Format(NSLOCTEXT("ZS", "LootTaken", "LOOT: {0}  (banked if you survive)"), ZSLoot::Describe(Loot));
+		if (Loot.Rarity >= EZSRarity::Epic)
+		{
+			if (AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())
+			{
+				GM->Announce(TEXT("Exotic"), Loot.Rarity == EZSRarity::Exotic ? NSLOCTEXT("ZS", "AnnExotic", "EXOTIC DROP") : NSLOCTEXT("ZS", "AnnEpic", "EPIC DROP"),
+					Loot.Rarity == EZSRarity::Exotic ? 6 : 4, ZSWeaponCatalog::DisplayName(Loot.ItemId));
+			}
+		}
+		UE_LOG(LogTemp, Warning, TEXT("Looted %s"), *ZSLoot::Describe(Loot).ToString());
+	}
+	else if (ZSIsPowerUpPickup(Type))
 	{
 		const EZSPowerUp PU = static_cast<EZSPowerUp>(static_cast<int32>(EZSPowerUp::Overkill) + (static_cast<int32>(Type) - static_cast<int32>(EZSPickupType::Overkill)));
 		if (AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())

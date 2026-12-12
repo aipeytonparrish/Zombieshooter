@@ -1,4 +1,6 @@
 #include "Bunker/ZSBunkerMenus.h"
+#include "Profile/ZSLoot.h"
+#include "Core/ZSGearCatalog.h"
 #include "Player/ZSPlayerController.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "Core/ZSLevelCatalog.h"
@@ -51,7 +53,7 @@ namespace ZSBunkerMenus
 	}
 
 	/** Stat card for a weapon class with the given attachments applied. */
-	static FText StatCard(FName ItemId, const TArray<FName>& Attachments)
+	static FText StatCard(FName ItemId, const TArray<FName>& Attachments, const TArray<FZSRolledStat>* Bonuses = nullptr)
 	{
 		const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(ItemId);
 		const AZSWeaponBase* CDO = (E && E->Class) ? E->Class->GetDefaultObject<AZSWeaponBase>() : nullptr;
@@ -64,6 +66,7 @@ namespace ZSBunkerMenus
 		{
 			if (const ZSWeaponCatalog::FAttachment* Att = ZSWeaponCatalog::FindAttachment(A); Att && Att->Apply) { Att->Apply(S); }
 		}
+		if (Bonuses) { ZSLoot::ApplyBonuses(*Bonuses, S); }
 		ZSApplyGamePace(S);
 		float Recoil = 0.f;
 		for (const FVector2D& R : S.RecoilPattern) { Recoil += R.Size(); }
@@ -194,7 +197,7 @@ namespace ZSBunkerMenus
 				{
 					if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->AssignToLoadout(Loadout, Id); }
 					if (WeakPC.IsValid()) { WeakPC->PopMenu(); }
-				}, Id == Current ? NSLOCTEXT("ZS", "Equipped", "EQUIPPED") : FText::GetEmpty(), StatCard(W.ItemId, W.Attachments));
+				}, Id == Current ? NSLOCTEXT("ZS", "Equipped", "EQUIPPED") : FText::GetEmpty(), StatCard(W.ItemId, W.Attachments, &W.Bonuses));
 			}
 			P.Items.Emplace(NSLOCTEXT("ZS", "EmptyTheSlot", "(EMPTY SLOT)"), [WeakPC, Loadout, bPrimary]()
 			{
@@ -225,9 +228,9 @@ namespace ZSBunkerMenus
 			const FZSInventoryWeapon* Pri = Profile->FindWeapon(L.Primary);
 			const FZSInventoryWeapon* Sec = Profile->FindWeapon(L.Secondary);
 			P.Items.Emplace(NSLOCTEXT("ZS", "PrimarySlot", "PRIMARY"), [WeakPC, Loadout]() { OpenSlotPicker(WeakPC, Loadout, true); },
-				Profile->DescribeWeapon(L.Primary), Pri ? StatCard(Pri->ItemId, Pri->Attachments) : FText::GetEmpty());
+				Profile->DescribeWeapon(L.Primary), Pri ? StatCard(Pri->ItemId, Pri->Attachments, &Pri->Bonuses) : FText::GetEmpty());
 			P.Items.Emplace(NSLOCTEXT("ZS", "SidearmSlot", "SIDEARM"), [WeakPC, Loadout]() { OpenSlotPicker(WeakPC, Loadout, false); },
-				Profile->DescribeWeapon(L.Secondary), Sec ? StatCard(Sec->ItemId, Sec->Attachments) : FText::GetEmpty());
+				Profile->DescribeWeapon(L.Secondary), Sec ? StatCard(Sec->ItemId, Sec->Attachments, &Sec->Bonuses) : FText::GetEmpty());
 			P.Items.Add(BackItem(WeakPC));
 		};
 		WeakPC->PushMenu(Page);
@@ -322,6 +325,14 @@ namespace ZSBunkerMenus
 			P.Title = FText::FromString(Profile->DescribeWeapon(WeaponId).ToString().ToUpper());
 			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "WeaponSub2", "{0}   {1}   Attachments {2}/{3}   (removing an attachment scraps it)"),
 				CashLine(Profile), WeaponLevelLine(Profile, W->ItemId), FText::AsNumber(W->Attachments.Num()), FText::AsNumber(ZSWeaponCatalog::MaxAttachments));
+			{
+				// Loot: rarity, gear score and rolled bonuses.
+				FString Lines = FString::Printf(TEXT("%s gun, gear score %d."), *ZSLoot::RarityName(W->Rarity).ToString(), ZSLoot::GearScore(*W));
+				for (const FZSRolledStat& B : W->Bonuses) { Lines += TEXT("\n") + ZSLoot::BonusText(B).ToString(); }
+				if (W->Bonuses.Num() == 0) { Lines += TEXT("\nNo bonus stats. Rarer guns drop from zombies in a run - survive it to keep them."); }
+				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "GearScoreItem", "{0}  GEAR SCORE"), ZSLoot::RarityName(W->Rarity)), []() {},
+					FText::AsNumber(ZSLoot::GearScore(*W)), FText::FromString(Lines), false);
+			}
 			for (const FName AttId : E->Attachments)
 			{
 				const ZSWeaponCatalog::FAttachment* A = ZSWeaponCatalog::FindAttachment(AttId);
@@ -371,7 +382,7 @@ namespace ZSBunkerMenus
 				WeakPC->PushMenu(Confirm);
 			}, Money(SellPrice), NSLOCTEXT("ZS", "SellDetail", "Sells the gun and its attachments for 40% of what they cost."));
 			P.Items.Add(BackItem(WeakPC));
-			const FText Card = StatCard(W->ItemId, W->Attachments);
+			const FText Card = StatCard(W->ItemId, W->Attachments, &W->Bonuses);
 			for (FZSMenuItem& I : P.Items)
 			{
 				I.Detail = I.Detail.IsEmpty() ? Card : FText::Format(NSLOCTEXT("ZS", "DetailWithCard", "{0}\n\n{1}"), I.Detail, Card);
@@ -406,7 +417,7 @@ namespace ZSBunkerMenus
 			{
 				const FGuid Id = W.InstanceId;
 				P.Items.Emplace(Profile->DescribeWeapon(Id), [WeakPC, Id]() { OpenWeaponPage(WeakPC, Id); },
-					FText::Format(NSLOCTEXT("ZS", "ModifyLv", "{0}  CUSTOMISE"), WeaponLevelLine(Profile, W.ItemId)), StatCard(W.ItemId, W.Attachments));
+					FText::Format(NSLOCTEXT("ZS", "ModifyLv", "{0}  CUSTOMISE"), WeaponLevelLine(Profile, W.ItemId)), StatCard(W.ItemId, W.Attachments, &W.Bonuses));
 			}
 			P.Items.Add(BackItem(WeakPC));
 		};
@@ -464,6 +475,45 @@ namespace ZSBunkerMenus
 		Back.Detail = Detail;
 		Page.Items.Add(Back);
 		PC->PushMenu(Page);
+	}
+
+	// Wearable gear for one slot: buy (and wear) or wear / take off owned pieces.
+	static void OpenGearPage(const FWeakPC& WeakPC, ZSGearCatalog::ESlot Slot)
+	{
+		FZSMenuPage Page;
+		Page.Title = FText::Format(NSLOCTEXT("ZS", "GearTitle", "{0} GEAR"), ZSGearCatalog::SlotName(Slot));
+		Page.Refresh = [WeakPC, Slot](FZSMenuPage& P)
+		{
+			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
+			if (!Profile) { return; }
+			const FZSCharacterLook Look = Profile->GetLook();
+			const FName Worn = Slot == ZSGearCatalog::ESlot::Face ? Look.Face : Look.Head;
+			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "GearSub", "{0}   Gear is never lost. Each piece adds armor in a run (and you start with that much)."), CashLine(Profile));
+			P.Items.Reset();
+			P.Items.Emplace(NSLOCTEXT("ZS", "GearNone", "NOTHING"), [WeakPC, Slot]()
+			{
+				if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->ClearGear(Slot == ZSGearCatalog::ESlot::Face ? 0 : 1); }
+			}, Worn.IsNone() ? NSLOCTEXT("ZS", "GearWorn", "WORN") : FText::GetEmpty(), FText::GetEmpty(), !Worn.IsNone());
+			for (const ZSGearCatalog::FGear& G : ZSGearCatalog::All())
+			{
+				if (G.Slot != Slot) { continue; }
+				const bool bOwned = Profile->OwnsGear(G.Id);
+				const bool bLocked = Profile->GetUnlockLevel() < G.RequiredLevel;
+				const FText Value = G.Id == Worn ? NSLOCTEXT("ZS", "GearWorn", "WORN")
+					: bOwned ? NSLOCTEXT("ZS", "GearWear", "WEAR")
+					: bLocked ? FText::Format(NSLOCTEXT("ZS", "LvlTag", "LEVEL {0}"), FText::AsNumber(G.RequiredLevel))
+					: Money(G.Price);
+				const FName Id = G.Id;
+				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "GearLabel", "{0}  (+{1} armor)"), G.DisplayName, FText::AsNumber(FMath::RoundToInt(G.Armor))), [WeakPC, Id]()
+				{
+					FText Msg;
+					if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->BuyGear(Id, Msg); }
+					if (!Msg.IsEmpty()) { Say(WeakPC, Msg); }
+				}, Value, G.Description, G.Id != Worn && (bOwned || (!bLocked && Profile->GetCash() >= G.Price)));
+			}
+			P.Items.Add(BackItem(WeakPC));
+		};
+		if (WeakPC.IsValid()) { WeakPC->PushMenu(Page); }
 	}
 
 	void OpenCharacter(AZSPlayerController* PC)
@@ -563,6 +613,12 @@ namespace ZSBunkerMenus
 				L.Tint = Next(L.Tint, ZSCharacterCatalog::Tints().Num(), [Rank](int32 I) { return Rank >= ZSCharacterCatalog::Tints()[I].RequiredPrestige; });
 				Pr->SetLook(L);
 			}, Tints[TintShown].DisplayName, FText::GetEmpty(), !Look.bMatchArms);
+			for (const ZSGearCatalog::ESlot Slot : { ZSGearCatalog::ESlot::Face, ZSGearCatalog::ESlot::Head })
+			{
+				const ZSGearCatalog::FGear* Worn = ZSGearCatalog::Find(Slot == ZSGearCatalog::ESlot::Face ? Look.Face : Look.Head);
+				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "LkGear", "{0} GEAR"), ZSGearCatalog::SlotName(Slot)), [WeakPC, Slot]() { OpenGearPage(WeakPC, Slot); },
+					Worn ? Worn->DisplayName : NSLOCTEXT("ZS", "GearNoneV", "None"));
+			}
 			P.Items.Add(BackItem(WeakPC));
 		};
 		PC->PushMenu(Page);

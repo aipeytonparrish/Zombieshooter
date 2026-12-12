@@ -103,9 +103,22 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 RunCash = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") TArray<FZSRewardPopup> Popups;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") TArray<FZSWorldPopup> WorldPopups;
+	/** Guns looted this run: banked into the inventory only if the run is survived. */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") TArray<FZSInventoryWeapon> RunLoot;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") FZSAnnouncement Announcement;
 	/** Kills since the player last took damage (the announcer's streaks). */
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 CleanStreak = 0;
+
+	/** Combo meter: kills chained within ComboWindow of each other. Multiplies kill cash and XP. */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 Combo = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") float ComboExpires = 0.f;   // world time
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") float ComboWindow = 3.f;
+	float GetComboMultiplier() const { return 1.f + 0.05f * FMath::Min(Combo, 20); }   // up to x2
+
+	/** The horde director's read on how hard the player is being pushed (0 calm .. 1 overwhelmed), and its phase
+	 *  (0 build-up, 1 horde, 2 relief). */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") float Intensity = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") uint8 DirectorPhase = 0;
 	/** Deployed gear a fail would cost (shown at deploy). */
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") TArray<FText> AtRisk;
 	/** One-off message shown during the pre-game (e.g. "last run was abandoned"). */

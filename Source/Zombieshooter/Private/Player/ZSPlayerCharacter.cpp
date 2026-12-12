@@ -1,4 +1,6 @@
 #include "Player/ZSPlayerCharacter.h"
+#include "Core/ZSGearCatalog.h"
+#include "Rounds/ZSGameMode_Survival.h"
 #include "Zombies/ZSZombieBase.h"
 #include "EngineUtils.h"
 #include "Player/ZSCameraComponent.h"
@@ -35,7 +37,7 @@
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarZSCamInspect(TEXT("zs.CamInspect"), 0,
-	TEXT("Dev: look at the player's hands up close. 1 = from the right, 2 = from the front-left, 3 = from above-right, 4 = from the left. 5 = the nearest living zombie's face."));
+	TEXT("Dev: look at the player's hands up close. 1 = from the right, 2 = from the front-left, 3 = from above-right, 4 = from the left. 5 = the nearest living zombie's face. 6 = overhead. 7 / 8 = the head from the front / side."));
 static TAutoConsoleVariable<float> CVarZSCamInspectDist(TEXT("zs.CamInspectDist"), 75.f, TEXT("Dev: zs.CamInspect distance (cm)."));
 #endif
 
@@ -202,7 +204,10 @@ void AZSPlayerCharacter::ApplyLook()
 	{
 		return;
 	}
-	const FZSCharacterLook& Look = Profile->GetLook();
+	FZSCharacterLook Look = Profile->GetLook();
+#if !UE_BUILD_SHIPPING
+	FParse::Value(FCommandLine::Get(), TEXT("ZSBody="), Look.Body);   // tests: play as another body (nothing is saved)
+#endif
 
 	// Body: the survivor you play as, animated by the rifle set (code-driven, UZSPlayerBodyAnimInstance).
 	if (USkeletalMesh* Body = ZSCharacterCatalog::LoadBody(Look.Body))
@@ -225,6 +230,37 @@ void AZSPlayerCharacter::ApplyLook()
 			}
 			GetMesh()->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 			if (BodyIdle) { GetMesh()->PlayAnimation(BodyIdle, true); }
+		}
+	}
+
+	// Worn gear on the head; in a match it also adds armor (capacity, and that much to start with).
+	FName Face = Look.Face, Head = Look.Head;
+#if !UE_BUILD_SHIPPING
+	// Tests: -ZSGear=FACE_BANDANA_RED,HEAD_HOOD_BLK wears those (nothing is saved).
+	FString GearStr;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ZSGear="), GearStr, false))
+	{
+		TArray<FString> Ids;
+		GearStr.ParseIntoArray(Ids, TEXT(","));
+		for (const FString& Id : Ids)
+		{
+			if (const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(FName(*Id)))
+			{
+				(G->Slot == ZSGearCatalog::ESlot::Face ? Face : Head) = G->Id;
+			}
+		}
+	}
+#endif
+	ZSGearCatalog::ApplyToBody(this, GetMesh(), Face, Head, GearParts);
+	for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bBodyHiddenForCamera); } }
+	if (GetWorld() && GetWorld()->GetAuthGameMode<AZSGameMode_Survival>() && HealthComponent)
+	{
+		const float GearArmor = ZSGearCatalog::ArmorBonus(Face, Head);
+		HealthComponent->MaxArmor = 150.f + GearArmor;
+		if (!bGearArmorGiven && GearArmor > 0.f)
+		{
+			bGearArmorGiven = true;
+			HealthComponent->AddArmor(GearArmor);
 		}
 	}
 
@@ -414,9 +450,11 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 	}
 	else if (const int32 Inspect = CVarZSCamInspect.GetValueOnGameThread(); Inspect > 0 && GetMesh()->DoesSocketExist(TEXT("hand_r")))
 	{
-		const FVector Center = (GetMesh()->GetSocketLocation(TEXT("hand_r")) + GetMesh()->GetSocketLocation(TEXT("hand_l"))) * 0.5f;
 		const FVector F = GetActorForwardVector(), R = GetActorRightVector(), U = FVector::UpVector;
-		const FVector Dir = Inspect == 1 ? (R + F * 0.35f + U * 0.2f) : Inspect == 2 ? (F - R * 0.6f + U * 0.25f) : Inspect == 3 ? (R * 0.6f + U + F * 0.3f) : (-R + F * 0.3f + U * 0.15f);
+		// 7 / 8: the head (worn gear) from the front / the side.
+		const FVector Center = Inspect >= 7 && Inspect <= 9 ? GetMesh()->GetSocketLocation(TEXT("head")) + U * 8.f
+			: (GetMesh()->GetSocketLocation(TEXT("hand_r")) + GetMesh()->GetSocketLocation(TEXT("hand_l"))) * 0.5f;
+		const FVector Dir = Inspect == 9 ? (F + R * 0.9f + U * 0.15f) : Inspect == 7 ? (F + U * 0.1f) : Inspect == 8 ? (R + F * 0.3f + U * 0.1f) : Inspect == 6 ? (U - F * 0.6f) : Inspect == 1 ? (R + F * 0.35f + U * 0.2f) : Inspect == 2 ? (F - R * 0.6f + U * 0.25f) : Inspect == 3 ? (R * 0.6f + U + F * 0.3f) : (-R + F * 0.3f + U * 0.15f);
 		const FVector CamPos = Center + Dir.GetSafeNormal() * CVarZSCamInspectDist.GetValueOnGameThread();
 		const FTransform Socket = ShoulderBoom->GetSocketTransform(USpringArmComponent::SocketName);
 		FirstPersonCamera->bUsePawnControlRotation = false;
@@ -428,6 +466,7 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 	{
 		bBodyHiddenForCamera = bHide;
 		GetMesh()->SetOwnerNoSee(bHide);
+		for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bHide); } }
 		ViewModelRoot->SetHiddenInGame(bHide, true);   // (not SetVisibility: scoped-only parts keep their own visibility)
 	}
 }

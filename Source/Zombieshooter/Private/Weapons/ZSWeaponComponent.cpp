@@ -13,6 +13,7 @@
 #include "Weapons/ZSWeapon_Pistol.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Player/ZSCameraComponent.h"
+#include "GameFramework/Character.h"
 #include "Player/ZSFirstPersonArmsComponent.h"
 #include "Player/ZSCoverComponent.h"
 #include "Animation/ZSPlayerBodyAnimInstance.h"
@@ -132,6 +133,7 @@ void UZSWeaponComponent::SpawnDefaultWeapons()
 	// Survival: the profile's deployed loadout (with attachments). Bunker: nothing. Sandbox: the default test weapons.
 	TArray<TPair<TSubclassOf<AZSWeaponBase>, TArray<FName>>> ToSpawn;
 	TArray<FName> ToSpawnIds;
+	TArray<FZSInventoryWeapon> ToSpawnLoot;   // parallel to ToSpawn when it comes from the profile
 	for (const TSubclassOf<AZSWeaponBase>& Class : DefaultWeapons)
 	{
 		ToSpawn.Emplace(Class, TArray<FName>());
@@ -155,6 +157,7 @@ void UZSWeaponComponent::SpawnDefaultWeapons()
 				{
 					ToSpawn.Emplace(E->Class, W.Attachments);
 					ToSpawnIds.Add(W.ItemId);
+					ToSpawnLoot.Add(W);
 				}
 			}
 		}
@@ -169,6 +172,7 @@ void UZSWeaponComponent::SpawnDefaultWeapons()
 		AutoGuns.ParseIntoArray(Ids, TEXT(","));
 		ToSpawn.Reset();
 		ToSpawnIds.Reset();
+		ToSpawnLoot.Reset();
 		for (const FString& Id : Ids)
 		{
 			if (const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(FName(*Id)))
@@ -181,7 +185,8 @@ void UZSWeaponComponent::SpawnDefaultWeapons()
 #endif
 	for (int32 i = 0; i < ToSpawn.Num(); ++i)
 	{
-		if (AZSWeaponBase* Weapon = SpawnWeapon(ToSpawn[i].Key, ToSpawnIds.IsValidIndex(i) ? ToSpawnIds[i] : NAME_None, ToSpawn[i].Value))
+		if (AZSWeaponBase* Weapon = SpawnWeapon(ToSpawn[i].Key, ToSpawnIds.IsValidIndex(i) ? ToSpawnIds[i] : NAME_None, ToSpawn[i].Value,
+			ToSpawnLoot.IsValidIndex(i) ? &ToSpawnLoot[i] : nullptr))
 		{
 			Weapons.Add(Weapon);
 		}
@@ -193,7 +198,7 @@ void UZSWeaponComponent::SpawnDefaultWeapons()
 	}
 }
 
-AZSWeaponBase* UZSWeaponComponent::SpawnWeapon(TSubclassOf<AZSWeaponBase> Class, FName ItemId, const TArray<FName>& Attachments)
+AZSWeaponBase* UZSWeaponComponent::SpawnWeapon(TSubclassOf<AZSWeaponBase> Class, FName ItemId, const TArray<FName>& Attachments, const FZSInventoryWeapon* Loot)
 {
 	AZSPlayerCharacter* Char = GetCharacter();
 	if (!Class || !Char || !ViewModelRoot)
@@ -207,6 +212,11 @@ AZSWeaponBase* UZSWeaponComponent::SpawnWeapon(TSubclassOf<AZSWeaponBase> Class,
 	}
 	Weapon->Attachments = Attachments;
 	Weapon->ItemId = ItemId;
+	if (Loot)
+	{
+		Weapon->Rarity = Loot->Rarity;
+		Weapon->Bonuses = Loot->Bonuses;
+	}
 	Weapon->FinishSpawning(FTransform::Identity);
 	Weapon->AttachToComponent(ViewModelRoot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	Weapon->PrepareThirdPerson();
@@ -459,7 +469,7 @@ void UZSWeaponComponent::DoMeleeHit()
 			LastHitTime = Info.Time;
 			OnWeaponHit.Broadcast(Info);
 			PlayHitConfirm(Info.bKill, false);
-			if (Info.bKill) { AwardWeaponKill(GetCurrentWeapon(), false); }
+			if (Info.bKill) { AwardWeaponKill(GetCurrentWeapon(), false); KillFeel(Target, Fwd, true); }
 		}
 		// Shove what's left of it back.
 		if (ACharacter* Victim = Cast<ACharacter>(Target); Victim && !HC->IsDead())
@@ -1039,12 +1049,36 @@ void UZSWeaponComponent::PlayHitConfirm(bool bKill, bool bHead)
 	}
 	if (bKill && KillConfirmSound)
 	{
-		UGameplayStatics::PlaySound2D(this, KillConfirmSound, bHead ? 0.7f : 0.5f, bHead ? 0.8f : 1.f);
+		// The thud climbs in pitch as the combo builds.
+		const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
+		const float ComboPitch = 1.f + 0.03f * FMath::Min(GS ? GS->Combo : 0, 20);
+		UGameplayStatics::PlaySound2D(this, KillConfirmSound, bHead ? 1.f : 0.8f, (bHead ? 0.8f : 1.f) * ComboPitch);
 	}
 	if (HitConfirmSound)
 	{
 		UGameplayStatics::PlaySound2D(this, HitConfirmSound, bHead ? 0.5f : 0.35f, bHead ? 1.9f : 1.6f);
 	}
+}
+
+void UZSWeaponComponent::KillFeel(AActor* Victim, const FVector& Direction, bool bHead)
+{
+	AZSPlayerCharacter* Char = GetCharacter();
+	if (Char && Char->GetFirstPersonCamera())
+	{
+		Char->GetFirstPersonCamera()->AddKillPunch(bHead);
+	}
+	// Knock the body back along the shot (lifted a little so it isn't driven into the floor), once per 0.12 s.
+	// (Headshot kills also hold their pose for a few frames before going limp: AZSZombieBase::HandleDeath.)
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	const ACharacter* C = Cast<ACharacter>(Victim);
+	if (!C || !C->GetMesh() || !C->GetMesh()->IsSimulatingPhysics() || Now - LastKillFeelTime < 0.12)
+	{
+		return;
+	}
+	LastKillFeelTime = Now;
+	FVector Push = Direction.GetSafeNormal() * (bHead ? 300.f : 220.f);
+	Push.Z = FMath::Max(Push.Z, 0.f) + 120.f;
+	C->GetMesh()->SetAllPhysicsLinearVelocity(Push, true);
 }
 
 namespace
@@ -1209,7 +1243,7 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 				OnWeaponHit.Broadcast(Info);
 				Rumble(Info.bKill ? 0.6f : 0.25f, Info.bKill ? 0.15f : 0.06f);
 				PlayHitConfirm(Info.bKill, bHead);
-				if (Info.bKill) { AwardWeaponKill(W, bHead); }
+				if (Info.bKill) { AwardWeaponKill(W, bHead); KillFeel(HitActor, Direction, bHead); }
 			}
 
 			// Bullets pass through bodies (zombie piles), losing damage.

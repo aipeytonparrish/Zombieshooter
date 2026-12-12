@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Profile/ZSProfileTypes.h"
 #include "ZSPickup.generated.h"
 
 class USphereComponent;
@@ -19,8 +20,12 @@ enum class EZSPickupType : uint8
 	Overkill,
 	OneShot,
 	ScorchedEarth,
-	Payday
+	Payday,
+	// A looted gun (build 3): rarity beam; banked if the run is survived.
+	Loot
 };
+
+inline bool ZSIsPowerUpPickup(EZSPickupType T) { return T >= EZSPickupType::Overkill && T <= EZSPickupType::Payday; }
 
 /**
  * Floating, spinning pickup dropped by zombies (or placed). Walk through it to collect. It isn't taken when it
@@ -39,6 +44,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ZS|Pickup")
 	float Amount = 50.f;
+
+	/** The gun, for Loot pickups (set before FinishSpawning). */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Pickup")
+	FZSInventoryWeapon Loot;
 
 	/** Seconds before it vanishes (<= 0 = forever, for placed pickups). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ZS|Pickup")
@@ -60,6 +69,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Pickup")
 	TObjectPtr<UTextRenderComponent> Label;
+
+	/** Loot: a tall column of light in the rarity's colour, visible across the map. */
+	UPROPERTY(VisibleAnywhere, Category = "ZS|Pickup")
+	TObjectPtr<UStaticMeshComponent> Beam;
 
 private:
 	UFUNCTION()

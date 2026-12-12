@@ -92,6 +92,7 @@ private:
 	float StreakSince = -1.f;          // player's LastDamageTime when the clean streak began
 	float LastHeadshotLine = -100.f;
 	/** Set while a power-up / the boss's death wipes the map: no call-out per corpse, one line after. */
+	bool bComboCountedThisWipe = false;
 	bool bSuppressCallouts = false;
 	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> AnnouncerVoice;
 	/** The announcer's lines, loaded at the start of the match (no disk hitch mid-fight). */

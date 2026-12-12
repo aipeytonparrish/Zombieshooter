@@ -200,6 +200,20 @@ plus pickups found on the map.
 - **Gore setting:** Off / Reduced (blood, no dismemberment) / Full. Note for Steam: mature content survey.
 - Performance: AI LOD, significance manager, pooling for zombies/decals/VFX, animation budget allocator.
 
+### 14b. Arcade layer, horde director, loot (2026-12-11)
+- Feel: round-based zombie arcade scoring meets a co-op horde shooter's pacing and a looter-RPG's gear.
+- Announcer (generated voice lines): multi-kills (double kill .. excommunicated), clean streaks, headshots, hordes,
+  boss, epic / exotic drops; big slam-in call-outs. Cash pops out of kills, health bars over hit zombies and
+  specials, glowing eyes on the horde.
+- Combo meter: kills within 3 s chain (x1.05 per kill, up to x2 XP; cash gets half the bonus).
+- Horde director: intensity from damage taken and zombies close by; build-up -> horde -> relief (10-20 s of slower
+  spawns) roughly every 50-90 s; a horde is forced after 45 s of calm, never started while the player is pressed.
+- Loot: dropped guns (Uncommon / Rare / Epic / Exotic) with a gear score and 1-3 rolled bonuses (damage or fire
+  rate, magazine, reload, handling, headshot), a beam of light in the rarity's colour; banked only if the run is
+  survived. About 8-12 a full run; brutes 35%, the boss always (Rare+).
+- Wearable gear (locker): face masks / head wraps, bought once, kept for good, each adds armor in a run.
+- Feel: headshot-kill hit-stop, kill zoom punch, combo-pitched kill thud, combo milestones, last-kill slow motion.
+
 ### 15. Tone
 - Tense, a little scary, not a horror game: dark streets, fog, flickering lights, distant groans, music that
   ramps with round intensity, distinct audio tells for each special. No jump-scare spam.

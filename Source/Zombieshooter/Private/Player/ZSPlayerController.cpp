@@ -548,9 +548,10 @@ void AZSPlayerController::StartAutoShotIfRequested()
 			const FPlatformMemoryStats Mem = FPlatformMemory::GetStats();
 			const APawn* P = GetPawn();
 			const AZSPlayerCharacter* PC = Cast<AZSPlayerCharacter>(P);
-			UE_LOG(LogZS, Warning, TEXT("AutoPlay t=%.0f round=%d left=%d alive=%d kills=%d cash=%d fps=%.0f min=%.0f hitches=%d mem=%.0fMB cover=%d at %s"), GetWorld()->GetTimeSeconds(),
+			UE_LOG(LogZS, Warning, TEXT("AutoPlay t=%.0f round=%d left=%d alive=%d kills=%d cash=%d fps=%.0f min=%.0f hitches=%d mem=%.0fMB cover=%d int=%.2f dir=%d combo=%d at %s"), GetWorld()->GetTimeSeconds(),
 				GS ? GS->Round : -1, GS ? GS->ZombiesRemaining : -1, RM ? RM->GetAliveCount() : -1, GS ? GS->Kills : -1, GS ? GS->RunCash : -1, Avg, Min,
 				Stats->Hitches, Mem.UsedPhysical / (1024.0 * 1024.0), PC && PC->GetCover() && PC->GetCover()->IsInCover() ? 1 : 0,
+				GS ? GS->Intensity : -1.f, GS ? (int32)GS->DirectorPhase : -1, GS ? GS->Combo : -1,
 				P ? *P->GetActorLocation().ToCompactString() : TEXT("-"));
 			*Stats = FFrameStats();
 		}), 10.f, true);

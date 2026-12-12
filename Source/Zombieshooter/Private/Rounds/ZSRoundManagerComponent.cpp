@@ -16,6 +16,11 @@
 #include "Zombieshooter.h"
 #include "UI/ZSHUD.h"
 #include "Weapons/ZSWeaponComponent.h"
+#include "Weapons/ZSWeaponCatalog.h"
+#include "Weapons/ZSWeaponBase.h"
+#include "Profile/ZSLoot.h"
+#include "Profile/ZSProfileSubsystem.h"
+#include "Combat/ZSHealthComponent.h"
 
 namespace
 {
@@ -129,15 +134,22 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 	case EZSRoundPhase::Active:
 		SpawnTimer -= DeltaTime;
-		if (GS->Round >= SurgeFromRound && !bBossRound)
+		TickDirector(DeltaTime);
+		if (GS->Round >= SurgeFromRound && !bBossRound && ReliefLeft <= 0.f && SurgeLeft <= 0)
 		{
-			SurgeTimer -= DeltaTime;
-			if (SurgeTimer <= 0.f)
+			// A player who is coping gets the next horde sooner; one who is struggling, later. No horde while they're
+			// already pressed (above 0.6); one is forced after 45 s of build-up.
+			SurgeTimer -= DeltaTime * FMath::Lerp(1.3f, 0.7f, Intensity);
+			if ((SurgeTimer <= 0.f && Intensity <= 0.6f) || BuildUpTime >= 45.f)
 			{
 				SurgeTimer = SurgeInterval * FMath::FRandRange(0.8f, 1.2f);
 				if (ToSpawn >= 4)
 				{
 					StartSurge();
+				}
+				else
+				{
+					BuildUpTime = 0.f;
 				}
 			}
 		}
@@ -147,7 +159,8 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			const bool bSurging = SurgeLeft > 0;
 			SpawnOne();
 			SurgeLeft = FMath::Max(0, SurgeLeft - 1);
-			SpawnTimer = bSurging ? 0.2f : Tuning.SpawnInterval * FMath::FRandRange(0.7f, 1.3f);
+			// In relief the trickle slows right down: a breather after a peak.
+			SpawnTimer = bSurging ? 0.2f : Tuning.SpawnInterval * FMath::FRandRange(0.7f, 1.3f) * GetReliefSpawnScale();
 		}
 		GS->ZombiesRemaining = ToSpawn + Alive;
 		if (ToSpawn <= 0 && Alive <= 0 && !bBossRound)
@@ -158,6 +171,13 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			GS->PhaseTimeLeft = PhaseTimer;
 			PlayStinger(RoundEndSound, 0.35f, 0.55f);
 			UE_LOG(LogZS, Log, TEXT("Round %d cleared - break %.0f s"), GS->Round, BreakDuration);
+			// The round's last kill plays out in slow motion for a moment (0.4 s real time).
+			UGameplayStatics::SetGlobalTimeDilation(this, 0.35f);
+			FTimerHandle SlowMo;
+			GetWorld()->GetTimerManager().SetTimer(SlowMo, FTimerDelegate::CreateWeakLambda(GetOwner(), [World = GetWorld()]()
+			{
+				UGameplayStatics::SetGlobalTimeDilation(World, 1.f);
+			}), 0.4f * 0.35f, false);
 			if (bBlitzRound)
 			{
 				// Survived the blitz: a bonus and every gun topped up.
@@ -216,6 +236,12 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 	SpawnTimer = 0.5f;
 	SurgeTimer = bBlitzRound ? 1.e6f : 9.f;   // first surge early, while most of the round is still to come (none in a blitz)
 	SurgeLeft = 0;
+	ReliefLeft = 0.f;
+	ReliefTime = 0.f;
+	BuildUpTime = 0.f;
+	Intensity = 0.f;
+	GS->Intensity = 0.f;
+	GS->DirectorPhase = 0;
 	GS->Round = Round;
 	GS->Phase = EZSRoundPhase::Active;
 	GS->RoundStartTime = GetWorld()->GetTimeSeconds();
@@ -256,12 +282,107 @@ void UZSRoundManagerComponent::SkipToRound(int32 Round)
 
 void UZSRoundManagerComponent::StartSurge()
 {
-	const AZSGameState_Survival* GS = GetState();
+	AZSGameState_Survival* GS = GetState();
 	const int32 Round = GS ? GS->Round : 1;
-	SurgeLeft = FMath::Min(ToSpawn, 4 + Round / 3);
+	SurgeLeft = FMath::Min(ToSpawn, 4 + Round / 3 + FMath::RoundToInt((1.f - Intensity) * 4.f));
+	BuildUpTime = 0.f;
+	if (GS) { GS->DirectorPhase = 1; }
 	PlayStinger(RoundStartSound, 0.3f, 0.85f);
-	AZSHUD::Toast(GetPlayerPawn(), NSLOCTEXT("ZS", "HordeSurge", "HORDE INCOMING"));
-	UE_LOG(LogZS, Log, TEXT("Horde surge: %d zombies"), SurgeLeft);
+	if (AZSGameMode_Survival* GM = Cast<AZSGameMode_Survival>(GetOwner()))
+	{
+		GM->Announce(TEXT("Horde"), NSLOCTEXT("ZS", "HordeSurge", "HORDE INCOMING"), 3, NSLOCTEXT("ZS", "HordeSub", "HOLD THE LINE"));
+	}
+	UE_LOG(LogZS, Log, TEXT("Horde surge: %d zombies (intensity %.2f)"), SurgeLeft, Intensity);
+}
+
+void UZSRoundManagerComponent::TickDirector(float DeltaTime)
+{
+	// Build-up -> horde -> relief, roughly every 50-90 s. Intensity rises with damage taken (health and armor) and with
+	// zombies close by; it only decays when the player has room to breathe, and faster during relief.
+	AZSGameState_Survival* GS = GetState();
+	const AZSPlayerCharacter* Player = Cast<AZSPlayerCharacter>(GetPlayerPawn());
+	const UZSHealthComponent* HC = Player ? Player->GetHealthComponent() : nullptr;
+	if (!GS || !HC)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Health = HC->GetHealth(), Armor = HC->GetArmor();
+	if (LastPlayerHealth >= 0.f)
+	{
+		const float Lost = FMath::Max(0.f, LastPlayerHealth - Health) / 120.f + FMath::Max(0.f, LastPlayerArmor - Armor) / 240.f;
+		if (Lost > 0.f)
+		{
+			Intensity += Lost;
+			LastHurtTime = Now;
+		}
+	}
+	LastPlayerHealth = Health;
+	LastPlayerArmor = Armor;
+
+	ScanTimer -= DeltaTime;
+	if (ScanTimer <= 0.f)
+	{
+		ScanTimer = 0.25f;
+		CloseZombies = 0;
+		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsDead() && FVector::DistSquared(It->GetActorLocation(), Player->GetActorLocation()) < FMath::Square(600.f))
+			{
+				++CloseZombies;
+			}
+		}
+	}
+	Intensity += FMath::Min(CloseZombies, 6) * 0.015f * DeltaTime;
+	if (ReliefLeft > 0.f)
+	{
+		Intensity -= 0.10f * DeltaTime;
+	}
+	else if (CloseZombies <= 2 && Now - LastHurtTime > 3.f)
+	{
+		Intensity -= 0.05f * DeltaTime;
+	}
+	Intensity = FMath::Clamp(Intensity, 0.f, 1.f);
+
+	if (ReliefLeft > 0.f)
+	{
+		ReliefLeft -= DeltaTime;
+		ReliefTime += DeltaTime;
+		// At least 10 s, then until the player has calmed down (capped at 20 s).
+		if (ReliefTime >= 20.f || (ReliefTime >= 10.f && Intensity < 0.35f))
+		{
+			ReliefLeft = 0.f;
+			GS->DirectorPhase = 0;
+			BuildUpTime = 0.f;
+			UE_LOG(LogZS, Log, TEXT("Director: relief over (%.0f s, intensity %.2f)"), ReliefTime, Intensity);
+		}
+	}
+	else if (Intensity >= 0.85f)
+	{
+		ReliefLeft = 20.f;
+		ReliefTime = 0.f;
+		GS->DirectorPhase = 2;
+		UE_LOG(LogZS, Log, TEXT("Director: peak - relief"));
+	}
+	else if (SurgeLeft <= 0 && GS->DirectorPhase == 1)
+	{
+		GS->DirectorPhase = 0;
+		BuildUpTime = 0.f;
+	}
+	if (GS->DirectorPhase == 0)
+	{
+		BuildUpTime += DeltaTime;
+	}
+	GS->Intensity = Intensity;
+}
+
+float UZSRoundManagerComponent::GetReliefSpawnScale() const
+{
+	if (ReliefLeft <= 0.f || bBossRound)
+	{
+		return 1.f;
+	}
+	return bBlitzRound ? 1.5f : 2.5f;
 }
 
 void UZSRoundManagerComponent::OpenZone(FName Zone)
@@ -508,6 +629,79 @@ void UZSRoundManagerComponent::HandleZombieKilled(AZSZombieBase* Zombie, AContro
 	if (Zombie && !bRunOver)
 	{
 		MaybeDropPickup(Zombie->GetActorLocation());
+		MaybeDropLoot(Zombie);
+	}
+}
+
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<float> CVarLootDropScale(TEXT("zs.LootDropScale"), 1.f, TEXT("Dev: multiplies the loot-gun drop chance."));
+#endif
+
+void UZSRoundManagerComponent::MaybeDropLoot(const AZSZombieBase* Zombie)
+{
+	const AZSGameState_Survival* GS = GetState();
+	if (!GS || !Zombie)
+	{
+		return;
+	}
+	const bool bBoss = Zombie->ZombieType == EZSZombieType::Boss;
+	const bool bBrute = Zombie->ZombieType == EZSZombieType::Brute;
+	const float Chance = bBoss ? 1.f : bBrute ? 0.35f : (LootDropBase + LootDropPerRound * GS->Round) * (Zombie->IsSpecial() ? 2.f : 1.f);
+#if !UE_BUILD_SHIPPING
+	const float DevScale = CVarLootDropScale.GetValueOnGameThread();
+#else
+	const float DevScale = 1.f;
+#endif
+	if (FMath::FRand() >= Chance * DevScale)
+	{
+		return;
+	}
+	// A gun the player has unlocked (not the always-stocked starters), primaries more often.
+	const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this);
+	const int32 Level = Profile ? Profile->GetUnlockLevel() : 1;
+	TArray<FName> Pool;
+	for (const ZSWeaponCatalog::FEntry& E : ZSWeaponCatalog::All())
+	{
+		if (E.Class && !E.bStarter && E.RequiredLevel <= Level)
+		{
+			Pool.Add(E.ItemId);
+			if (E.bPrimary) { Pool.Add(E.ItemId); }
+		}
+	}
+	if (Pool.Num() == 0)
+	{
+		return;
+	}
+	FRandomStream Rng(FMath::Rand());
+	const float Luck = FMath::Clamp(GS->Round / 25.f, 0.f, 1.f) + (bBoss ? 0.6f : (bBrute ? 0.3f : 0.f));
+	const EZSRarity Rarity = bBoss ? FMath::Max(EZSRarity::Rare, ZSLoot::PickRarity(Rng, Luck)) : ZSLoot::PickRarity(Rng, Luck);
+	const FZSInventoryWeapon Loot = ZSLoot::Roll(Pool[Rng.RandRange(0, Pool.Num() - 1)], Rarity, GS->Round, Rng);
+	if (bBoss)
+	{
+		// The boss's death ends the run moments later: its gun goes straight into the bag.
+		if (AZSGameState_Survival* MGS = GetState()) { MGS->RunLoot.Add(Loot); }
+		if (AZSGameMode_Survival* GM = Cast<AZSGameMode_Survival>(GetOwner()))
+		{
+			GM->Announce(TEXT("Exotic"), NSLOCTEXT("ZS", "AnnBossLoot", "BOSS LOOT"), 6, ZSLoot::Describe(Loot));
+		}
+		UE_LOG(LogZS, Log, TEXT("Boss loot: %s"), *ZSLoot::Describe(Loot).ToString());
+		return;
+	}
+
+	FVector Ground = Zombie->GetActorLocation() + FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), 0.f);
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSLootGround), false);
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Ground, Ground - FVector(0.f, 0.f, 400.f), ECC_Visibility, Params))
+	{
+		Ground = Hit.ImpactPoint;
+	}
+	const FTransform T(FRotator::ZeroRotator, Ground + FVector(0.f, 0.f, 10.f));
+	if (AZSPickup* Pickup = GetWorld()->SpawnActorDeferred<AZSPickup>(AZSPickup::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+	{
+		Pickup->Type = EZSPickupType::Loot;
+		Pickup->Loot = Loot;
+		Pickup->FinishSpawning(T);
+		UE_LOG(LogZS, Log, TEXT("Loot dropped: %s"), *ZSLoot::Describe(Loot).ToString());
 	}
 }
 
@@ -517,7 +711,7 @@ void UZSRoundManagerComponent::MaybeDropPickup(const FVector& Location)
 	// Power-ups: rarer, one on the ground at a time.
 	EZSPickupType PowerUp = EZSPickupType::Health;
 	bool bPowerUp = false;
-	if (FMath::FRand() < PowerUpDropChance && !GPickups.ContainsByPredicate([](const TWeakObjectPtr<AZSPickup>& P) { return P->Type >= EZSPickupType::Overkill; }))
+	if (FMath::FRand() < PowerUpDropChance && !GPickups.ContainsByPredicate([](const TWeakObjectPtr<AZSPickup>& P) { return ZSIsPowerUpPickup(P->Type); }))
 	{
 		const float R = FMath::FRand();
 		PowerUp = R < 0.32f ? EZSPickupType::Overkill : (R < 0.6f ? EZSPickupType::Payday : (R < 0.85f ? EZSPickupType::OneShot : EZSPickupType::ScorchedEarth));

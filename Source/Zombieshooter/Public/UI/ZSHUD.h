@@ -67,6 +67,9 @@ private:
 
 	// Arcade layer: announcer call-outs, cash popping out of kills, health bars over hit / special zombies.
 	void DrawAnnouncement(const AZSGameState_Survival* GS, float Scale);
+	void DrawCombo(const AZSGameState_Survival* GS, float Scale);
+	int32 LastDrawnCombo = 0;
+	float ComboBumpTime = -10.f;
 	void DrawWorldPopups(const AZSGameState_Survival* GS, float Scale);
 	void DrawEnemyBars(float Scale);
 	/** Outlined arcade text (4-way black outline + drop shadow). */

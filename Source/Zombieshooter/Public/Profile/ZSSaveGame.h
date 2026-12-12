@@ -39,6 +39,8 @@ public:
 
 	// ---- Character (never lost) ----
 	UPROPERTY(SaveGame) FZSCharacterLook Look;
+	/** Gear bought in the locker (ZSGearCatalog ids). Never lost. */
+	UPROPERTY(SaveGame) TArray<FName> OwnedGear;
 
 	// ---- Force-quit guard: set at deploy, cleared at the end of a run ----
 	UPROPERTY(SaveGame) bool bRunActive = false;

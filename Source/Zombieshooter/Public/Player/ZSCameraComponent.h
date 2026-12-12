@@ -32,6 +32,8 @@ public:
 
 	/** Camera-only kick from a shot (the gun stays put, so it reads as the gun bucking): ~0.3 pistol .. 1.2 heavy. */
 	void AddShotPunch(float Strength);
+	/** Kill confirm: a quick zoom-in punch (no pitch). */
+	void AddKillPunch(bool bHeadshot);
 
 	virtual void GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView) override;
 

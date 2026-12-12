@@ -140,6 +140,32 @@ void AZSGameMode_Survival::RewardKill(AZSZombieBase* Zombie, bool bHeadshot)
 	{
 		Label = NSLOCTEXT("ZS", "Headshot", "HEADSHOT");
 	}
+	// Combo meter: every kill inside the window adds to it (a mass wipe counts once). The multiplier scales this kill's
+	// XP, and its cash by half as much, before multi-kill XP and Payday.
+	float ComboMul = 1.f;
+	if (AZSGameState_Survival* CGS = GetGameState<AZSGameState_Survival>())
+	{
+		if (!bSuppressCallouts || !bComboCountedThisWipe)
+		{
+			CGS->Combo = (Now <= CGS->ComboExpires) ? CGS->Combo + 1 : 1;
+			bComboCountedThisWipe = bSuppressCallouts;
+			// Milestones: a call-out and a little armor back.
+			if (CGS->Combo == 10 || CGS->Combo == 25 || CGS->Combo == 50)
+			{
+				const TCHAR* Line = CGS->Combo == 10 ? TEXT("OnFire") : CGS->Combo == 25 ? TEXT("Unstoppable") : TEXT("Legendary");
+				Announce(Line, FText::Format(NSLOCTEXT("ZS", "AnnCombo", "COMBO x{0}"), FText::AsNumber(CGS->Combo)), CGS->Combo >= 25 ? 5 : 4,
+					NSLOCTEXT("ZS", "AnnComboSub", "+25 ARMOR"));
+				if (const APawn* P = UGameplayStatics::GetPlayerPawn(this, 0))
+				{
+					if (UZSHealthComponent* H = P->FindComponentByClass<UZSHealthComponent>()) { H->AddArmor(25.f); }
+				}
+			}
+		}
+		CGS->ComboExpires = Now + CGS->ComboWindow;
+		ComboMul = CGS->GetComboMultiplier();
+	}
+	XP = FMath::RoundToInt(XP * ComboMul);
+	const int32 ComboCash = FMath::RoundToInt(Cash * (1.f + (ComboMul - 1.f) * 0.5f));
 	if (KillStreak >= 2)
 	{
 		XP += MultiKillXP * (KillStreak - 1);
@@ -204,10 +230,10 @@ void AZSGameMode_Survival::RewardKill(AZSZombieBase* Zombie, bool bHeadshot)
 		if (Zombie && !bSuppressCallouts)
 		{
 			const FLinearColor Green(0.35f, 1.f, 0.3f, 1.f);
-			GS->AddWorldPopup(Zombie->GetActorLocation() + FVector(0.f, 0.f, 70.f), FText::Format(NSLOCTEXT("ZS", "CashPop", "+${0}"), FText::AsNumber(Cash)), Green, bHeadshot ? 1.25f : 1.f);
+			GS->AddWorldPopup(Zombie->GetActorLocation() + FVector(0.f, 0.f, 70.f), FText::Format(NSLOCTEXT("ZS", "CashPop", "+${0}"), FText::AsNumber(ComboCash * (GS->IsPowerUpActive(EZSPowerUp::Payday) ? 2 : 1))), Green, bHeadshot ? 1.25f : 1.f);
 		}
 	}
-	AddReward(XP, Cash, Label);
+	AddReward(XP, ComboCash, Label);
 }
 
 void AZSGameMode_Survival::Announce(const TCHAR* Line, const FText& Text, int32 Tier, const FText& SubText)
@@ -308,6 +334,7 @@ void AZSGameMode_Survival::EndRun(EZSRunOutcome Outcome)
 		Stats.XPEarned = GS->RunXP;
 		Stats.CashEarned = GS->RunCash;
 		Stats.TasksCompleted = GS->TasksCompleted;
+		Stats.Loot = GS->RunLoot;
 		Tasks->EndRun();
 		GS->Result = Profile->EndRun(Outcome, Stats);
 		if (UZSMissionSubsystem* Missions = UZSMissionSubsystem::Get(this))
@@ -375,6 +402,7 @@ void AZSGameMode_Survival::ActivatePowerUp(EZSPowerUp PowerUp)
 		APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 		int32 Killed = 0;
 		bSuppressCallouts = true;
+		bComboCountedThisWipe = false;
 		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
 		{
 			if (!It->IsDead())
@@ -417,6 +445,7 @@ void AZSGameMode_Survival::OnBossKilled()
 	// The rest of the horde drops with it.
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 	bSuppressCallouts = true;
+	bComboCountedThisWipe = false;
 	for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
 	{
 		if (!It->IsDead() && !It->IsBoss()) { It->GetHealth()->Kill(PC, nullptr); }

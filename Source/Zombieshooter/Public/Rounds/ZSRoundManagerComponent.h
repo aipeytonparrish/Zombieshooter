@@ -68,6 +68,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ZS|Pickups")
 	float ArmorDropShare = 0.5f;
 
+	/** Loot guns (build 3): chance per kill = base + per round (x2 for specials; brutes 35%; the boss always, Rare or better). About 8-12 a full run. */
+	UPROPERTY(EditAnywhere, Category = "ZS|Pickups")
+	float LootDropBase = 0.003f;
+	UPROPERTY(EditAnywhere, Category = "ZS|Pickups")
+	float LootDropPerRound = 0.0004f;
+
 	UPROPERTY(EditAnywhere, Category = "ZS|Pickups")
 	int32 MaxPickupsAlive = 6;
 
@@ -104,7 +110,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ZS|Rounds")
 	int32 SurgeFromRound = 3;
 	UPROPERTY(EditAnywhere, Category = "ZS|Rounds", meta = (ForceUnits = "s"))
-	float SurgeInterval = 30.f;
+	float SurgeInterval = 25.f;
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -118,6 +124,7 @@ private:
 	bool IsVisibleToPlayer(const FVector& Point) const;
 	void HandleZombieKilled(AZSZombieBase* Zombie, AController* Killer, bool bHeadshot);
 	void MaybeDropPickup(const FVector& Location);
+	void MaybeDropLoot(const AZSZombieBase* Zombie);
 	void PlayStinger(USoundBase* Sound, float Volume, float Pitch) const;
 
 	AZSGameState_Survival* GetState() const;
@@ -136,6 +143,18 @@ private:
 	float SurgeTimer = 0.f;
 	int32 SurgeLeft = 0;
 	void StartSurge();
+	/** Horde director (build-up -> horde -> relief), fed by damage taken, zombies close by and kills. */
+	void TickDirector(float DeltaTime);
+	float GetReliefSpawnScale() const;
+	float Intensity = 0.f;
+	float LastPlayerHealth = -1.f;
+	float LastPlayerArmor = 0.f;
+	float LastHurtTime = -100.f;
+	float ReliefLeft = 0.f;
+	float ReliefTime = 0.f;
+	float BuildUpTime = 0.f;
+	float ScanTimer = 0.f;
+	int32 CloseZombies = 0;
 	int32 ToSpawn = 0;
 	bool bBossRound = false;
 	bool bBlitzRound = false;   // every 5th round: runners only, a few fewer; a cash bonus and full ammo for surviving it

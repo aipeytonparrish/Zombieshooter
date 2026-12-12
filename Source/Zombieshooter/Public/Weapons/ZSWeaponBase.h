@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "Weapons/ZSWeaponTypes.h"
 #include "Weapons/ZSFPAnimInstance.h"
+#include "Profile/ZSProfileTypes.h"
 #include "ZSWeaponBase.generated.h"
 
 class UStaticMeshComponent;
@@ -58,6 +59,12 @@ public:
 	/** Attachment ids fitted to this gun (set before BeginPlay, e.g. via SpawnActorDeferred). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Weapon")
 	TArray<FName> Attachments;
+
+	/** Loot: rarity and rolled bonuses (set before BeginPlay, applied after the attachments). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Weapon")
+	EZSRarity Rarity = EZSRarity::Common;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Weapon")
+	TArray<FZSRolledStat> Bonuses;
 
 	/** Real first-person animation (used when its assets are present; see FZSWeaponAnimSet). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Weapon")

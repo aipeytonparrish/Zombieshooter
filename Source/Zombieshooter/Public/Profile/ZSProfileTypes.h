@@ -3,7 +3,41 @@
 #include "CoreMinimal.h"
 #include "ZSProfileTypes.generated.h"
 
-/** One owned weapon. Each instance carries its own attachments (per-gun attachments arrive in Milestone 8). */
+/** Loot rarity (build 3): colour-coded tiers; higher tiers roll more and bigger bonus stats. */
+UENUM(BlueprintType)
+enum class EZSRarity : uint8
+{
+	Common,
+	Uncommon,
+	Rare,
+	Epic,
+	Exotic
+};
+
+UENUM(BlueprintType)
+enum class EZSBonusStat : uint8
+{
+	None,
+	Damage,        // +% damage
+	FireRate,      // +% rounds per minute
+	MagSize,       // +% magazine
+	ReloadSpeed,   // -% reload time
+	Handling,      // -% aim / swap time
+	Headshot       // +% headshot multiplier
+};
+
+/** One rolled bonus on a looted gun: Value is a percentage (e.g. 8 = +8%). */
+USTRUCT(BlueprintType)
+struct FZSRolledStat
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Inventory") EZSBonusStat Stat = EZSBonusStat::None;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Inventory") float Value = 0.f;
+};
+
+/** One owned weapon. Each instance carries its own attachments, and (looted / bought guns) a rarity, gear score and
+ *  rolled bonuses. Old saves load as Common with no bonuses. */
 USTRUCT(BlueprintType)
 struct FZSInventoryWeapon
 {
@@ -13,6 +47,10 @@ struct FZSInventoryWeapon
 	/** Catalog id, e.g. "AR_M4" (see UZSWeaponCatalog). */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Inventory") FName ItemId;
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Inventory") TArray<FName> Attachments;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Inventory") EZSRarity Rarity = EZSRarity::Common;
+	/** 0 = not rolled yet (old saves): ZSLoot::GearScore computes it. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Inventory") int32 GearScore = 0;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Inventory") TArray<FZSRolledStat> Bonuses;
 };
 
 /** One of the 5 loadout presets: a primary and a sidearm (instance ids into the inventory). */
@@ -40,6 +78,9 @@ struct FZSCharacterLook
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") int32 Tint = 0;
 	/** Arms follow the body's outfit automatically. */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") bool bMatchArms = true;
+	/** Worn gear (ZSGearCatalog ids; None = nothing). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") FName Face;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Character") FName Head;
 };
 
 UENUM(BlueprintType)

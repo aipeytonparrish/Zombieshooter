@@ -1,4 +1,5 @@
 #include "UI/ZSHUD.h"
+#include "Profile/ZSLoot.h"
 #include "Weapons/ZSWeaponComponent.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "Player/ZSPlayerCharacter.h"
@@ -107,6 +108,7 @@ void AZSHUD::DrawHUD()
 		if (bLive)
 		{
 			DrawAnnouncement(GS, Scale);
+			DrawCombo(GS, Scale);
 		}
 	}
 	else
@@ -353,6 +355,39 @@ void AZSHUD::DrawPunchText(const FString& Text, float X, float Y, UFont* Font, f
 	DrawText(Text, Outline, X, Y - O, Font, TextScale);
 	DrawText(Text, Outline, X, Y + O, Font, TextScale);
 	DrawText(Text, Color, X, Y, Font, TextScale);
+}
+
+void AZSHUD::DrawCombo(const AZSGameState_Survival* GS, float Scale)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Left = GS->ComboExpires - Now;
+	if (GS->Combo < 3 || Left <= 0.f)
+	{
+		LastDrawnCombo = 0;
+		return;
+	}
+	if (GS->Combo != LastDrawnCombo)
+	{
+		LastDrawnCombo = GS->Combo;
+		ComboBumpTime = Now;
+	}
+	const float Bump = FMath::Max(0.f, 1.f - (Now - ComboBumpTime) / 0.18f);
+	const float Mul = GS->GetComboMultiplier();
+	// Heat: white -> gold -> orange -> red as the multiplier climbs.
+	const float Heat = FMath::Clamp((Mul - 1.f) / 2.f, 0.f, 1.f);
+	const FLinearColor Col = Heat < 0.5f ? FMath::Lerp(FLinearColor(1.f, 1.f, 1.f), FLinearColor(1.f, 0.78f, 0.15f), Heat * 2.f)
+		: FMath::Lerp(FLinearColor(1.f, 0.78f, 0.15f), FLinearColor(1.f, 0.22f, 0.08f), (Heat - 0.5f) * 2.f);
+	const float A = FMath::Clamp(Left / 0.6f, 0.f, 1.f);
+	const float X = Canvas->ClipX * 0.5f + 190.f * Scale;
+	const float Y = Canvas->ClipY * 0.5f + 40.f * Scale;
+	UFont* Big = GEngine->GetLargeFont();
+	UFont* Small = GEngine->GetSmallFont();
+	DrawPunchText(FString::Printf(TEXT("x%.1f"), Mul), X, Y, Big, (1.5f + 0.5f * Bump) * Scale, FLinearColor(Col.R, Col.G, Col.B, A), false);
+	DrawPunchText(FString::Printf(TEXT("COMBO %d"), GS->Combo), X + 2.f * Scale, Y + 38.f * Scale, Small, 1.15f * Scale, FLinearColor(1.f, 1.f, 1.f, 0.85f * A), false);
+	// Draining timer bar.
+	const float BW = 110.f * Scale, BH = 4.f * Scale, BY = Y + 58.f * Scale;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f * A), X, BY, BW, BH);
+	DrawRect(FLinearColor(Col.R, Col.G, Col.B, 0.95f * A), X, BY, BW * FMath::Clamp(Left / GS->ComboWindow, 0.f, 1.f), BH);
 }
 
 void AZSHUD::DrawAnnouncement(const AZSGameState_Survival* GS, float Scale)
@@ -688,18 +723,23 @@ void AZSHUD::DrawHealth(const AZSPlayerCharacter* Char, float Scale)
 	// Armor plates: one segment per 50 points, above the health bar.
 	if (Health->MaxArmor > 0.f)
 	{
-		const int32 Plates = FMath::Max(1, FMath::RoundToInt(Health->MaxArmor / 50.f));
+		// (Gear adds part-plates: the last segment is drawn shorter.)
+		const int32 Plates = FMath::Max(1, FMath::CeilToInt(Health->MaxArmor / 50.f - 0.01f));
 		const float Gap = 6.f * Scale;
-		const float SegW = (W - Gap * (Plates - 1)) / Plates;
+		const float LastFrac = FMath::Clamp((Health->MaxArmor - (Plates - 1) * 50.f) / 50.f, 0.2f, 1.f);
+		const float SegW = (W - Gap * (Plates - 1)) / (Plates - 1 + LastFrac);
 		const float SegH = 7.f * Scale;
 		const float SegY = Y + H + 8.f * Scale;
 		const float SegX0 = X;
 		for (int32 i = 0; i < Plates; ++i)
 		{
-			const float Fill = FMath::Clamp((Health->GetArmor() - i * 50.f) / 50.f, 0.f, 1.f);
+			const bool bLast = i == Plates - 1;
+			const float Cap = bLast ? LastFrac * 50.f : 50.f;
+			const float Fill = FMath::Clamp((Health->GetArmor() - i * 50.f) / Cap, 0.f, 1.f);
 			const float SX = SegX0 + i * (SegW + Gap);
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), SX - 1.f, SegY - 1.f, SegW + 2.f, SegH + 2.f);
-			DrawRect(FLinearColor(0.25f, 0.6f, 1.f, 0.95f), SX, SegY, SegW * Fill, SegH);
+			const float ThisW = bLast ? SegW * LastFrac : SegW;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), SX - 1.f, SegY - 1.f, ThisW + 2.f, SegH + 2.f);
+			DrawRect(FLinearColor(0.25f, 0.6f, 1.f, 0.95f), SX, SegY, ThisW * Fill, SegH);
 		}
 	}
 
@@ -1291,6 +1331,15 @@ void AZSHUD::DrawRunEconomy(const AZSGameState_Survival* GS, float Scale)
 	DrawPlate(Right - 200.f * Scale, EY, 230.f * Scale, 62.f * Scale, PlateTint * FLinearColor(1, 1, 1, 0.85f));
 	RightText(FString::Printf(TEXT("$%d"), GS->RunCash), EY + 6.f * Scale, 1.6f * Scale, FLinearColor(0.55f, 0.95f, 0.45f, 0.95f));
 	RightText(FString::Printf(TEXT("%d XP  -  AT RISK"), GS->RunXP), EY + 38.f * Scale, 0.95f * Scale, FLinearColor(0.9f, 0.75f, 0.65f, 0.85f));
+	// Loot carried (banked if the run is survived), best rarity's colour.
+	if (GS->RunLoot.Num() > 0)
+	{
+		EZSRarity Best = EZSRarity::Common;
+		for (const FZSInventoryWeapon& L : GS->RunLoot) { Best = FMath::Max(Best, L.Rarity); }
+		const float LY = EY + 66.f * Scale;
+		DrawPlate(Right - 200.f * Scale, LY, 230.f * Scale, 28.f * Scale, PlateTint * FLinearColor(1, 1, 1, 0.85f));
+		RightText(FString::Printf(TEXT("LOOT x%d  -  AT RISK"), GS->RunLoot.Num()), LY + 5.f * Scale, 1.f * Scale, ZSLoot::RarityColor(Best));
+	}
 
 	// Reward popups, right of the crosshair, drifting up.
 	float Y = Canvas->ClipY * 0.5f - 20.f * Scale;

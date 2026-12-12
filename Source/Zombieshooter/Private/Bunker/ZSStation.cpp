@@ -1,4 +1,5 @@
 #include "Bunker/ZSStation.h"
+#include "Core/ZSGearCatalog.h"
 #include "Bunker/ZSBunkerMenus.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Player/ZSPlayerController.h"
@@ -242,6 +243,10 @@ void AZSStation::RefreshPreview()
 		{
 			Preview->PlayAnimation(Idle, true);
 		}
+	}
+	{
+		const FZSCharacterLook Look = Profile ? Profile->GetLook() : FZSCharacterLook();
+		ZSGearCatalog::ApplyToBody(this, Preview, Look.Face, Look.Head, PreviewGear);
 	}
 }
 

@@ -24,6 +24,12 @@ void UZSCameraComponent::AddShotPunch(float Strength)
 	PunchFOVVel += Strength * 30.f;
 }
 
+void UZSCameraComponent::AddKillPunch(bool bHeadshot)
+{
+	// About a 1-1.5 degree zoom-in on the shot-punch spring, gone in ~0.15 s.
+	PunchFOVVel = FMath::Max(PunchFOVVel - (bHeadshot ? 90.f : 50.f), -140.f);   // a multi-kill doesn't stack
+}
+
 void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent* Movement)
 {
 	{

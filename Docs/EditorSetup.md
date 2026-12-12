@@ -934,3 +934,34 @@ read-only.
   `zs.CamInspectDist`; `zs.BodyGrip 0` shows the clip's own hands; `zs.GripCurlSign`, `zs.GripFlip` for tuning.
 - **Smart App Control** was turned off on this PC (owner's decision, 2026-12-10): it was blocking every fresh
   build of the game DLL.
+
+## New Pack builds (2026-12-11): arcade layer, director, loot, gear, feel
+
+Four build / test / review cycles (a Fable model reviewed each build's code and design).
+
+- **Build 1 - arcade layer.** Announcer voice lines generated with Windows speech (`Tools/Audio/gen_announcer.ps1`,
+  `process_announcer.py`, imported by `Tools/Import/import_announcer.py` to `/Game/ZS/Audio/Announcer`). Call-outs
+  in `AZSGameMode_Survival::Announce`; HUD: `DrawAnnouncement`, `DrawWorldPopups` (cash from kills), `DrawEnemyBars`.
+  Zombies' glowing eyes (`AZSZombieBase::AddGlowingEyes`; `zs.EyeOffset`, `zs.EyeGlow`, `zs.EyeUE4Extra`).
+  Native resolution in full screen (`ZSGameUserSettings`, `AZSPlayerController::BeginPlay`) - a saved 1600x900
+  window size had made it blurry.
+- **Build 2 - New York + pacing.** `import_abandoned_cars.py`, `import_fuel_truck.py`, then `nyc_newpack.py`
+  (re-runnable; actors labelled `NP_`) puts 17 cars and the fuel truck on the street. Each spot is checked: on
+  street level, clear of spawns / doors / buys, not overlapping props, nothing over its roof, no wall (including
+  the invisible play-area walls) through it. Horde director: `UZSRoundManagerComponent::TickDirector`; combo meter:
+  `RewardKill` + `AZSHUD::DrawCombo`. The bot test log line shows `int=` (intensity), `dir=` (0 build-up, 1 horde,
+  2 relief) and `combo=`.
+- **Build 3 - loot.** `Profile/ZSLoot.h` (rarity, rolls, gear score, bonuses), `EZSPickupType::Loot` (beam),
+  `MaybeDropLoot`, `AZSGameState_Survival::RunLoot` -> `FZSRunStats::Loot` -> banked in `EndRun` on a win (salvaged
+  for cash if the 24-gun inventory is full). `zs.LootDropScale` multiplies the drop chance (tests).
+- **Build 4 - gear and feel.** `Core/ZSGearCatalog.h`: face / head pieces from `import_headwear.py`, bought and
+  worn in the locker (FACE GEAR / HEAD GEAR), shown on the player and the locker preview, +armor in a run.
+  Fit: `zs.GearOffset`, `zs.GearRot`, `zs.GearScale`; test launches can wear gear with `-ZSGear=FACE_..,HEAD_..`.
+  Fit is computed from the head bone's rest pose (any skeleton); all five survivors wear hoods and respirators, so
+  head pieces are sized to sit over the hood and face pieces show as neck scarves.
+  Kill feel: `UZSWeaponComponent::KillFeel` (knock-back lifted off the floor, `AddKillPunch` zoom), headshot kills hold
+  their pose 60 ms before going limp (`AZSZombieBase::HandleDeath`), the kill thud climbs in pitch with the combo,
+  combo 10 / 25 / 50 call-outs give +25 armor, and the last kill of a round plays in slow motion for 0.4 s.
+  Armor bar: gear armor shows as a shorter last plate. Test flags: `-ZSBody=N`, `zs.LootMagnet <cm>`.
+- **Dev cameras:** `zs.CamInspect 5` nearest zombie's face, `6` overhead (`zs.CamInspectDist`), `7` / `8` the
+  player's head from the front / side.

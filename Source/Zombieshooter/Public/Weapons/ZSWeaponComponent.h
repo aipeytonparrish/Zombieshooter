@@ -6,6 +6,7 @@
 #include "ZSWeaponComponent.generated.h"
 
 class AZSWeaponBase;
+struct FZSInventoryWeapon;
 class AZSPlayerCharacter;
 class UZSFirstPersonArmsComponent;
 
@@ -180,8 +181,11 @@ private:
 	bool IsUsingGamepad() const;
 	void Rumble(float Intensity, float Duration) const;
 	void PlayHitConfirm(bool bKill, bool bHead);
+	/** Kill feel: the victim freezes for a few frames, then is knocked back; the camera punches in. */
+	void KillFeel(AActor* Victim, const FVector& Direction, bool bHead);
+	double LastKillFeelTime = -1.0;
 	void DoMeleeHit();
-	AZSWeaponBase* SpawnWeapon(TSubclassOf<AZSWeaponBase> Class, FName ItemId, const TArray<FName>& Attachments);
+	AZSWeaponBase* SpawnWeapon(TSubclassOf<AZSWeaponBase> Class, FName ItemId, const TArray<FName>& Attachments, const FZSInventoryWeapon* Loot = nullptr);
 	void AwardWeaponKill(AZSWeaponBase* W, bool bHead);
 	bool bMeleeHitDone = false;
 	float MeleeAlpha = 0.f;

@@ -969,7 +969,23 @@ void AZSZombieBase::HandleDeath(UZSHealthComponent* InHealth, AController* Kille
 		Registry->UnregisterTarget(this);
 	}
 
-	EnterRagdoll();
+	if (bLastHitHead && Cast<APlayerController>(Killer))
+	{
+		// Hit-stop: a headshot kill freezes for a few frames before the body drops.
+		GetMesh()->bPauseAnims = true;
+		GetCharacterMovement()->StopMovementImmediately();
+		GetCharacterMovement()->DisableMovement();
+		FTimerHandle Drop;
+		GetWorldTimerManager().SetTimer(Drop, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			GetMesh()->bPauseAnims = false;
+			if (!GetMesh()->IsSimulatingPhysics()) { EnterRagdoll(); }
+		}), 0.06f, false);
+	}
+	else
+	{
+		EnterRagdoll();
+	}
 
 	if (AController* C = GetController())
 	{

@@ -1,4 +1,6 @@
 #include "Profile/ZSProfileSubsystem.h"
+#include "Profile/ZSLoot.h"
+#include "Core/ZSGearCatalog.h"
 #include "Core/ZSCharacterCatalog.h"
 #include "Profile/ZSSaveGame.h"
 #include "Weapons/ZSWeaponCatalog.h"
@@ -205,6 +207,64 @@ void UZSProfileSubsystem::SetLook(const FZSCharacterLook& Look)
 
 // ---- Inventory ------------------------------------------------------------------------------
 
+bool UZSProfileSubsystem::OwnsGear(FName Id) const
+{
+	return Profile && Profile->OwnedGear.Contains(Id);
+}
+
+bool UZSProfileSubsystem::BuyGear(FName Id, FText& OutMessage)
+{
+	const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Id);
+	if (!Profile || !G)
+	{
+		return false;
+	}
+	if (OwnsGear(Id))
+	{
+		WearGear(Id, true);
+		return true;
+	}
+	if (GetUnlockLevel() < G->RequiredLevel)
+	{
+		OutMessage = FText::Format(NSLOCTEXT("ZS", "GearLocked", "Reach level {0} first."), FText::AsNumber(G->RequiredLevel));
+		return false;
+	}
+	if (Profile->Cash < G->Price)
+	{
+		OutMessage = NSLOCTEXT("ZS", "GearCash", "Not enough cash.");
+		return false;
+	}
+	Profile->Cash -= G->Price;
+	Profile->OwnedGear.Add(Id);
+	OutMessage = FText::Format(NSLOCTEXT("ZS", "GearBought", "Bought {0}."), G->DisplayName);
+	WearGear(Id, true);   // saves
+	return true;
+}
+
+void UZSProfileSubsystem::WearGear(FName Id, bool bWear)
+{
+	const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Id);
+	if (!Profile || !G || (bWear && !OwnsGear(Id)))
+	{
+		return;
+	}
+	FZSCharacterLook L = Profile->Look;
+	FName& Slot = G->Slot == ZSGearCatalog::ESlot::Face ? L.Face : L.Head;
+	Slot = bWear ? Id : NAME_None;
+	SetLook(L);
+}
+
+void UZSProfileSubsystem::ClearGear(int32 Slot)
+{
+	if (!Profile)
+	{
+		return;
+	}
+	FZSCharacterLook L = Profile->Look;
+	(Slot == 0 ? L.Face : L.Head) = NAME_None;
+	SetLook(L);
+}
+
 FGuid UZSProfileSubsystem::AddWeapon(FName ItemId)
 {
 	FZSInventoryWeapon& W = Profile->Weapons.AddDefaulted_GetRef();
@@ -337,7 +397,11 @@ FText UZSProfileSubsystem::DescribeWeapon(const FGuid& WeaponId) const
 	{
 		return NSLOCTEXT("ZS", "EmptySlot", "(empty)");
 	}
-	const FText Name = ZSWeaponCatalog::DisplayName(W->ItemId);
+	FText Name = ZSWeaponCatalog::DisplayName(W->ItemId);
+	if (W->Rarity != EZSRarity::Common || W->Bonuses.Num() > 0)
+	{
+		Name = FText::Format(NSLOCTEXT("ZS", "WeaponRarity", "[{0} {1}] {2}"), ZSLoot::RarityName(W->Rarity), FText::AsNumber(ZSLoot::GearScore(*W)), Name);
+	}
 	return W->Attachments.Num() > 0
 		? FText::Format(NSLOCTEXT("ZS", "WeaponPlus", "{0} +{1}"), Name, FText::AsNumber(W->Attachments.Num()))
 		: Name;
@@ -459,7 +523,7 @@ int32 UZSProfileSubsystem::GetSellPrice(const FGuid& WeaponId) const
 	{
 		if (const ZSWeaponCatalog::FAttachment* Att = ZSWeaponCatalog::FindAttachment(A)) { Value += Att->Price; }
 	}
-	return FMath::RoundToInt(Value * SellFraction / 10.f) * 10;
+	return FMath::RoundToInt(Value * SellFraction * (1.f + 0.15f * (int32)W->Rarity) / 10.f) * 10;   // rarer loot is worth a little more (never above the market price)
 }
 
 bool UZSProfileSubsystem::SellWeapon(const FGuid& WeaponId, FText& OutMessage)
@@ -697,10 +761,28 @@ FZSRunResult UZSProfileSubsystem::EndRun(EZSRunOutcome Outcome, const FZSRunStat
 		Profile->Cash += R.CashKept;
 		Profile->Stats.Wins++;
 		Profile->DeployedWeapons.Reset();
+		for (const FZSInventoryWeapon& L : Stats.Loot)
+		{
+			if (Profile->Weapons.Num() >= MaxWeapons)
+			{
+				// Inventory full: salvaged for cash instead.
+				const ZSWeaponCatalog::FEntry* LE = ZSWeaponCatalog::Find(L.ItemId);
+				const int32 Salvage = ZSLoot::SellValue(LE ? LE->Price : 1000, L.Rarity);
+				Profile->Cash += Salvage;
+				R.Unlocks.Add(FText::Format(NSLOCTEXT("ZS", "LootSalvaged", "Inventory full - salvaged {0} for ${1}"), ZSLoot::Describe(L), FText::AsNumber(Salvage)));
+				continue;
+			}
+			Profile->Weapons.Add(L);
+			R.Unlocks.Add(FText::Format(NSLOCTEXT("ZS", "LootBanked", "Loot banked: {0}"), ZSLoot::Describe(L)));
+		}
 	}
 	else
 	{
 		R.LostItems = LoseDeployedWeapons();
+		for (const FZSInventoryWeapon& L : Stats.Loot)
+		{
+			R.LostItems.Add(FText::Format(NSLOCTEXT("ZS", "LootLost", "Loot left behind: {0}"), ZSLoot::Describe(L)));
+		}
 	}
 
 	R.LevelAfter = Profile->Level;

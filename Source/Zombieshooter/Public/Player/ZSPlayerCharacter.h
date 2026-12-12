@@ -9,6 +9,7 @@ class UZSMovementComponent;
 class UZSFirstPersonArmsComponent;
 class UZSWeaponComponent;
 class UZSHealthComponent;
+class UStaticMeshComponent;
 class UZSInteractionComponent;
 class UZSCoverComponent;
 class UZSPlayerBodyAnimInstance;
@@ -101,6 +102,11 @@ protected:
 	/** First-person arms (owner-only), posed by IK onto the held weapon. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Player")
 	TObjectPtr<UZSFirstPersonArmsComponent> FirstPersonArms;
+
+	/** Worn gear pieces (ZSGearCatalog), rebuilt by ApplyLook. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> GearParts;
+	bool bGearArmorGiven = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Player")
 	TObjectPtr<USkeletalMeshComponent> AnimatedArms;

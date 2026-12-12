@@ -1,4 +1,5 @@
 #include "Weapons/ZSWeaponBase.h"
+#include "Profile/ZSLoot.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
@@ -110,6 +111,7 @@ void AZSWeaponBase::BeginPlay()
 			A->Apply(Stats);
 		}
 	}
+	ZSLoot::ApplyBonuses(Bonuses, Stats);
 	if (Stats.FireModes.Num() == 0)
 	{
 		Stats.FireModes.Add(EZSFireMode::Semi);

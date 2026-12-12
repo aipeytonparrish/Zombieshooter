@@ -18,6 +18,8 @@ struct FZSRunStats
 	float RunTime = 0.f;
 	int32 XPEarned = 0;
 	int32 CashEarned = 0;
+	/** Guns looted in the run: banked on a win, left behind otherwise. */
+	TArray<FZSInventoryWeapon> Loot;
 };
 
 /** One item for sale in today's market. */
@@ -130,6 +132,12 @@ public:
 	// ---- Character ----
 	const FZSCharacterLook& GetLook() const;
 	void SetLook(const FZSCharacterLook& Look);
+	/** Wearable gear (ZSGearCatalog): owned pieces, buy (and wear), wear / take off. */
+	bool OwnsGear(FName Id) const;
+	bool BuyGear(FName Id, FText& OutMessage);
+	void WearGear(FName Id, bool bWear);
+	/** Take off whatever is worn in a slot (0 face, 1 head). */
+	void ClearGear(int32 Slot);
 	/** Broadcast after SetLook (player arms, locker preview). */
 	FSimpleMulticastDelegate OnLookChanged;
 

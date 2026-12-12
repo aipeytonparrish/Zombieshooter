@@ -50,6 +50,32 @@ struct FZSRewardPopup
 	UPROPERTY(BlueprintReadOnly, Category = "Run") bool bBig = false;
 };
 
+/** A big arcade call-out in the middle of the screen ("TRIPLE KILL", "UNSTOPPABLE"), voiced by the announcer. */
+USTRUCT(BlueprintType)
+struct FZSAnnouncement
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Run") FText Text;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") FText SubText;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") float Time = -100.f;
+	/** 0 = info (white), 1-6 = rising heat (gold, orange, red, crimson, purple, exotic). */
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 Tier = 0;
+};
+
+/** Text that pops out of the world at a spot (cash from a kill, "HEADSHOT"), drawn over that spot. */
+USTRUCT(BlueprintType)
+struct FZSWorldPopup
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Run") FVector Location = FVector::ZeroVector;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") FText Text;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") FLinearColor Color = FLinearColor::White;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") float Time = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") float Scale = 1.f;
+};
+
 /** What the HUD and the results screen need to know about the run. Written by the survival game mode / round manager. */
 UCLASS()
 class ZOMBIESHOOTER_API AZSGameState_Survival : public AGameStateBase
@@ -76,6 +102,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 RunXP = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 RunCash = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") TArray<FZSRewardPopup> Popups;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") TArray<FZSWorldPopup> WorldPopups;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") FZSAnnouncement Announcement;
+	/** Kills since the player last took damage (the announcer's streaks). */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 CleanStreak = 0;
 	/** Deployed gear a fail would cost (shown at deploy). */
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") TArray<FText> AtRisk;
 	/** One-off message shown during the pre-game (e.g. "last run was abandoned"). */
@@ -201,6 +231,20 @@ public:
 		case EZSPowerUp::ScorchedEarth: return FLinearColor(1.f, 0.55f, 0.05f);
 		case EZSPowerUp::Payday:        return FLinearColor(0.3f, 1.f, 0.35f);
 		default:                        return FLinearColor::White;
+		}
+	}
+
+	void AddWorldPopup(const FVector& Location, const FText& Text, const FLinearColor& Color, float Scale = 1.f)
+	{
+		FZSWorldPopup& P = WorldPopups.AddDefaulted_GetRef();
+		P.Location = Location;
+		P.Text = Text;
+		P.Color = Color;
+		P.Scale = Scale;
+		P.Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+		if (WorldPopups.Num() > 24)
+		{
+			WorldPopups.RemoveAt(0);
 		}
 	}
 

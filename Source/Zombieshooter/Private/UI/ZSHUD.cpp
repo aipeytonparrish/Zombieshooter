@@ -21,6 +21,10 @@
 #include "Core/ZSCharacterCatalog.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Zombies/ZSZombieBase.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "EngineUtils.h"
 
 namespace
 {
@@ -91,7 +95,19 @@ void AZSHUD::DrawHUD()
 	}
 	if (GS)
 	{
+		// The arcade layer is live play only: not over the pause menu (world time is frozen there), the run's end or results.
+		const AZSPlayerController* ZPC = Cast<AZSPlayerController>(PlayerOwner);
+		const bool bLive = !GS->bShowResults && GS->Phase != EZSRoundPhase::GameOver && !(PlayerOwner && PlayerOwner->IsPaused()) && !(ZPC && ZPC->GetTopMenu());
+		if (bLive)
+		{
+			DrawEnemyBars(Scale);
+			DrawWorldPopups(GS, Scale);
+		}
 		DrawSurvival(GS, Char, Scale);
+		if (bLive)
+		{
+			DrawAnnouncement(GS, Scale);
+		}
 	}
 	else
 	{
@@ -289,25 +305,205 @@ void AZSHUD::DrawDamageNumbers(UZSWeaponComponent* Weapons, float Scale)
 		return;
 	}
 	const float Now = GetWorld()->GetTimeSeconds();
-	UFont* Font = GEngine->GetMediumFont();
+	UFont* Font = GEngine->GetLargeFont();
 	for (const FZSHitInfo& H : Weapons->GetRecentHits())
 	{
 		const float Age = Now - H.Time;
-		if (Age > 0.9f)
+		const float Life = H.bKill ? 1.1f : 0.85f;
+		if (Age > Life)
 		{
 			continue;
 		}
-		const FVector Screen = Project(H.Location + FVector(0.f, 0.f, 25.f + Age * 60.f));
+		// Arcade numbers: each one punches in big, settles, and drifts up and out to its own side so a burst fans out
+		// instead of stacking into one smear.
+		const uint32 Seed = GetTypeHash(FMath::RoundToInt(H.Time * 1000.f)) ^ GetTypeHash(H.Location.X);
+		const float Side = ((Seed % 1000) / 1000.f - 0.5f) * 2.f;
+		const FVector Screen = Project(H.Location + FVector(0.f, 0.f, 30.f + Age * 70.f));
 		if (Screen.Z <= 0.f)
 		{
 			continue;
 		}
+		const float Punch = 1.f + 0.7f * FMath::Square(FMath::Clamp(1.f - Age / 0.12f, 0.f, 1.f));
 		FLinearColor Color = H.bKill ? KillRed : (H.bHeadshot ? HeadGold : HudWhite);
-		Color.A = 1.f - Age / 0.9f;
-		const FString Text = FString::Printf(TEXT("%d"), FMath::RoundToInt(H.Damage));
-		const float TextScale = (H.bHeadshot ? 1.6f : 1.25f) * Scale;
-		DrawText(Text, HudShadow * FLinearColor(1, 1, 1, Color.A), Screen.X + 2.f, Screen.Y + 2.f, Font, TextScale);
-		DrawText(Text, Color, Screen.X, Screen.Y, Font, TextScale);
+		Color.A = FMath::Clamp((Life - Age) / 0.3f, 0.f, 1.f);
+		FString Text = FString::Printf(TEXT("%d"), FMath::RoundToInt(H.Damage));
+		if (H.bHeadshot)
+		{
+			Text += TEXT("!");
+		}
+		const float TextScale = (H.bKill ? 1.75f : (H.bHeadshot ? 1.55f : 1.15f)) * Punch * Scale;
+		DrawPunchText(Text, Screen.X + Side * (20.f + Age * 70.f) * Scale, Screen.Y, Font, TextScale, Color);
+	}
+}
+
+void AZSHUD::DrawPunchText(const FString& Text, float X, float Y, UFont* Font, float TextScale, const FLinearColor& Color, bool bCenter)
+{
+	float W = 0.f, H = 0.f;
+	GetTextSize(Text, W, H, Font, TextScale);
+	if (bCenter)
+	{
+		X -= W * 0.5f;
+		Y -= H * 0.5f;
+	}
+	const FLinearColor Outline(0.f, 0.f, 0.f, 0.85f * Color.A);
+	const float O = FMath::Max(1.5f, TextScale * 1.6f);
+	DrawText(Text, FLinearColor(0.f, 0.f, 0.f, 0.5f * Color.A), X + O * 1.8f, Y + O * 2.2f, Font, TextScale);
+	DrawText(Text, Outline, X - O, Y, Font, TextScale);
+	DrawText(Text, Outline, X + O, Y, Font, TextScale);
+	DrawText(Text, Outline, X, Y - O, Font, TextScale);
+	DrawText(Text, Outline, X, Y + O, Font, TextScale);
+	DrawText(Text, Color, X, Y, Font, TextScale);
+}
+
+void AZSHUD::DrawAnnouncement(const AZSGameState_Survival* GS, float Scale)
+{
+	const FZSAnnouncement& A = GS->Announcement;
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Age = Now - A.Time;
+	const float Life = A.Tier >= 3 ? 2.3f : 1.8f;
+	if (A.Text.IsEmpty() || Age < 0.f || Age > Life)
+	{
+		return;
+	}
+	static const FLinearColor Heat[] = {
+		FLinearColor(0.92f, 0.92f, 0.9f),    // info
+		FLinearColor(1.f, 0.85f, 0.3f),      // gold
+		FLinearColor(1.f, 0.55f, 0.12f),     // orange
+		FLinearColor(1.f, 0.22f, 0.1f),      // red
+		FLinearColor(0.9f, 0.05f, 0.2f),     // crimson
+		FLinearColor(0.75f, 0.3f, 1.f),      // purple
+		FLinearColor(1.f, 0.62f, 0.08f),     // exotic
+	};
+	FLinearColor C = Heat[FMath::Clamp(A.Tier, 0, 6)];
+	if (A.Tier >= 6)
+	{
+		C = FMath::Lerp(C, FLinearColor(1.f, 0.95f, 0.6f), 0.5f + 0.5f * FMath::Sin(Age * 14.f));   // exotic shimmer
+	}
+	C.A = FMath::Clamp((Life - Age) / 0.4f, 0.f, 1.f);
+	// Slam in: big, then settles; hotter tiers shake for a beat.
+	const float Punch = 1.f + 0.6f * FMath::Square(FMath::Clamp(1.f - Age / 0.16f, 0.f, 1.f));
+	const float Shake = A.Tier >= 4 ? FMath::Clamp(1.f - Age / 0.35f, 0.f, 1.f) * 7.f * Scale : 0.f;
+	const float X = Canvas->ClipX * 0.5f + FMath::Sin(Age * 90.f) * Shake;
+	const float Y = Canvas->ClipY * 0.25f + FMath::Cos(Age * 77.f) * Shake;
+	UFont* Big = GEngine->GetLargeFont();
+	const float TextScale = (A.Tier == 0 ? 1.8f : 2.6f + 0.2f * A.Tier) * Punch * Scale;
+	DrawPunchText(A.Text.ToString(), X, Y, Big, TextScale, C);
+	if (!A.SubText.IsEmpty())
+	{
+		FLinearColor S = LabelColor;
+		S.A *= C.A;
+		float TW, TH;
+		GetTextSize(A.Text.ToString(), TW, TH, Big, TextScale);
+		DrawPunchText(A.SubText.ToString(), Canvas->ClipX * 0.5f, Y + TH * 0.5f + 16.f * Scale, GEngine->GetMediumFont(), 1.05f * Scale, S);
+	}
+}
+
+void AZSHUD::DrawWorldPopups(const AZSGameState_Survival* GS, float Scale)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	UFont* Font = GEngine->GetLargeFont();
+	for (const FZSWorldPopup& P : GS->WorldPopups)
+	{
+		const float Age = Now - P.Time;
+		const float Life = 1.2f;
+		if (Age < 0.f || Age > Life)
+		{
+			continue;
+		}
+		const FVector Screen = Project(P.Location + FVector(0.f, 0.f, Age * 90.f));
+		if (Screen.Z <= 0.f)
+		{
+			continue;
+		}
+		FLinearColor C = P.Color;
+		C.A = FMath::Clamp((Life - Age) / 0.35f, 0.f, 1.f);
+		const float Punch = 1.f + 0.5f * FMath::Square(FMath::Clamp(1.f - Age / 0.15f, 0.f, 1.f));
+		DrawPunchText(P.Text.ToString(), Screen.X, Screen.Y, Font, 1.45f * P.Scale * Punch * Scale, C);
+	}
+}
+
+void AZSHUD::DrawEnemyBars(float Scale)
+{
+	const APawn* Pawn = GetOwningPawn();
+	if (!Pawn || !PlayerOwner)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Dt = FMath::Clamp(Now - LastBarTime, 0.f, 0.1f);
+	LastBarTime = Now;
+	const FVector Eye = PlayerOwner->PlayerCameraManager ? PlayerOwner->PlayerCameraManager->GetCameraLocation() : Pawn->GetActorLocation();
+	UFont* Small = GEngine->GetSmallFont();
+	static const FName HeadBone(TEXT("head"));
+
+	for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+	{
+		const AZSZombieBase* Z = *It;
+		const UZSHealthComponent* HC = Z ? Z->GetHealth() : nullptr;
+		if (!HC || Z->IsDead() || Z->IsBoss() || HC->IsDead())
+		{
+			continue;
+		}
+		const bool bSpecial = Z->IsSpecial();
+		const float SinceHit = Now - Z->GetLastHitTime();
+		const float Dist = FVector::Dist(Eye, Z->GetActorLocation());
+		const bool bRecent = SinceHit < 4.f;
+		if ((!bRecent && !(bSpecial && Dist < 2200.f)) || Dist > 3200.f || !Z->WasRecentlyRendered(0.2f))
+		{
+			continue;
+		}
+		const USkeletalMeshComponent* Mesh = Z->GetMesh();
+		FVector Top = Z->GetActorLocation() + FVector(0.f, 0.f, 110.f);
+		if (Mesh && Mesh->DoesSocketExist(HeadBone))
+		{
+			Top = Mesh->GetSocketLocation(HeadBone) + FVector(0.f, 0.f, 40.f);
+		}
+		const FVector S = Project(Top);
+		if (S.Z <= 0.f)
+		{
+			continue;
+		}
+		const float Alpha = bRecent ? FMath::Clamp((4.f - SinceHit) / 0.6f, 0.f, 1.f) : 0.85f;
+		const float Pct = FMath::Clamp(HC->GetHealth() / FMath::Max(1.f, HC->MaxHealth), 0.f, 1.f);
+		float& Chip = BarChip.FindOrAdd(Z, Pct);
+		Chip = Pct > Chip ? Pct : (SinceHit > 0.3f ? FMath::Max(Pct, Chip - Dt * 0.9f) : Chip);
+
+		const float DistScale = FMath::Clamp(1500.f / FMath::Max(Dist, 1.f), 0.65f, 1.25f);
+		const float W = (bSpecial ? 130.f : 90.f) * DistScale * Scale;
+		const float H = (bSpecial ? 10.f : 7.f) * DistScale * Scale;
+		const float X = S.X - W * 0.5f, Y = S.Y - H;
+		// Elites read gold (their name sits above), the rank and file red.
+		const FLinearColor Fill = bSpecial ? FLinearColor(1.f, 0.72f, 0.12f, Alpha) : FLinearColor(0.92f, 0.12f, 0.08f, Alpha);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f * Alpha), X - 2.f, Y - 2.f, W + 4.f, H + 4.f);
+		DrawRect(FLinearColor(0.15f, 0.02f, 0.02f, 0.7f * Alpha), X, Y, W, H);
+		DrawRect(FLinearColor(1.f, 0.95f, 0.85f, 0.85f * Alpha), X, Y, W * Chip, H);
+		DrawRect(Fill, X, Y, W * Pct, H);
+		// Armor: segmented plates above the health bar.
+		if (HC->MaxArmor > 0.f && HC->GetArmor() > 0.f)
+		{
+			const float APct = FMath::Clamp(HC->GetArmor() / HC->MaxArmor, 0.f, 1.f);
+			const int32 Segs = 4;
+			const float SegW = (W - (Segs - 1) * 2.f) / Segs;
+			for (int32 i = 0; i < Segs; ++i)
+			{
+				const float Fillf = FMath::Clamp(APct * Segs - i, 0.f, 1.f);
+				const float SX = X + i * (SegW + 2.f);
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f * Alpha), SX, Y - H - 3.f, SegW, H * 0.8f);
+				DrawRect(FLinearColor(0.85f, 0.9f, 1.f, 0.9f * Alpha), SX, Y - H - 3.f, SegW * Fillf, H * 0.8f);
+			}
+		}
+		if (bSpecial)
+		{
+			FLinearColor NC(1.f, 0.78f, 0.25f, Alpha);
+			DrawPunchText(AZSZombieBase::TypeName(Z->ZombieType).ToString().ToUpper(), S.X, Y - H * 2.4f - 8.f * Scale, Small, 1.15f * DistScale * Scale, NC);
+		}
+	}
+	for (auto ItC = BarChip.CreateIterator(); ItC; ++ItC)
+	{
+		if (!ItC.Key().IsValid())
+		{
+			ItC.RemoveCurrent();
+		}
 	}
 }
 

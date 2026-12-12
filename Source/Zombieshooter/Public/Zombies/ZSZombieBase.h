@@ -164,6 +164,8 @@ public:
 
 	UZSHealthComponent* GetHealth() const { return Health; }
 	bool IsDirectChasing() const { return bDirectChase; }
+	/** World time of the last damage taken (the HUD shows a health bar over recently hit zombies). */
+	float GetLastHitTime() const { return LastHitTime; }
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
@@ -219,6 +221,9 @@ private:
 
 	// ---- Specials ----
 	void ApplySpecialLook();
+	/** Two small glowing eyes on the head bone (amber, red on specials); they go out on death or when the head comes off. */
+	void AddGlowingEyes();
+	void PutOutEyes();
 	void UpdateSpecial(float DeltaSeconds);
 	bool TrySpecialAction(float Dist2D, APawn* Target);
 	void FireSpit();
@@ -303,6 +308,7 @@ private:
 	FVector LastHitDirection = FVector::ForwardVector;
 	FName LastHitBone = NAME_None;
 	float LastHitDamage = 0.f;
+	float LastHitTime = -100.f;
 	bool bLastHitHead = false;
 
 	// Physical hit reaction: the bodies below HitReactRoot blend toward physics for a moment and get shoved, so every
@@ -332,6 +338,7 @@ private:
 
 	/** Clothing meshes following the body's pose (the dismemberment pack's zombies wear separate skinned clothes). */
 	UPROPERTY(Transient) TArray<TObjectPtr<USkeletalMeshComponent>> Clothes;
+	UPROPERTY(Transient) TArray<TObjectPtr<class UStaticMeshComponent>> Eyes;
 
 	struct FHitCapsule
 	{

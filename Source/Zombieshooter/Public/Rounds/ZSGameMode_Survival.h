@@ -34,7 +34,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 HeadshotBonus = 10;
 	/** Per extra kill within MultiKillWindow of the previous one. */
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 MultiKillXP = 10;
-	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") float MultiKillWindow = 1.2f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") float MultiKillWindow = 1.6f;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 RoundXPBase = 100;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 RoundXPPerRound = 25;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 RoundCashPerRound = 50;
@@ -54,6 +54,10 @@ public:
 
 	/** Power-up picked up: start its timer (or fire it, for Scorched Earth). */
 	void ActivatePowerUp(EZSPowerUp PowerUp);
+
+	/** The arcade announcer: voices SW_Announcer_<Line> (cutting off the previous line) and shows Text big on the HUD.
+	 *  A lower tier never interrupts a higher one that is still being called out. */
+	void Announce(const TCHAR* Line, const FText& Text, int32 Tier, const FText& SubText = FText::GetEmpty());
 
 	/** Adds run XP / cash (at risk) with a popup. */
 	void AddReward(int32 XP, int32 Cash, const FText& Label, bool bBig = false);
@@ -85,5 +89,12 @@ private:
 	float ResultsTimer = -1.f;
 	float LastKillTime = -10.f;
 	int32 KillStreak = 0;
+	float StreakSince = -1.f;          // player's LastDamageTime when the clean streak began
+	float LastHeadshotLine = -100.f;
+	/** Set while a power-up / the boss's death wipes the map: no call-out per corpse, one line after. */
+	bool bSuppressCallouts = false;
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> AnnouncerVoice;
+	/** The announcer's lines, loaded at the start of the match (no disk hitch mid-fight). */
+	UPROPERTY(Transient) TMap<FName, TObjectPtr<class USoundBase>> AnnouncerLines;
 	TArray<FZSInventoryWeapon> Deployed;
 };

@@ -1,4 +1,6 @@
 #include "Player/ZSPlayerCharacter.h"
+#include "Zombies/ZSZombieBase.h"
+#include "EngineUtils.h"
 #include "Player/ZSCameraComponent.h"
 #include "Player/ZSPlayerController.h"
 #include "Movement/ZSMovementComponent.h"
@@ -33,7 +35,7 @@
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarZSCamInspect(TEXT("zs.CamInspect"), 0,
-	TEXT("Dev: look at the player's hands up close. 1 = from the right, 2 = from the front-left, 3 = from above-right, 4 = from the left."));
+	TEXT("Dev: look at the player's hands up close. 1 = from the right, 2 = from the front-left, 3 = from above-right, 4 = from the left. 5 = the nearest living zombie's face."));
 static TAutoConsoleVariable<float> CVarZSCamInspectDist(TEXT("zs.CamInspectDist"), 75.f, TEXT("Dev: zs.CamInspect distance (cm)."));
 #endif
 
@@ -388,7 +390,29 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 	bool bHide = bScopedFP || HeadDist < 38.f;
 #if !UE_BUILD_SHIPPING
 	// Dev close-up of the hands on the gun: the camera only moves (the aim keeps coming from the control rotation).
-	if (const int32 Inspect = CVarZSCamInspect.GetValueOnGameThread(); Inspect > 0 && GetMesh()->DoesSocketExist(TEXT("hand_r")))
+	if (CVarZSCamInspect.GetValueOnGameThread() == 5)
+	{
+		const AZSZombieBase* Best = nullptr;
+		float BestD = 1e12f;
+		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+		{
+			const float D = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+			if (!It->IsDead() && D < BestD && It->GetMesh()->DoesSocketExist(TEXT("head")))
+			{
+				Best = *It;
+				BestD = D;
+			}
+		}
+		if (Best)
+		{
+			const FVector Head = Best->GetMesh()->GetSocketLocation(TEXT("head")) + FVector(0.f, 0.f, 6.f);
+			const FVector CamPos = Head + (Best->GetActorForwardVector() + FVector(0.f, 0.f, 0.1f)).GetSafeNormal() * CVarZSCamInspectDist.GetValueOnGameThread();
+			const FTransform Socket = ShoulderBoom->GetSocketTransform(USpringArmComponent::SocketName);
+			FirstPersonCamera->bUsePawnControlRotation = false;
+			FirstPersonCamera->SetRelativeTransform(FTransform((Head - CamPos).Rotation(), CamPos).GetRelativeTransform(Socket));
+		}
+	}
+	else if (const int32 Inspect = CVarZSCamInspect.GetValueOnGameThread(); Inspect > 0 && GetMesh()->DoesSocketExist(TEXT("hand_r")))
 	{
 		const FVector Center = (GetMesh()->GetSocketLocation(TEXT("hand_r")) + GetMesh()->GetSocketLocation(TEXT("hand_l"))) * 0.5f;
 		const FVector F = GetActorForwardVector(), R = GetActorRightVector(), U = FVector::UpVector;

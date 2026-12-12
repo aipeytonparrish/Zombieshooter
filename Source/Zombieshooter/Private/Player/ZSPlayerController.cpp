@@ -187,6 +187,26 @@ void AZSPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	StartAutoShotIfRequested();
+
+	// Once per launch: a full-screen game must actually run at the monitor's native size (a saved windowed size made
+	// full screen blurry). Launches that ask for a size or a window (-ResX / -windowed) are left alone.
+	static bool bResolutionChecked = false;
+	if (!bResolutionChecked && IsLocalController() && !GIsEditor)
+	{
+		bResolutionChecked = true;
+		const TCHAR* Cmd = FCommandLine::Get();
+		int32 Dummy = 0;
+		if (!FParse::Param(Cmd, TEXT("windowed")) && !FParse::Value(Cmd, TEXT("ResX="), Dummy))
+		{
+			UZSGameUserSettings* Settings = UZSGameUserSettings::Get();
+			const FIntPoint Desktop = Settings->GetDesktopResolution();
+			if (Settings->GetFullscreenMode() != EWindowMode::Windowed && Desktop.X > 0 && Settings->GetScreenResolution() != Desktop)
+			{
+				Settings->SetScreenResolution(Desktop);
+				Settings->ApplyResolutionSettings(false);
+			}
+		}
+	}
 }
 
 // Dev harness so visuals can be checked without a person at the keyboard:

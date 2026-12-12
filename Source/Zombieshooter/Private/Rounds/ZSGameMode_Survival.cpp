@@ -16,6 +16,8 @@
 #include "EngineUtils.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Zombieshooter.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundBase.h"
 
 AZSGameMode_Survival::AZSGameMode_Survival()
 {
@@ -30,6 +32,22 @@ void AZSGameMode_Survival::BeginPlay()
 {
 	Super::BeginPlay();
 	EnsureDeployed();
+
+	static const TCHAR* Lines[] = { TEXT("DoubleKill"), TEXT("TripleKill"), TEXT("QuadKill"), TEXT("Rampage"), TEXT("Massacre"), TEXT("Carnage"),
+		TEXT("Excommunicated"), TEXT("OnFire"), TEXT("Unstoppable"), TEXT("Untouchable"), TEXT("Legendary"), TEXT("Headshot"), TEXT("HereTheyCome"),
+		TEXT("RoundSurvived"), TEXT("BossIncoming"), TEXT("Horde"), TEXT("Exotic"), TEXT("MaxAmmo") };
+	for (const TCHAR* Line : Lines)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/ZS/Audio/Announcer/SW_Announcer_%s.SW_Announcer_%s"), Line, Line);
+		if (USoundBase* Sound = LoadObject<USoundBase>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			AnnouncerLines.Add(FName(Line), Sound);
+		}
+	}
+	if (AnnouncerLines.Num() > 0)
+	{
+		AnnouncerVoice = UGameplayStatics::CreateSound2D(this, AnnouncerLines.CreateConstIterator().Value(), 1.4f, 1.f, 0.f, nullptr, true, false);
+	}
 
 	if (AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>())
 	{
@@ -118,21 +136,120 @@ void AZSGameMode_Survival::RewardKill(AZSZombieBase* Zombie, bool bHeadshot)
 	{
 		Label = FText::Format(NSLOCTEXT("ZS", "SpecialKilled", "{0} KILLED"), AZSZombieBase::TypeName(Zombie->ZombieType));
 	}
-	if (!bSpecial && KillStreak >= 2)
-	{
-		XP += MultiKillXP * (KillStreak - 1);
-		Label = KillStreak == 2 ? NSLOCTEXT("ZS", "DoubleKill", "DOUBLE KILL") : FText::Format(NSLOCTEXT("ZS", "MultiKill", "{0}x MULTI KILL"), FText::AsNumber(KillStreak));
-	}
-	else if (!bSpecial && bHeadshot)
+	else if (bHeadshot)
 	{
 		Label = NSLOCTEXT("ZS", "Headshot", "HEADSHOT");
 	}
+	if (KillStreak >= 2)
+	{
+		XP += MultiKillXP * (KillStreak - 1);
+	}
+
+	// Arcade call-outs: multi-kills (within MultiKillWindow of each other), then clean streaks (kills without being hit).
+	struct FTierLine { const TCHAR* Line; FText Text; };
+	static const FTierLine Multi[] = {
+		{ TEXT("DoubleKill"), NSLOCTEXT("ZS", "Ann_Double", "DOUBLE KILL") },
+		{ TEXT("TripleKill"), NSLOCTEXT("ZS", "Ann_Triple", "TRIPLE KILL") },
+		{ TEXT("QuadKill"), NSLOCTEXT("ZS", "Ann_Quad", "QUAD KILL") },
+		{ TEXT("Rampage"), NSLOCTEXT("ZS", "Ann_Rampage", "RAMPAGE") },
+		{ TEXT("Massacre"), NSLOCTEXT("ZS", "Ann_Massacre", "MASSACRE") },
+		{ TEXT("Carnage"), NSLOCTEXT("ZS", "Ann_Carnage", "CARNAGE") },
+		{ TEXT("Excommunicated"), NSLOCTEXT("ZS", "Ann_Excommunicated", "EXCOMMUNICATED") },
+	};
+	bool bCalled = bSuppressCallouts;
+	if (KillStreak >= 2 && !bSuppressCallouts)
+	{
+		const int32 Idx = FMath::Min(KillStreak - 2, (int32)UE_ARRAY_COUNT(Multi) - 1);
+		// Past the last tier, keep calling it every 2 extra kills with the running count.
+		if (KillStreak - 2 < (int32)UE_ARRAY_COUNT(Multi) || (KillStreak % 2) == 0)
+		{
+			Announce(Multi[Idx].Line, Multi[Idx].Text, FMath::Min(1 + Idx, 6),
+				FText::Format(NSLOCTEXT("ZS", "Ann_MultiSub", "{0} KILLS  +{1} XP"), FText::AsNumber(KillStreak), FText::AsNumber(MultiKillXP * (KillStreak - 1))));
+			bCalled = true;
+		}
+	}
+	if (AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>())
+	{
+		const AZSPlayerCharacter* Player = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+		const float Hurt = Player ? Player->GetLastDamageTime() : -1.f;
+		if (Hurt != StreakSince)
+		{
+			StreakSince = Hurt;
+			GS->CleanStreak = 0;
+		}
+		++GS->CleanStreak;
+		struct FStreak { int32 Kills; const TCHAR* Line; FText Text; int32 Tier; int32 Bonus; };
+		static const FStreak Streaks[] = {
+			{ 15, TEXT("OnFire"), NSLOCTEXT("ZS", "Ann_OnFire", "ON FIRE"), 3, 100 },
+			{ 30, TEXT("Unstoppable"), NSLOCTEXT("ZS", "Ann_Unstoppable", "UNSTOPPABLE"), 4, 250 },
+			{ 50, TEXT("Untouchable"), NSLOCTEXT("ZS", "Ann_Untouchable", "UNTOUCHABLE"), 5, 500 },
+			{ 80, TEXT("Legendary"), NSLOCTEXT("ZS", "Ann_Legendary", "LEGENDARY"), 6, 1000 },
+		};
+		for (const FStreak& S : Streaks)
+		{
+			if (GS->CleanStreak == S.Kills)
+			{
+				Announce(S.Line, S.Text, S.Tier, FText::Format(NSLOCTEXT("ZS", "Ann_StreakSub", "{0} KILLS WITHOUT A SCRATCH  +{1} XP"), FText::AsNumber(S.Kills), FText::AsNumber(S.Bonus)));
+				XP += S.Bonus;
+				bCalled = true;
+			}
+		}
+		const float Now2 = GetWorld()->GetTimeSeconds();
+		if (!bCalled && bHeadshot && Now2 - LastHeadshotLine > 9.f)
+		{
+			LastHeadshotLine = Now2;
+			Announce(TEXT("Headshot"), NSLOCTEXT("ZS", "Ann_Headshot", "HEADSHOT"), 1);
+		}
+		// Cash pops out of the body, arcade style.
+		if (Zombie && !bSuppressCallouts)
+		{
+			const FLinearColor Green(0.35f, 1.f, 0.3f, 1.f);
+			GS->AddWorldPopup(Zombie->GetActorLocation() + FVector(0.f, 0.f, 70.f), FText::Format(NSLOCTEXT("ZS", "CashPop", "+${0}"), FText::AsNumber(Cash)), Green, bHeadshot ? 1.25f : 1.f);
+		}
+	}
 	AddReward(XP, Cash, Label);
+}
+
+void AZSGameMode_Survival::Announce(const TCHAR* Line, const FText& Text, int32 Tier, const FText& SubText)
+{
+	AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>();
+	if (!GS)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Tier < GS->Announcement.Tier && Now - GS->Announcement.Time < 1.4f)
+	{
+		return;   // a bigger call-out is still on screen
+	}
+	if (!Text.IsEmpty())   // empty text = voice only
+	{
+		GS->Announcement.Text = Text;
+		GS->Announcement.SubText = SubText;
+		GS->Announcement.Time = Now;
+		GS->Announcement.Tier = Tier;
+	}
+	const TObjectPtr<USoundBase>* Sound = AnnouncerLines.Find(FName(Line));
+	if (Sound && *Sound && AnnouncerVoice)
+	{
+		AnnouncerVoice->Stop();
+		AnnouncerVoice->SetSound(*Sound);
+		AnnouncerVoice->Play();
+	}
 }
 
 void AZSGameMode_Survival::OnRoundStarted(int32 Round)
 {
 	Tasks->OnRoundStarted(Round);
+	const AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>();
+	if (GS && GS->bBlitzRound)
+	{
+		Announce(TEXT("Horde"), NSLOCTEXT("ZS", "Ann_Horde", "HORDE INCOMING"), 4, FText::Format(NSLOCTEXT("ZS", "Ann_RoundSub", "ROUND {0}"), FText::AsNumber(Round)));
+	}
+	else if (Round > 1)
+	{
+		Announce(TEXT("HereTheyCome"), NSLOCTEXT("ZS", "Ann_HereTheyCome", "HERE THEY COME"), 0, FText::Format(NSLOCTEXT("ZS", "Ann_RoundSub", "ROUND {0}"), FText::AsNumber(Round)));
+	}
 }
 
 void AZSGameMode_Survival::OnRoundCleared(int32 Round)
@@ -144,6 +261,7 @@ void AZSGameMode_Survival::OnRoundCleared(int32 Round)
 	}
 	AddReward(RoundXPBase + RoundXPPerRound * Round, RoundCashPerRound * Round,
 		FText::Format(NSLOCTEXT("ZS", "RoundBonus", "ROUND {0} SURVIVED"), FText::AsNumber(Round)), true);
+	Announce(TEXT("RoundSurvived"), FText::GetEmpty(), 0);   // the round bonus popup already says it
 
 	const AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>();
 	if (GS && Round >= GS->WinRound)
@@ -256,6 +374,7 @@ void AZSGameMode_Survival::ActivatePowerUp(EZSPowerUp PowerUp)
 		// Everything on the map dies, credited to the player (normal kill rewards apply).
 		APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 		int32 Killed = 0;
+		bSuppressCallouts = true;
 		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
 		{
 			if (!It->IsDead())
@@ -263,6 +382,12 @@ void AZSGameMode_Survival::ActivatePowerUp(EZSPowerUp PowerUp)
 				It->GetHealth()->Kill(PC, PC ? PC->GetPawn() : nullptr);
 				++Killed;
 			}
+		}
+		bSuppressCallouts = false;
+		if (Killed >= 2)
+		{
+			Announce(TEXT("Massacre"), NSLOCTEXT("ZS", "Ann_Scorched", "SCORCHED EARTH"), 6,
+				FText::Format(NSLOCTEXT("ZS", "Ann_ScorchedSub", "{0} KILLS"), FText::AsNumber(Killed)));
 		}
 		UE_LOG(LogZS, Log, TEXT("Scorched Earth killed %d zombies."), Killed);
 		break;
@@ -291,10 +416,13 @@ void AZSGameMode_Survival::OnBossKilled()
 
 	// The rest of the horde drops with it.
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	bSuppressCallouts = true;
 	for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
 	{
 		if (!It->IsDead() && !It->IsBoss()) { It->GetHealth()->Kill(PC, nullptr); }
 	}
+	bSuppressCallouts = false;
+	Announce(TEXT("Legendary"), NSLOCTEXT("ZS", "Ann_BossDown", "BOSS DOWN"), 6, NSLOCTEXT("ZS", "BossKilled", "THE ABOMINATION IS DEAD"));
 
 	// Slow motion for a moment, then the results (won).
 	UGameplayStatics::SetGlobalTimeDilation(this, 0.25f);

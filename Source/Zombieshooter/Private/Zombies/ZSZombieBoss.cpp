@@ -70,6 +70,10 @@ void AZSZombieBase::ApplyBossDefaults()
 		GS->BossName = TypeName(EZSZombieType::Boss);
 		GS->BossSay(NSLOCTEXT("ZS", "BossArrives", "THE ABOMINATION HAS ARRIVED"));
 	}
+	if (AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())
+	{
+		GM->Announce(TEXT("BossIncoming"), NSLOCTEXT("ZS", "Ann_Boss", "BOSS INCOMING"), 6);
+	}
 	PublishBoss();
 }
 

@@ -64,6 +64,16 @@ private:
 	TArray<FToast> Toasts;
 
 	void DrawScopeOverlay(float Scale);
+
+	// Arcade layer: announcer call-outs, cash popping out of kills, health bars over hit / special zombies.
+	void DrawAnnouncement(const AZSGameState_Survival* GS, float Scale);
+	void DrawWorldPopups(const AZSGameState_Survival* GS, float Scale);
+	void DrawEnemyBars(float Scale);
+	/** Outlined arcade text (4-way black outline + drop shadow). */
+	void DrawPunchText(const FString& Text, float X, float Y, class UFont* Font, float TextScale, const FLinearColor& Color, bool bCenter = true);
+	/** Each bar's trailing "chip" (the white part that drains after a hit). */
+	TMap<TWeakObjectPtr<const AActor>, float> BarChip;
+	float LastBarTime = 0.f;
 	void DrawCrosshair(class UZSWeaponComponent* Weapons, float Scale);
 	void DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale);
 	void DrawDamageNumbers(UZSWeaponComponent* Weapons, float Scale);

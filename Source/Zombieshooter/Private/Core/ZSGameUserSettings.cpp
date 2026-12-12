@@ -69,6 +69,23 @@ void UZSGameUserSettings::SetToDefaults()
 	bToggleCrouch = Defaults->bToggleCrouch;
 }
 
+void UZSGameUserSettings::LoadSettings(bool bForceReload)
+{
+	Super::LoadSettings(bForceReload);
+	if (ScalabilityQuality.ResolutionQuality <= 0.f)
+	{
+		ScalabilityQuality.ResolutionQuality = 100.f;   // 0 = "engine default", which upscales from ~60% on desktop
+	}
+	if (GetFullscreenMode() != EWindowMode::Windowed)
+	{
+		const FIntPoint Desktop = GetDesktopResolution();
+		if (Desktop.X > 0 && Desktop.Y > 0 && GetScreenResolution() != Desktop)
+		{
+			SetScreenResolution(Desktop);
+		}
+	}
+}
+
 void UZSGameUserSettings::SetFieldOfView(float InFOV)
 {
 	FieldOfView = FMath::Clamp(InFOV, MinFieldOfView, MaxFieldOfView);

@@ -22,6 +22,9 @@ public:
 	static UZSGameUserSettings* Get();
 
 	virtual void SetToDefaults() override;
+	/** After loading: full-screen modes always render at the monitor's native resolution, at 100% screen percentage
+	 *  (a window size saved by a windowed run must never make full screen blurry). */
+	virtual void LoadSettings(bool bForceReload = false) override;
 
 	// ---- Camera ----------------------------------------------------------------------------
 

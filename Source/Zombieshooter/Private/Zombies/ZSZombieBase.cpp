@@ -39,8 +39,15 @@
 #include "UI/ZSHUD.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 
 int32 AZSZombieBase::LiveCount = 0;
+
+static TAutoConsoleVariable<FString> CVarEyeOffset(TEXT("zs.EyeOffset"), TEXT("3.3,11,8.5"),
+	TEXT("Glowing zombie eyes, from the head bone in the mesh's own axes: half spread (X), forward (Y), up (Z), in cm."));
+static TAutoConsoleVariable<float> CVarEyeUE4Extra(TEXT("zs.EyeUE4Extra"), 6.f, TEXT("Glowing zombie eyes: extra forward offset on UE4-mannequin heads (cm)."));
+static TAutoConsoleVariable<float> CVarEyeGlow(TEXT("zs.EyeGlow"), 140.f, TEXT("Glowing zombie eyes: emissive strength (0 = off)."));
 
 static TAutoConsoleVariable<int32> CVarForceAppearance(TEXT("zs.ForceAppearance"), -1,
 	TEXT("Dev: every new zombie uses this appearance index (-1 = the normal weighted pick)."));
@@ -292,6 +299,7 @@ void AZSZombieBase::ApplyAppearance()
 	MeshComp->SetAnimInstanceClass(UZSZombieAnimInstance::StaticClass());
 	AimBody->AttachToComponent(MeshComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("spine_03"));
 	AimHead->AttachToComponent(MeshComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("head"));
+	AddGlowingEyes();
 
 	// Random skin (Skin1..3): every material ends in _Skin1, swap the number.
 	const int32 Skin = FMath::RandRange(1, 3);
@@ -866,6 +874,7 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 		LastHitBone = NAME_None;
 	}
 	LastHitDamage = DamageAmount;
+	LastHitTime = GetWorld()->GetTimeSeconds();
 	const bool bLethal = DamageAmount >= Health->GetHealth();
 
 	// Dismemberment: limbs come off after enough damage, or from a heavy killing shot; heads pop on big headshot kills.
@@ -942,6 +951,7 @@ void AZSZombieBase::HandleDeath(UZSHealthComponent* InHealth, AController* Kille
 	}
 	State = EZSZombieState::Dead;
 	--LiveCount;
+	PutOutEyes();
 	OnKilled.Broadcast(this, Killer, bLastHitHead);
 	if (IsBoss())
 	{
@@ -1782,6 +1792,99 @@ FText AZSZombieBase::TypeName(EZSZombieType Type)
 	}
 }
 
+void AZSZombieBase::AddGlowingEyes()
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	const USkeletalMesh* Asset = MeshComp ? MeshComp->GetSkeletalMeshAsset() : nullptr;
+	const float Glow = CVarEyeGlow.GetValueOnGameThread();
+	static const FName HeadBone(TEXT("head"));
+	const int32 HeadIdx = Asset ? Asset->GetRefSkeleton().FindBoneIndex(HeadBone) : INDEX_NONE;
+	if (HeadIdx == INDEX_NONE || IsBoss() || Glow <= 0.f)
+	{
+		return;
+	}
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Paint.M_ZS_Paint"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Sphere || !Paint)
+	{
+		return;
+	}
+	// The head's reference pose in component space: eyes sit forward (+Y, the way the mannequin faces) and up from the
+	// head bone; convert that spot into the head bone's own space so the eyes follow every animation.
+	const FReferenceSkeleton& Ref = Asset->GetRefSkeleton();
+	auto RefCS = [&Ref](int32 Bone)
+	{
+		FTransform T = FTransform::Identity;
+		for (int32 i = Bone; i != INDEX_NONE; i = Ref.GetParentIndex(i))
+		{
+			T = T * Ref.GetRefBonePose()[i];
+		}
+		return T;
+	};
+	const FTransform HeadCS = RefCS(HeadIdx);
+	// Which way this body faces in its own space: heel to toe (meshes from different packs don't all face +Y).
+	FVector Fwd(0.f, 1.f, 0.f);
+	const int32 Foot = Ref.FindBoneIndex(TEXT("foot_l")), Ball = Ref.FindBoneIndex(TEXT("ball_l"));
+	if (Foot != INDEX_NONE && Ball != INDEX_NONE)
+	{
+		const FVector Toe = (RefCS(Ball).GetLocation() - RefCS(Foot).GetLocation()).GetSafeNormal2D();
+		if (!Toe.IsNearlyZero())
+		{
+			Fwd = Toe;
+		}
+	}
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Fwd);
+	TArray<FString> Parts;
+	CVarEyeOffset.GetValueOnGameThread().ParseIntoArray(Parts, TEXT(","));
+	const FVector Off = Parts.Num() == 3 ? FVector(FCString::Atof(*Parts[0]), FCString::Atof(*Parts[1]), FCString::Atof(*Parts[2])) : FVector(3.3f, 11.f, 8.5f);
+	// Two shared materials (amber, red) for every zombie, so the eyes batch instead of one material each.
+	static TWeakObjectPtr<UMaterialInstanceDynamic> Shared[2];
+	TWeakObjectPtr<UMaterialInstanceDynamic>& Slot = Shared[IsSpecial() ? 1 : 0];
+	if (!Slot.IsValid() || Slot->GetWorld() != GetWorld())
+	{
+		UMaterialInstanceDynamic* New = UMaterialInstanceDynamic::Create(Paint, GetWorld());
+		New->SetVectorParameterValue(TEXT("Color"), IsSpecial() ? FLinearColor(1.f, 0.08f, 0.03f) : FLinearColor(1.f, 0.42f, 0.04f));
+		New->SetScalarParameterValue(TEXT("Emissive"), Glow);
+		Slot = New;
+	}
+	UMaterialInstanceDynamic* MID = Slot.Get();
+	for (const float EyeSide : { -1.f, 1.f })
+	{
+		// UE4-mannequin heads (no neck_02) carry the face further in front of the head bone than UE5 ones.
+		const bool bUE4Head = Ref.FindBoneIndex(TEXT("neck_02")) == INDEX_NONE;
+		const float Forward = Off.Y + (bUE4Head ? CVarEyeUE4Extra.GetValueOnGameThread() : 0.f);
+		const float Up = Off.Z - (bUE4Head ? 4.f : 0.f);
+		const FVector CS = HeadCS.GetLocation() + Side * (Off.X * EyeSide) + Fwd * Forward + FVector(0.f, 0.f, Up);
+		UStaticMeshComponent* Eye = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+		Eye->SetStaticMesh(Sphere);
+		Eye->SetMaterial(0, MID);
+		Eye->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Eye->SetCanEverAffectNavigation(false);
+		Eye->SetGenerateOverlapEvents(false);
+		Eye->SetCastShadow(false);
+		Eye->SetCachedMaxDrawDistance(4500.f);
+		Eye->bAffectDynamicIndirectLighting = false;
+		Eye->bAffectDistanceFieldLighting = false;
+		Eye->SetupAttachment(MeshComp, HeadBone);
+		Eye->SetRelativeLocation(HeadCS.InverseTransformPosition(CS));
+		Eye->SetRelativeScale3D(FVector(0.02f));
+		Eye->RegisterComponent();
+		Eyes.Add(Eye);
+	}
+}
+
+void AZSZombieBase::PutOutEyes()
+{
+	for (UStaticMeshComponent* Eye : Eyes)
+	{
+		if (Eye)
+		{
+			Eye->DestroyComponent();
+		}
+	}
+	Eyes.Reset();
+}
+
 void AZSZombieBase::ApplySpecialLook()
 {
 	FLinearColor Glow(0.f, 0.f, 0.f, 0.f);
@@ -2175,6 +2278,10 @@ void AZSZombieBase::Sever(FName Bone, const FVector& Direction)
 		Gore->SpawnSeveredPart(MeshComp, Bone, Direction);   // before hiding it: the copy takes the current pose
 	}
 	MeshComp->HideBoneByName(Bone, PBO_Term);
+	if (Bone == TEXT("head") || Bone == TEXT("neck_01") || Bone == TEXT("neck_02"))
+	{
+		PutOutEyes();
+	}
 	if (UZSGoreSubsystem* Gore = GetWorld()->GetSubsystem<UZSGoreSubsystem>())
 	{
 		const bool bHead = Bone == TEXT("head");

@@ -1,6 +1,8 @@
 #include "Profile/ZSProfileSubsystem.h"
 #include "Profile/ZSLoot.h"
 #include "Core/ZSGearCatalog.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 #include "Core/ZSCharacterCatalog.h"
 #include "Profile/ZSSaveGame.h"
 #include "Weapons/ZSWeaponCatalog.h"
@@ -31,10 +33,23 @@ void UZSProfileSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void UZSProfileSubsystem::Load()
 {
 	Profile = Cast<UZSSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0));
+	if (!Profile && UGameplayStatics::DoesSaveGameExist(SlotName, 0))
+	{
+		// A save is there but would not load (locked, damaged, from a newer build): keep a copy before anything
+		// can write over it.
+		const FString Dir = FPaths::ProjectSavedDir() / TEXT("SaveGames");
+		const FString Src = Dir / (FString(SlotName) + TEXT(".sav"));
+		const FString Bak = Dir / FString::Printf(TEXT("%s.unreadable-%s.sav"), *FString(SlotName), *FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")));
+		IFileManager::Get().Copy(*Bak, *Src);
+		UE_LOG(LogZS, Error, TEXT("Save %s exists but failed to load - copied to %s before starting a new profile."), *Src, *Bak);
+	}
 	if (!Profile)
 	{
 		Profile = Cast<UZSSaveGame>(UGameplayStatics::CreateSaveGameObject(UZSSaveGame::StaticClass()));
-		Profile->Look.Body = ZSCharacterCatalog::ModularBody;
+		if (ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::ModularBody))
+		{
+			Profile->Look.Body = ZSCharacterCatalog::ModularBody;
+		}
 		Profile->Look.LookVersion = 1;
 		EnsureStarterWeapons();
 		EnsureLoadouts();
@@ -45,7 +60,7 @@ void UZSProfileSubsystem::Load()
 
 	EnsureLoadouts();   // version 1 saves had a single loadout
 	Profile->Version = UZSSaveGame::CurrentVersion;
-	if (Profile->Look.LookVersion < 1)
+	if (Profile->Look.LookVersion < 1 && ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::ModularBody))
 	{
 		// The main character is now the modular survivor (its kit is bought piece by piece in the locker).
 		Profile->Look.Body = ZSCharacterCatalog::ModularBody;

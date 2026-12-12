@@ -1779,5 +1779,5 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	// Button hints in a bar at the bottom.
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), 0.f, H * 0.93f, W, H * 0.07f);
 	DrawRect(BloodDim, 0.f, H * 0.93f, W, 2.f * Scale);
-	DrawCentered(TEXT("[D-PAD]  CHOOSE        [A]  SELECT        [B]  BACK"), H * 0.948f, Small, 1.1f * Scale, FLinearColor(0.75f, 0.72f, 0.68f, 1.f));
+	DrawCentered(TEXT("D-PAD / ARROWS  CHOOSE        A / ENTER  SELECT        B / BACKSPACE  BACK"), H * 0.948f, Small, 1.1f * Scale, FLinearColor(0.75f, 0.72f, 0.68f, 1.f));
 }

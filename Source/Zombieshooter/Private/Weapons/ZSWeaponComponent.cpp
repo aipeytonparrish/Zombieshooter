@@ -2078,7 +2078,7 @@ void UZSWeaponComponent::UpdateAnimatedViewModel(float DeltaTime, const FRotator
 	{
 		if (UZSFPAnimInstance* ArmsAnim = W->GetArmsAnim())
 		{
-			const bool bWant = GetReloadProgress() <= 0.f && MeleeAlpha < 0.05f;
+			const bool bWant = GetReloadProgress() <= 0.f && MeleeAlpha < 0.05f && SprintAlpha < 0.3f && EquipAlpha > 0.9f;
 			ArmsAnim->SetLeftHandIK(bWant, W->GetBorrowRoot()->GetRelativeTransform(), S.LeftHand.Location, W->AnimSet.WeaponAttachBone);
 		}
 	}

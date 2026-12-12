@@ -1201,6 +1201,9 @@ void AZSPlayerController::ZSHeightMap(int32 X0, int32 X1, int32 Y0, int32 Y1, in
 
 void AZSPlayerController::ZSThumb()
 {
+#if UE_BUILD_SHIPPING
+	return;
+#endif
 	if (AHUD* H = GetHUD()) { H->bShowHUD = false; }
 	if (APawn* P = GetPawn())
 	{
@@ -1213,7 +1216,11 @@ void AZSPlayerController::ZSThumb()
 
 void AZSPlayerController::ZSFloorMap(int32 X0, int32 X1, int32 Y0, int32 Y1, int32 Step, int32 TopZ)
 {
+#if UE_BUILD_SHIPPING
+	return;
+#endif
 	Step = FMath::Max(Step, 25);
+	if (int64(X1 - X0) / Step * (int64(Y1 - Y0) / Step) > 250000) { return; }   // keep it to a sane grid
 	FString Out = FString::Printf(TEXT("x %d..%d y %d..%d step %d top %d  (floor z in dm with 180 cm headroom; '.' = none)\n"), X0, X1, Y0, Y1, Step, TopZ);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSFloorMap), true, GetPawn());
 	for (int32 X = X0; X <= X1; X += Step)

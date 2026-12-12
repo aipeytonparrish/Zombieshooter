@@ -1,10 +1,17 @@
-# Build Prompt: "Zombieshooter" — Unreal Engine 5.8 Single-Player Wave Survival Third-Person Shooter
+# Build Prompt: "Zombieshooter" — Unreal Engine 5.8 Single-Player Wave Survival First-Person Shooter
 
 > Paste everything below the line into a new Claude Code session opened on a clone of
 > https://github.com/aipeytonparrish/Zombieshooter.git
 > Items marked **(confirmed by owner)** were inferred from the owner's answers and confirmed by the owner on 2026-11-26.
 > **2026-12-09 (owner request):** the game is now a **third-person, over-the-shoulder cover shooter**. The camera,
 > combat and cover sections below replace the original first-person design.
+> **2026-12-12 (owner request, "seven builds"):** back to **first person, FOV 90**, with a zombies-arcade feel
+> (third person stays only as the dev cvar `zs.ThirdPerson 1`). Where the sections below describe the shoulder
+> camera, read first person: eye camera, arms and gun drawn with the engine's first-person view model
+> (FOV 80, scale 0.6), every gun held by the rifle mocap rig with the left hand IK'd onto its handguard. The main
+> character is the **modular survivor** (Post-Apocalyptic Survivor pack): top, legs, back, belt, kit and
+> respirator are parts of one mesh, bought in the locker, each adding armor (gear total capped at +60).
+> Cover keeps the B button; in first person peeking round high cover leans the view.
 
 ---
 
@@ -143,6 +150,8 @@ plus pickups found on the map.
   interior, a parking garage or subway entrance, rooftops reachable by mantling. Build as graybox first.
 - **Levels unlock as the player levels up** — the map table in the bunker shows locked/unlocked levels with
   their required level. Build the system for multiple levels now even though only one exists.
+- **Built:** Training Yard (graybox), New York - Riverside Ruins, Site 9 - Cold War Bunker (two-floor bunker
+  from the Underground Bunker pack, `create_coldwar_map.py`). The map table shows a thumbnail of each.
 - **Run length target: 40–75 minutes** to clear round 20. Tune round scaling, zombie counts and break times to hit this.
 
 ### 9. Round system and boss

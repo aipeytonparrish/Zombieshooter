@@ -149,7 +149,7 @@ float ArmorBonus(const FZSCharacterLook& Look, bool bModularBody)
 			if (!G->bModularOnly || bModularBody) { A += G->Armor; }
 		}
 	}
-	return A;
+	return FMath::Min(A, 60.f);   // a full kit is a big help, not a second health bar
 }
 
 static const TCHAR* ModularMasked = TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a.SK_Post_Apo_Survivor_a");
@@ -182,7 +182,17 @@ USkeletalMesh* OutfitMesh(USkeletalMesh* Body, FName Face)
 void ApplyOutfit(USkeletalMeshComponent* Body, const FZSCharacterLook& Look)
 {
 	USkeletalMesh* Mesh = Body ? Cast<USkeletalMesh>(Body->GetSkinnedAsset()) : nullptr;
-	if (!Mesh || !IsModularBody(Body))
+	if (!Mesh)
+	{
+		return;
+	}
+	// Start clean (switching from the modular survivor to another body must not carry its paint or hidden parts).
+	Body->EmptyOverrideMaterials();
+	if (const FSkeletalMeshRenderData* RD0 = Mesh->GetResourceForRendering())
+	{
+		for (int32 Lod = 0; Lod < RD0->LODRenderData.Num(); ++Lod) { Body->ShowAllMaterialSections(Lod); }
+	}
+	if (!IsModularBody(Body))
 	{
 		return;
 	}
@@ -231,7 +241,11 @@ void ApplyOutfit(USkeletalMeshComponent* Body, const FZSCharacterLook& Look)
 		const TArray<FSkelMeshRenderSection>& Sections = RD->LODRenderData[Lod].RenderSections;
 		for (int32 s = 0; s < Sections.Num(); ++s)
 		{
-			const int32 MatIndex = Sections[s].MaterialIndex;
+			int32 MatIndex = Sections[s].MaterialIndex;
+			if (const FSkeletalMeshLODInfo* Info = Mesh->GetLODInfo(Lod); Info && Info->LODMaterialMap.IsValidIndex(s) && Info->LODMaterialMap[s] != INDEX_NONE)
+			{
+				MatIndex = Info->LODMaterialMap[s];
+			}
 			if (!Mats.IsValidIndex(MatIndex))
 			{
 				continue;

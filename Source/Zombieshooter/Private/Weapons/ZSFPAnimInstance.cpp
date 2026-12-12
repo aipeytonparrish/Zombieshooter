@@ -165,7 +165,7 @@ void FZSFPAnimProxy::PostBlend(FPoseContext& Output)
 		// The hand holds the handguard where the clip's hand already is (slid along the barrel, never past the grip
 		// point), and never further out than the arm reaches: long guns (marksman rifles) are held further back
 		// instead of the arm locking straight with an open hand.
-		const FVector Barrel = GunXf.GetUnitAxis(EAxis::Y);
+		const FVector Barrel = GunXf.GetUnitAxis(EAxis::X);   // weapon space is X-forward
 		const float Along = FMath::Clamp(FVector::DotProduct(TC.GetLocation() - Target, Barrel), -30.f, 4.f);
 		Target += Barrel * Along;
 	}

@@ -965,3 +965,35 @@ Four build / test / review cycles (a Fable model reviewed each build's code and 
   Armor bar: gear armor shows as a shorter last plate. Test flags: `-ZSBody=N`, `zs.LootMagnet <cm>`.
 - **Dev cameras:** `zs.CamInspect 5` nearest zombie's face, `6` overhead (`zs.CamInspectDist`), `7` / `8` the
   player's head from the front / side.
+
+## Seven builds (2026-12-12): first person again, modular survivor, bunker map, new HUD and menus
+
+Each build was tested with screenshots / bot soaks and reviewed by a Fable model before the next.
+
+- **First person.** `AZSPlayerCharacter::bFirstPerson` (shipping is always first person; dev: `zs.ThirdPerson 1`).
+  View model: `zs.ViewModelFOV` (80), `zs.ViewModelScale` (0.6), per-rig hip offset `FZSWeaponAnimSet::HipViewOffset`
+  (dev override `zs.VMOffset x,y,z`). Effects that sit on the gun use `AZSPlayerCharacter::ViewModelVisualLocation`
+  (the engine draws the arms with their own FOV and depth squash).
+- **Hands.** Code-built guns borrow the rifle mocap rig (`AZSWeaponBase::BorrowRifleRig`). The left hand is
+  two-bone IK'd onto the gun's `LeftHand` grip in `FZSFPAnimProxy::PostBlend` (slid along the barrel to where the
+  clip's hand is, faded out when out of reach, off while reloading, sprinting, drawing or meleeing).
+- **Modular survivor.** `/Game/PostApoSurvivor` (git-ignored; `import_postapo_survivor.py` moves the pack's
+  /Game/Models, /Materials, /Textures there). `ZSGearCatalog` slots Top / Legs / Back / Belt / Kit (+ the
+  respirator in Face) show material sections and swap colourways (`ApplyOutfit`); without the respirator the
+  `_Maskless` mesh is used (`OutfitMesh`). Saves move onto it once (`FZSCharacterLook::LookVersion`), only if the
+  pack is installed. Test: `-ZSBody=5 -ZSGear=BACK_RIG,KIT_FULL,FACE_RESPIRATOR`.
+- **Cold War bunker.** `Tools/Import/create_coldwar_map.py` copies the pack's showcase level to
+  `/Game/UndergroundBunker/Levels/L_ZS_ColdWar_Art` (cameras removed, all 115 local lights shadowless) and builds
+  `/Game/ZS/Maps/L_ColdWar` (start, 10 spawns, 3 crates, NavMesh, bounds) from `coldwar_layout.py`, which came from
+  the in-game floor map: `ZSFloorMap -700 1950 -1550 3450 100 330` (writes `Saved/ZSFloorMap_330.txt`).
+- **Map thumbnails.** In-game shots taken after `ZSThumb` (hides HUD, arms, guns), scaled to 1024x576, imported by
+  `import_map_thumbs.py` (`ZS_THUMBS_DIR=<folder>`) to `/Game/ZS/UI/Thumbs/T_Map_<LevelId>`;
+  `ZSLevelCatalog::FEntry::Thumbnail`, drawn by the menu's picture card (`FZSMenuItem::Image`).
+- **HUD / menus.** Fonts: `ZSFonts` (engine Roboto Black Italic / Bold Condensed / Medium, rasterised at 72 px; the
+  HUD's `DrawText` scales them). Round dial top left, weapon card and cash bottom right, one centre band for
+  call-outs (`PostBand`), challenges only between rounds. Menus (`AZSHUD::DrawPauseMenu`): slanted red selection,
+  picture card on the right.
+- **Rooftop.** `create_rooftop_map.py`: thin low haze with directional inscattering, volumetric fog and god rays,
+  higher clouds, deeper grade.
+- **Save safety.** A save that exists but fails to load is copied to `Profile0.unreadable-<time>.sav` before a new
+  profile is made.

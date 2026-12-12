@@ -201,7 +201,7 @@ FVector AZSPlayerCharacter::ViewModelVisualLocation(const FVector& WorldPoint, f
 	FVector L = View.InverseTransformPosition(WorldPoint) * S;
 	L.Y *= K;
 	L.Z *= K;
-	if (OutDepthScale) { *OutDepthScale = S; }
+	if (OutDepthScale) { *OutDepthScale = S * K; }   // apparent size on screen
 	return View.TransformPosition(L);
 }
 
@@ -257,7 +257,9 @@ void AZSPlayerCharacter::ApplyLook()
 #endif
 
 	// Body: the survivor you play as, animated by the rifle set (code-driven, UZSPlayerBodyAnimInstance).
-	if (USkeletalMesh* Body = ZSGearCatalog::OutfitMesh(ZSCharacterCatalog::LoadBody(Look.Body), Look.Face))
+	USkeletalMesh* LookBody = ZSCharacterCatalog::LoadBody(Look.Body);
+	if (!LookBody) { LookBody = ZSCharacterCatalog::LoadBody(0); }   // that body's pack is not on this PC
+	if (USkeletalMesh* Body = ZSGearCatalog::OutfitMesh(LookBody, Look.Face))
 	{
 		GetMesh()->SetSkeletalMeshAsset(Body);
 		GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);

@@ -150,7 +150,7 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
 | Sandbags & Fortifications | FBX + TGA | `SourceArt/ThirdParty/Sandbags/` -> `/Game/ZS_Imported/Props/Sandbags/` (`import_fortifications.py`) | Gun nests, lookout posts |
 | Post-Apocalyptic Camaro | FBX + PNG (Unreal ORM set) | `SourceArt/ThirdParty/Camaro/` -> `/Game/ZS_Imported/Props/Camaro/` | Hero wreck outside the start building |
 | Blood Decals Pack | UE 5.0 project | `Content/blooddecals/` + `Content/textures/` (its own root folder names, so its references hold; git-ignored) | 20 blood decals on the street and in the compound |
-| Post-Apocalyptic Survivor | UE 5.2 project (+ UE 4.22) | extracted to `_extract/Survivor`, not imported yet | Survivor NPC / player body with mask variants, props |
+| Post-Apocalyptic Survivor | UE 5.2 project (+ UE 4.22) | `Content/PostApoSurvivor/` (git-ignored; moved there by `import_postapo_survivor.py`) | The modular main character: 14 material-slot parts (hoodie x4, pants x3, waist pack x5 colourways, pack, ropes, axe, shovel, radio, flashlight, respirator) + a maskless face mesh |
 | Gun pack (22 GB collection) | FBX parts + Unreal / PBR textures | `SourceArt/ThirdParty/GunCollection/<Gun>/` (extracted from `Desktop\Military Assets\_extract_guns`) -> `/Game/ZS_Imported/Weapons/Collection/` (`import_gun_collection.py`) | 15 guns in the game (`AZSWeapon_Collection`): MP9, MP7A2, Scorpion EVO 3, SIG MPX, Vector, SCAR-L, M4A1 Drum, Mk47, SA-58, SCAR-H, G28 Patrol, SR-25, RSASS, G28, Mk18 .338. Not used: the Barrett M107A1 (one combined mesh) and the RD-704 copy (already in) |
 | Post-Apocalyptic Barriers | FBX, textures only inside the .blend | not imported | The city pack covers barriers / wire / fences |
 | Abandoned Cars (New Pack, 2026-12-11) | FBX + PNG (BlendKit) | `SourceArt/ThirdParty/AbandonedCars/` -> `/Game/ZS_Imported/Props/Cars/` (`import_abandoned_cars.py`) | 22 of the 48 variants (plain / rusted / police / taxi sedans, hatchbacks, crossovers, minivans, pickups, vans), placed on the New York street as cover (`nyc_newpack.py`, 0.78 scale) |
@@ -163,3 +163,9 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
 | Hooded nomad / mercenary / tactical vanguard, service bot, sci-fi pack 11 | unrigged or off-theme | not used | |
 | AM265 ruined buildings | C4D / Max / OBJ, **incomplete download** (`AM265_Cover_001.7z` parts .005-.007 missing) | not used | |
 | Duplicates | `1944-v2-factory-bunker-ue4.zip` (= `V2Bunker+4.26.zip`), `underground-tunnel-blender-source-files.zip` (= Tunnel zips), the `(1)` copies, the second gore-texture and Camaro copies | | |
+
+## 7. Seven builds (2026-12-12)
+
+| Pack | Format | Where it went | Used for |
+|---|---|---|---|
+| Cold War Underground Bunker (`Enviorments Assets/_extract/ColdWar/UndergroundBunker_5.0.zip`) | UE 5.0 project | `Content/UndergroundBunker/` (git-ignored, 1.1 GB, copied as-is) | Second survival map, Site 9 (`L_ColdWar` streams `L_ZS_ColdWar_Art`, our edited copy of its showcase level) |

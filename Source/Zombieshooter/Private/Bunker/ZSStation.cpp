@@ -235,7 +235,9 @@ void AZSStation::RefreshPreview()
 {
 	const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this);
 	const int32 Body = Profile ? Profile->GetLook().Body : 0;
-	if (USkeletalMesh* Mesh = ZSGearCatalog::OutfitMesh(ZSCharacterCatalog::LoadBody(Body), Profile ? Profile->GetLook().Face : NAME_None))
+	USkeletalMesh* BodyMesh = ZSCharacterCatalog::LoadBody(Body);
+	if (!BodyMesh) { BodyMesh = ZSCharacterCatalog::LoadBody(0); }
+	if (USkeletalMesh* Mesh = ZSGearCatalog::OutfitMesh(BodyMesh, Profile ? Profile->GetLook().Face : NAME_None))
 	{
 		Preview->SetSkeletalMeshAsset(Mesh);
 		Preview->SetAnimationMode(EAnimationMode::AnimationSingleNode);

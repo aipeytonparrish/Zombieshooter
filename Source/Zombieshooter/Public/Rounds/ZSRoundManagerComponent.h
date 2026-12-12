@@ -125,7 +125,8 @@ private:
 	void StartRound(int32 Round);
 	/** False if no spawn point could be used right now (the caller retries shortly). */
 	bool SpawnOne();
-	bool PickSpawnLocation(FVector& OutLocation, FRotator& OutRotation, bool& bOutAllowRunners) const;
+	/** bForSpawn: a new zombie (runs the wait-then-allow-visible clock). Relocations pass false and may use a visible point only if bAllowVisible. */
+	bool PickSpawnLocation(FVector& OutLocation, FRotator& OutRotation, bool& bOutAllowRunners, bool bForSpawn = true, bool bAllowVisible = false) const;
 	bool IsVisibleToPlayer(const FVector& Point) const;
 	void HandleZombieKilled(AZSZombieBase* Zombie, AController* Killer, bool bHeadshot);
 	void MaybeDropPickup(const FVector& Location);
@@ -149,6 +150,10 @@ private:
 	/** Last time a spawn point out of view of the player was found. */
 	/** When spawning started failing because every open point was in view or too close (-1 = not blocked). */
 	mutable float SpawnBlockedSince = -1.f;
+
+	/** Every zombie mesh, loaded at map start so spawning mid-fight never waits on a load. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> PreloadedZombieMeshes;
 	float SurgeTimer = 0.f;
 	int32 SurgeLeft = 0;
 	void StartSurge();

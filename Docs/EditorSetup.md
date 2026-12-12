@@ -1001,7 +1001,15 @@ Each build was tested with screenshots / bot soaks and reviewed by a Fable model
 - **Window climbs.** One zombie at a time per barricade (`AZSBarricade::ClimbFreeAt`); it lands at a clear spot
   (`FindTeleportSpot`) before its collision comes back on (two landing together once squeezed one through the floor).
   A zombie more than 20 m below where it last stood is put back at a spawn point (or killed), so a round can't wait
-  on one falling under the map.
+  on one falling under the map (its ground height is reset on spawn and after every teleport). If the landing spot is
+  taken it tries 60-180 cm further in; a zombie killed mid-climb frees the window.
+- **Bunker spawns.** Every zombie comes from the wing's boarded rooms (`coldwar_layout.SPAWNS` is empty: the open hall
+  spawn put them in plain view). Straggler relocation never starts the new-spawn grace clock and only uses a visible
+  point when forced.
+- **Zombie meshes preload** at map start (`AZSZombieBase::PreloadMeshes`, held by the round manager), so a spawn
+  mid-fight never waits on a synchronous load.
+- **Map light scale.** `ZSMapLightScale(World)` (ZSWeaponBase.h): 1, or 2^-bias for a map whose unbound post-process
+  volume raises exposure. Muzzle flash and loot beams/glow use it so the bunker doesn't white out.
 - **Spawning out of sight.** `UZSRoundManagerComponent::PickSpawnLocation` waits (`SpawnOne` returns false, retry in
   0.25 s) instead of using a spawn point the player can see; after `VisibleSpawnGrace` (8 s) blocked it takes a boarded
   room first, else the farthest open point.

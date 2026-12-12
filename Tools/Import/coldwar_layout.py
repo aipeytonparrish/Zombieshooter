@@ -5,5 +5,5 @@ the horde comes out of the south wing's spawn rooms (coldwar_wing.py). The hall'
 junction with the wing, so nothing spawns there any more.
 """
 PLAYER_START = (1177, -206, 120, 90)
-SPAWNS = [(1200, 950, 20)]   # open hall floor (y 1650 rooms are sealed vaults; (0, 550) sits inside the stair mesh)
+SPAWNS = []   # every zombie comes from the wing's boarded rooms (an open hall spawn put them in plain view)   # open hall floor (y 1650 rooms are sealed vaults; (0, 550) sits inside the stair mesh)
 CRATES = [(400, 150, 20, 0), (1200, 650, 20, 90), (800, 250, 20, 0)]

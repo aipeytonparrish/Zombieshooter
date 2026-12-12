@@ -188,6 +188,10 @@ public:
 
 	/** Number of living zombies (for debug / the round system). */
 	static int32 GetLiveCount() { return LiveCount; }
+	/** Loads every zombie mesh into Out (kept alive by the caller). */
+	static void PreloadMeshes(TArray<TObjectPtr<UObject>>& Out);
+	/** Where it stands now counts as its ground (after a spawn or a teleport). */
+	void ResetGroundHeight() { GroundZ = GetActorLocation().Z; bHasGroundZ = true; }
 
 protected:
 	virtual void BeginPlay() override;

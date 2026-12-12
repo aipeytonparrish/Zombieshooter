@@ -105,10 +105,21 @@ def open_hall_door():
     if any(a.get_actor_label().startswith("ZS_HallDoor") for a in eas.get_all_level_actors()):
         zs.log("hall door already cut")
         return
-    wall = next((a for a in actors if a.get_actor_label() == "SM_Wall82"), None)
-    if wall is None:
-        zs.log("hall door: SM_Wall82 not found")
-        return
+    actors = eas.get_all_level_actors()   # again: the props above are gone
+    # The south wall segment nearest x 1410, y -680 (SM_Wall82 in the showcase).
+    best, best_d = None, 1e9
+    for a in actors:
+        if not isinstance(a, unreal.StaticMeshActor) or not a.get_actor_label().startswith("SM_Wall"):
+            continue
+        o, e = a.get_actor_bounds(False)
+        if e.x < e.y or e.z < 100:
+            continue   # runs along y, or too low
+        d = abs(o.x - 1410) + abs(o.y + 680) * 4
+        if d < best_d:
+            best, best_d = a, d
+    if best is None or best_d > 300:
+        raise RuntimeError("hall door: the south wall at x 1410, y -680 was not found - the wing would be sealed off")
+    wall = best
     mesh = wall.static_mesh_component.static_mesh
     yaw = wall.get_actor_rotation().yaw
     o, e = wall.get_actor_bounds(False)

@@ -28,7 +28,7 @@ static constexpr float MuzzleLightPeak = 24.f;
 
 // Maps with a dark interior push their exposure up (the bunker's unbound post-process volume has bias +4 and its lamps
 // are ~1 cd), which turned a daylight-sized flash into a white-out. Undo the map's exposure bias for the flash.
-static float MapFlashScale(UWorld* World)
+float ZSMapLightScale(UWorld* World)
 {
 	static TWeakObjectPtr<UWorld> CachedWorld;
 	static float Cached = 1.f;
@@ -468,7 +468,7 @@ void AZSWeaponBase::Tick(float DeltaSeconds)
 	{
 		MuzzleFlashTime = FMath::Max(0.f, MuzzleFlashTime - DeltaSeconds);
 		const float Alpha = MuzzleFlashTime / 0.05f;
-		MuzzleLight->SetIntensity(Alpha * MuzzleLightPeak * MuzzleFlashScale * MapFlashScale(GetWorld()));
+		MuzzleLight->SetIntensity(Alpha * MuzzleLightPeak * MuzzleFlashScale * ZSMapLightScale(GetWorld()));
 	}
 }
 
@@ -542,7 +542,7 @@ FVector AZSWeaponBase::GetMuzzleWorldLocation() const
 void AZSWeaponBase::PlayMuzzleFlash()
 {
 	MuzzleFlashTime = 0.05f;
-	MuzzleLight->SetIntensity(MuzzleLightPeak * MuzzleFlashScale * MapFlashScale(GetWorld()));
+	MuzzleLight->SetIntensity(MuzzleLightPeak * MuzzleFlashScale * ZSMapLightScale(GetWorld()));
 	if (CVarZSMuzzleFX.GetValueOnGameThread() == 0)
 	{
 		if (UZSBloodSubsystem* FX = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
@@ -561,7 +561,7 @@ void AZSWeaponBase::PlayMuzzleFlash()
 				Muzzle = PC->ViewModelVisualLocation(Muzzle, &Depth);
 				Size *= FMath::Max(Depth, 0.4f);
 			}
-			FX->SpawnMuzzleFlash(Muzzle, Fwd, Size, FMath::Pow(MapFlashScale(GetWorld()), 0.8f));
+			FX->SpawnMuzzleFlash(Muzzle, Fwd, Size, FMath::Pow(ZSMapLightScale(GetWorld()), 0.8f));
 		}
 	}
 }

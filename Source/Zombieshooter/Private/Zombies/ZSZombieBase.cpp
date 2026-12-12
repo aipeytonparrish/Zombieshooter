@@ -181,10 +181,22 @@ AZSZombieBase::AZSZombieBase()
 // Setup
 // =============================================================================================
 
+void AZSZombieBase::PreloadMeshes(TArray<TObjectPtr<UObject>>& Out)
+{
+	for (const FZSZombieAppearance& A : BuildAppearances())
+	{
+		if (USkeletalMesh* M = LoadObject<USkeletalMesh>(nullptr, *A.MeshPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			Out.AddUnique(M);
+		}
+	}
+}
+
 void AZSZombieBase::BeginPlay()
 {
 	Super::BeginPlay();
 	++LiveCount;
+	ResetGroundHeight();   // a zombie spawned over a seam falls without ever standing: still rescue it
 
 	ApplyAppearance();
 	ApplyTypeDefaults();
@@ -695,10 +707,18 @@ bool AZSZombieBase::UpdateBarricade(float DeltaSeconds)
 			// Land clear of the sill, the jambs and anyone else who just came through: collision coming back on inside
 			// them could push the body down through the floor.
 			FVector Land = GetActorLocation();
-			if (GetWorld()->FindTeleportSpot(this, Land, GetActorRotation()))
+			bool bLanded = GetWorld()->FindTeleportSpot(this, Land, GetActorRotation());
+			const FVector In = (B->GetInsidePoint() - B->GetOutsidePoint()).GetSafeNormal2D();
+			for (float Push = 60.f; !bLanded && Push <= 180.f; Push += 60.f)
+			{
+				Land = End + In * Push;   // further into the room, clear of whoever is in the way
+				bLanded = GetWorld()->FindTeleportSpot(this, Land, GetActorRotation());
+			}
+			if (bLanded)
 			{
 				SetActorLocation(Land, false, nullptr, ETeleportType::TeleportPhysics);
 			}
+			ResetGroundHeight();
 			Move->SetMovementMode(MOVE_Walking);
 			RepathTimer = 0.f;
 			ProgressStartDist = 1.e9f;
@@ -992,6 +1012,10 @@ void AZSZombieBase::HandleDeath(UZSHealthComponent* InHealth, AController* Kille
 	if (State == EZSZombieState::Dead)
 	{
 		return;
+	}
+	if (VaultTime >= 0.f)
+	{
+		if (AZSBarricade* B = Barricade.Get()) { B->ClimbFreeAt = 0.0; }   // killed mid-climb: free the window
 	}
 	State = EZSZombieState::Dead;
 	--LiveCount;

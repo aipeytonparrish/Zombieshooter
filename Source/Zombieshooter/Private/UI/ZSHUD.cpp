@@ -463,7 +463,8 @@ void AZSHUD::DrawBloodNumber(int32 Number, float X, float Y, float H, float Alph
 	{
 		const int32 D = Digits[i] - TEXT('0');
 		// Dark shadow first so the red reads on bright walls.
-		DrawTexture(Tex, Left + 3.f, Y + 4.f, W, H * V, D * CellU, 0.f, CellU, V, FLinearColor(0.f, 0.f, 0.f, 0.6f * Alpha), BLEND_Translucent);
+		DrawTexture(Tex, Left + 3.f, Y + 4.f, W, H * V, D * CellU, 0.f, CellU, V, FLinearColor(0.f, 0.f, 0.f, 0.85f * Alpha), BLEND_Translucent);
+		DrawTexture(Tex, Left - 2.f, Y - 2.f, W, H * V, D * CellU, 0.f, CellU, V, FLinearColor(0.f, 0.f, 0.f, 0.5f * Alpha), BLEND_Translucent);
 		DrawTexture(Tex, Left, Y, W, H * V, D * CellU, 0.f, CellU, V, FLinearColor(1.f, 1.f, 1.f, Alpha), BLEND_Translucent);
 		Left += Advance;
 	}
@@ -1759,9 +1760,9 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const FLinearColor Blood(0.62f, 0.04f, 0.03f, 1.f), BloodDim(0.35f, 0.02f, 0.02f, 1.f);
 	const FLinearColor Bone(0.88f, 0.86f, 0.8f, 1.f), Dim(0.55f, 0.55f, 0.55f, 1.f);
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0.f, 0.f, W, H);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.66f), 0.f, 0.f, W, H);
 	const float PanelR = W * 0.52f;
-	DrawQuad(FVector2D(0.f, 0.f), FVector2D(PanelR + 60.f * Scale, 0.f), FVector2D(PanelR, H), FVector2D(0.f, H), FLinearColor(0.01f, 0.01f, 0.012f, 0.78f));
+	DrawQuad(FVector2D(0.f, 0.f), FVector2D(PanelR + 60.f * Scale, 0.f), FVector2D(PanelR, H), FVector2D(0.f, H), FLinearColor(0.01f, 0.01f, 0.012f, 0.9f));
 	DrawQuad(FVector2D(PanelR + 60.f * Scale, 0.f), FVector2D(PanelR + 66.f * Scale, 0.f), FVector2D(PanelR + 6.f * Scale, H), FVector2D(PanelR, H), Blood);
 	DrawRect(Blood, W * 0.06f, H * 0.1f, 6.f * Scale, H * 0.78f);
 
@@ -1842,7 +1843,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			}
 			else
 			{
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), CX - 20.f * Scale, CY - 20.f * Scale, CW + 40.f * Scale, H * 0.5f);
+				DrawRect(FLinearColor(0.01f, 0.01f, 0.012f, 0.88f), CX - 20.f * Scale, CY - 20.f * Scale, CW + 40.f * Scale, H * 0.5f);
 				DrawRect(Blood, CX - 20.f * Scale, CY - 20.f * Scale, 6.f * Scale, H * 0.5f);
 				DrawText(Item.Label.ToString().ToUpper(), Bone, CX, CY, Big, 1.5f * Scale);
 				CY += 62.f * Scale;

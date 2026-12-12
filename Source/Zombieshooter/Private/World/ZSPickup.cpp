@@ -17,6 +17,7 @@
 #include "Rounds/ZSGameState_Survival.h"
 #include "Profile/ZSLoot.h"
 #include "Weapons/ZSWeaponCatalog.h"
+#include "Weapons/ZSWeaponBase.h"
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<float> CVarLootMagnet(TEXT("zs.LootMagnet"), 0.f, TEXT("Dev: collect loot pickups within this range (cm)."));
@@ -73,6 +74,9 @@ void AZSPickup::BeginPlay()
 	{
 		// Loot: the gun's name in its rarity colour over a spinning case, and a beam of light up into the sky.
 		const FLinearColor C = ZSLoot::RarityColor(Loot.Rarity);
+		// Dimmer in a bright-exposure map (the bunker), or the beam whites out the screen.
+		const float Lit = ZSMapLightScale(GetWorld());
+		const float GlowLit = FMath::Pow(Lit, 0.8f);
 		Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 		Mesh->SetRelativeScale3D(FVector(0.55f, 0.2f, 0.12f));
 		UMaterialInterface* GlowMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Glow.M_ZS_Glow"), nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -80,7 +84,7 @@ void AZSPickup::BeginPlay()
 		{
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Paint, this);
 			MID->SetVectorParameterValue(TEXT("Color"), C * 0.35f);
-			MID->SetVectorParameterValue(TEXT("Emissive"), C * 2.f);
+			MID->SetVectorParameterValue(TEXT("Emissive"), C * 2.f * GlowLit);
 			Mesh->SetMaterial(0, MID);
 		}
 		Beam->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
@@ -90,14 +94,14 @@ void AZSPickup::BeginPlay()
 		if (GlowMat)
 		{
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(GlowMat, this);
-			MID->SetVectorParameterValue(TEXT("Color"), C);
+			MID->SetVectorParameterValue(TEXT("Color"), C * GlowLit);
 			MID->SetScalarParameterValue(TEXT("Opacity"), 0.35f);
 			MID->SetScalarParameterValue(TEXT("Fresnel"), 2.f);
 			Beam->SetMaterial(0, MID);
 		}
 		Beam->SetVisibility(true);
 		Glow->SetLightColor(C);
-		Glow->SetIntensity(40.f + 15.f * (int32)Loot.Rarity);
+		Glow->SetIntensity((40.f + 15.f * (int32)Loot.Rarity) * Lit);
 		Glow->SetAttenuationRadius(350.f);
 		Label->SetText(ZSLoot::Describe(Loot));
 		Label->SetTextRenderColor(C.ToFColor(true));

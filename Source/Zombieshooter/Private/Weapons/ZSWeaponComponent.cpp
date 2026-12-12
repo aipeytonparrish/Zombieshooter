@@ -1268,10 +1268,24 @@ FVector UZSWeaponComponent::MagnetizeShot(const FVector& Eye, const FVector& Dir
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSMagnet), true, Char);
 	for (AZSWeaponBase* Carried : Weapons) { Params.AddIgnoredActor(Carried); }
 	FHitResult Hit;
-	const bool bHit = World->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * Range, ZS_TRACE_WEAPON, Params);
-	if (bHit && Cast<AZSZombieBase>(Hit.GetActor()))
+	bool bHit = World->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * Range, ZS_TRACE_WEAPON, Params);
+	// Already on a zombie - but only if the ray crosses its drawn body, not just the rough physics box around it (the
+	// bullet trace drops those), and not a corpse. Otherwise look past it.
+	for (int32 Guard = 0; bHit && Guard < 4; ++Guard)
 	{
-		return Dir;   // already on a zombie
+		AZSZombieBase* PZ = Cast<AZSZombieBase>(Hit.GetActor());
+		if (!PZ)
+		{
+			break;
+		}
+		FHitResult Exact;
+		bool bMeshAvailable = false;
+		if (!PZ->IsDead() && (PZ->TraceMesh(Eye, Hit.ImpactPoint + Dir * 120.f, Exact, &bMeshAvailable) || !bMeshAvailable))
+		{
+			return Dir;
+		}
+		Params.AddIgnoredActor(PZ);
+		bHit = World->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * Range, ZS_TRACE_WEAPON, Params);
 	}
 	const float WallDist = bHit ? Hit.Distance : Range;
 	const float Allow = FMath::Lerp(MagnetAngleHip, MagnetAngleADS, ADSAlpha);
@@ -1314,7 +1328,9 @@ FVector UZSWeaponComponent::MagnetizeShot(const FVector& Eye, const FVector& Dir
 					// Bend only as far as just inside the target's edge, not to its centre. Already inside its outline but
 					// the trace slipped through a gap (between the legs, under an arm): take the point itself.
 					Best = Ang;
-					const float Bend = Ang <= KINDA_SMALL_NUMBER ? 0.f : (Ang <= Size * 0.7f ? 1.f : (Ang - Size * 0.7f) / Ang);
+					// The aim-assist radius (40 cm) is wider than a torso: stop the body bend well inside the chest.
+					const float Inside = k == 0 ? Size * 0.7f : FMath::RadiansToDegrees(FMath::Atan(FMath::Min(T.Radius, 22.f) * 0.6f / D));
+					const float Bend = Ang <= KINDA_SMALL_NUMBER ? 0.f : (Ang <= Inside ? 1.f : (Ang - Inside) / Ang);
 					BestDir = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Dir, To / D), Bend).RotateVector(Dir);
 				}
 			}

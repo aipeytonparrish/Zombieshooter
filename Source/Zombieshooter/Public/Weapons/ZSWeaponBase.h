@@ -45,6 +45,9 @@ struct FZSLoadedAnimSet
  * Visuals are built at BeginPlay from Stats.Parts. If a part's imported mesh is missing (third-party packs not
  * restored on this PC) a coloured engine-shape placeholder is used, so the game always runs.
  */
+/** 1, or less in a map whose unbound post-process volume raises exposure (the bunker: 1/16): scale local lights and glows by it. */
+ZOMBIESHOOTER_API float ZSMapLightScale(UWorld* World);
+
 UCLASS(Abstract)
 class ZOMBIESHOOTER_API AZSWeaponBase : public AActor
 {

@@ -52,6 +52,7 @@ void UZSRoundManagerComponent::BeginPlay()
 	}
 
 
+	AZSZombieBase::PreloadMeshes(PreloadedZombieMeshes);
 	GPickups.Reset();
 	PhaseTimer = PreGameDuration;
 	if (AZSGameState_Survival* GS = GetState())
@@ -417,7 +418,7 @@ bool UZSRoundManagerComponent::RelocateStraggler(AZSZombieBase* Zombie, bool bFo
 	bool bFound = false;
 	for (int32 Try = 0; Try < 6 && !bFound; ++Try)
 	{
-		bFound = PickSpawnLocation(Loc, Rot, bRunners) && FVector::Dist2D(Loc, Zombie->GetActorLocation()) > 150.f;
+		bFound = PickSpawnLocation(Loc, Rot, bRunners, false, bForce) && FVector::Dist2D(Loc, Zombie->GetActorLocation()) > 150.f;
 	}
 	if (!bFound || !Zombie->TeleportTo(Loc, Rot))
 	{
@@ -425,6 +426,7 @@ bool UZSRoundManagerComponent::RelocateStraggler(AZSZombieBase* Zombie, bool bFo
 	}
 	const AZSSpawnPoint* From = LastPickedPoint.Get();
 	Zombie->SetBarricade(From ? From->Barricade.Get() : nullptr);
+	Zombie->ResetGroundHeight();
 	return true;
 }
 
@@ -459,7 +461,7 @@ bool UZSRoundManagerComponent::IsVisibleToPlayer(const FVector& Point) const
 	return !GetWorld()->LineTraceSingleByChannel(Hit, Eye, Target, ECC_Visibility, Params);
 }
 
-bool UZSRoundManagerComponent::PickSpawnLocation(FVector& OutLocation, FRotator& OutRotation, bool& bOutAllowRunners) const
+bool UZSRoundManagerComponent::PickSpawnLocation(FVector& OutLocation, FRotator& OutRotation, bool& bOutAllowRunners, bool bForSpawn, bool bAllowVisible) const
 {
 	const APawn* Player = GetPlayerPawn();
 	if (!Player)
@@ -511,18 +513,18 @@ bool UZSRoundManagerComponent::PickSpawnLocation(FVector& OutLocation, FRotator&
 		Valid.Sort([](const TPair<float, const AZSSpawnPoint*>& A, const TPair<float, const AZSSpawnPoint*>& B) { return A.Key < B.Key; });
 		const AZSSpawnPoint* Chosen = Valid.Num() > 0 ? Valid[FMath::RandRange(0, FMath::Min(Valid.Num(), 4) - 1)].Value : Fallback;
 		const float Now = GetWorld()->GetTimeSeconds();
-		if (Chosen)
+		if (bForSpawn && Chosen)
 		{
 			SpawnBlockedSince = -1.f;
 		}
-		else if (SpawnBlockedSince < 0.f)
+		else if (bForSpawn && SpawnBlockedSince < 0.f)
 		{
 			SpawnBlockedSince = Now;
 		}
 		// Every point is in view: wait (the spawn timer retries) rather than pop a zombie in front of the player. Only
 		// if that goes on for a while (the player staring down the only open spawn, or standing on them) use one anyway:
 		// a boarded spawn room first (they still have to break in), else the farthest open point.
-		if (!Chosen && SpawnBlockedSince >= 0.f && Now - SpawnBlockedSince > VisibleSpawnGrace)
+		if (!Chosen && (bForSpawn ? (SpawnBlockedSince >= 0.f && Now - SpawnBlockedSince > VisibleSpawnGrace) : bAllowVisible))
 		{
 			TArray<const AZSSpawnPoint*>& Pool = AnyOpen.Num() > 0 ? AnyOpen : TooClose;
 			float FarD = -1.f;

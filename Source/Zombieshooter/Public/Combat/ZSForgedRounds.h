@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/DamageType.h"
+#include "ZSForgedRounds.generated.h"
 
 class AActor;
 class AController;
@@ -12,6 +14,13 @@ enum class EZSForgedRound : uint8
 	None,
 	Cinder,   // sets the zombie alight: a burn over 2 s that licks the ones pressed against it
 	Arc,      // jumps to up to three zombies close by
+};
+
+/** Damage from a forged round's burn or arc: kills and cash count, but it isn't a bullet (no hit cash, no wound). */
+UCLASS()
+class ZOMBIESHOOTER_API UZSForgedDamageType : public UDamageType
+{
+	GENERATED_BODY()
 };
 
 namespace ZSForgedRounds

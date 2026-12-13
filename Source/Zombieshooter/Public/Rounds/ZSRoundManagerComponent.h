@@ -77,6 +77,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ZS|Rounds")
 	int32 PowerUpPityKills = 45;
 
+	float StragglerTime = 0.f;
+	bool bStragglersHurried = false;
 	int32 PowerUpsThisRound = 0;
 	int32 KillsSincePowerUp = 0;
 	TArray<EZSPickupType> PowerUpCycle;
@@ -144,7 +146,7 @@ private:
 	bool IsVisibleToPlayer(const FVector& Point) const;
 	void HandleZombieKilled(AZSZombieBase* Zombie, AController* Killer, bool bHeadshot);
 	void MaybeDropPickup(const FVector& Location);
-	void MaybeDropLoot(const AZSZombieBase* Zombie);
+	void MaybeDropLoot(const AZSZombieBase* Zombie, const FVector& At);
 	void PlayStinger(USoundBase* Sound, float Volume, float Pitch) const;
 
 	AZSGameState_Survival* GetState() const;

@@ -432,10 +432,10 @@ void AZSGameMode_Survival::ActivatePowerUp(EZSPowerUp PowerUp)
 	case EZSPowerUp::Resupply:
 		if (const APawn* P = UGameplayStatics::GetPlayerPawn(this, 0))
 		{
-			if (UZSWeaponComponent* WC = P->FindComponentByClass<UZSWeaponComponent>()) { WC->RefillAllAmmo(); }
+			if (UZSWeaponComponent* WC = P->FindComponentByClass<UZSWeaponComponent>()) { WC->RefillAllReserves(); }   // spare ammo, like a max-ammo drop
 			if (AZSPlayerCharacter* PC = const_cast<AZSPlayerCharacter*>(Cast<AZSPlayerCharacter>(P))) { PC->AddGrenades(4); }
 		}
-		Announce(TEXT("MaxAmmo"), NSLOCTEXT("ZS", "Ann_Resupply", "RESUPPLY"), 4, NSLOCTEXT("ZS", "Ann_ResupplySub", "EVERY GUN FULL"));
+		Announce(TEXT("MaxAmmo"), NSLOCTEXT("ZS", "Ann_Resupply", "RESUPPLY"), 4, NSLOCTEXT("ZS", "Ann_ResupplySub", "RESERVE AMMO FULL"));
 		break;
 	case EZSPowerUp::ScorchedEarth:
 	{

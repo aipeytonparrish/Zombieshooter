@@ -615,6 +615,23 @@ void UZSWeaponComponent::RefillAllAmmo()
 	}
 }
 
+void UZSWeaponComponent::RefillAllReserves()
+{
+	for (AZSWeaponBase* W : Weapons)
+	{
+		if (W) { W->RefillReserve(); }
+	}
+}
+
+bool UZSWeaponComponent::AreReservesFull() const
+{
+	for (const AZSWeaponBase* W : Weapons)
+	{
+		if (W && !W->IsReserveFull()) { return false; }
+	}
+	return true;
+}
+
 float UZSWeaponComponent::GetLookInputScale(bool bGamepad) const
 {
 	const UZSGameUserSettings* Settings = UZSGameUserSettings::Get();
@@ -884,8 +901,9 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 		}
 	}
 	// Gear rustle as the gun comes up to the eye, and a softer one as it drops (like the Black Ops aim-in).
-	if (bCanADS != bWasADSActive && (bCanADS || ADSAlpha > 0.35f))
+	if (bCanADS != bWasADSActive && (bCanADS || ADSAlpha > 0.35f) && GetWorld()->GetTimeSeconds() >= NextRustleTime)
 	{
+		NextRustleTime = GetWorld()->GetTimeSeconds() + 0.15;
 		static USoundBase* Rustle[3] = { nullptr, nullptr, nullptr };
 		static bool bLoaded = false;
 		if (!bLoaded)

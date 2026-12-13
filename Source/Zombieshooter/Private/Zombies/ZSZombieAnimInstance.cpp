@@ -36,6 +36,9 @@ void UZSZombieAnimInstance::AddHitPunch(const FVector& WorldShotDir, float Stren
 		SpinePunchVel += Axis * Kick;
 		HeadPunchVel += Axis * Kick * 0.4f;
 	}
+	// A shotgun's pellets land at once: cap the rate so the body jolts rather than pinning at the limit.
+	SpinePunchVel = SpinePunchVel.GetClampedToMaxSize(600.f);
+	HeadPunchVel = HeadPunchVel.GetClampedToMaxSize(600.f);
 }
 
 FAnimInstanceProxy* UZSZombieAnimInstance::CreateAnimInstanceProxy()
@@ -64,9 +67,11 @@ void FZSZombieAnimProxy::PostBlend(FPoseContext& Output)
 	FCSPose<FCompactPose> CS;
 	CS.InitPose(Output.Pose);
 	// Bones one after another (each picks up its parent's new pose): the spine bends over three joints, the head on top.
-	auto Turn = [&](const TCHAR* Name, const FVector& RotVec, float Share)
+	static const FName NSpine1(TEXT("spine_01")), NSpine2(TEXT("spine_02")), NSpine3(TEXT("spine_03")), NNeck(TEXT("neck_01")), NHead(TEXT("head"));
+	TArray<FBoneTransform, TInlineAllocator<1>> Set;
+	auto Turn = [&](const FName& Name, const FVector& RotVec, float Share)
 	{
-		const int32 MeshIndex = Ref.FindBoneIndex(FName(Name));
+		const int32 MeshIndex = Ref.FindBoneIndex(Name);
 		if (MeshIndex == INDEX_NONE || Share <= 0.f)
 		{
 			return;
@@ -83,14 +88,15 @@ void FZSZombieAnimProxy::PostBlend(FPoseContext& Output)
 		}
 		FTransform X = CS.GetComponentSpaceTransform(I);
 		X.SetRotation(FQuat(RotVec.GetSafeNormal(), FMath::DegreesToRadians(Deg)) * X.GetRotation());
-		TArray<FBoneTransform> Set = { FBoneTransform(I, X) };
+		Set.Reset();
+		Set.Emplace(I, X);
 		CS.SafeSetCSBoneTransforms(Set);
 	};
-	Turn(TEXT("spine_01"), Spine, 0.25f);
-	Turn(TEXT("spine_02"), Spine, 0.35f);
-	Turn(TEXT("spine_03"), Spine, 0.4f);
-	Turn(TEXT("neck_01"), Head, 0.4f);
-	Turn(TEXT("head"), Head, 0.6f);
+	Turn(NSpine1, Spine, 0.25f);
+	Turn(NSpine2, Spine, 0.35f);
+	Turn(NSpine3, Spine, 0.4f);
+	Turn(NNeck, Head, 0.4f);
+	Turn(NHead, Head, 0.6f);
 	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CS), Output.Pose);
 }
 

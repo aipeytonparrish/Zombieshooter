@@ -189,6 +189,29 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			}
 		}
 		GS->ZombiesRemaining = ToSpawn + Alive;
+		// The last stragglers (all spawned, two or fewer left) break into a run after 20 s, so a round never stalls
+		// on one shambler lost at the back of the map.
+		if (ToSpawn <= 0 && Alive > 0 && Alive <= 2 && !bBossRound)
+		{
+			StragglerTime += DeltaTime;
+			if (StragglerTime >= 20.f && !bStragglersHurried)
+			{
+				bStragglersHurried = true;
+				for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+				{
+					if (!It->IsDead() && !It->IsBoss())
+					{
+						It->Hurry(340.f);
+					}
+				}
+				UE_LOG(LogZS, Log, TEXT("Last %d zombie(s) hurried"), Alive);
+			}
+		}
+		else
+		{
+			StragglerTime = 0.f;
+			bStragglersHurried = false;
+		}
 		if (ToSpawn <= 0 && Alive <= 0 && !bBossRound)
 		{
 			// Round cleared.
@@ -234,6 +257,7 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 {
 	SpawnBlockedSince = -1.f;
 	PowerUpsThisRound = 0;
+	KillsSincePowerUp = FMath::Min(KillsSincePowerUp, 20);
 	SpawnPoints.Reset();
 	for (TActorIterator<AZSSpawnPoint> It(GetWorld()); It; ++It)
 	{
@@ -694,8 +718,15 @@ void UZSRoundManagerComponent::HandleZombieKilled(AZSZombieBase* Zombie, AContro
 	}
 	if (Zombie && !bRunOver)
 	{
-		MaybeDropPickup(Zombie->GetActorLocation());
-		MaybeDropLoot(Zombie);
+		// Killed outside its window (still on the far side of the boards): the drop lands just inside, where the
+		// player can reach it.
+		FVector DropAt = Zombie->GetActorLocation();
+		if (Zombie->Barricade)
+		{
+			DropAt = Zombie->Barricade->GetInsidePoint() + FVector(0.f, 0.f, 60.f);
+		}
+		MaybeDropPickup(DropAt + FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), 0.f));
+		MaybeDropLoot(Zombie, DropAt);
 	}
 }
 
@@ -703,7 +734,7 @@ void UZSRoundManagerComponent::HandleZombieKilled(AZSZombieBase* Zombie, AContro
 static TAutoConsoleVariable<float> CVarLootDropScale(TEXT("zs.LootDropScale"), 1.f, TEXT("Dev: multiplies the loot-gun drop chance."));
 #endif
 
-void UZSRoundManagerComponent::MaybeDropLoot(const AZSZombieBase* Zombie)
+void UZSRoundManagerComponent::MaybeDropLoot(const AZSZombieBase* Zombie, const FVector& At)
 {
 	const AZSGameState_Survival* GS = GetState();
 	if (!GS || !Zombie)
@@ -754,7 +785,7 @@ void UZSRoundManagerComponent::MaybeDropLoot(const AZSZombieBase* Zombie)
 		return;
 	}
 
-	FVector Ground = Zombie->GetActorLocation() + FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), 0.f);
+	FVector Ground = At + FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), 0.f);
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSLootGround), false);
 	if (GetWorld()->LineTraceSingleByChannel(Hit, Ground, Ground - FVector(0.f, 0.f, 400.f), ECC_Visibility, Params))
@@ -777,10 +808,13 @@ void UZSRoundManagerComponent::MaybeDropPickup(const FVector& Location)
 	// Power-ups: rarer, one on the ground at a time.
 	EZSPickupType PowerUp = EZSPickupType::Health;
 	bool bPowerUp = false;
-	++KillsSincePowerUp;
 	const bool bPowerUpOnGround = GPickups.ContainsByPredicate([](const TWeakObjectPtr<AZSPickup>& P) { return ZSIsPowerUpPickup(P->Type); });
-	if (PowerUpsThisRound < MaxPowerUpsPerRound && !bPowerUpOnGround &&
-		(FMath::FRand() < PowerUpDropChance || KillsSincePowerUp >= PowerUpPityKills))
+	const bool bCanDrop = PowerUpsThisRound < MaxPowerUpsPerRound && !bPowerUpOnGround;
+	if (bCanDrop)
+	{
+		++KillsSincePowerUp;   // the dry spell only counts kills that could have dropped one
+	}
+	if (bCanDrop && (FMath::FRand() < PowerUpDropChance || KillsSincePowerUp >= PowerUpPityKills))
 	{
 		// The cycle: a shuffled deck with the common ones in twice (Overkill, Payday, One Shot, Resupply x2; Scorched
 		// Earth, Fortify, Clearance x1). Drawn from the top, reshuffled when empty.

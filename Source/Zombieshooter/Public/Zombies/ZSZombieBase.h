@@ -80,6 +80,9 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<class AZSBarricade> Barricade;
 
+	/** Alight from a Cinder round until this world time (burns don't stack). */
+	double BurningUntil = 0.0;
+
 	AZSZombieBase();
 
 	/** Sends it to a boarded window (fresh progress tracking for the walk there). */
@@ -167,6 +170,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "ZS|Zombie")
 	bool IsDead() const { return State == EZSZombieState::Dead; }
+	float GetMoveSpeed() const { return MoveSpeed; }
+
+	/** The round's last stragglers break into a run: raises the base pace for good (any type, brutes included).
+	 *  Crawlers stay crawling. */
+	void Hurry(float Speed);
 
 	UZSHealthComponent* GetHealth() const { return Health; }
 	bool IsDirectChasing() const { return bDirectChase; }

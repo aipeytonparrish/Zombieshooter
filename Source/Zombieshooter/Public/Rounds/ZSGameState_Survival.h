@@ -39,7 +39,7 @@ enum class EZSPowerUp : uint8
 	Payday,         // double run XP and cash
 	Fortify,        // every barricade boarded back up, +$200 (instant)
 	Clearance,      // the mystery box costs $10
-	Resupply,       // every gun full (instant)
+	Resupply,       // every gun's spare ammo full, and pipe charges (instant)
 	MAX UMETA(Hidden)
 };
 

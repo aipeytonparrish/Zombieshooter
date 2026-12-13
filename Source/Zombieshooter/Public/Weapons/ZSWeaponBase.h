@@ -153,6 +153,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "ZS|Weapon")
 	int32 GetReserveAmmo() const { return ReserveAmmo; }
+	bool IsReserveFull() const { return ReserveAmmo >= Stats.MaxReserve; }
+	void RefillReserve() { ReserveAmmo = Stats.MaxReserve; }
 
 	UFUNCTION(BlueprintCallable, Category = "ZS|Weapon")
 	void RefillAmmo();

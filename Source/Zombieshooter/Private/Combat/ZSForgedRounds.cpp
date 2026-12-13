@@ -37,7 +37,7 @@ namespace
 		Hit.ImpactPoint = Hit.Location = Victim->GetActorLocation() + FVector(0.f, 0.f, 40.f);
 		Hit.HitObjectHandle = FActorInstanceHandle(Victim);
 		const FVector Dir = (Hit.ImpactPoint - From).GetSafeNormal();
-		UGameplayStatics::ApplyPointDamage(Victim, Amount, Dir.IsNearlyZero() ? FVector::ForwardVector : Dir, Hit, By, Causer, UDamageType::StaticClass());
+		UGameplayStatics::ApplyPointDamage(Victim, Amount, Dir.IsNearlyZero() ? FVector::ForwardVector : Dir, Hit, By, Causer, UZSForgedDamageType::StaticClass());
 	}
 
 	float MaxHealthOf(AActor* A)
@@ -54,7 +54,8 @@ namespace
 			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Fire, Point, FRotator::ZeroRotator, FVector(0.35f));
 		}
 		// Four burn ticks over two seconds; each also licks zombies pressed against this one.
-		const float Tick = FMath::Clamp(MaxHealthOf(Z) * 0.09f, 25.f, 380.f);
+		const float Tick = FMath::Clamp(MaxHealthOf(Z) * 0.07f, 20.f, 300.f);
+		Z->BurningUntil = World->GetTimeSeconds() + 2.2;
 		TSharedRef<int32> Left = MakeShared<int32>(4);
 		TWeakObjectPtr<AZSZombieBase> WeakZ = Z;
 		TWeakObjectPtr<AController> WeakBy = By;
@@ -150,15 +151,15 @@ FText ZSForgedRounds::Name(EZSForgedRound Round)
 void ZSForgedRounds::OnHit(AZSWeaponBase* W, AActor* Victim, const FVector& Point, float Damage, AController* By)
 {
 	AZSZombieBase* Z = Cast<AZSZombieBase>(Victim);
-	if (!W || !Z || W->GetForgedRound() == EZSForgedRound::None)
+	if (!W || !Z || W->GetForgedRound() == EZSForgedRound::None || Z->IsDead())
 	{
-		return;
+		return;   // a bullet that killed spends no proc
 	}
 	UWorld* World = Z->GetWorld();
 	const double Now = World->GetTimeSeconds();
-	if (Now < W->NextForgedProcTime)
+	if (Now < W->NextForgedProcTime || (W->GetForgedRound() == EZSForgedRound::Cinder && Now < Z->BurningUntil))
 	{
-		return;
+		return;   // already alight: burns don't stack
 	}
 	// Shotguns land many pellets a shot, so they roll less often per pellet.
 	const float Chance = (W->GetForgedRound() == EZSForgedRound::Cinder ? 0.14f : 0.11f) * (W->Stats.PelletCount > 1 ? 0.35f : 1.f);

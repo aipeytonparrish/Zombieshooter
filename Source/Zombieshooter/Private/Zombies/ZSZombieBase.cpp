@@ -1,4 +1,5 @@
 #include "Zombies/ZSZombieBase.h"
+#include "Combat/ZSForgedRounds.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Zombies/ZSZombieAnimInstance.h"
 #include "Zombies/ZSZombieAIController.h"
@@ -970,7 +971,8 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 	{
 		LastInstigator = EventInstigator;
 		// Round-based economy: every hit pays a little (capped per zombie), the kill pays the rest.
-		if (DamageAmount > 0.f && !IsBoss())
+		const bool bForgedProc = DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(UZSForgedDamageType::StaticClass());
+		if (DamageAmount > 0.f && !IsBoss() && !bForgedProc)
 		{
 			if (AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())
 			{
@@ -1002,17 +1004,21 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 		const FString Bone = LastHitBone.ToString().ToLower();
 		bLastHitHead = Bone.Contains(TEXT("head")) || Bone.Contains(TEXT("neck"));
 
-		if (UZSBloodSubsystem* Blood = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
+		const bool bBullet = !(DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(UZSForgedDamageType::StaticClass()));
+		if (UZSBloodSubsystem* Blood = bBullet ? GetWorld()->GetSubsystem<UZSBloodSubsystem>() : nullptr)
 		{
 			Blood->SpawnHitBlood(LastHitLocation, LastHitDirection, bLastHitHead ? 1.6f : 1.f);
 		}
 		// Every bullet moves the body (the full flinch below is only now and then).
-		if (UZSZombieAnimInstance* Anim = GetZombieAnim())
+		if (UZSZombieAnimInstance* Anim = bBullet ? GetZombieAnim() : nullptr)
 		{
 			const float Punch = FMath::Clamp(DamageAmount / 35.f, 0.5f, 1.8f) * (bLastHitHead ? 13.f : 8.f) * (IsBoss() || ZombieType == EZSZombieType::Brute ? 0.4f : 1.f);
 			Anim->AddHitPunch(LastHitDirection, Punch, bLastHitHead);
 		}
-		AddWound(LastHitLocation, LastHitBone, bLastHitHead ? 6.5f : FMath::Clamp(6.f + DamageAmount * 0.07f, 6.f, 11.f), LastHitDirection);
+		if (!(DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(UZSForgedDamageType::StaticClass())))
+		{
+			AddWound(LastHitLocation, LastHitBone, bLastHitHead ? 6.5f : FMath::Clamp(6.f + DamageAmount * 0.07f, 6.f, 11.f), LastHitDirection);
+		}
 	}
 	else
 	{
@@ -2159,6 +2165,16 @@ void AZSZombieBase::BecomeCrawler(bool bHideLegs)
 		State = EZSZombieState::Chasing;
 		StateTime = 0.f;
 	}
+}
+
+void AZSZombieBase::Hurry(float Speed)
+{
+	if (State == EZSZombieState::Dead || bCrawling || IsBoss() || MoveSpeed >= Speed)
+	{
+		return;
+	}
+	MoveSpeed = Speed;
+	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed * BuffMultiplier;
 }
 
 void AZSZombieBase::ApplySpeedBuff(float Multiplier, float Duration)

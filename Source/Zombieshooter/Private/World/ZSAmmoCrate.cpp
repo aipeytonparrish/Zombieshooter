@@ -151,7 +151,13 @@ void AZSAmmoCrate::Interact(AZSPlayerCharacter* Player)
 	{
 		return;
 	}
-	if (const int32 Cost = CrateCost(this); Cost > 0)
+	const int32 Cost = CrateCost(this);
+	if (Cost > 0 && Player->GetWeaponComponent() && Player->GetWeaponComponent()->AreReservesFull())
+	{
+		AZSHUD::Toast(Player, NSLOCTEXT("ZS", "CrateFull", "AMMO ALREADY FULL"));
+		return;
+	}
+	if (Cost > 0)
 	{
 		AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
 		if (!GS || GS->RunCash < Cost)
@@ -164,7 +170,8 @@ void AZSAmmoCrate::Interact(AZSPlayerCharacter* Player)
 	}
 	if (UZSWeaponComponent* Weapons = Player->GetWeaponComponent())
 	{
-		Weapons->RefillAllAmmo();
+		// Paid (in a run): spare ammo only, it isn't a free reload. Free crates elsewhere fill everything.
+		if (Cost > 0) { Weapons->RefillAllReserves(); } else { Weapons->RefillAllAmmo(); }
 	}
 	if (RefillSound)
 	{

@@ -174,7 +174,7 @@ float UZSMovementComponent::GetMaxSpeed() const
 		return JogSpeed * ExternalSpeedScale * CoverSpeedScale * GetHitSlow();
 
 	case MOVE_Falling:
-		return JogSpeed;
+		return JogSpeed * GetHitSlow();
 
 	case MOVE_Custom:
 		switch (static_cast<EZSCustomMovementMode>(CustomMovementMode))

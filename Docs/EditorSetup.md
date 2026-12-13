@@ -1089,3 +1089,8 @@ Each build was tested with screenshots / bot soaks and reviewed by a Fable model
   `import_zombie_voices.py`). Mid-round horde surges keep the low boom.
 - **Render detail.** `DefaultEngine.ini` [SystemSettings]: 4096 cascaded shadow maps over 4 cascades at 1.25x distance,
   static mesh LODs held 25 % further, skeletal LOD bias -1, view distance 1.25x.
+- **Build 5 (review fixes).** A power-up from a zombie shot outside its window lands just inside the window; the
+  45-kill guarantee only counts kills that could have dropped one. Cinder / Arc damage is `UZSForgedDamageType`: it
+  kills and pays the kill, but no hit cash and no wound; Cinder burns don't stack (`AZSZombieBase::BurningUntil`). The
+  paid crate refuses when every reserve is full and refills spare ammo only (so does Resupply, like a max-ammo drop).
+  The last one or two zombies of a round break into a run (~340 cm/s) after 20 s.

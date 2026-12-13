@@ -94,6 +94,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ZS|Weapons")
 	void RefillAllAmmo();
 
+	/** Spare ammo only (the magazines stay as they are): the ammo crate and Resupply. */
+	void RefillAllReserves();
+	double NextRustleTime = 0.0;
+	bool AreReservesFull() const;
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	// ---- Aim assist tuning (controller only) ----

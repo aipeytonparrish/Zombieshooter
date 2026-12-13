@@ -45,7 +45,11 @@ public:
 	float GetActionProgress() const;
 
 	/** Freeze everything (used the moment ragdoll takes over). */
-	void Freeze() { bFrozen = true; }
+	void Freeze()
+	{
+		bFrozen = true;
+		SpinePunch = SpinePunchVel = HeadPunch = HeadPunchVel = FVector::ZeroVector;
+	}
 
 	/** A bullet's jolt: the upper body (or the head) snaps away from the shot and springs back. Strength in degrees. */
 	void AddHitPunch(const FVector& WorldShotDir, float Strength, bool bHead);

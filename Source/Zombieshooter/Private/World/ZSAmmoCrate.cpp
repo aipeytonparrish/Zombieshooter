@@ -10,6 +10,19 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
+#include "Rounds/ZSGameState_Survival.h"
+#include "Engine/World.h"
+
+namespace
+{
+	/** In a survival run the crate costs (Black Ops style: ammo is part of the economy) and needs 30 s to restock.
+	 *  Training maps and the safe house stay free. */
+	int32 CrateCost(const UObject* Ctx)
+	{
+		const AZSGameState_Survival* GS = Ctx->GetWorld() ? Ctx->GetWorld()->GetGameState<AZSGameState_Survival>() : nullptr;
+		return GS ? FMath::Min(1500, 250 + 50 * FMath::Max(0, GS->Round - 1)) : 0;
+	}
+}
 
 namespace
 {
@@ -117,7 +130,14 @@ void AZSAmmoCrate::ApplyVisuals()
 
 FText AZSAmmoCrate::GetInteractPrompt() const
 {
-	return NSLOCTEXT("ZS", "RefillAmmo", "REFILL AMMO");
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (Now < ReadyAt)
+	{
+		return FText::Format(NSLOCTEXT("ZS", "CrateRestock", "RESTOCKING - {0}s"), FText::AsNumber(FMath::CeilToInt(ReadyAt - Now)));
+	}
+	const int32 Cost = CrateCost(this);
+	return Cost > 0 ? FText::Format(NSLOCTEXT("ZS", "RefillAmmoCost", "REFILL AMMO  ${0}"), FText::AsNumber(Cost))
+		: NSLOCTEXT("ZS", "RefillAmmo", "REFILL AMMO");
 }
 
 void AZSAmmoCrate::Interact(AZSPlayerCharacter* Player)
@@ -125,6 +145,22 @@ void AZSAmmoCrate::Interact(AZSPlayerCharacter* Player)
 	if (!Player)
 	{
 		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < ReadyAt)
+	{
+		return;
+	}
+	if (const int32 Cost = CrateCost(this); Cost > 0)
+	{
+		AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
+		if (!GS || GS->RunCash < Cost)
+		{
+			AZSHUD::Toast(Player, FText::Format(NSLOCTEXT("ZS", "CratePoor", "NEED ${0} MORE"), FText::AsNumber(Cost - (GS ? GS->RunCash : 0))));
+			return;
+		}
+		GS->RunCash -= Cost;
+		ReadyAt = Now + 30.0;
 	}
 	if (UZSWeaponComponent* Weapons = Player->GetWeaponComponent())
 	{

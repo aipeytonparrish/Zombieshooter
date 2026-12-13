@@ -25,6 +25,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Box")
 	int32 Cost = 950;
 
+	/** Cost right now ($10 while the Clearance power-up runs). */
+	int32 CurrentCost() const;
+
 	/** Other places the box can be (world transforms). After a few rolls it moves to one of them. Empty = it stays put. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Box")
 	TArray<FTransform> Spots;

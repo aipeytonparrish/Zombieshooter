@@ -47,6 +47,11 @@ public:
 
 	// ---- Called by the round manager ----
 	void RewardKill(AZSZombieBase* Zombie, bool bHeadshot);
+	/** A player bullet or knife damaged a zombie: HitCash, up to MaxPaidHits per zombie. */
+	void RewardHit(AZSZombieBase* Zombie);
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 HitCash = 5;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 MaxPaidHits = 8;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 MeleeKillBonus = 35;
 	void OnRoundStarted(int32 Round);
 	void OnRoundCleared(int32 Round);
 	/** The round-20 boss died: slow motion, victory banner, then the run is won. */

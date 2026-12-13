@@ -1,4 +1,6 @@
 #include "Weapons/ZSWeaponComponent.h"
+#include "Combat/ZSTracerSubsystem.h"
+#include "EngineUtils.h"
 #include "Bunker/ZSBunkerGameMode.h"
 #include "Weapons/ZSWeaponCatalog.h"
 #include "Weapons/ZSWeaponBase.h"
@@ -422,6 +424,42 @@ void UZSWeaponComponent::RequestMelee()
 	StateTime = 0.f;
 	StateDuration = MeleeDuration;
 	bMeleeHitDone = false;
+	// Knife lunge: a zombie just out of reach in front pulls you in to it.
+	if (GetPC() && Char->GetCharacterMovement() && Char->GetCharacterMovement()->IsMovingOnGround())
+	{
+		const FVector Eye = Char->GetActorLocation();
+		const FVector Look = FVector(GetPC()->GetControlRotation().Vector().X, GetPC()->GetControlRotation().Vector().Y, 0.f).GetSafeNormal();
+		AZSZombieBase* Best = nullptr;
+		float BestDist = 300.f;
+		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDead()) { continue; }
+			FVector To = It->GetActorLocation() - Eye;
+			if (FMath::Abs(To.Z) > 60.f) { continue; }   // same floor only (no lunging down to a lower tier)
+			To.Z = 0.f;
+			const float D = To.Size();
+			if (D > 140.f && D < BestDist && FVector::DotProduct(To / D, Look) > 0.9f) { Best = *It; BestDist = D; }
+		}
+		if (Best)
+		{
+			FHitResult Block;
+			FCollisionQueryParams LP(SCENE_QUERY_STAT(ZSLunge), false, Char);
+			LP.AddIgnoredActor(Best);
+			// There has to be floor the whole way (no lunging across a gap or off a ledge).
+			bool bFloor = true;
+			for (float F = 0.33f; F < 1.f && bFloor; F += 0.33f)
+			{
+				FHitResult Ground;
+				const FVector P = FMath::Lerp(Eye, Best->GetActorLocation(), F);
+				bFloor = GetWorld()->LineTraceSingleByChannel(Ground, P, P - FVector(0.f, 0.f, 160.f), ECC_Visibility, LP);
+			}
+			if (bFloor && !GetWorld()->LineTraceSingleByChannel(Block, Eye, Best->GetActorLocation(), ECC_Pawn, LP))
+			{
+				const FVector Dir = (Best->GetActorLocation() - Eye).GetSafeNormal2D();
+				Char->LaunchCharacter(Dir * FMath::Clamp((BestDist - 100.f) * 4.f, 350.f, 750.f), true, false);
+			}
+		}
+	}
 	bMeleeAnimated = false;
 	Char->HoldAim(MeleeDuration + 0.3f);
 	if (Char->IsFirstPerson() && W->IsAnimated())
@@ -490,7 +528,10 @@ void UZSWeaponComponent::DoMeleeHit()
 		FHitResult Hit = *Best;
 		if (Hit.ImpactPoint.IsZero()) { Hit.ImpactPoint = Hit.Location; }
 		const bool bWasAlive = !HC->IsDead();
+		AZSZombieBase* KnifedZombie = Cast<AZSZombieBase>(Target);
+		if (KnifedZombie) { KnifedZombie->bMeleeHit = true; }
 		UGameplayStatics::ApplyPointDamage(Target, MeleeDamage, Fwd, Hit, GetPC(), GetCurrentWeapon(), UDamageType::StaticClass());
+		if (IsValid(KnifedZombie)) { KnifedZombie->bMeleeHit = false; }
 		if (Impact) { UGameplayStatics::PlaySoundAtLocation(this, Impact, Hit.ImpactPoint, 1.f, FMath::FRandRange(0.85f, 1.f)); }
 		if (bWasAlive)
 		{
@@ -842,6 +883,29 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 			SnapTimeLeft = SnapTime;
 		}
 	}
+	// Gear rustle as the gun comes up to the eye, and a softer one as it drops (like the Black Ops aim-in).
+	if (bCanADS != bWasADSActive && (bCanADS || ADSAlpha > 0.35f))
+	{
+		static USoundBase* Rustle[3] = { nullptr, nullptr, nullptr };
+		static bool bLoaded = false;
+		if (!bLoaded)
+		{
+			bLoaded = true;
+			const TCHAR* Paths[3] = {
+				TEXT("/Game/GunSoundsPackVol1/Foley/cue/Handle_Ammo_1-1_Cue.Handle_Ammo_1-1_Cue"),
+				TEXT("/Game/GunSoundsPackVol1/Foley/cue/Handle_Ammo_1-7_Cue.Handle_Ammo_1-7_Cue"),
+				TEXT("/Game/GunSoundsPackVol1/Foley/cue/Handle_Ammo_1-10_Cue.Handle_Ammo_1-10_Cue") };
+			for (int32 i = 0; i < 3; ++i)
+			{
+				Rustle[i] = LoadObject<USoundBase>(nullptr, Paths[i], nullptr, LOAD_NoWarn | LOAD_Quiet);
+				if (Rustle[i]) { Rustle[i]->AddToRoot(); }
+			}
+		}
+		if (USoundBase* S = Rustle[FMath::RandRange(0, 2)])
+		{
+			UGameplayStatics::PlaySound2D(this, S, bCanADS ? 0.32f : 0.18f, bCanADS ? FMath::FRandRange(1.05f, 1.2f) : FMath::FRandRange(0.9f, 1.f));
+		}
+	}
 	bWasADSActive = bCanADS;
 
 	Char->GetFirstPersonCamera()->SetADSFOVMultiplier(FMath::Lerp(1.f, W->Stats.ADSFOVMultiplier, EaseInOut(ADSAlpha)), ADSAlpha);
@@ -1009,6 +1073,21 @@ void UZSWeaponComponent::FireShot()
 		if (bFirstPersonShot)
 		{
 			TraceBullet(EyeShot, Dir, S.Damage);
+			// A visible streak from the muzzle to where the shot landed (every shot on semi guns, every other on full
+			// auto, three pellets of a shotgun blast).
+			const bool bAutoGun = W->GetFireMode() == EZSFireMode::Auto;
+			if (Pellet < 3 && (!bAutoGun || ShotsInSequence % 2 == 1 || S.PelletCount > 1))
+			{
+				FHitResult TracerHit;
+				FCollisionQueryParams TP(SCENE_QUERY_STAT(ZSTracer), true, Char);
+				for (AZSWeaponBase* Carried : Weapons) { TP.AddIgnoredActor(Carried); }
+				const FVector TracerEnd = GetWorld()->LineTraceSingleByChannel(TracerHit, EyeShot, EyeShot + Dir * S.MaxRange, ZS_TRACE_WEAPON, TP)
+					? TracerHit.ImpactPoint : EyeShot + Dir * FMath::Min(S.MaxRange, 8000.f);
+				if (UZSTracerSubsystem* Tracers = GetWorld()->GetSubsystem<UZSTracerSubsystem>())
+				{
+					Tracers->Fire(Char->ViewModelVisualLocation(Muzzle), TracerEnd, W->IsForged());
+				}
+			}
 			continue;
 		}
 		const FVector RayStart = Char->GetAimRayStart(Dir);
@@ -1452,6 +1531,10 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			const bool bWasAlive = !Health->IsDead();
 			UGameplayStatics::ApplyPointDamage(HitActor, Final, Direction, Hit, GetPC(), W, UDamageType::StaticClass());
 
+			if (bWasAlive && W->IsForged())
+			{
+				ZSForgedRounds::OnHit(W, HitActor, Hit.ImpactPoint, Final, GetPC());
+			}
 			if (bWasAlive)
 			{
 				FZSHitInfo Info;

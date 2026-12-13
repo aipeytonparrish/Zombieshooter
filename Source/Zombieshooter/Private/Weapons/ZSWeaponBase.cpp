@@ -389,6 +389,8 @@ void AZSWeaponBase::Forge()
 		return;
 	}
 	bForged = true;
+	ForgedRound = FMath::RandBool() ? EZSForgedRound::Cinder : EZSForgedRound::Arc;
+	UE_LOG(LogTemp, Log, TEXT("Forged %s with %s"), *Stats.DisplayName.ToString(), ForgedRound == EZSForgedRound::Cinder ? TEXT("Cinder rounds") : TEXT("Arc rounds"));
 	Stats.Damage *= 1.8f;
 	Stats.MagSize = FMath::RoundToInt(Stats.MagSize * 1.5f);
 	Stats.MaxReserve = FMath::RoundToInt(Stats.MaxReserve * 2.f);

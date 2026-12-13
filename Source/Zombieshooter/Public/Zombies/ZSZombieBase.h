@@ -137,6 +137,12 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "ZS|Zombie", meta = (ExposeOnSpawn = true))
 	float SpeedMultiplier = 1.f;
 
+	/** A walker that jogs (round-based pace tiers: shamble, jog, sprint). Set before FinishSpawning. */
+	bool bJogger = false;
+	/** Bullet hits that paid hit cash this life (capped), and whether the hit being applied is a knife. */
+	int32 PaidHits = 0;
+	bool bMeleeHit = false;
+
 	/** Fires once when this zombie dies. */
 	FZSOnZombieKilled OnKilled;
 
@@ -207,6 +213,10 @@ protected:
 	TObjectPtr<USceneComponent> AimHead;
 
 private:
+	/** Vocals: groans while it hunts, a snarl on each swing, screams from sprinters, a rattle on death. At most a few
+	 *  voices sound at once across the horde. Kind: 0 groan, 1 snarl, 2 scream, 3 death. */
+	void Vocalize(int32 Kind);
+	float NextVocalTime = 0.f;
 	void ApplyAppearance();
 	void ApplyTypeDefaults();
 	UAnimSequence* LoadAnim(const FString& Name) const;

@@ -1,0 +1,157 @@
+#include "World/ZSGrenade.h"
+#include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "GameFramework/ProjectileMovementComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Zombies/ZSZombieBase.h"
+#include "Combat/ZSBloodSubsystem.h"
+#include "UI/ZSHUD.h"
+#include "Engine/DamageEvents.h"
+
+AZSGrenade::AZSGrenade()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Collision = CreateDefaultSubobject<USphereComponent>(TEXT("Collision"));
+	Collision->InitSphereRadius(7.f);
+	Collision->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+	Collision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	Collision->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	Collision->SetCanEverAffectNavigation(false);
+	RootComponent = Collision;
+
+	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	Mesh->SetupAttachment(Collision);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh->SetCanEverAffectNavigation(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cyl(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (Cyl.Succeeded())
+	{
+		Mesh->SetStaticMesh(Cyl.Object);
+		Mesh->SetRelativeScale3D(FVector(0.07f, 0.07f, 0.2f));   // a short pipe
+		Mesh->SetRelativeRotation(FRotator(90.f, 0.f, 0.f));
+	}
+
+	Blink = CreateDefaultSubobject<UPointLightComponent>(TEXT("Blink"));
+	Blink->SetupAttachment(Collision);
+	Blink->SetIntensity(0.f);
+	Blink->SetAttenuationRadius(160.f);
+	Blink->SetLightColor(FLinearColor(1.f, 0.15f, 0.05f));
+	Blink->SetCastShadows(false);
+
+	Motion = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("Motion"));
+	Motion->UpdatedComponent = Collision;
+	Motion->bShouldBounce = true;
+	Motion->Bounciness = 0.3f;
+	Motion->Friction = 0.55f;
+	Motion->ProjectileGravityScale = 1.f;
+	Motion->bAutoActivate = false;
+	Motion->InitialSpeed = 0.f;
+	Motion->MaxSpeed = 3000.f;
+}
+
+void AZSGrenade::Launch(const FVector& Velocity, AController* By)
+{
+	Thrower = By;
+	if (APawn* P = By ? By->GetPawn() : nullptr)
+	{
+		Collision->IgnoreActorWhenMoving(P, true);
+	}
+	if (UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Paint.M_ZS_Paint"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Paint, this);
+		MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.08f, 0.09f, 0.07f));
+		MID->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+		Mesh->SetMaterial(0, MID);
+	}
+	Motion->Velocity = Velocity;
+	Motion->Activate(true);
+	bLaunched = true;
+}
+
+void AZSGrenade::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bLaunched)
+	{
+		return;
+	}
+	Age += DeltaSeconds;
+	// Blinks faster as the fuse runs down.
+	const float Rate = FMath::Lerp(3.f, 14.f, FMath::Clamp(Age / Fuse, 0.f, 1.f));
+	Blink->SetIntensity(FMath::Frac(Age * Rate) < 0.35f ? 900.f : 0.f);
+	if (Age >= Fuse)
+	{
+		Explode();
+	}
+}
+
+void AZSGrenade::Explode()
+{
+	const FVector C = GetActorLocation() + FVector(0.f, 0.f, 20.f);
+	AController* By = Thrower.Get();
+	UE_LOG(LogTemp, Log, TEXT("Pipe charge detonated at %s"), *C.ToCompactString());
+	if (UNiagaraSystem* Sys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/RealisticFireFX/FX/FireBallBurst/NS_FireBurst_1.NS_FireBurst_1"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Sys, C, FRotator::ZeroRotator, FVector(1.2f));
+	}
+	if (USoundBase* S = LoadObject<USoundBase>(nullptr, TEXT("/Game/GunSoundsPackVol1/Bonus/cue/Explosion_Large_3-1_Cue.Explosion_Large_3-1_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, S, C);
+	}
+	static const FName Limbs[] = { TEXT("thigh_l"), TEXT("thigh_r"), TEXT("upperarm_l"), TEXT("upperarm_r"), TEXT("calf_l"), TEXT("calf_r") };
+	FCollisionQueryParams LOS(SCENE_QUERY_STAT(ZSGrenadeLOS), false, this);
+	for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead())
+		{
+			continue;
+		}
+		const FVector To = It->GetActorLocation() - C;
+		const float D = To.Size();
+		if (D > Radius)
+		{
+			continue;
+		}
+		// Walls stop the blast.
+		FHitResult Wall;
+		LOS.ClearIgnoredActors();
+		LOS.AddIgnoredActor(this);
+		LOS.AddIgnoredActor(*It);
+		if (GetWorld()->LineTraceSingleByChannel(Wall, C, It->GetActorLocation(), ECC_Visibility, LOS) && !Cast<APawn>(Wall.GetActor()))
+		{
+			continue;
+		}
+		const float Falloff = 1.f - FMath::Square(D / Radius) * 0.7f;
+		FPointDamageEvent Ev;
+		Ev.Damage = Damage * Falloff * (It->IsBoss() ? 0.3f : 1.f);
+		Ev.ShotDirection = (To.GetSafeNormal() + FVector(0.f, 0.f, 0.6f)).GetSafeNormal();
+		Ev.HitInfo.ImpactPoint = It->GetActorLocation();
+		if (D < Radius * 0.55f)
+		{
+			Ev.HitInfo.BoneName = Limbs[FMath::RandRange(0, UE_ARRAY_COUNT(Limbs) - 1)];
+		}
+		It->TakeDamage(Ev.Damage, Ev, By, this);
+	}
+	// The thrower: it stings if you stand on it.
+	if (APawn* P = By ? By->GetPawn().Get() : UGameplayStatics::GetPlayerPawn(this, 0))
+	{
+		const float D = FVector::Dist(P->GetActorLocation(), C);
+		if (D < Radius * 0.6f)
+		{
+			UGameplayStatics::ApplyDamage(P, 10.f + 35.f * (1.f - D / (Radius * 0.6f)), nullptr, this, UDamageType::StaticClass());
+			AZSHUD::AddScreenBlood(P, 0.25f);
+		}
+	}
+	if (UZSBloodSubsystem* Blood = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
+	{
+		Blood->SpawnSplat(GetActorLocation() + FVector(0.f, 0.f, 2.f), FVector::UpVector, 110.f);
+	}
+	Destroy();
+}

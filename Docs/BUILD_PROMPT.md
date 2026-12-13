@@ -262,7 +262,7 @@ plus pickups found on the map.
 2. **Movement:** full movement kit, FOV 80, camera feel, graybox test map, controller tuning.
 3. **Gunplay:** weapon base, hitscan, ADS, reload, recoil, aim assist, 2 test weapons.
 4. **Zombies v1:** walker + runner, chase/attack, health, ragdoll, basic blood.
-5. **Round system:** rounds, spawns, scaling, unlimited ammo crates, health regen + armor, pickups, game over.
+5. **Round system:** rounds, spawns, scaling, ammo crates (paid in runs since the Black Ops pass), health regen + armor, pickups, game over.
 6. **Profile + economy + risk:** save game, XP/cash/level, win/lose rules, results screen.
 7. **Bunker:** walkable home base, stations, deploy flow, level select with level-based unlocks.
 8. **Loadouts + market:** 5 presets, per-gun attachments (max 5), daily rotating market.
@@ -273,6 +273,10 @@ plus pickups found on the map.
 12. **Boss + win condition:** multi-phase round 20 boss, victory flow, tune run length to 40–75 min.
 13. **Prestige + long progression tuning.**
 14. **City level art pass (owner assets), audio, settings menu, scalability, profiling, Steam achievements/cloud.**
+15. **Black Ops pass (2026-12-13):** play area held to the zombies' NavMesh (no roofs, no falling out), hit cash and
+    knife kills, jogger pace tier, zombie voices, round-change ritual audio, pipe charges, tracers, omni-sprint and
+    dive, knife lunge, per-bullet hit jolt, forged-gun Cinder / Arc rounds, power-up cycle, compounding health from
+    round 10, paid ammo crates in runs. Survival is ground-only movement (one jump, no wall-run or air dash).
 
 ## Definition of done for v1
 

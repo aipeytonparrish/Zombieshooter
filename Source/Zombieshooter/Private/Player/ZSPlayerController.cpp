@@ -14,6 +14,7 @@
 #include "TimerManager.h"
 #include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "Zombies/ZSZombieBase.h"
 #include "Player/ZSCameraComponent.h"
@@ -295,8 +296,10 @@ void AZSPlayerController::StartAutoShotIfRequested()
 			const FVector Where(FCString::Atof(*Parts[0]), FCString::Atof(*Parts[1]), FCString::Atof(*Parts[2]));
 			// Optional 4th value: face that yaw (and look slightly down).
 			const float FaceYaw = Parts.Num() >= 4 ? FCString::Atof(*Parts[3]) : TNumericLimits<float>::Max();
+			float TeleportAt = 0.7f;   // -ZSAutoTeleportAt=6 waits until the player has stood on the ground
+			FParse::Value(Cmd, TEXT("ZSAutoTeleportAt="), TeleportAt);
 			FTimerHandle TeleportTimer;
-			GetWorldTimerManager().SetTimer(TeleportTimer, FTimerDelegate::CreateWeakLambda(this, [this, Where, FaceYaw]() { if (FaceYaw != TNumericLimits<float>::Max()) { SetControlRotation(FRotator(-8.f, FaceYaw, 0.f)); if (APawn* P = GetPawn()) { P->SetActorRotation(FRotator(0.f, FaceYaw, 0.f)); } } if (APawn* P = GetPawn()) { bool bOk = false; for (const float Up : { 0.f, 100.f, 250.f, 500.f }) { if ((bOk = P->TeleportTo(Where + FVector(0.f, 0.f, Up), P->GetActorRotation()))) { break; } } UE_LOG(LogZS, Warning, TEXT("Teleport %s -> %s"), bOk ? TEXT("ok") : TEXT("FAILED"), *P->GetActorLocation().ToCompactString()); } }), 0.7f, false);
+			GetWorldTimerManager().SetTimer(TeleportTimer, FTimerDelegate::CreateWeakLambda(this, [this, Where, FaceYaw]() { if (FaceYaw != TNumericLimits<float>::Max()) { SetControlRotation(FRotator(-8.f, FaceYaw, 0.f)); if (APawn* P = GetPawn()) { P->SetActorRotation(FRotator(0.f, FaceYaw, 0.f)); } } if (APawn* P = GetPawn()) { bool bOk = false; for (const float Up : { 0.f, 100.f, 250.f, 500.f }) { if ((bOk = P->TeleportTo(Where + FVector(0.f, 0.f, Up), P->GetActorRotation()))) { break; } } UE_LOG(LogZS, Warning, TEXT("Teleport %s -> %s"), bOk ? TEXT("ok") : TEXT("FAILED"), *P->GetActorLocation().ToCompactString()); } }), TeleportAt, false);
 		}
 	}
 	// -ZSAutoProbe="x,y,z;x,y,z": teleport to each point and log ZSProbe.
@@ -681,6 +684,121 @@ void AZSPlayerController::ZSZombies(int32 Count, int32 Type, float SpreadDegrees
 		}
 	}
 	UE_LOG(LogZS, Log, TEXT("Spawned %d zombies (%d alive)."), Spawned, AZSZombieBase::GetLiveCount());
+}
+
+void AZSPlayerController::ZSThrow()
+{
+	if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn()))
+	{
+		C->AddGrenades(1);
+		C->ThrowGrenade();
+	}
+}
+
+void AZSPlayerController::ZSHoleScan(int32 Step)
+{
+	UWorld* World = GetWorld();
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const ANavigationData* Data = Nav ? Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+	if (!World || !Data)
+	{
+		UE_LOG(LogZS, Warning, TEXT("HoleScan: no NavMesh"));
+		return;
+	}
+	FBox Bounds(ForceInit);
+	for (const FNavigationBounds& B : Nav->GetNavigationBounds()) { Bounds += B.AreaBox; }
+	if (!Bounds.IsValid)
+	{
+		for (TActorIterator<AActor> It(World); It; ++It) { if (It->GetClass()->GetName().Contains(TEXT("NavMeshBoundsVolume"))) { Bounds += It->GetComponentsBoundingBox(true); } }
+	}
+	Step = FMath::Max(Step, 20);
+	TMap<FIntVector, int32> Holes;
+	TMap<FIntVector, FVector> HoleAt;
+	int32 Samples = 0;
+	FCollisionQueryParams Vis(SCENE_QUERY_STAT(ZSHoleVis), true, GetPawn());
+	FCollisionQueryParams Simple(SCENE_QUERY_STAT(ZSHolePawn), false, GetPawn());
+	for (float X = Bounds.Min.X; X <= Bounds.Max.X; X += Step)
+	{
+		for (float Y = Bounds.Min.Y; Y <= Bounds.Max.Y; Y += Step)
+		{
+			float Z = Bounds.Max.Z + 200.f;
+			for (int32 Layer = 0; Layer < 6; ++Layer)
+			{
+				FHitResult Hit;
+				if (!World->LineTraceSingleByChannel(Hit, FVector(X, Y, Z), FVector(X, Y, Bounds.Min.Z - 300.f), ECC_Visibility, Vis))
+				{
+					break;
+				}
+				Z = Hit.ImpactPoint.Z - 8.f;
+				if (Hit.ImpactNormal.Z < 0.7f || Cast<APawn>(Hit.GetActor()))
+				{
+					continue;
+				}
+				++Samples;
+				FHitResult Solid;
+				const bool bSolid = World->SweepSingleByChannel(Solid, Hit.ImpactPoint + FVector(0, 0, 45.f), Hit.ImpactPoint - FVector(0, 0, 35.f),
+					FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(8.f), Simple);
+				if (bSolid)
+				{
+					continue;
+				}
+				FNavLocation Near;
+				if (!Nav->ProjectPointToNavigation(Hit.ImpactPoint, Near, FVector(200.f, 200.f, 120.f), Data))
+				{
+					continue;
+				}
+				const FIntVector Cell(FMath::FloorToInt(X / 300.f), FMath::FloorToInt(Y / 300.f), FMath::FloorToInt(Hit.ImpactPoint.Z / 200.f));
+				Holes.FindOrAdd(Cell)++;
+				HoleAt.FindOrAdd(Cell, Hit.ImpactPoint);
+			}
+		}
+	}
+	UE_LOG(LogZS, Warning, TEXT("HoleScan: %d floor samples, %d cells with visible floor but no player collision"), Samples, Holes.Num());
+	for (const TPair<FIntVector, int32>& H : Holes)
+	{
+		FHitResult Any;
+		const FVector P = HoleAt[H.Key];
+		const AActor* HitOwner = World->LineTraceSingleByChannel(Any, P + FVector(0, 0, 30.f), P - FVector(0, 0, 30.f), ECC_Visibility, Vis) ? Any.GetActor() : nullptr;
+		UE_LOG(LogZS, Warning, TEXT("  hole x%d at %s (%s)"), H.Value, *P.ToCompactString(), HitOwner ? *HitOwner->GetActorNameOrLabel() : TEXT("?"));
+	}
+}
+
+void AZSPlayerController::ZSLineup(int32 Count, float Distance)
+{
+	APawn* P = GetPawn();
+	UWorld* World = GetWorld();
+	IConsoleVariable* Force = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.ForceAppearance"));
+	if (!P || !World || !Force)
+	{
+		return;
+	}
+	const FRotator Yaw(0.f, GetControlRotation().Yaw, 0.f);
+	const FVector Ahead = P->GetActorLocation() + Yaw.Vector() * Distance;
+	const FVector Side = FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const FVector Flat = Ahead + Side * (i - (Count - 1) * 0.5f) * 110.f;
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSLineup), false, P);
+		if (!World->LineTraceSingleByChannel(Hit, Flat + FVector(0.f, 0.f, 300.f), Flat - FVector(0.f, 0.f, 800.f), ECC_Visibility, Params))
+		{
+			continue;
+		}
+		Force->Set(i, ECVF_SetByConsole);
+		const FTransform T(Yaw + FRotator(0.f, 180.f, 0.f), Hit.ImpactPoint + FVector(0.f, 0.f, 92.f));
+		if (AZSZombieBase* Z = World->SpawnActorDeferred<AZSZombieBase>(AZSZombieBase::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Z->ZombieType = EZSZombieType::Walker;
+			Z->FinishSpawning(T);
+			if (AController* C = Z->GetController())
+			{
+				C->UnPossess();
+				C->Destroy();
+			}
+			UE_LOG(LogZS, Log, TEXT("Lineup %d: %s"), i, Z->GetMesh()->GetSkeletalMeshAsset() ? *Z->GetMesh()->GetSkeletalMeshAsset()->GetName() : TEXT("none"));
+		}
+	}
+	Force->Set(-1, ECVF_SetByConsole);
 }
 
 void AZSPlayerController::ZSPreviewGun(const FString& Args)

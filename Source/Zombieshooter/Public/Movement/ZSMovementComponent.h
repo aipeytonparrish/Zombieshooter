@@ -143,6 +143,15 @@ protected:
 	virtual void SetPostLandedPhysics(const FHitResult& Hit) override;
 
 public:
+	/**
+	 * Survival maps keep the player on ground the zombies can reach (no car roofs, awnings or building tops), as the
+	 * classic round-based games do with clip brushes. True when FeetPoint projects onto the zombies' NavMesh within
+	 * VerticalReach and that spot has a full path to where the run started. Always true outside Survival or without a NavMesh.
+	 */
+	bool IsReachableGround(const FVector& FeetPoint, float VerticalReach = 90.f) const;
+	void SetPlayAnchor(const FVector& FeetPoint) { PlayAnchor = FeetPoint; bHasPlayAnchor = true; ReachCache.Reset(); UnreachableUntil.Reset(); }
+	bool HasPlayAnchor() const { return bHasPlayAnchor; }
+
 	// ============================ Tuning ======================================================
 
 	// ---- Ground speeds ----
@@ -155,9 +164,34 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ForceUnits = "cm/s"))
 	float CrouchSpeed = 276.f;
 
-	/** Sprint only applies when moving within this angle of the camera's forward. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ClampMax = "90", ForceUnits = "deg"))
-	float SprintMaxAngle = 50.f;
+	/** Sprint applies when moving within this angle of the camera's forward. 180 = omni-sprint: any direction, at
+	 *  SprintSideScale sideways and SprintBackScale backwards. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ClampMax = "180", ForceUnits = "deg"))
+	float SprintMaxAngle = 180.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ClampMax = "1"))
+	float SprintSideScale = 0.9f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ClampMax = "1"))
+	float SprintBackScale = 0.65f;
+
+	/** A zombie's swipe drags you: speed x HitSlowScale for HitSlowTime seconds (so a horde can trap you). */
+	void ApplyHitSlow(float Seconds) { HitSlowUntil = FMath::Max(HitSlowUntil, (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + Seconds); }
+	float HitSlowScale = 0.55f;
+	double HitSlowUntil = 0.0;
+	float GetHitSlow() const { return GetWorld() && GetWorld()->GetTimeSeconds() < HitSlowUntil ? HitSlowScale : 1.f; }
+
+	/** Dive: crouch pressed just after jumping out of a sprint throws you flat in the move direction, landing in a slide. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Dive", meta = (ForceUnits = "cm/s"))
+	float DiveSpeed = 860.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Dive", meta = (ForceUnits = "cm/s"))
+	float DiveLift = 240.f;
+
+	bool IsDiving() const { return bDiving; }
+
+	/** Survival maps: ground game only, as in the classic round-based shooters (no wall-run, no air dash). */
+	bool bSurvivalMoveset = false;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds")
 	float SprintAcceleration = 3600.f;
@@ -310,6 +344,16 @@ public:
 	float CoverSpeedScale = 1.f;
 
 private:
+	bool bDiving = false;
+	double NextDiveTime = 0.0;
+
+	// ---- Play area (IsReachableGround) ----
+	FVector PlayAnchor = FVector::ZeroVector;
+	bool bHasPlayAnchor = false;
+	mutable TMap<uint64, bool> ReachCache;
+	mutable TMap<uint64, double> UnreachableUntil;
+	mutable double ReachCacheTime = 0.0;
+
 	// ---- Intent (replicated-ready via compressed flags) ----
 	bool bWantsToSprint = false;
 	bool bWantsToDash = false;

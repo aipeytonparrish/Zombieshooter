@@ -11,7 +11,8 @@ class UBoxComponent;
 class USoundBase;
 
 /**
- * Unlimited ammo crate: Interact refills the reserve of every carried weapon, any number of times, no cooldown.
+ * Ammo crate: Interact refills the reserve of every carried weapon. In a survival run it costs $250 + $50 a round
+ * (capped at $1500) and restocks for 30 s; elsewhere it is free.
  * Placement (not scarcity) is what makes players move around the map. Built from the owner's ammo-box meshes;
  * grey boxes if they haven't been imported.
  */
@@ -28,6 +29,9 @@ public:
 
 	virtual FText GetInteractPrompt() const override;
 	virtual void Interact(AZSPlayerCharacter* Player) override;
+
+	/** Restocked again at this world time (survival only). */
+	double ReadyAt = 0.0;
 
 protected:
 	virtual void BeginPlay() override;

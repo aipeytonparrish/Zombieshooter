@@ -42,6 +42,17 @@ void UZSRoundManagerComponent::BeginPlay()
 	{
 		UE_LOG(LogZS, Warning, TEXT("Round CurveTable %s not found - using built-in round formulas."), *RoundCurves.ToString());
 	}
+	// The round-change ritual: a rising drone into a hit as a round starts, a bell toll when it's cleared
+	// (Tools/Audio/gen_round_stings.py). Pitched explosions if those aren't imported.
+	if (!RoundStartSound)
+	{
+		RoundStartSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Rounds/ZS_RoundStart.ZS_RoundStart"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		bRitualStings = RoundStartSound != nullptr;
+	}
+	if (!RoundEndSound)
+	{
+		RoundEndSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Rounds/ZS_RoundEnd.ZS_RoundEnd"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
 	if (!RoundStartSound)
 	{
 		RoundStartSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/GunSoundsPackVol1/Bonus/cue/Explosion_Large_3-1_Cue.Explosion_Large_3-1_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -104,6 +115,12 @@ FZSRoundTuning UZSRoundManagerComponent::GetTuning(int32 Round) const
 		T.RunnerChance = Eval(TEXT("RunnerChance"), T.RunnerChance);
 		T.SpawnInterval = Eval(TEXT("SpawnInterval"), T.SpawnInterval);
 		T.MaxAlive = FMath::RoundToInt(Eval(TEXT("MaxAlive"), T.MaxAlive));
+	}
+	// Black Ops style health: linear early, then compounding 10 % a round from round 10, so the knife and the starting
+	// guns stop one-shotting and the Forge matters (round 10 x2.0, round 15 x3.2, round 20 x5.1).
+	if (R >= 10.f)
+	{
+		T.HealthMultiplier = FMath::Max(T.HealthMultiplier, 1.8f * FMath::Pow(1.1f, R - 9.f));
 	}
 	// Rounds 1-3 shamble (no sprinters at all, even in surges); sprinters ease in from round 4 (owner playtest).
 	T.RunnerChance = R < 4.f ? 0.f : FMath::Min(T.RunnerChance, 0.04f + 0.04f * (R - 3.f));
@@ -216,6 +233,7 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 void UZSRoundManagerComponent::StartRound(int32 Round)
 {
 	SpawnBlockedSince = -1.f;
+	PowerUpsThisRound = 0;
 	SpawnPoints.Reset();
 	for (TActorIterator<AZSSpawnPoint> It(GetWorld()); It; ++It)
 	{
@@ -297,7 +315,11 @@ void UZSRoundManagerComponent::StartSurge()
 	SurgeLeft = FMath::Min(ToSpawn, 4 + Round / 3 + FMath::RoundToInt((1.f - Intensity) * 4.f));
 	BuildUpTime = 0.f;
 	if (GS) { GS->DirectorPhase = 1; }
-	PlayStinger(RoundStartSound, 0.3f, 0.85f);
+	// A surge is a deep boom, not the round-change ritual.
+	if (USoundBase* Boom = LoadObject<USoundBase>(nullptr, TEXT("/Game/GunSoundsPackVol1/Bonus/cue/Explosion_Large_3-1_Cue.Explosion_Large_3-1_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		UGameplayStatics::PlaySound2D(this, Boom, 0.3f, 0.85f);
+	}
 	if (AZSGameMode_Survival* GM = Cast<AZSGameMode_Survival>(GetOwner()))
 	{
 		GM->Announce(TEXT("Horde"), NSLOCTEXT("ZS", "HordeSurge", "HORDE INCOMING"), 3, NSLOCTEXT("ZS", "HordeSub", "HOLD THE LINE"));
@@ -434,7 +456,8 @@ void UZSRoundManagerComponent::PlayStinger(USoundBase* Sound, float Volume, floa
 {
 	if (Sound)
 	{
-		UGameplayStatics::PlaySound2D(this, Sound, Volume, Pitch);
+		// The made-for-it stings play as they are; the explosion stand-ins are pitched down.
+		UGameplayStatics::PlaySound2D(this, Sound, bRitualStings ? 0.9f : Volume, bRitualStings ? 1.f : Pitch);
 	}
 }
 
@@ -604,6 +627,11 @@ bool UZSRoundManagerComponent::SpawnOne()
 	}
 	const float RunnerChance = Tuning.RunnerChance + (SurgeLeft > 0 && Tuning.RunnerChance > 0.f ? 0.2f : 0.f);   // surges bring sprinters (from round 4)
 	Z->ZombieType = (bAllowRunners && (bBlitzRound || FMath::FRand() < RunnerChance)) ? EZSZombieType::Runner : EZSZombieType::Walker;
+	// The middle pace: from round 3 a growing share of walkers jog (8% a round, up to 45%).
+	if (Z->ZombieType == EZSZombieType::Walker && GetState() && GetState()->Round >= 3)
+	{
+		Z->bJogger = FMath::FRand() < FMath::Min(0.45f, (GetState()->Round - 2) * 0.08f);
+	}
 	// Specials join from round 4 on (Brutes from round 10, at most 2 alive).
 	if (const AZSGameState_Survival* RoundGS = GetState())
 	{
@@ -749,11 +777,28 @@ void UZSRoundManagerComponent::MaybeDropPickup(const FVector& Location)
 	// Power-ups: rarer, one on the ground at a time.
 	EZSPickupType PowerUp = EZSPickupType::Health;
 	bool bPowerUp = false;
-	if (FMath::FRand() < PowerUpDropChance && !GPickups.ContainsByPredicate([](const TWeakObjectPtr<AZSPickup>& P) { return ZSIsPowerUpPickup(P->Type); }))
+	++KillsSincePowerUp;
+	const bool bPowerUpOnGround = GPickups.ContainsByPredicate([](const TWeakObjectPtr<AZSPickup>& P) { return ZSIsPowerUpPickup(P->Type); });
+	if (PowerUpsThisRound < MaxPowerUpsPerRound && !bPowerUpOnGround &&
+		(FMath::FRand() < PowerUpDropChance || KillsSincePowerUp >= PowerUpPityKills))
 	{
-		const float R = FMath::FRand();
-		PowerUp = R < 0.32f ? EZSPickupType::Overkill : (R < 0.6f ? EZSPickupType::Payday : (R < 0.85f ? EZSPickupType::OneShot : EZSPickupType::ScorchedEarth));
+		// The cycle: a shuffled deck with the common ones in twice (Overkill, Payday, One Shot, Resupply x2; Scorched
+		// Earth, Fortify, Clearance x1). Drawn from the top, reshuffled when empty.
+		if (PowerUpCycle.Num() == 0)
+		{
+			PowerUpCycle = { EZSPickupType::Overkill, EZSPickupType::Overkill, EZSPickupType::Payday, EZSPickupType::Payday,
+				EZSPickupType::OneShot, EZSPickupType::OneShot, EZSPickupType::Resupply, EZSPickupType::Resupply,
+				EZSPickupType::ScorchedEarth, EZSPickupType::Fortify, EZSPickupType::Clearance };
+			for (int32 i = PowerUpCycle.Num() - 1; i > 0; --i)
+			{
+				PowerUpCycle.Swap(i, FMath::RandRange(0, i));
+			}
+		}
+		PowerUp = PowerUpCycle.Pop(EAllowShrinking::No);
 		bPowerUp = true;
+		++PowerUpsThisRound;
+		KillsSincePowerUp = 0;
+		UE_LOG(LogZS, Log, TEXT("Power-up drop %d this round (%d left in the cycle)"), PowerUpsThisRound, PowerUpCycle.Num());
 	}
 	if (!bPowerUp && (GPickups.Num() >= MaxPickupsAlive || FMath::FRand() >= PickupDropChance))
 	{

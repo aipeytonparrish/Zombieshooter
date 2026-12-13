@@ -43,20 +43,20 @@ namespace
 		{ TEXT("MP7A2"), ZS_PARTS(MP7A2), TEXT("MP7A2"), EZSWeaponClass::SMG, 23.f, 950.f, 40, 0.82f, TEXT("WeaponSubMG003/Combined_Cues/Cue_WpnSubMG003_Shot_Single"), FVector(-10.f, 3.f, 1.5f) },
 		{ TEXT("Vector"), ZS_PARTS(Vector), TEXT("Vector .45"), EZSWeaponClass::SMG, 22.f, 1100.f, 33, 0.82f, TEXT("WeaponSubMG005/Combined_Cues/Cue_WpnSubMG005_Shot_Single"), FVector(-14.f, 3.f, -1.f) },
 		{ TEXT("EVO3"), ZS_PARTS(EVO3), TEXT("Scorpion EVO 3"), EZSWeaponClass::SMG, 24.f, 900.f, 35, 0.82f, TEXT("WeaponSubMG006/Combined_Cues/Cue_WpnSubMG006_Shot_Single"), FVector(-7.f, 3.f, 1.5f) },
-		{ TEXT("MP9"), ZS_PARTS(MP9), TEXT("MP9"), EZSWeaponClass::SMG, 21.f, 1000.f, 30, 0.82f, TEXT("WeaponSubMG007/Combined_Cues/Cue_WpnSubMG007_Shot_Single"), FVector(-5.f, 3.f, 2.f) },
+		{ TEXT("MP9"), ZS_PARTS(MP9), TEXT("MP9"), EZSWeaponClass::SMG, 22.f, 1000.f, 30, 0.82f, TEXT("WeaponSubMG007/Combined_Cues/Cue_WpnSubMG007_Shot_Single"), FVector(-5.f, 3.f, 2.f) },
 		{ TEXT("MPX"), ZS_PARTS(MPX), TEXT("SIG MPX"), EZSWeaponClass::SMG, 25.f, 850.f, 30, 0.82f, TEXT("WeaponSubMG008/Combined_Cues/Cue_WpnSubMG008_Shot_Single"), FVector::ZeroVector },
 		// Assault / battle rifles
 		{ TEXT("M4A1"), ZS_PARTS(M4A1), TEXT("M4A1 Drum"), EZSWeaponClass::AssaultRifle, 30.f, 800.f, 60, 0.8f, TEXT("WeaponARifle002/Combined_Cues/Cue_WpnARifle002_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("MK47"), ZS_PARTS(MK47), TEXT("Mk47 Mutant"), EZSWeaponClass::AssaultRifle, 34.f, 650.f, 30, 0.62f, TEXT("WeaponARifle003/Combined_Cues/Cue_WpnARifle003_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("SA58"), ZS_PARTS(SA58), TEXT("SA-58 FAL"), EZSWeaponClass::AssaultRifle, 39.f, 650.f, 20, 0.78f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("SCARH"), ZS_PARTS(SCARH), TEXT("SCAR-H"), EZSWeaponClass::AssaultRifle, 40.f, 600.f, 20, 0.8f, TEXT("WeaponARifle005/Combined_Cues/Cue_WpnARifle005_Shot_Single"), FVector::ZeroVector },
-		{ TEXT("SCARL"), ZS_PARTS(SCARL), TEXT("SCAR-L"), EZSWeaponClass::AssaultRifle, 30.f, 650.f, 30, 0.8f, TEXT("WeaponARifle001/Combained_Cues/Cue_WpnARifle001_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SCARL"), ZS_PARTS(SCARL), TEXT("SCAR-L"), EZSWeaponClass::AssaultRifle, 33.f, 680.f, 30, 0.8f, TEXT("WeaponARifle001/Combained_Cues/Cue_WpnARifle001_Shot_Single"), FVector::ZeroVector },
 		// Marksman rifles (semi-auto, scoped)
 		{ TEXT("RSASS"), ZS_PARTS(RSASS), TEXT("R11 RSASS"), EZSWeaponClass::Marksman, 60.f, 320.f, 20, 0.4f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
 		{ TEXT("SR25"), ZS_PARTS(SR25), TEXT("SR-25"), EZSWeaponClass::Marksman, 56.f, 340.f, 20, 0.42f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("G28"), ZS_PARTS(G28), TEXT("HK G28"), EZSWeaponClass::Marksman, 62.f, 300.f, 20, 0.38f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
 		{ TEXT("G28P"), ZS_PARTS(G28P), TEXT("G28 Patrol"), EZSWeaponClass::Marksman, 55.f, 360.f, 20, 0.45f, TEXT("WeaponARifle005/Combined_Cues/Cue_WpnARifle005_Shot_Single"), FVector::ZeroVector },
-		{ TEXT("MK18"), ZS_PARTS(MK18), TEXT("Mk18 Mjolnir .338"), EZSWeaponClass::Marksman, 110.f, 110.f, 10, 0.3f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
+		{ TEXT("MK18"), ZS_PARTS(MK18), TEXT("Mk18 Mjolnir .338"), EZSWeaponClass::Marksman, 145.f, 110.f, 10, 0.3f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
 	};
 #undef ZS_PARTS
 

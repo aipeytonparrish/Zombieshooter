@@ -37,6 +37,9 @@ enum class EZSPowerUp : uint8
 	OneShot,        // every hit kills
 	ScorchedEarth,  // kills every zombie on the map (instant)
 	Payday,         // double run XP and cash
+	Fortify,        // every barricade boarded back up, +$200 (instant)
+	Clearance,      // the mystery box costs $10
+	Resupply,       // every gun full (instant)
 	MAX UMETA(Hidden)
 };
 
@@ -110,6 +113,11 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 CleanStreak = 0;
 
 	/** Combo meter: kills chained within ComboWindow of each other. Multiplies kill cash and XP. */
+	/** Hit cash ticking up beside the cash readout ("+25"), reset once it has faded. */
+	int32 CashTick = 0;
+	float CashTickAt = -100.f;
+	void AddCashTick(int32 Cash, float Now) { CashTick = (Now - CashTickAt > 1.4f ? 0 : CashTick) + Cash; CashTickAt = Now; }
+
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 Combo = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") float ComboExpires = 0.f;   // world time
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") float ComboWindow = 3.f;
@@ -232,6 +240,9 @@ public:
 		case EZSPowerUp::OneShot:       return NSLOCTEXT("ZS", "PU_OneShot", "ONE SHOT");
 		case EZSPowerUp::ScorchedEarth: return NSLOCTEXT("ZS", "PU_Scorched", "SCORCHED EARTH");
 		case EZSPowerUp::Payday:        return NSLOCTEXT("ZS", "PU_Payday", "PAYDAY");
+		case EZSPowerUp::Fortify:       return NSLOCTEXT("ZS", "PU_Fortify", "FORTIFY");
+		case EZSPowerUp::Clearance:     return NSLOCTEXT("ZS", "PU_Clearance", "CLEARANCE");
+		case EZSPowerUp::Resupply:      return NSLOCTEXT("ZS", "PU_Resupply", "RESUPPLY");
 		default:                        return FText::GetEmpty();
 		}
 	}
@@ -243,6 +254,9 @@ public:
 		case EZSPowerUp::OneShot:       return FLinearColor(0.85f, 0.85f, 1.f);
 		case EZSPowerUp::ScorchedEarth: return FLinearColor(1.f, 0.55f, 0.05f);
 		case EZSPowerUp::Payday:        return FLinearColor(0.3f, 1.f, 0.35f);
+		case EZSPowerUp::Fortify:       return FLinearColor(0.75f, 0.5f, 0.25f);
+		case EZSPowerUp::Clearance:     return FLinearColor(0.25f, 0.8f, 1.f);
+		case EZSPowerUp::Resupply:      return FLinearColor(1.f, 0.9f, 0.2f);
 		default:                        return FLinearColor::White;
 		}
 	}

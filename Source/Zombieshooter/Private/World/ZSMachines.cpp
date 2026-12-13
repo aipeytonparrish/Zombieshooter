@@ -626,7 +626,7 @@ void AZSUpgradeStation::Interact(AZSPlayerCharacter* Player)
 		UGameplayStatics::PlaySoundAtLocation(this, S, GetActorLocation(), 0.35f, 1.6f);   // a hiss and clank
 	}
 	PlayBuySound();
-	AZSHUD::Toast(Player, FText::Format(NSLOCTEXT("ZS", "ForgeDoneToast", "{0} - HITS HARDER, BIGGER MAGS"), W->Stats.DisplayName));
+	AZSHUD::Toast(Player, FText::Format(NSLOCTEXT("ZS", "ForgeDoneToast", "{0} - {1}, HITS HARDER, BIGGER MAGS"), W->Stats.DisplayName, ZSForgedRounds::Name(W->GetForgedRound())));
 }
 
 // =============================================================================================

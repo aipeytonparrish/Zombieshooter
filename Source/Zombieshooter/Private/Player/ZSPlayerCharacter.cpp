@@ -34,6 +34,10 @@
 #include "Animation/ZSPlayerBodyAnimInstance.h"
 #include "Zombieshooter.h"
 #include "HAL/IConsoleManager.h"
+#include "UI/ZSHUD.h"
+#include "GameFramework/PlayerStart.h"
+#include "World/ZSGrenade.h"
+#include "Kismet/GameplayStatics.h"
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarZSCamInspect(TEXT("zs.CamInspect"), 0,
@@ -207,6 +211,25 @@ FVector AZSPlayerCharacter::ViewModelVisualLocation(const FVector& WorldPoint, f
 
 void AZSPlayerCharacter::BeginPlay()
 {
+	// Survival: one jump, no wall-run or air dash (roofs and ledges stay out of reach; the zombies set the pace).
+	if (GetWorld() && GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())
+	{
+		JumpMaxCount = 1;
+		if (UZSMovementComponent* SurvivalMove = GetZSMovement())
+		{
+			SurvivalMove->bSurvivalMoveset = true;
+			SurvivalMove->MaxAirDashes = 0;
+		}
+		// Load the blast / burn / arc effects now, not on the first throw or proc in the middle of a fight.
+		const TCHAR* Warm[] = {
+			TEXT("/Game/RealisticFireFX/FX/FireBallBurst/NS_FireBurst_1.NS_FireBurst_1"),
+			TEXT("/Game/RealisticFireFX/FX/Spark/Burst/NS_Spark_01.NS_Spark_01"),
+			TEXT("/Game/GunSoundsPackVol1/Bonus/cue/Explosion_Large_3-1_Cue.Explosion_Large_3-1_Cue") };
+		for (const TCHAR* Path : Warm)
+		{
+			if (UObject* O = LoadObject<UObject>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet)) { PreloadedFX.Add(O); }
+		}
+	}
 	// The arms set must be chosen before the arms component's own BeginPlay picks its default.
 	if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this))
 	{
@@ -583,6 +606,108 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 // Tick
 // =============================================================================================
 
+void AZSPlayerCharacter::UpdatePlayBounds(float DeltaSeconds)
+{
+	UZSMovementComponent* Move = GetZSMovement();
+	const UZSHealthComponent* HC = GetHealthComponent();
+	if (!Move || (HC && HC->IsDead()))
+	{
+		ResetPlayBounds();
+		return;
+	}
+	const FVector Loc = GetActorLocation();
+	const FVector Feet = Loc - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+
+	// Fell through a floor or off the edge of the map (nothing solid below at all): straight back.
+	if (bHasSafeSpot && Move->IsFalling() && Loc.Z < SafeSpot.Z - 700.f)
+	{
+		FHitResult Floor;
+		FCollisionQueryParams FP(SCENE_QUERY_STAT(ZSFallCheck), false, this);
+		if (!GetWorld()->LineTraceSingleByChannel(Floor, Loc, Loc - FVector(0.f, 0.f, 4000.f), ECC_Pawn, FP))
+		{
+			ReturnToSafeSpot(false);
+			return;
+		}
+	}
+	// Time away from reachable ground counts in the air too when up above it (hopping about on a roof), but not while
+	// dropping or sliding down to lower ground: that gets a fresh second once it lands.
+	if (bHasSafeSpot && (Move->IsMovingOnGround() || Feet.Z > SafeSpot.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 100.f))
+	{
+		OffGroundTime += DeltaSeconds;
+	}
+	BoundsTimer -= DeltaSeconds;
+	if (BoundsTimer > 0.f || !Move->IsMovingOnGround())
+	{
+		return;
+	}
+	BoundsTimer = 0.25f;
+	if (!Move->HasPlayAnchor())
+	{
+		// Survival: measure reachability from the player start (on the NavMesh), not wherever the player first lands.
+		Move->SetPlayAnchor(PlayAnchorPoint());
+	}
+	if (Move->IsReachableGround(Feet, 120.f))
+	{
+		SafeSpot = Loc;
+		bHasSafeSpot = true;
+		OffGroundTime = 0.f;
+		return;
+	}
+	// Off the zombies' ground. On the same level (a gap behind a car, the edge of the NavMesh) is fine; up on a roof or
+	// down somewhere the map doesn't go is not.
+	const float SafeFeetZ = SafeSpot.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	if (!bHasSafeSpot || FMath::Abs(Feet.Z - SafeFeetZ) <= 100.f)
+	{
+		OffGroundTime = 0.f;
+	}
+	else if (OffGroundTime >= 1.f)
+	{
+		ReturnToSafeSpot(true);
+	}
+}
+
+FVector AZSPlayerCharacter::PlayAnchorPoint() const
+{
+	const FVector Here = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const APlayerStart* Best = nullptr;
+	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+	{
+		if (!Best || FVector::DistSquared(It->GetActorLocation(), Here) < FVector::DistSquared(Best->GetActorLocation(), Here)) { Best = *It; }
+	}
+	if (!Best)
+	{
+		UE_LOG(LogZS, Warning, TEXT("Play area: no PlayerStart; measuring from where the player first stood"));
+		return Here;
+	}
+	return Best->GetActorLocation() - FVector(0.f, 0.f, Best->GetCapsuleComponent() ? Best->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.f);
+}
+
+bool AZSPlayerCharacter::TeleportTo(const FVector& DestLocation, const FRotator& DestRotation, bool bIsATest, bool bNoCheck)
+{
+	const bool bOk = Super::TeleportTo(DestLocation, DestRotation, bIsATest, bNoCheck);
+	if (bOk && !bIsATest && !bReturningToSafeSpot)
+	{
+		ResetPlayBounds();
+	}
+	return bOk;
+}
+
+void AZSPlayerCharacter::ReturnToSafeSpot(bool bOutOfBounds)
+{
+	OffGroundTime = 0.f;
+	BoundsTimer = 0.5f;
+	GetCharacterMovement()->StopMovementImmediately();
+	bReturningToSafeSpot = true;
+	if (!TeleportTo(SafeSpot, GetActorRotation()))   // checked: nudged clear of a zombie standing there
+	{
+		TeleportTo(SafeSpot, GetActorRotation(), false, true);
+	}
+	bReturningToSafeSpot = false;
+	AZSHUD::Toast(this, bOutOfBounds ? NSLOCTEXT("ZS", "OutOfBounds", "Out of bounds") : NSLOCTEXT("ZS", "FellOut", "Back on solid ground"));
+	UE_LOG(LogZS, Warning, TEXT("Play area: player put back at %s (%s)"), *SafeSpot.ToCompactString(),
+		bOutOfBounds ? TEXT("off the zombies' ground") : TEXT("fell through the map"));
+}
+
 void AZSPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -614,6 +739,7 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 		}
 	}
 
+	UpdatePlayBounds(DeltaSeconds);
 	UpdateEyeHeight(DeltaSeconds);
 	FirstPersonCamera->UpdateFeel(DeltaSeconds, Move);
 
@@ -626,8 +752,11 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 		FPostProcessSettings& PP = FirstPersonCamera->PostProcessSettings;
 		PP.bOverride_ColorSaturation = LowHealthSaturation < 0.995f;
 		PP.ColorSaturation = FVector4(LowHealthSaturation, LowHealthSaturation, LowHealthSaturation, 1.f);
-		PP.bOverride_VignetteIntensity = LowHealthSaturation < 0.995f;
-		PP.VignetteIntensity = FMath::Lerp(0.9f, 0.4f, LowHealthSaturation);
+		// Aiming down the sights narrows the world a little: the edges darken as the sight comes up.
+		const float Ads = WeaponComponent ? WeaponComponent->GetADSAlpha() : 0.f;
+		const float AdsVignette = FMath::Lerp(0.4f, 0.75f, Ads);
+		PP.bOverride_VignetteIntensity = LowHealthSaturation < 0.995f || Ads > 0.01f;
+		PP.VignetteIntensity = FMath::Max(FMath::Lerp(0.9f, 0.4f, LowHealthSaturation), AdsVignette);
 	}
 
 	// Dust off the floor while sliding.
@@ -744,6 +873,7 @@ void AZSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 	EIC->BindAction(Set->Jump, ETriggerEvent::Started, this, &ThisClass::Input_JumpStarted);
 	EIC->BindAction(Set->Jump, ETriggerEvent::Completed, this, &ThisClass::Input_JumpCompleted);
+	EIC->BindAction(Set->Lethal, ETriggerEvent::Started, this, &ThisClass::Input_Lethal);
 	EIC->BindAction(Set->CrouchSlide, ETriggerEvent::Started, this, &ThisClass::Input_CrouchStarted);
 	EIC->BindAction(Set->CrouchSlide, ETriggerEvent::Completed, this, &ThisClass::Input_CrouchCompleted);
 	EIC->BindAction(Set->SprintGamepad, ETriggerEvent::Started, this, &ThisClass::Input_SprintGamepadStarted);
@@ -922,6 +1052,58 @@ void AZSPlayerCharacter::Input_JumpStarted(const FInputActionValue& Value)
 void AZSPlayerCharacter::Input_JumpCompleted(const FInputActionValue& Value)
 {
 	StopJumping();
+}
+
+void AZSPlayerCharacter::Input_Lethal(const FInputActionValue& Value)
+{
+	ThrowGrenade();
+}
+
+void AZSPlayerCharacter::ThrowGrenade()
+{
+	if (!GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())
+	{
+		return;   // no charges in the safe house
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	const UZSHealthComponent* HC = GetHealthComponent();
+	if (Grenades <= 0 || Now < NextGrenadeTime || (HC && HC->IsDead()) || !Controller)
+	{
+		if (Grenades <= 0) { AZSHUD::Toast(this, NSLOCTEXT("ZS", "NoCharges", "No pipe charges")); }
+		return;
+	}
+	const FRotator Aim = Controller->GetControlRotation();
+	const FVector Eye = FirstPersonCamera->GetComponentLocation();
+	const FVector Fwd = Aim.Vector();
+	const FVector Right = FRotationMatrix(Aim).GetUnitAxis(EAxis::Y);
+	FVector Start = Eye + Fwd * 45.f + Right * 18.f - FVector(0.f, 0.f, 12.f);
+	// Never spawn it on the far side of a wall you're pressed against.
+	FHitResult Wall;
+	FCollisionQueryParams WP(SCENE_QUERY_STAT(ZSGrenadeStart), false, this);
+	if (GetWorld()->LineTraceSingleByChannel(Wall, Eye, Start, ECC_Visibility, WP))
+	{
+		Start = Wall.ImpactPoint - Fwd * 10.f;
+	}
+	FActorSpawnParameters P;
+	P.Owner = this;
+	P.Instigator = this;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AZSGrenade* G = GetWorld()->SpawnActor<AZSGrenade>(AZSGrenade::StaticClass(), Start, Aim, P))
+	{
+		const FVector Dir = (Fwd + FVector(0.f, 0.f, 0.2f)).GetSafeNormal();
+		G->Launch(Dir * 1500.f + GetVelocity() * 0.5f, Controller);
+		--Grenades;
+		UE_LOG(LogTemp, Log, TEXT("Pipe charge thrown from %s (%d left)"), *Start.ToCompactString(), Grenades);
+		NextGrenadeTime = Now + 0.8;
+		if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim())
+		{
+			Body->PlayAction(UZSPlayerBodyAnimInstance::EAction::Melee, 0.45f);
+		}
+		if (USoundBase* Whoosh = LoadObject<USoundBase>(nullptr, TEXT("/Game/InfimaGames/TacticalFPSAnimations/Common/Audio/Melee/A_TFA_Melee_Whoosh_Cue.A_TFA_Melee_Whoosh_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			UGameplayStatics::PlaySound2D(this, Whoosh, 0.6f, 0.8f);
+		}
+	}
 }
 
 void AZSPlayerCharacter::Input_CrouchStarted(const FInputActionValue& Value)
@@ -1129,6 +1311,11 @@ void AZSPlayerCharacter::HandleDamaged(UZSHealthComponent* InHealth, float Damag
 	{
 		PC->PlayDynamicForceFeedback(0.7f, 0.2f, true, true, true, true);
 	}
+	// A zombie's swipe drags you for half a second.
+	if (DamageCauser && DamageCauser->IsA<AZSZombieBase>())
+	{
+		if (UZSMovementComponent* M = GetZSMovement()) { M->ApplyHitSlow(0.5f); }
+	}
 	// Flinch from the side the hit came from (upper body only; never over a reload or a melee swing).
 	if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim(); Body && Damage >= 8.f && DamageCauser &&
 		!Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Reload) && !Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Melee) &&
@@ -1180,6 +1367,7 @@ void AZSPlayerCharacter::HandleDeath(UZSHealthComponent* InHealth, AController* 
 
 void AZSPlayerCharacter::SandboxRespawn()
 {
+	ResetPlayBounds();
 	if (Cover)
 	{
 		Cover->ForceReset();

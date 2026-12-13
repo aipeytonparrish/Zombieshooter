@@ -17,6 +17,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/DamageType.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
@@ -49,6 +50,9 @@ static TAutoConsoleVariable<FString> CVarEyeOffset(TEXT("zs.EyeOffset"), TEXT("3
 	TEXT("Glowing zombie eyes, from the head bone in the mesh's own axes: half spread (X), forward (Y), up (Z), in cm."));
 static TAutoConsoleVariable<float> CVarEyeUE4Extra(TEXT("zs.EyeUE4Extra"), 6.f, TEXT("Glowing zombie eyes: extra forward offset on UE4-mannequin heads (cm)."));
 static TAutoConsoleVariable<float> CVarEyeGlow(TEXT("zs.EyeGlow"), 140.f, TEXT("Glowing zombie eyes: emissive strength (0 = off)."));
+
+static TAutoConsoleVariable<int32> CVarDismemberBodies(TEXT("zs.DismemberBodies"), 0,
+	TEXT("1 = the dismemberment pack's bodies join the horde (set before the first zombie spawns)."));
 
 static TAutoConsoleVariable<int32> CVarForceAppearance(TEXT("zs.ForceAppearance"), -1,
 	TEXT("Dev: every new zombie uses this appearance index (-1 = the normal weighted pick)."));
@@ -118,11 +122,16 @@ namespace
 			}
 			Out.Add(A);
 		};
-		Ue5(TEXT("SK_Zomb_01_a_full"), { TEXT("01_Tshirt_01;01_Jeans_01"), TEXT("01_Vest_01;01_Jeans_01") });
-		Ue5(TEXT("SK_Zomb_01_var_01_full"), { TEXT("01_Vest_01;01_Jeans_01"), TEXT("01_Tshirt_01;01_Jeans_01") });
-		Ue5(TEXT("SK_Zomb_01_var_02_full"), { TEXT("01_Jeans_01") });
-		Ue5(TEXT("SK_Zomb_01_var_03_full"), { TEXT("01_Tshirt_01;01_Jeans_01") });
-		Ue5(TEXT("SK_Zomb_02_a_full"), { TEXT("02_Hoodie_01;02_Pants_02"), TEXT("02_Tshirt_01;02_Shorts_01"), TEXT("02_Vest_01;02_Jeans_01") });
+		// The dismemberment pack's bodies render as flat pale skin with glossy black patches (their UDIM skin material
+		// doesn't come through), so they stay out of the horde unless zs.DismemberBodies is 1.
+		if (IConsoleManager::Get().FindConsoleVariable(TEXT("zs.DismemberBodies")) && IConsoleManager::Get().FindConsoleVariable(TEXT("zs.DismemberBodies"))->GetInt() > 0)
+		{
+			Ue5(TEXT("SK_Zomb_01_a_full"), { TEXT("01_Tshirt_01;01_Jeans_01"), TEXT("01_Vest_01;01_Jeans_01") });
+			Ue5(TEXT("SK_Zomb_01_var_01_full"), { TEXT("01_Vest_01;01_Jeans_01"), TEXT("01_Tshirt_01;01_Jeans_01") });
+			Ue5(TEXT("SK_Zomb_01_var_02_full"), { TEXT("01_Jeans_01") });
+			Ue5(TEXT("SK_Zomb_01_var_03_full"), { TEXT("01_Tshirt_01;01_Jeans_01") });
+			Ue5(TEXT("SK_Zomb_02_a_full"), { TEXT("02_Hoodie_01;02_Pants_02"), TEXT("02_Tshirt_01;02_Shorts_01"), TEXT("02_Vest_01;02_Jeans_01") });
+		}
 		// The owner's original two characters keep a good share of the horde.
 		Out[0].Weight = 3;
 		Out[1].Weight = 3;
@@ -386,7 +395,7 @@ void AZSZombieBase::ApplyTypeDefaults()
 	else
 	{
 		Health->MaxHealth = WalkerHealth * HealthMultiplier;
-		MoveSpeed = FMath::FRandRange(WalkerSpeedRange.X, WalkerSpeedRange.Y) * SpeedMultiplier;
+		MoveSpeed = (bJogger ? FMath::FRandRange(205.f, 255.f) : FMath::FRandRange(WalkerSpeedRange.X, WalkerSpeedRange.Y)) * SpeedMultiplier;
 	}
 	switch (ZombieType)
 	{
@@ -450,6 +459,14 @@ void AZSZombieBase::Tick(float DeltaSeconds)
 	StateTime += DeltaSeconds;
 	FlinchTimer = FMath::Max(0.f, FlinchTimer - DeltaSeconds);
 	UpdatePhysicalHit(DeltaSeconds);
+	if (const float Now = GetWorld()->GetTimeSeconds(); Now >= NextVocalTime)
+	{
+		if (NextVocalTime > 0.f)
+		{
+			Vocalize(ZombieType == EZSZombieType::Runner && FMath::FRand() < 0.5f ? 2 : 0);
+		}
+		NextVocalTime = Now + FMath::FRandRange(3.f, 8.5f);
+	}
 
 	// Fell out of the level (through a seam, or squeezed through a floor): put it back at a spawn point, or the round
 	// waits forever for a zombie falling under the map.
@@ -807,8 +824,60 @@ bool AZSZombieBase::UpdateBarricade(float DeltaSeconds)
 	return true;
 }
 
+void AZSZombieBase::Vocalize(int32 Kind)
+{
+	static const TCHAR* Names[] = { TEXT("Groan"), TEXT("Snarl"), TEXT("Scream"), TEXT("Death") };
+	static const int32 Counts[] = { 6, 4, 3, 3 };
+	static TArray<USoundBase*> Sounds[4];   // rooted: a static strong pointer would be released after the object system shut down
+	static USoundAttenuation* Atten = nullptr;
+	static bool bLoaded = false;
+	static double Slots[6] = { 0, 0, 0, 0, 0, 0 };
+	if (!bLoaded)
+	{
+		bLoaded = true;
+		for (int32 K = 0; K < 4; ++K)
+		{
+			for (int32 i = 1; i <= Counts[K]; ++i)
+			{
+				const FString Path = FString::Printf(TEXT("/Game/ZS/Audio/ZombieVoices/ZV_%s_%d.ZV_%s_%d"), Names[K], i, Names[K], i);
+				if (USoundBase* S = LoadObject<USoundBase>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet)) { S->AddToRoot(); Sounds[K].Add(S); }
+			}
+		}
+		USoundAttenuation* A = NewObject<USoundAttenuation>(GetTransientPackage());
+		A->Attenuation.bAttenuate = true;
+		A->Attenuation.bSpatialize = true;
+		A->Attenuation.AttenuationShape = EAttenuationShape::Sphere;
+		A->Attenuation.AttenuationShapeExtents = FVector(250.f);
+		A->Attenuation.FalloffDistance = 2600.f;
+		A->AddToRoot();
+		Atten = A;
+	}
+	if (!Sounds[Kind].Num() || (Kind == 0 && FVector::DistSquared(GetActorLocation(), UGameplayStatics::GetPlayerPawn(this, 0) ? UGameplayStatics::GetPlayerPawn(this, 0)->GetActorLocation() : GetActorLocation()) > FMath::Square(3200.f)))
+	{
+		return;
+	}
+	// Share a few voices across the horde; snarls and death rattles may take the oldest one.
+	const double Now = FPlatformTime::Seconds();
+	int32 Free = INDEX_NONE;
+	for (int32 i = 0; i < 6; ++i) { if (Slots[i] <= Now) { Free = i; break; } }
+	if (Free == INDEX_NONE)
+	{
+		if (Kind == 0 || Kind == 2) { return; }
+		Free = 0;
+		for (int32 i = 1; i < 6; ++i) { if (Slots[i] < Slots[Free]) { Free = i; } }
+	}
+	USoundBase* S = Sounds[Kind][FMath::RandRange(0, Sounds[Kind].Num() - 1)];
+	float Pitch = FMath::FRandRange(0.88f, 1.12f);
+	if (ZombieType == EZSZombieType::Brute) { Pitch *= 0.72f; }
+	else if (ZombieType == EZSZombieType::Screamer || ZombieType == EZSZombieType::Spitter) { Pitch *= 1.18f; }
+	Slots[Free] = Now + S->GetDuration() / Pitch;
+	const float Volume = Kind == 0 ? 0.55f : (Kind == 3 ? 0.6f : 0.8f);
+	UGameplayStatics::PlaySoundAtLocation(this, S, GetActorLocation() + FVector(0.f, 0.f, 60.f), Volume, Pitch, 0.f, Atten);
+}
+
 void AZSZombieBase::StartAttack()
 {
+	if (FMath::FRand() < 0.7f) { Vocalize(1); }
 	if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
 	{
 		AI->StopMovement();
@@ -900,6 +969,14 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 	if (EventInstigator && EventInstigator->IsPlayerController())
 	{
 		LastInstigator = EventInstigator;
+		// Round-based economy: every hit pays a little (capped per zombie), the kill pays the rest.
+		if (DamageAmount > 0.f && !IsBoss())
+		{
+			if (AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())
+			{
+				GM->RewardHit(this);
+			}
+		}
 		if (const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>())
 		{
 			if (GS->IsPowerUpActive(EZSPowerUp::OneShot)) { DamageAmount = FMath::Max(DamageAmount, Health->GetHealth() + 1.f); }
@@ -928,6 +1005,12 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 		if (UZSBloodSubsystem* Blood = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
 		{
 			Blood->SpawnHitBlood(LastHitLocation, LastHitDirection, bLastHitHead ? 1.6f : 1.f);
+		}
+		// Every bullet moves the body (the full flinch below is only now and then).
+		if (UZSZombieAnimInstance* Anim = GetZombieAnim())
+		{
+			const float Punch = FMath::Clamp(DamageAmount / 35.f, 0.5f, 1.8f) * (bLastHitHead ? 13.f : 8.f) * (IsBoss() || ZombieType == EZSZombieType::Brute ? 0.4f : 1.f);
+			Anim->AddHitPunch(LastHitDirection, Punch, bLastHitHead);
 		}
 		AddWound(LastHitLocation, LastHitBone, bLastHitHead ? 6.5f : FMath::Clamp(6.f + DamageAmount * 0.07f, 6.f, 11.f), LastHitDirection);
 	}
@@ -1013,6 +1096,7 @@ void AZSZombieBase::HandleDeath(UZSHealthComponent* InHealth, AController* Kille
 	{
 		return;
 	}
+	if (FMath::FRand() < 0.45f) { Vocalize(3); }
 	if (VaultTime >= 0.f)
 	{
 		if (AZSBarricade* B = Barricade.Get()) { B->ClimbFreeAt = 0.0; }   // killed mid-climb: free the window
@@ -1973,6 +2057,8 @@ void AZSZombieBase::ApplySpecialLook()
 {
 	FLinearColor Glow(0.f, 0.f, 0.f, 0.f);
 	float Scale = 1.f;
+	// With only two bodies, height varies the crowd (the drawn body only; the capsule keeps its size).
+	GetMesh()->SetRelativeScale3D(FVector(FMath::FRandRange(0.94f, 1.06f)));
 	switch (ZombieType)
 	{
 	case EZSZombieType::Exploder: Glow = FLinearColor(1.f, 0.25f, 0.02f, 0.35f); Scale = 1.12f; break;

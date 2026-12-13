@@ -1,6 +1,98 @@
 #include "Zombies/ZSZombieAnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "GameFramework/Pawn.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "BonePose.h"
+#include "Animation/AnimInstanceProxy.h"
+
+static TAutoConsoleVariable<float> CVarZSHitPunch(TEXT("zs.HitPunch"), 1.f,
+	TEXT("Scale of the per-bullet jolt on zombies' spine and head (0 = off)."));
+
+void UZSZombieAnimInstance::AddHitPunch(const FVector& WorldShotDir, float Strength, bool bHead)
+{
+	const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	const float Scale = CVarZSHitPunch.GetValueOnGameThread();
+	if (bFrozen || !Mesh || Scale <= 0.f)
+	{
+		return;
+	}
+	FVector Dir = WorldShotDir.GetSafeNormal2D();
+	if (Dir.IsNearlyZero())
+	{
+		return;
+	}
+	// Tip the top of the bone away along the shot: rotate about up x shot. A little random twist so hits don't repeat.
+	FVector AxisWorld = FVector::CrossProduct(FVector::UpVector, Dir) + FVector(0.f, 0.f, FMath::FRandRange(-0.35f, 0.35f));
+	AxisWorld.Normalize();
+	const FVector Axis = Mesh->GetComponentTransform().InverseTransformVectorNoScale(AxisWorld);
+	const float Kick = Strength * Scale * 26.f;   // initial rate (deg/s); peaks near Strength degrees
+	if (bHead)
+	{
+		HeadPunchVel += Axis * Kick;
+		SpinePunchVel += Axis * Kick * 0.3f;
+	}
+	else
+	{
+		SpinePunchVel += Axis * Kick;
+		HeadPunchVel += Axis * Kick * 0.4f;
+	}
+}
+
+FAnimInstanceProxy* UZSZombieAnimInstance::CreateAnimInstanceProxy()
+{
+	return new FZSZombieAnimProxy(this);
+}
+
+void FZSZombieAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
+{
+	FZSLayeredAnimProxy::PreUpdate(InAnimInstance, DeltaSeconds);
+	if (const UZSZombieAnimInstance* Z = Cast<UZSZombieAnimInstance>(InAnimInstance))
+	{
+		Spine = Z->GetSpinePunch();
+		Head = Z->GetHeadPunch();
+	}
+}
+
+void FZSZombieAnimProxy::PostBlend(FPoseContext& Output)
+{
+	if (Spine.SizeSquared() < 0.04f && Head.SizeSquared() < 0.04f)
+	{
+		return;
+	}
+	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+	const FReferenceSkeleton& Ref = Bones.GetReferenceSkeleton();
+	FCSPose<FCompactPose> CS;
+	CS.InitPose(Output.Pose);
+	// Bones one after another (each picks up its parent's new pose): the spine bends over three joints, the head on top.
+	auto Turn = [&](const TCHAR* Name, const FVector& RotVec, float Share)
+	{
+		const int32 MeshIndex = Ref.FindBoneIndex(FName(Name));
+		if (MeshIndex == INDEX_NONE || Share <= 0.f)
+		{
+			return;
+		}
+		const FCompactPoseBoneIndex I = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIndex));
+		if (I.GetInt() == INDEX_NONE)
+		{
+			return;
+		}
+		const float Deg = RotVec.Size() * Share;
+		if (Deg < 0.05f)
+		{
+			return;
+		}
+		FTransform X = CS.GetComponentSpaceTransform(I);
+		X.SetRotation(FQuat(RotVec.GetSafeNormal(), FMath::DegreesToRadians(Deg)) * X.GetRotation());
+		TArray<FBoneTransform> Set = { FBoneTransform(I, X) };
+		CS.SafeSetCSBoneTransforms(Set);
+	};
+	Turn(TEXT("spine_01"), Spine, 0.25f);
+	Turn(TEXT("spine_02"), Spine, 0.35f);
+	Turn(TEXT("spine_03"), Spine, 0.4f);
+	Turn(TEXT("neck_01"), Head, 0.4f);
+	Turn(TEXT("head"), Head, 0.6f);
+	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CS), Output.Pose);
+}
 
 void UZSZombieAnimInstance::SetLocomotion(UAnimSequence* InIdle, UAnimSequence* InWalk, UAnimSequence* InRun, float InWalkSpeed, float InRunSpeed)
 {
@@ -50,6 +142,20 @@ void UZSZombieAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	if (bFrozen)
 	{
 		return;
+	}
+
+	// Hit jolt springs: stiff and a bit underdamped, so a hit snaps the body and it settles in ~0.3 s.
+	{
+		const float Dt = FMath::Min(DeltaSeconds, 1.f / 30.f);
+		auto Spring = [Dt](FVector& X, FVector& V, float K, float C)
+		{
+			V += (-K * X - C * V) * Dt;
+			X += V * Dt;
+			X = X.GetClampedToMaxSize(28.f);
+			if (X.SizeSquared() < 0.01f && V.SizeSquared() < 0.25f) { X = V = FVector::ZeroVector; }
+		};
+		Spring(SpinePunch, SpinePunchVel, 260.f, 20.f);
+		Spring(HeadPunch, HeadPunchVel, 320.f, 22.f);
 	}
 
 	const APawn* Pawn = TryGetPawnOwner();

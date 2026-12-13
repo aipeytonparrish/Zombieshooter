@@ -88,4 +88,7 @@ private:
 
 	int32 Boards = 6;
 	double LastRepairTime = -10.0;
+public:
+	/** Fortify power-up: every board back up. Returns how many were missing. */
+	int32 RestoreAllBoards() { const int32 Missing = MaxBoards - Boards; Boards = MaxBoards; RefreshBoards(); return Missing; }
 };

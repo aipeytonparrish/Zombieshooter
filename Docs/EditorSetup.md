@@ -1044,3 +1044,48 @@ Each build was tested with screenshots / bot soaks and reviewed by a Fable model
   furniture. Repeated pieces are one `AZSKitInstances` actor with collision off; buildings are shadowless.
 - **Save safety.** A save that exists but fails to load is copied to `Profile0.unreadable-<time>.sav` before a new
   profile is made.
+
+## Black Ops pass (2026-12-13): play area, pace tiers, hit cash, tracers, omni-movement, pipe charges
+
+- **Play area** (Survival maps only). `UZSMovementComponent::IsReachableGround` = the spot projects onto the zombies'
+  NavMesh and has a full path (16k-node search) to the nearest `PlayerStart` (the anchor). Mantles onto anything else
+  (car roofs, awnings, rooftops) are refused. `AZSPlayerCharacter::UpdatePlayBounds` keeps the last safe footing; a
+  second off reachable ground at a different height (> 70 cm) puts the player back ("Out of bounds"), and falling 7 m
+  below it with no floor under them puts them back at once. Teleports, death and respawn reset it. Survival is ground
+  only: one jump, no wall-run, no air dash (`bSurvivalMoveset`).
+- **Dev:** `ZSHoleScan [step]` logs visible floor near the NavMesh with no player collision; `ZSLineup [n] [dist]`
+  stands one zombie of each look in a row; `ZSThrow` throws a pipe charge; `-ZSAutoTeleportAt=6` delays the test
+  teleport.
+- **Zombies.** Only the City and Doctor bodies (the dismemberment pack's bodies render flat and patchy; `zs.DismemberBodies 1`
+  brings them back). Bodies vary 0.94-1.06 in height (mesh only). Pace tiers: walkers, **joggers** (205-255 cm/s, from
+  round 3, 8 % a round up to 45 % of walkers) and runners. Vocals: synthesized groans / snarls / screams / death rattles
+  (`Tools/Audio/gen_zombie_voices.py` -> `SourceArt/Generated/ZombieVoices` -> `import_zombie_voices.py` ->
+  `/Game/ZS/Audio/ZombieVoices`), at most 6 at once across the horde, groans only within 32 m.
+- **Economy.** $5 per damaging hit (8 per zombie), shown ticking up beside the cash; knife kills +$35 ("KNIFE KILL").
+  Knife lunge: a zombie 1.4-3 m ahead within ~25 degrees pulls you in.
+- **Power-ups** now also: Fortify (every board back, +$200), Clearance (box $10 for 30 s), Resupply (every gun full).
+- **Tracers** (`UZSTracerSubsystem`): a pooled glowing streak from the drawn muzzle to the hit at 320 m/s, every shot
+  on semi guns, every other on full auto, three pellets of a shotgun; violet on forged guns. `zs.Tracers 0` turns
+  them off, `zs.TracerSpeedScale` slows them for screenshots.
+- **Omni-movement.** Sprint in any direction (0.9 sideways, 0.8 backwards). Dive: crouch within 0.45 s of jumping out
+  of a sprint throws you flat (860 cm/s) and lands in a slide.
+- **Pipe charges** (`AZSGrenade`, G / RB): 2 at the start, +2 each round, carry 4; 2.2 s fuse, 750 damage over 4.8 m
+  with falloff, walls block it, limbs come off up close; shown as pips on the weapon card.
+- **Hit jolt** (`UZSZombieAnimInstance::AddHitPunch`, `FZSZombieAnimProxy::PostBlend`): every bullet snaps the spine
+  (or head, on headshots) away from the shot on a stiff spring, on top of whatever clip plays; bosses and brutes move
+  less. `zs.HitPunch` scales it (0 = off).
+- **Aiming.** A gear rustle as the sights come up (softer going down), and the screen edges darken a little at full ADS.
+- **Forged rounds** (`ZSForgedRounds`): the Forge rolls each gun Cinder (sets a zombie alight: four burn ticks over 2 s,
+  each ~9 % of its health, licking zombies pressed against it) or Arc (jumps to the three nearest zombies within 7.5 m
+  for 70 % of the shot). 14 % / 11 % a hit, a third of that per shotgun pellet, at most every 0.35 s.
+- **Power-up pacing.** 3 % a kill, at most 4 a round, forced after 45 kills without one; types come from a shuffled
+  cycle (the common four twice, Scorched Earth / Fortify / Clearance once) so every kind turns up before repeats.
+- **Health curve.** Linear to round 9, then x1.1 a round (round 10 x2.0, 15 x3.2, 20 x5.1).
+- **Ammo crate.** In a run it costs $250 + $50 a round (cap $1500) and restocks for 30 s; free in training and the hub.
+- **Movement.** A zombie's swipe slows you to 55 % for half a second; sprinting backwards is 65 % speed; the dive needs
+  a real jump and has a 1.5 s cooldown; the knife lunge only reaches zombies on the same floor with floor all the way.
+- **Round change.** A bell toll as a round is cleared and a rising drone into a hit as the next begins
+  (`Tools/Audio/gen_round_stings.py` -> `SourceArt/Generated/RoundStings` -> `/Game/ZS/Audio/Rounds`, imported by
+  `import_zombie_voices.py`). Mid-round horde surges keep the low boom.
+- **Render detail.** `DefaultEngine.ini` [SystemSettings]: 4096 cascaded shadow maps over 4 cascades at 1.25x distance,
+  static mesh LODs held 25 % further, skeletal LOD bias -1, view distance 1.25x.

@@ -123,6 +123,19 @@ public:
 	UFUNCTION(Exec)
 	void ZSZombieInfo();
 
+	/** ZSThrow -> throws a pipe charge (dev: refills one first so tests never run dry). */
+	UFUNCTION(Exec)
+	void ZSThrow();
+
+	/** ZSHoleScan [Step=60] -> logs visible floor near the zombies' NavMesh that has no player collision (fall-through
+	 *  spots), and walkable ledges above it the player could stand on, grouped into 3 m cells. */
+	UFUNCTION(Exec)
+	void ZSHoleScan(int32 Step = 60);
+
+	/** ZSLineup [Count=7] [Distance=420] -> one standing zombie of each appearance in a row in front of you (no AI). */
+	UFUNCTION(Exec)
+	void ZSLineup(int32 Count = 7, float Distance = 420.f);
+
 	/** ZSProfile -> logs level, XP, cash, weapons and lifetime stats. */
 	UFUNCTION(Exec)
 	void ZSProfile();

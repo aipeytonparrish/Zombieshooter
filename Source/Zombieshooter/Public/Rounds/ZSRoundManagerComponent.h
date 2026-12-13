@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "World/ZSPickup.h"
 #include "ZSRoundManagerComponent.generated.h"
 
 class AZSZombieBase;
@@ -65,9 +66,20 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ZS|Pickups")
 	float PickupDropChance = 0.07f;
 
-	/** Chance per kill of a power-up (Overkill, One Shot, Payday, Scorched Earth). */
+	/** Chance per kill of a power-up. At most MaxPowerUpsPerRound a round; a dry spell of PowerUpPityKills kills forces
+	 *  one. Types come from a shuffled cycle, so every kind turns up before any repeats. */
 	UPROPERTY(EditAnywhere, Category = "ZS|Rounds")
-	float PowerUpDropChance = 0.022f;
+	float PowerUpDropChance = 0.03f;
+
+	UPROPERTY(EditAnywhere, Category = "ZS|Rounds")
+	int32 MaxPowerUpsPerRound = 4;
+
+	UPROPERTY(EditAnywhere, Category = "ZS|Rounds")
+	int32 PowerUpPityKills = 45;
+
+	int32 PowerUpsThisRound = 0;
+	int32 KillsSincePowerUp = 0;
+	TArray<EZSPickupType> PowerUpCycle;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|Pickups")
 	float ArmorDropShare = 0.5f;
@@ -86,6 +98,8 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "ZS|Audio")
 	TObjectPtr<USoundBase> RoundEndSound;
+
+	bool bRitualStings = false;
 
 	/** Tuning for a round (1-based). */
 	FZSRoundTuning GetTuning(int32 Round) const;

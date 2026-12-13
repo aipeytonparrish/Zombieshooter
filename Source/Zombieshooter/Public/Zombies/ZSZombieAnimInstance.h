@@ -6,6 +6,20 @@
 
 class UAnimSequence;
 
+/** Worker-thread side for zombies: the blended clips, then each bullet's jolt on the spine and head. */
+struct FZSZombieAnimProxy : public FZSLayeredAnimProxy
+{
+	FZSZombieAnimProxy() = default;
+	explicit FZSZombieAnimProxy(UAnimInstance* Instance) : FZSLayeredAnimProxy(Instance) {}
+
+	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
+	virtual void PostBlend(FPoseContext& Output) override;
+
+	/** Component-space rotation vectors (axis * degrees). */
+	FVector Spine = FVector::ZeroVector;
+	FVector Head = FVector::ZeroVector;
+};
+
 /**
  * Code-driven zombie animation: idle / walk / run locomotion blended by speed (play rate matched to the
  * real movement speed so feet don't slide), plus one-shot actions (attack, hit react, rage) that blend in
@@ -33,10 +47,17 @@ public:
 	/** Freeze everything (used the moment ragdoll takes over). */
 	void Freeze() { bFrozen = true; }
 
+	/** A bullet's jolt: the upper body (or the head) snaps away from the shot and springs back. Strength in degrees. */
+	void AddHitPunch(const FVector& WorldShotDir, float Strength, bool bHead);
+
+	FVector GetSpinePunch() const { return SpinePunch; }
+	FVector GetHeadPunch() const { return HeadPunch; }
+
 	virtual void GatherLayers(FZSAnimLayerArray& Out) const override;
 
 protected:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
+	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 
 private:
 	UPROPERTY(Transient)
@@ -64,4 +85,8 @@ private:
 	float ActionWeight = 0.f;
 	bool bActionEnding = false;
 	bool bFrozen = false;
+
+	// Hit jolt springs (component-space axis * degrees, and their rates).
+	FVector SpinePunch = FVector::ZeroVector, SpinePunchVel = FVector::ZeroVector;
+	FVector HeadPunch = FVector::ZeroVector, HeadPunchVel = FVector::ZeroVector;
 };

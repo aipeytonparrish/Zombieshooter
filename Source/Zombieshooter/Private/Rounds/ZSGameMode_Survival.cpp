@@ -14,6 +14,8 @@
 #include "Core/ZSLevelCatalog.h"
 #include "Misc/PackageName.h"
 #include "EngineUtils.h"
+#include "World/ZSBarricade.h"
+#include "Weapons/ZSWeaponComponent.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Zombieshooter.h"
 #include "Components/AudioComponent.h"
@@ -111,6 +113,19 @@ void AZSGameMode_Survival::AddReward(int32 XP, int32 Cash, const FText& Label, b
 	GS->AddPopup(Line, bBig);
 }
 
+void AZSGameMode_Survival::RewardHit(AZSZombieBase* Zombie)
+{
+	AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>();
+	if (!GS || bRunEnded || !Zombie || Zombie->PaidHits >= MaxPaidHits)
+	{
+		return;
+	}
+	++Zombie->PaidHits;
+	const int32 Cash = HitCash * (GS->IsPowerUpActive(EZSPowerUp::Payday) ? 2 : 1);
+	GS->RunCash += Cash;
+	GS->AddCashTick(Cash, GetWorld()->GetTimeSeconds());
+}
+
 void AZSGameMode_Survival::RewardKill(AZSZombieBase* Zombie, bool bHeadshot)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -130,9 +145,14 @@ void AZSGameMode_Survival::RewardKill(AZSZombieBase* Zombie, bool bHeadshot)
 	Tasks->OnZombieKilled();
 	const int32 SpecialBonus = bBrute ? 150 : (bSpecial ? 20 : 0);
 	int32 XP = KillXP + (bRunner ? RunnerBonus : 0) + (bHeadshot ? HeadshotBonus : 0) + SpecialBonus;
-	const int32 Cash = KillCash + (bRunner ? RunnerBonus : 0) + (bHeadshot ? HeadshotBonus : 0) + SpecialBonus;
+	const bool bKnife = Zombie && Zombie->bMeleeHit;
+	const int32 Cash = KillCash + (bRunner ? RunnerBonus : 0) + (bHeadshot ? HeadshotBonus : 0) + SpecialBonus + (bKnife ? MeleeKillBonus : 0);
 	FText Label;
-	if (bSpecial)
+	if (bKnife && !bSpecial)
+	{
+		Label = NSLOCTEXT("ZS", "KnifeKill", "KNIFE KILL");
+	}
+	else if (bSpecial)
 	{
 		Label = FText::Format(NSLOCTEXT("ZS", "SpecialKilled", "{0} KILLED"), AZSZombieBase::TypeName(Zombie->ZombieType));
 	}
@@ -267,6 +287,10 @@ void AZSGameMode_Survival::Announce(const TCHAR* Line, const FText& Text, int32 
 void AZSGameMode_Survival::OnRoundStarted(int32 Round)
 {
 	Tasks->OnRoundStarted(Round);
+	if (Round > 1)
+	{
+		if (AZSPlayerCharacter* PC = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0))) { PC->AddGrenades(2); }
+	}
 	const AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>();
 	if (GS && GS->bBlitzRound)
 	{
@@ -396,6 +420,23 @@ void AZSGameMode_Survival::ActivatePowerUp(EZSPowerUp PowerUp)
 	case EZSPowerUp::Overkill: Duration = 20.f; break;
 	case EZSPowerUp::OneShot:  Duration = 15.f; break;
 	case EZSPowerUp::Payday:   Duration = 30.f; break;
+	case EZSPowerUp::Clearance: Duration = 30.f; break;
+	case EZSPowerUp::Fortify:
+	{
+		int32 Fixed = 0;
+		for (TActorIterator<AZSBarricade> It(GetWorld()); It; ++It) { Fixed += It->RestoreAllBoards(); }
+		AddReward(0, 200, NSLOCTEXT("ZS", "FortifyReward", "FORTIFY"), true);
+		UE_LOG(LogZS, Log, TEXT("Fortify put back %d boards."), Fixed);
+		break;
+	}
+	case EZSPowerUp::Resupply:
+		if (const APawn* P = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			if (UZSWeaponComponent* WC = P->FindComponentByClass<UZSWeaponComponent>()) { WC->RefillAllAmmo(); }
+			if (AZSPlayerCharacter* PC = const_cast<AZSPlayerCharacter*>(Cast<AZSPlayerCharacter>(P))) { PC->AddGrenades(4); }
+		}
+		Announce(TEXT("MaxAmmo"), NSLOCTEXT("ZS", "Ann_Resupply", "RESUPPLY"), 4, NSLOCTEXT("ZS", "Ann_ResupplySub", "EVERY GUN FULL"));
+		break;
 	case EZSPowerUp::ScorchedEarth:
 	{
 		// Everything on the map dies, credited to the player (normal kill rewards apply).

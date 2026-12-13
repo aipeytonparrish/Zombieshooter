@@ -805,6 +805,17 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 	GetTextSize(Mode, ModeW, ModeH, Small, 0.95f * Scale);
 	DrawRect(FLinearColor(0.75f, 0.1f, 0.06f, 0.85f), Right - ModeW - 12.f * Scale, CardY + 14.f * Scale, ModeW + 12.f * Scale, ModeH + 2.f * Scale);
 	DrawText(Mode, FLinearColor(1.f, 0.92f, 0.85f, 1.f), Right - ModeW - 6.f * Scale, CardY + 15.f * Scale, Small, 0.95f * Scale);
+	// Pipe charges: little pips left of the fire mode.
+	if (const AZSPlayerCharacter* GChar = Cast<AZSPlayerCharacter>(GetOwningPawn()))
+	{
+		const float GX = Right - ModeW - 22.f * Scale;
+		for (int32 g = 0; g < AZSPlayerCharacter::MaxGrenades; ++g)
+		{
+			const bool bHave = g < GChar->Grenades;
+			const float X = GX - (g + 1) * 11.f * Scale;
+			DrawRect(bHave ? FLinearColor(0.95f, 0.65f, 0.2f, 0.95f) : FLinearColor(0.f, 0.f, 0.f, 0.45f), X, CardY + 16.f * Scale, 7.f * Scale, ModeH - 2.f * Scale);
+		}
+	}
 
 	// Rounds: one pip per round (grouped for big mags), spent ones dark.
 	{
@@ -1560,6 +1571,20 @@ void AZSHUD::DrawRunEconomy(const AZSGameState_Survival* GS, float Scale)
 	const float EY = Canvas->ClipY - 36.f * Scale - 112.f * Scale - 10.f * Scale - 62.f * Scale;
 	DrawPlate(Right - 200.f * Scale, EY, 230.f * Scale, 62.f * Scale, PlateTint * FLinearColor(1, 1, 1, 0.85f));
 	RightText(FString::Printf(TEXT("$%d"), GS->RunCash), EY + 6.f * Scale, 1.6f * Scale, FLinearColor(0.55f, 0.95f, 0.45f, 0.95f));
+	// Hit cash ticking up to the left of the readout, as in the classic round-based games.
+	if (const float Age = Now - GS->CashTickAt; Age < 1.4f && GS->CashTick > 0)
+	{
+		const FString Tick = FString::Printf(TEXT("+%d"), GS->CashTick);
+		float TW, TH;
+		GetTextSize(FString::Printf(TEXT("$%d"), GS->RunCash), TW, TH, Small, 1.6f * Scale);
+		float KW, KH;
+		GetTextSize(Tick, KW, KH, Small, 1.25f * Scale);
+		const float A = Age < 1.f ? 1.f : 1.f - (Age - 1.f) / 0.4f;
+		const float X = Right - TW - KW - 14.f * Scale;
+		const float Y = EY + 10.f * Scale - Age * 10.f * Scale;
+		DrawText(Tick, FLinearColor(0.f, 0.f, 0.f, 0.8f * A), X + 2.f, Y + 2.f, Small, 1.25f * Scale);
+		DrawText(Tick, FLinearColor(1.f, 0.86f, 0.25f, A), X, Y, Small, 1.25f * Scale);
+	}
 	RightText(FString::Printf(TEXT("%d XP  -  AT RISK"), GS->RunXP), EY + 38.f * Scale, 0.95f * Scale, FLinearColor(0.9f, 0.75f, 0.65f, 0.85f));
 	// Loot carried (banked if the run is survived), best rarity's colour.
 	if (GS->RunLoot.Num() > 0)

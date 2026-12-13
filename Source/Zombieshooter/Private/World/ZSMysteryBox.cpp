@@ -124,7 +124,13 @@ FText AZSMysteryBox::GetInteractPrompt() const
 	{
 		return FText::Format(NSLOCTEXT("ZS", "BoxTake", "TAKE {0}"), ZSWeaponCatalog::DisplayName(OfferedId));
 	}
-	return FText::Format(NSLOCTEXT("ZS", "BoxBuy", "MYSTERY BOX  ${0}"), FText::AsNumber(Cost));
+	return FText::Format(NSLOCTEXT("ZS", "BoxBuy", "MYSTERY BOX  ${0}"), FText::AsNumber(CurrentCost()));
+}
+
+int32 AZSMysteryBox::CurrentCost() const
+{
+	const AZSGameState_Survival* GS = GetWorld() ? GetWorld()->GetGameState<AZSGameState_Survival>() : nullptr;
+	return GS && GS->IsPowerUpActive(EZSPowerUp::Clearance) ? 10 : Cost;
 }
 
 bool AZSMysteryBox::CanInteract(const AZSPlayerCharacter* Player) const
@@ -148,12 +154,13 @@ void AZSMysteryBox::Interact(AZSPlayerCharacter* Player)
 		return;
 	}
 	AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
-	if (!GS || GS->RunCash < Cost)
+	const int32 Price = CurrentCost();
+	if (!GS || GS->RunCash < Price)
 	{
-		AZSHUD::Toast(Player, FText::Format(NSLOCTEXT("ZS", "BoxPoor", "NEED ${0} MORE"), FText::AsNumber(Cost - (GS ? GS->RunCash : 0))));
+		AZSHUD::Toast(Player, FText::Format(NSLOCTEXT("ZS", "BoxPoor", "NEED ${0} MORE"), FText::AsNumber(Price - (GS ? GS->RunCash : 0))));
 		return;
 	}
-	GS->RunCash -= Cost;
+	GS->RunCash -= Price;
 	if (!Lid->IsVisible()) { FitCrate(Crate, OpenCrate); }
 	State = EState::Rolling;
 	StateTime = 0.f;

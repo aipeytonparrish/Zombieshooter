@@ -169,3 +169,12 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
 | Pack | Format | Where it went | Used for |
 |---|---|---|---|
 | Cold War Underground Bunker (`Enviorments Assets/_extract/ColdWar/UndergroundBunker_5.0.zip`) | UE 5.0 project | `Content/UndergroundBunker/` (git-ignored, 1.1 GB, copied as-is) | Second survival map, Site 9 (`L_ColdWar` streams `L_ZS_ColdWar_Art`, our edited copy of its showcase level) |
+
+## 8. Generated audio (2026-12-13, ours)
+
+- **Zombie voices** (`Tools/Audio/gen_zombie_voices.py`, standard-library Python synthesis, no recordings): 6 groans,
+  4 snarls, 3 screams, 3 death rattles -> `SourceArt/Generated/ZombieVoices` -> `/Game/ZS/Audio/ZombieVoices`.
+- **Round stings** (`Tools/Audio/gen_round_stings.py`): a bell toll and a rising drone into a hit ->
+  `SourceArt/Generated/RoundStings` -> `/Game/ZS/Audio/Rounds`.
+- Reused from installed packs: GunSoundsPackVol1 foley (aim-in rustle), RealisticFireFX (pipe charge, Cinder burn,
+  Arc sparks).

@@ -4,6 +4,9 @@
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
 #include "Zombieshooter.h"
+#include "NavigationSystem.h"
+#include "NavigationData.h"
+#include "Rounds/ZSGameMode_Survival.h"
 
 namespace ZSMovement
 {
@@ -75,7 +78,7 @@ bool UZSMovementComponent::IsSprinting() const
 	return bWantsToSprint
 		&& MovementMode == MOVE_Walking
 		&& !IsCrouching()
-		&& IsMovingForward(SprintMaxAngle);
+		&& (SprintMaxAngle >= 179.f ? !GetInputDirection2D().IsNearlyZero() : IsMovingForward(SprintMaxAngle));
 }
 
 bool UZSMovementComponent::IsMovingForward(float MaxAngleDeg) const
@@ -158,9 +161,17 @@ float UZSMovementComponent::GetMaxSpeed() const
 	case MOVE_NavWalking:
 		if (IsCrouching())
 		{
-			return CrouchSpeed * ExternalSpeedScale * CoverSpeedScale;
+			return CrouchSpeed * ExternalSpeedScale * CoverSpeedScale * GetHitSlow();
 		}
-		return IsSprinting() ? SprintSpeed : JogSpeed * ExternalSpeedScale * CoverSpeedScale;
+		if (IsSprinting())
+		{
+			// Omni-sprint: full speed ahead, a little less sideways, less again backwards.
+			const FVector Input = GetInputDirection2D();
+			const float F = UpdatedComponent ? FVector::DotProduct(Input, ZSMovement::Flatten(UpdatedComponent->GetForwardVector()).GetSafeNormal()) : 1.f;
+			const float Scale = F >= 0.64f ? 1.f : (F >= 0.f ? FMath::Lerp(SprintSideScale, 1.f, F / 0.64f) : FMath::Lerp(SprintSideScale, SprintBackScale, -F));
+			return SprintSpeed * Scale * ExternalSpeedScale * GetHitSlow();
+		}
+		return JogSpeed * ExternalSpeedScale * CoverSpeedScale * GetHitSlow();
 
 	case MOVE_Falling:
 		return JogSpeed;
@@ -321,6 +332,26 @@ void UZSMovementComponent::HandleCrouchPressed(bool bToggleMode)
 		return;
 	}
 
+	// Only out of a real jump (not a knife lunge or a ledge drop), and not again for 1.5 s (no dive-slide-dive chains).
+	const bool bJumped = CharacterOwner && CharacterOwner->JumpCurrentCount > 0;
+	const double DiveNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (IsFalling() && !bDiving && bJumped && DiveNow >= NextDiveTime && GetHorizontalSpeed() >= SprintSpeed * 0.75f &&
+		TimeSinceLeftGround < 0.45f && Velocity.Z > -150.f)
+	{
+		NextDiveTime = DiveNow + 1.5;
+		// Dive: just jumped out of a sprint and hit crouch -> thrown flat in the move direction, landing in a slide.
+		// Steers at most partway off the run's direction (no diving backwards out of a forward sprint).
+		const FVector RunDir = ZSMovement::Flatten(Velocity).GetSafeNormal();
+		FVector Dir = GetInputDirection2D();
+		Dir = (Dir.IsNearlyZero() || FVector::DotProduct(Dir, RunDir) < 0.f) ? RunDir : (Dir + RunDir).GetSafeNormal();
+		const float Horizontal = DiveSpeed;
+		Velocity = Dir * Horizontal + FVector(0.f, 0.f, FMath::Max(Velocity.Z, 0.f) * 0.3f + DiveLift);
+		bDiving = true;
+		bWantsToSlide = true;
+		bWantsToSprint = false;
+		return;
+	}
+
 	if (IsFalling() && bFastEnough)
 	{
 		// Queue a slide for the moment we land (press again to cancel the queue).
@@ -435,6 +466,10 @@ void UZSMovementComponent::UpdateCharacterStateAfterMovement(float DeltaSeconds)
 void UZSMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
 {
 	Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
+	if (MovementMode != MOVE_Falling)
+	{
+		bDiving = false;
+	}
 
 	const bool bLeftCustom = PreviousMovementMode == MOVE_Custom
 		&& (MovementMode != MOVE_Custom || CustomMovementMode != PreviousCustomMode);
@@ -477,6 +512,7 @@ void UZSMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementM
 void UZSMovementComponent::SetPostLandedPhysics(const FHitResult& Hit)
 {
 	Super::SetPostLandedPhysics(Hit);
+	bDiving = false;
 
 	// Land straight into a queued slide so no momentum is lost to a frame of ground friction.
 	if (bWantsToSlide && IsMovingOnGround() && CanSlide())
@@ -712,7 +748,7 @@ bool UZSMovementComponent::FindRunnableWall(EZSWallSide& OutSide, FHitResult& Ou
 
 bool UZSMovementComponent::TryStartWallRun()
 {
-	if (!IsFalling() || !CharacterOwner)
+	if (bSurvivalMoveset || !IsFalling() || !CharacterOwner)
 	{
 		return false;
 	}
@@ -864,6 +900,62 @@ void UZSMovementComponent::PhysWallRun(float DeltaTime, int32 Iterations)
 // Mantle
 // =============================================================================================
 
+bool UZSMovementComponent::IsReachableGround(const FVector& FeetPoint, float VerticalReach) const
+{
+	UWorld* World = GetWorld();
+	if (!World || !bHasPlayAnchor || !World->GetAuthGameMode<AZSGameMode_Survival>())
+	{
+		return true;
+	}
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const ANavigationData* Data = Nav ? Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+	if (!Data)
+	{
+		return true;
+	}
+	FNavLocation Here;
+	if (!Nav->ProjectPointToNavigation(FeetPoint, Here, FVector(70.f, 70.f, VerticalReach), Data))
+	{
+		return false;
+	}
+	const double Now = World->GetTimeSeconds();
+	if (Now - ReachCacheTime > 20.0)
+	{
+		ReachCache.Reset();   // the NavMesh can change (doors, props)
+		UnreachableUntil.Reset();
+		ReachCacheTime = Now;
+	}
+	if (const bool* Known = ReachCache.Find(Here.NodeRef))
+	{
+		return *Known;
+	}
+	// A "no" is only trusted for 2 s (the NavMesh may still be building, or a door just opened).
+	if (const double* NoUntil = UnreachableUntil.Find(Here.NodeRef); NoUntil && Now < *NoUntil)
+	{
+		return false;
+	}
+	FNavLocation Anchor;
+	if (!Nav->ProjectPointToNavigation(PlayAnchor, Anchor, FVector(150.f, 150.f, 250.f), Data))
+	{
+		return true;
+	}
+	// The default 2048-node search gives up across a big map; a failed search must not read as "unreachable".
+	FSharedNavQueryFilter Filter = Data->GetDefaultQueryFilter()->GetCopy();
+	Filter->SetMaxSearchNodes(16384);
+	FPathFindingQuery Query(GetOwner(), *Data, Here.Location, Anchor.Location, Filter);
+	Query.SetAllowPartialPaths(false);
+	const bool bOk = Nav->TestPathSync(Query, EPathFindingMode::Regular);
+	if (bOk)
+	{
+		ReachCache.Add(Here.NodeRef, true);
+	}
+	else
+	{
+		UnreachableUntil.Add(Here.NodeRef, Now + 10.0);
+	}
+	return bOk;
+}
+
 bool UZSMovementComponent::TryStartMantle()
 {
 	if (!CharacterOwner || !UpdatedComponent || IsMantling())
@@ -941,6 +1033,11 @@ bool UZSMovementComponent::TryStartMantle()
 		return false;
 	}
 	if (IsMovingOnGround() && LedgeHeight <= MaxStepHeight)
+	{
+		return false;
+	}
+	// No climbing onto car roofs, awnings or rooftops the zombies can't reach.
+	if (!IsReachableGround(TopHit.ImpactPoint, 90.f))
 	{
 		return false;
 	}

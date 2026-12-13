@@ -21,11 +21,14 @@ enum class EZSPickupType : uint8
 	OneShot,
 	ScorchedEarth,
 	Payday,
+	Fortify,
+	Clearance,
+	Resupply,
 	// A looted gun (build 3): rarity beam; banked if the run is survived.
 	Loot
 };
 
-inline bool ZSIsPowerUpPickup(EZSPickupType T) { return T >= EZSPickupType::Overkill && T <= EZSPickupType::Payday; }
+inline bool ZSIsPowerUpPickup(EZSPickupType T) { return T >= EZSPickupType::Overkill && T <= EZSPickupType::Resupply; }
 
 /**
  * Floating, spinning pickup dropped by zombies (or placed). Walk through it to collect. It isn't taken when it

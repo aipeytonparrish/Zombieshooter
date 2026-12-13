@@ -217,6 +217,19 @@ private:
 	void Input_JumpStarted(const FInputActionValue& Value);
 	void Input_JumpCompleted(const FInputActionValue& Value);
 	void Input_CrouchStarted(const FInputActionValue& Value);
+	void Input_Lethal(const FInputActionValue& Value);
+public:
+	/** Pipe charges carried (thrown with G / RB). Start of a run 2, +2 each new round, carry 4. */
+	int32 Grenades = 2;
+
+	/** Survival effects held loaded for the match (pipe-charge blast, forged-round burn and arc). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> PreloadedFX;
+	static constexpr int32 MaxGrenades = 4;
+	void AddGrenades(int32 Count) { Grenades = FMath::Clamp(Grenades + Count, 0, MaxGrenades); }
+	void ThrowGrenade();
+private:
+	double NextGrenadeTime = 0.0;
 	void Input_CrouchCompleted(const FInputActionValue& Value);
 	void Input_SprintGamepadStarted(const FInputActionValue& Value);
 	void Input_SprintGamepadCompleted(const FInputActionValue& Value);
@@ -238,6 +251,22 @@ private:
 	/** World-space movement wish from the stick / keys (camera-relative). */
 	FVector GetWorldMoveInput() const;
 	float SlideDustTimer = 0.f;
+
+	/** Keeps the player inside the play area: off the zombies' ground for a second, or falling through the map, puts
+	 *  them back on the last safe footing. */
+	void UpdatePlayBounds(float DeltaSeconds);
+	void ReturnToSafeSpot(bool bOutOfBounds);
+	bool bReturningToSafeSpot = false;
+public:
+	/** Forget the last safe footing (respawn, dev teleports): the next ground stood on becomes it. */
+	void ResetPlayBounds() { bHasSafeSpot = false; OffGroundTime = 0.f; }
+	FVector PlayAnchorPoint() const;
+	virtual bool TeleportTo(const FVector& DestLocation, const FRotator& DestRotation, bool bIsATest = false, bool bNoCheck = false) override;
+private:
+	FVector SafeSpot = FVector::ZeroVector;
+	bool bHasSafeSpot = false;
+	float OffGroundTime = 0.f;
+	float BoundsTimer = 0.f;
 	float LowHealthSaturation = 1.f;
 
 	void StartSprint(bool bToggleMode);

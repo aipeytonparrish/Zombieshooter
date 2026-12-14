@@ -28,9 +28,15 @@ public:
 	/** Push a menu page (stations, pause). While any page is open the pawn ignores gameplay input. */
 	void PushMenu(const FZSMenuPage& Page);
 	void PopMenu();
+
+	/** Menu sounds (Tools/Audio/gen_ui_sounds.py): move, select, back, open, denied. Played as UI sounds (they work paused). */
+	enum class EMenuSound : uint8 { Move, Select, Back, Open, Denied, Count };
+	void PlayMenuSound(EMenuSound Which);
 	void CloseAllMenus();
 	bool IsMenuOpen() const { return MenuStack.Num() > 0; }
 	int32 GetMenuDepth() const { return MenuStack.Num(); }
+	/** Bumped every time a page is pushed or popped or the menus close, so the HUD replays the slide-in exactly then. */
+	uint32 GetMenuGeneration() const { return MenuGeneration; }
 	const FZSMenuPage* GetTopMenu() const { return MenuStack.Num() > 0 ? &MenuStack.Last() : nullptr; }
 	void OpenPauseMenu();
 	/** Kept for the HUD / harness. */
@@ -266,4 +272,10 @@ private:
 
 	TArray<FZSMenuPage> MenuStack;
 	bool bConfirmAbandon = false;
+	uint32 MenuGeneration = 0;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class USoundBase>> MenuSounds;
+
+	bool bTriedMenuSounds = false;
 };

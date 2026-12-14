@@ -32,6 +32,19 @@ namespace ZSBunkerMenus
 		}
 	}
 
+	/** The outcome of a purchase or change: the message, plus the "denied" buzz when it was refused. */
+	static void Result(const FWeakPC& PC, bool bOk, const FText& Message)
+	{
+		if (!Message.IsEmpty())
+		{
+			Say(PC, Message);
+		}
+		if (!bOk && PC.IsValid())
+		{
+			PC->PlayMenuSound(AZSPlayerController::EMenuSound::Denied);
+		}
+	}
+
 	static FText Money(int64 Amount)
 	{
 		return FText::Format(NSLOCTEXT("ZS", "Money", "${0}"), FText::AsNumber(Amount));
@@ -283,7 +296,7 @@ namespace ZSBunkerMenus
 				P.Items.Emplace(C.DisplayName, [WeakPC, ItemId, Id]()
 				{
 					FText Msg;
-					if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->SetWeaponCamo(ItemId, Id, Msg); Say(WeakPC, Msg); }
+					if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Result(WeakPC, Pr->SetWeaponCamo(ItemId, Id, Msg), Msg); }
 				}, bOn ? NSLOCTEXT("ZS", "CamoOn", "EQUIPPED") : (bLocked ? FText::Format(NSLOCTEXT("ZS", "CamoLvl", "WEAPON LV {0}"), FText::AsNumber(C.RequiredLevel)) : FText::GetEmpty()),
 					FText::GetEmpty(), !bLocked);
 			}
@@ -373,8 +386,7 @@ namespace ZSBunkerMenus
 					else
 					{
 						FText Msg;
-						Pr->BuyAttachment(WeaponId, AttId, Msg);
-						Say(WeakPC, Msg);
+						Result(WeakPC, Pr->BuyAttachment(WeaponId, AttId, Msg), Msg);
 					}
 				}, Value, Detail, bFitted || Why.IsEmpty());
 			}
@@ -488,8 +500,8 @@ namespace ZSBunkerMenus
 				P.Items.Emplace(Label, [WeakPC, Id]()
 				{
 					FText Msg;
-					if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->BuyWeapon(Id, Msg); }
-					Say(WeakPC, Msg);
+					const bool bOk = [&]() { UZSProfileSubsystem* Pr = ProfileOf(WeakPC); return Pr && Pr->BuyWeapon(Id, Msg); }();
+					Result(WeakPC, bOk, Msg);
 				}, Value, Detail, !bLocked && Profile->GetCash() >= O.Price);
 			}
 			P.Items.Add(BackItem(WeakPC));
@@ -542,8 +554,8 @@ namespace ZSBunkerMenus
 				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "GearLabel", "{0}  (+{1} armor)"), G.DisplayName, FText::AsNumber(FMath::RoundToInt(G.Armor))), [WeakPC, Id]()
 				{
 					FText Msg;
-					if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->BuyGear(Id, Msg); }
-					if (!Msg.IsEmpty()) { Say(WeakPC, Msg); }
+					const bool bOk = [&]() { UZSProfileSubsystem* Pr = ProfileOf(WeakPC); return Pr && Pr->BuyGear(Id, Msg); }();
+					Result(WeakPC, bOk, Msg);
 				}, Value, G.Description, G.Id != Worn && (bOwned || (!bLocked && Profile->GetCash() >= G.Price)));
 			}
 			P.Items.Add(BackItem(WeakPC));
@@ -706,7 +718,7 @@ namespace ZSBunkerMenus
 						{
 							FText Msg;
 							Prof->DoPrestige(Msg);   // only builds the "reach level" message
-							Say(WeakPC, Msg);
+							Result(WeakPC, false, Msg);
 							return;
 						}
 						FZSMenuPage Confirm;

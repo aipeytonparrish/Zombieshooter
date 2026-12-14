@@ -1865,9 +1865,10 @@ void AZSHUD::DrawPauseMenu(float Scale)
 
 	// Animation clock (real time: the pause menu stops game time). A new page slides in; the highlight glides.
 	const double RealNow = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
-	const FString PageKey = FString::Printf(TEXT("%d|%s"), PC->GetMenuDepth(), *Page->Title.ToString());
-	// A new page, or the same page opened again (not drawn last frame - frame-based, so a hitch doesn't replay it).
-	if (PageKey != MenuPageKey || GFrameCounter > MenuLastFrame + 1)
+	// A new page, or the same page opened again: the controller bumps its generation on every push / pop / close,
+	// so neither hitches, skipped draws nor screenshots replay the slide-in.
+	const FString PageKey = FString::Printf(TEXT("%d|%u|%s"), PC->GetMenuDepth(), PC->GetMenuGeneration(), *Page->Title.ToString());
+	if (PageKey != MenuPageKey)
 	{
 		MenuPageKey = PageKey;
 		MenuOpenTime = RealNow;
@@ -1875,7 +1876,6 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	}
 	const float MenuDt = FMath::Clamp(static_cast<float>(RealNow - MenuLastDraw), 0.f, 0.1f);
 	MenuLastDraw = RealNow;
-	MenuLastFrame = GFrameCounter;
 	const float Age = static_cast<float>(RealNow - MenuOpenTime);
 	auto EaseOut = [](float T) { T = FMath::Clamp(T, 0.f, 1.f); return 1.f - (1.f - T) * (1.f - T) * (1.f - T); };
 	const float In = EaseOut(Age / 0.3f);

@@ -179,6 +179,14 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
 - Reused from installed packs: GunSoundsPackVol1 foley (aim-in rustle), RealisticFireFX (pipe charge, Cinder burn,
   Arc sparks).
 
+## 10. Generated audio (2026-12-14, ours)
+
+- `Tools/Audio/gen_ambience.py` synthesizes the ambience beds (bunker, streets, hub), the hub music bed and the
+  low-health heartbeat; `Tools/Audio/gen_ui_sounds.py` the five menu sounds. Pure standard-library Python, no samples
+  or recordings. WAVs in `SourceArt/Generated/Ambience` and `SourceArt/Generated/UI`, imported to `/Game/ZS/Audio/...`
+  (all tracked).
+- The barricade and buy-door planks are the UE5 Post-Apocalyptic City pack's `SM_plank2-7` (already listed above).
+
 ## 9. Generated menu art (2026-12-14, ours)
 
 - `Tools/Import/gen_menu_textures.py` paints the front-end art procedurally (no third-party images): a dry-brush stroke,

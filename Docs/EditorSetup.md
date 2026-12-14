@@ -1120,5 +1120,27 @@ Each build was tested with screenshots / bot soaks and reviewed by a Fable model
   slide in, rows deal in one after another, the highlight is a red brush stroke that glides between rows, the title
   sits on a splatter over a stroke, pictures get a pinned-photo frame and a stroke name banner, and a level / cash
   chip sits top right.
+- **Zombies up close.** Zombie bodies and garments stream their 4K textures at full resolution from the moment they
+  spawn (`bForceMipStreaming`); glowing eyes are pinpricks (`zs.EyeGlow` 55, smaller spheres) instead of headlights
+  under the new bloom.
+- **Real planks** (`ZSPlanks`). Window barricades and buy-door boards are the post-apocalyptic pack's weathered
+  `SM_plank2-7` (160 / 300 cm boards picked by opening width), not stretched cubes. The planks have no collision, so a
+  torn-off or kicked-out board flies on an invisible box body the size of the plank (`ZSPlanks::Fling`).
+- **HUD, nothing stacked.** Messages (unlocks, purchases, prompts) queue in one slot at 68 % height, one at a time, on a
+  dark brush-stroke card (2.2 s alone, 1.4 s when others wait, never cut short of a fade); the run's AT RISK warning is
+  one compact card at 80 %; the interact prompt has a key chip and sits below the reload bar.
+- **Heartbeat.** Below ~30 % health a low heartbeat fades in and quickens as the screen drains of colour.
+- **Ambience and music** (`Tools/Audio/gen_ambience.py` -> `SourceArt/Generated/Ambience` -> `import_ambience.py` ->
+  `/Game/ZS/Audio/Ambience`, all synthesized): bunker ventilation hum, air and distant knocks; street wind and rumble;
+  rooftop wind; a 48 s D minor pad with a music-box line in the hub (keeps playing under the menus). `zs.Ambience` /
+  `zs.Music` scale them (read at map start).
+- **Menu sounds** (`Tools/Audio/gen_ui_sounds.py` -> `SourceArt/Generated/UI` -> `import_ui_sounds.py` ->
+  `/Game/ZS/Audio/UI`): a tick to move, a latch to select, a click back, a brush whoosh when a menu opens and a buzz
+  when something is locked, unaffordable or refused. They play while the game is paused.
+- **Dead-city skyline** (`zs.DeadCity`, default 2): at hub start the kitbash towers more than 90 m out swap their
+  showroom materials for the pack's dark ones: black glass (power's out), grey and black metal, sooty concrete
+  (1 = windows and trim only, 0 = as shipped).
+- **Cook list** gained `PostApocalypticPack/Models/Other` (planks), the kitbash `Materials` and
+  `GunSoundsPackVol1/Foley/cue` (low-ammo click), which are loaded by path.
 - **Dev:** `-ZSAutoShotOnKill=0.15,0.35,0.8` screenshots after the first gun kill (and logs the camera for 1.5 s);
   `-ZSAutoExec2=` / `-ZSAutoExec2At=` is a second timed console batch.

@@ -279,7 +279,9 @@ plus pickups found on the map.
     round 10, paid ammo crates in runs. Survival is ground-only movement (one jump, no wall-run or air dash).
 16. **Ten builds (2026-12-14):** overall pace 0.8 (`zs.Pace`), smooth slide and get-up, death clips blended into
     ragdolls (no thrown bodies), weighted gun sway and a low-mag tick, per-map volumetric mood lighting and grade,
-    painted front-end menus (brush strokes, grunge, slide-in pages, gliding highlight).
+    painted front-end menus (brush strokes, grunge, slide-in pages, gliding highlight), full-res zombie textures,
+    real weathered planks on barricades and buy doors, one-at-a-time HUD messages, a low-health heartbeat,
+    synthesized ambience / hub music / menu sounds, and a dead-city skyline around the hub.
 
 ## Definition of done for v1
 

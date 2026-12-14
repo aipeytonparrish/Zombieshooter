@@ -25,6 +25,7 @@
 #include "World/ZSMysteryBox.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "GameFramework/DamageType.h"
 #include "Rounds/ZSGameMode_Survival.h"
 #include "Bunker/ZSBunkerGameMode.h"
@@ -1069,8 +1070,37 @@ void AZSPlayerController::ZSZombieInfo()
 
 // ---- Pause menu / results input --------------------------------------------------------------
 
+void AZSPlayerController::PlayMenuSound(EMenuSound Which)
+{
+	if (!bTriedMenuSounds)
+	{
+		bTriedMenuSounds = true;
+		for (const TCHAR* Name : { TEXT("ZS_UI_Move"), TEXT("ZS_UI_Select"), TEXT("ZS_UI_Back"), TEXT("ZS_UI_Open"), TEXT("ZS_UI_Denied") })
+		{
+			const FString Path = FString::Printf(TEXT("/Game/ZS/Audio/UI/%s.%s"), Name, Name);
+			MenuSounds.Add(LoadObject<USoundBase>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+		}
+		UE_LOG(LogZS, Log, TEXT("Menu sounds: %d of %d loaded"), MenuSounds.FilterByPredicate([](const TObjectPtr<USoundBase>& S) { return S != nullptr; }).Num(), MenuSounds.Num());
+	}
+	const int32 I = static_cast<int32>(Which);
+	USoundBase* Sound = MenuSounds.IsValidIndex(I) ? MenuSounds[I].Get() : nullptr;
+	if (!Sound || !IsLocalController())
+	{
+		return;
+	}
+	static const float Volume[] = { 0.35f, 0.55f, 0.45f, 0.4f, 0.5f };
+	// A hair of pitch variation so scrolling a long list doesn't machine-gun the same click.
+	const float Pitch = Which == EMenuSound::Move ? FMath::FRandRange(0.96f, 1.04f) : 1.f;
+	UGameplayStatics::PlaySound2D(this, Sound, Volume[I], Pitch, 0.f, nullptr, this, true);
+}
+
 void AZSPlayerController::PushMenu(const FZSMenuPage& Page)
 {
+	if (MenuStack.Num() == 0)
+	{
+		PlayMenuSound(EMenuSound::Open);
+	}
+	++MenuGeneration;
 	FZSMenuPage& P = MenuStack.Add_GetRef(Page);
 	if (P.Refresh)
 	{
@@ -1086,6 +1116,7 @@ void AZSPlayerController::PopMenu()
 	{
 		const TFunction<void()> Closed = MenuStack.Last().OnClosed;
 		MenuStack.Pop();
+		++MenuGeneration;
 		if (Closed) { Closed(); }
 		if (MenuStack.Num() > 0 && MenuStack.Last().Refresh)
 		{
@@ -1103,6 +1134,7 @@ void AZSPlayerController::CloseAllMenus()
 		if (MenuStack[i].OnClosed) { Closed.Add(MenuStack[i].OnClosed); }
 	}
 	MenuStack.Reset();
+	++MenuGeneration;
 	for (const TFunction<void()>& F : Closed) { F(); }
 	bConfirmAbandon = false;
 	ApplyMenuInputMode();
@@ -1175,7 +1207,7 @@ void AZSPlayerController::Input_Pause(const FInputActionValue& Value)
 	{
 		return;
 	}
-	if (IsMenuOpen()) { CloseAllMenus(); } else { OpenPauseMenu(); }
+	if (IsMenuOpen()) { PlayMenuSound(EMenuSound::Back); CloseAllMenus(); } else { OpenPauseMenu(); }
 }
 
 void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
@@ -1197,8 +1229,13 @@ void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
 	FZSMenuPage& Top = MenuStack.Last();
 	if (!Top.Items.IsValidIndex(Top.Index) || !Top.Items[Top.Index].bEnabled)
 	{
+		if (Top.Items.IsValidIndex(Top.Index))
+		{
+			PlayMenuSound(EMenuSound::Denied);
+		}
 		return;
 	}
+	PlayMenuSound(EMenuSound::Select);
 	const TFunction<void()> Action = Top.Items[Top.Index].OnSelect;   // copy: the callback may change the stack
 	if (Action)
 	{
@@ -1218,11 +1255,13 @@ void AZSPlayerController::Input_MenuBack(const FInputActionValue& Value)
 	if (bConfirmAbandon)
 	{
 		bConfirmAbandon = false;
+		PlayMenuSound(EMenuSound::Back);
 		if (MenuStack.Num() > 0 && MenuStack.Last().Refresh) { MenuStack.Last().Refresh(MenuStack.Last()); }
 		return;
 	}
 	if (MenuStack.Num() > 0)
 	{
+		PlayMenuSound(EMenuSound::Back);
 		PopMenu();
 	}
 }
@@ -1233,6 +1272,7 @@ void AZSPlayerController::Input_MenuUp(const FInputActionValue& Value)
 	{
 		FZSMenuPage& P = MenuStack.Last();
 		P.Index = (P.Index + P.Items.Num() - 1) % P.Items.Num();
+		if (P.Items.Num() > 1) { PlayMenuSound(EMenuSound::Move); }
 		if (bConfirmAbandon) { bConfirmAbandon = false; if (P.Refresh) { P.Refresh(P); } }
 	}
 }
@@ -1243,6 +1283,7 @@ void AZSPlayerController::Input_MenuDown(const FInputActionValue& Value)
 	{
 		FZSMenuPage& P = MenuStack.Last();
 		P.Index = (P.Index + 1) % P.Items.Num();
+		if (P.Items.Num() > 1) { PlayMenuSound(EMenuSound::Move); }
 		if (bConfirmAbandon) { bConfirmAbandon = false; if (P.Refresh) { P.Refresh(P); } }
 	}
 }

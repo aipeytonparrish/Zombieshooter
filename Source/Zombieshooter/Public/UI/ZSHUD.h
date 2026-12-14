@@ -109,7 +109,6 @@ private:
 	FString MenuPageKey;
 	double MenuOpenTime = 0.0;
 	double MenuLastDraw = 0.0;
-	uint64 MenuLastFrame = 0;
 	float MenuSelY = -1.f;
 	/** A painted brush stroke from X to X+W (falls back to a slanted quad if the texture is missing). */
 	void DrawStroke(float X, float Y, float W, float H, const FLinearColor& Tint);

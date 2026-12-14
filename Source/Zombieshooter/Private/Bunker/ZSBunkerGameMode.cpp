@@ -21,4 +21,11 @@ void AZSBunkerGameMode::BeginPlay()
 			Lost.IsEmpty() ? FText::GetEmpty() : FText::FromString(FString::Printf(TEXT(" - lost: %s"), *Lost)));
 		NoticeTime = 10.f;
 	}
+	else if (const UZSProfileSubsystem* P = UZSProfileSubsystem::Get(this); P && P->GetStash().Num() > 0)
+	{
+		// Back from the city with a haul: the camp is buying.
+		Notice = FText::Format(NSLOCTEXT("ZS", "StashNotice", "{0} valuables worth ${1} in your stash - the camp buys them at the MARKET"),
+			FText::AsNumber(P->GetStash().Num()), FText::AsNumber(P->GetStashValue()));
+		NoticeTime = 8.f;
+	}
 }

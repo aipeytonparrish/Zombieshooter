@@ -74,6 +74,11 @@ void UZSProfileSubsystem::Load()
 		ForceQuitResult.Outcome = EZSRunOutcome::ForceQuit;
 		ForceQuitResult.LevelBefore = ForceQuitResult.LevelAfter = Profile->Level;
 		ForceQuitResult.LostItems = LoseDeployedWeapons();
+		if (Profile->bRunExpedition)
+		{
+			ForceQuitResult.LostItems.Append(LoseWornPaidGear());
+		}
+		Profile->bRunExpedition = false;
 		ForceQuitResult.LevelXP = Profile->LevelXP;
 		ForceQuitResult.LevelXPNeeded = XPToNext(Profile->Level);
 		Profile->bRunActive = false;
@@ -180,6 +185,68 @@ void UZSProfileSubsystem::SetPrestigeDebug(int32 Rank)
 }
 int32 UZSProfileSubsystem::GetLevelXP() const { return Profile ? Profile->LevelXP : 0; }
 int64 UZSProfileSubsystem::GetCash() const { return Profile ? Profile->Cash : 0; }
+
+const TArray<FZSValuable>& UZSProfileSubsystem::GetStash() const
+{
+	static const TArray<FZSValuable> Empty;
+	return Profile ? Profile->Stash : Empty;
+}
+
+int32 UZSProfileSubsystem::GetStashValue() const
+{
+	int32 Total = 0;
+	for (const FZSValuable& V : GetStash()) { Total += V.Value; }
+	return Total;
+}
+
+int32 UZSProfileSubsystem::SellStash(FName Id, FText& OutMessage)
+{
+	int32 Paid = 0, Count = 0;
+	FString Name;
+	if (Profile)
+	{
+		for (int32 i = Profile->Stash.Num() - 1; i >= 0; --i)
+		{
+			const FZSValuable& V = Profile->Stash[i];
+			if (Id.IsNone() || V.Id == Id)
+			{
+				Paid += V.Value;
+				Name = V.Name;
+				++Count;
+				Profile->Stash.RemoveAt(i);
+			}
+		}
+	}
+	if (Count == 0)
+	{
+		OutMessage = NSLOCTEXT("ZS", "StashEmpty", "Nothing to sell.");
+		return 0;
+	}
+	OutMessage = Id.IsNone()
+		? FText::Format(NSLOCTEXT("ZS", "StashSoldAll", "Sold {0} valuables to the camp for ${1}."), FText::AsNumber(Count), FText::AsNumber(Paid))
+		: FText::Format(NSLOCTEXT("ZS", "StashSoldSome", "Sold {0} x{1} for ${2}."), FText::FromString(Name), FText::AsNumber(Count), FText::AsNumber(Paid));
+	Profile->Cash += Paid;
+	Save();
+	return Paid;
+}
+
+TArray<FText> UZSProfileSubsystem::GetWornPaidGearNames() const
+{
+	TArray<FText> Names;
+	if (!Profile)
+	{
+		return Names;
+	}
+	for (int32 S = 0; S < (int32)ZSGearCatalog::ESlot::Count; ++S)
+	{
+		const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(ZSGearCatalog::WornIn(Profile->Look, (ZSGearCatalog::ESlot)S));
+		if (G && G->Price > 0)
+		{
+			Names.Add(G->DisplayName);
+		}
+	}
+	return Names;
+}
 const FZSLifetimeStats& UZSProfileSubsystem::GetStats() const { static FZSLifetimeStats Empty; return Profile ? Profile->Stats : Empty; }
 
 const TArray<FZSInventoryWeapon>& UZSProfileSubsystem::GetWeapons() const
@@ -657,7 +724,28 @@ void UZSProfileSubsystem::FillEmptySlots(FZSLoadout& L)
 	PickSlot(L.Secondary, false);
 }
 
-TArray<FZSInventoryWeapon> UZSProfileSubsystem::BeginRun()
+TArray<FText> UZSProfileSubsystem::LoseWornPaidGear()
+{
+	TArray<FText> Lost;
+	if (!Profile)
+	{
+		return Lost;
+	}
+	for (int32 S = 0; S < (int32)ZSGearCatalog::ESlot::Count; ++S)
+	{
+		FName& Worn = ZSGearCatalog::WornIn(Profile->Look, (ZSGearCatalog::ESlot)S);
+		const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Worn);
+		if (G && G->Price > 0)
+		{
+			Lost.Add(G->DisplayName);
+			Profile->OwnedGear.Remove(Worn);
+			Worn = NAME_None;
+		}
+	}
+	return Lost;
+}
+
+TArray<FZSInventoryWeapon> UZSProfileSubsystem::BeginRun(bool bExpedition)
 {
 	if (!Profile)
 	{
@@ -681,6 +769,7 @@ TArray<FZSInventoryWeapon> UZSProfileSubsystem::BeginRun()
 	if (L.Primary.IsValid()) { Profile->DeployedWeapons.Add(L.Primary); }
 	if (L.Secondary.IsValid()) { Profile->DeployedWeapons.Add(L.Secondary); }
 	Profile->bRunActive = true;
+	Profile->bRunExpedition = bExpedition;
 	Save();
 	return GetDeployedWeapons();
 }
@@ -755,6 +844,11 @@ FZSRunResult UZSProfileSubsystem::EndRun(EZSRunOutcome Outcome, const FZSRunStat
 		return R;
 	}
 	R.Outcome = Outcome;
+	R.bExpedition = Stats.bExpedition;
+	R.bObjectiveDone = Stats.bObjectiveDone;
+	R.HaulItems = Stats.Haul.Num();
+	R.Haul = Stats.Haul;
+	for (const FZSValuable& V : Stats.Haul) { R.HaulValue += V.Value; }
 	R.RoundReached = Stats.RoundReached;
 	R.Kills = Stats.Kills;
 	R.Headshots = Stats.Headshots;
@@ -766,8 +860,9 @@ FZSRunResult UZSProfileSubsystem::EndRun(EZSRunOutcome Outcome, const FZSRunStat
 
 	if (Outcome == EZSRunOutcome::Won)
 	{
-		R.XPBonus = WinBonusXP;
-		R.CashBonus = WinBonusCash;
+		// Expeditions pay their completion bonus in the run (only if the objective was met); no flat win bonus.
+		R.XPBonus = Stats.bExpedition ? 0 : WinBonusXP;
+		R.CashBonus = Stats.bExpedition ? 0 : WinBonusCash;
 		const float PB = GetPrestigeBonus();
 		if (PB > 0.f)
 		{
@@ -783,6 +878,8 @@ FZSRunResult UZSProfileSubsystem::EndRun(EZSRunOutcome Outcome, const FZSRunStat
 		AddXP(R.XPKept);
 		Profile->Cash += R.CashKept;
 		Profile->Stats.Wins++;
+		// The haul goes into the stash: sell it to the camp or keep it.
+		Profile->Stash.Append(Stats.Haul);
 		Profile->DeployedWeapons.Reset();
 		for (const FZSInventoryWeapon& L : Stats.Loot)
 		{
@@ -802,6 +899,17 @@ FZSRunResult UZSProfileSubsystem::EndRun(EZSRunOutcome Outcome, const FZSRunStat
 	else
 	{
 		R.LostItems = LoseDeployedWeapons();
+		if (Stats.bExpedition)
+		{
+			// Expeditions: the bought gear you wore in is lost with you, like the guns.
+			R.LostItems.Append(LoseWornPaidGear());
+		}
+		if (Stats.Haul.Num() > 0)
+		{
+			int32 Lost = 0;
+			for (const FZSValuable& V : Stats.Haul) { Lost += V.Value; }
+			R.LostItems.Add(FText::Format(NSLOCTEXT("ZS", "HaulLost", "Haul left behind: {0} valuables worth ${1}"), FText::AsNumber(Stats.Haul.Num()), FText::AsNumber(Lost)));
+		}
 		for (const FZSInventoryWeapon& L : Stats.Loot)
 		{
 			R.LostItems.Add(FText::Format(NSLOCTEXT("ZS", "LootLost", "Loot left behind: {0}"), ZSLoot::Describe(L)));
@@ -840,6 +948,7 @@ FZSRunResult UZSProfileSubsystem::EndRun(EZSRunOutcome Outcome, const FZSRunStat
 	S.PlaySeconds += Stats.RunTime;
 
 	Profile->bRunActive = false;
+	Profile->bRunExpedition = false;
 	Save();
 	UE_LOG(LogZS, Log, TEXT("Run ended (%d): XP earned %d kept %d, cash earned %d kept %d, level %d -> %d, lost %d weapon(s)."),
 		(int32)Outcome, R.XPEarned, R.XPKept, R.CashEarned, R.CashKept, R.LevelBefore, R.LevelAfter, R.LostItems.Num());

@@ -155,6 +155,7 @@ public:
 	bool IsReachableGround(const FVector& FeetPoint, float VerticalReach = 90.f) const;
 	void SetPlayAnchor(const FVector& FeetPoint) { PlayAnchor = FeetPoint; bHasPlayAnchor = true; ReachCache.Reset(); UnreachableUntil.Reset(); }
 	bool HasPlayAnchor() const { return bHasPlayAnchor; }
+	const FVector& GetPlayAnchor() const { return PlayAnchor; }
 
 	// ============================ Tuning ======================================================
 
@@ -211,7 +212,7 @@ public:
 
 	/** Speed added along the movement direction when a slide starts. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))
-	float SlideEnterBoost = 300.f;
+	float SlideEnterBoost = 360.f;   // a punchier kick into the slide (Apex-style)
 
 	/** Absolute cap on slide speed (protects against slope + slide-hop runaway). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))
@@ -222,7 +223,7 @@ public:
 	float SlideGravityForce = 4000.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide")
-	float SlideFriction = 1.2f;   // ~0.8 s from a sprint at pace 0.8; eases in (light at first, firmer as it slows)
+	float SlideFriction = 1.0f;   // ~1 s from a sprint at pace 0.8; eases in (light at first, firmer as it slows)
 
 	/** Sideways steering acceleration while sliding. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide")
@@ -234,7 +235,7 @@ public:
 
 	/** Jumping out of a slide keeps momentum and adds this horizontal boost (slide-hop). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))
-	float SlideHopBoost = 160.f;
+	float SlideHopBoost = 200.f;   // jumping out of a slide carries the speed on
 
 	// ---- Jump / double jump ----
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Jump", meta = (ForceUnits = "cm/s"))

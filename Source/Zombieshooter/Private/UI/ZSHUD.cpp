@@ -27,6 +27,9 @@
 #include "Camera/PlayerCameraManager.h"
 #include "EngineUtils.h"
 #include "UI/ZSFonts.h"
+#include "World/ZSLootItem.h"
+#include "Rounds/ZSGameMode_Expedition.h"
+#include "Core/ZSValuableCatalog.h"
 
 namespace
 {
@@ -1103,6 +1106,23 @@ void AZSHUD::DrawSurvival(const AZSGameState_Survival* GS, const AZSPlayerCharac
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FLinearColor RoundRed(0.75f, 0.06f, 0.04f, 0.95f);
 
+	// Expeditions have their own operation card, LZ marker and exfil hold instead of rounds.
+	if (GS->bExpedition)
+	{
+		if (GS->Phase == EZSRoundPhase::GameOver)
+		{
+			DrawResults(GS, Scale);
+		}
+		else if ((ResultsShownAt = -1.f, !DrawExpedition(GS, Scale)))
+		{
+			DrawRunEconomy(GS, Scale);
+			DrawMissionTracker(Scale);
+			DrawPowerUps(GS, Scale);
+		}
+		DrawPauseMenu(Scale);
+		return;
+	}
+
 	// Top-left objective bar: the task if one is running, else what the round wants from you.
 	if (GS->Phase != EZSRoundPhase::GameOver && !GS->bShowResults)
 	{
@@ -1366,6 +1386,352 @@ void AZSHUD::DrawTask(const AZSGameState_Survival* GS, float Scale)
 		C.A = FMath::Clamp(3.f - (Now - GS->TaskResultTime), 0.f, 1.f);
 		PostBand(GS->TaskResult.ToString(), C, 2.f, GS->TaskResultTime);
 	}
+}
+
+void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const FLinearColor& Color, float Scale, bool bPinToEdge)
+{
+	const APlayerController* PC = GetOwningPlayerController();
+	if (!PC || !PC->PlayerCameraManager)
+	{
+		return;
+	}
+	UFont* Font = ZSFonts::Condensed();
+	FVector2D P;
+	const bool bOnScreen = PC->ProjectWorldLocationToScreen(World, P, false);
+	const FVector ToMarker = World - PC->PlayerCameraManager->GetCameraLocation();
+	const bool bBehind = FVector::DotProduct(ToMarker, PC->PlayerCameraManager->GetCameraRotation().Vector()) < 0.f;
+	const float M = 56.f * Scale;
+	bool bEdge = false;
+	if (!bOnScreen || bBehind || P.X < M || P.X > Canvas->ClipX - M || P.Y < M || P.Y > Canvas->ClipY - M)
+	{
+		if (!bPinToEdge)
+		{
+			return;   // the compass shows which way
+		}
+		// Off screen: pinned to the edge, on the side to turn towards.
+		const FVector Local = PC->PlayerCameraManager->GetCameraRotation().UnrotateVector(ToMarker);
+		const FVector2D Dir = FVector2D(Local.Y, -Local.Z).GetSafeNormal();
+		const FVector2D Mid(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f);
+		const float Reach = FMath::Min(Canvas->ClipX * 0.5f - M, Canvas->ClipY * 0.5f - M);
+		P = Mid + (bBehind && FMath::Abs(Dir.X) < 0.2f ? FVector2D(Local.Y >= 0.f ? 1.f : -1.f, 0.f) : Dir) * Reach;
+		bEdge = true;
+	}
+	const float D = 12.f * Scale;
+	// A diamond with a pulse ring; on the edge, a chevron pointing out.
+	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 4.f);
+	DrawQuad(FVector2D(P.X, P.Y - D), FVector2D(P.X + D, P.Y), FVector2D(P.X, P.Y + D), FVector2D(P.X - D, P.Y), FLinearColor(Color.R, Color.G, Color.B, 0.85f));
+	const float R = D * (1.6f + 0.5f * Pulse);
+	DrawLine(P.X, P.Y - R, P.X + R, P.Y, FLinearColor(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse)), 2.f);
+	DrawLine(P.X + R, P.Y, P.X, P.Y + R, FLinearColor(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse)), 2.f);
+	DrawLine(P.X, P.Y + R, P.X - R, P.Y, FLinearColor(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse)), 2.f);
+	DrawLine(P.X - R, P.Y, P.X, P.Y - R, FLinearColor(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse)), 2.f);
+	const float Dist = PC->GetPawn() ? FVector::Dist(PC->GetPawn()->GetActorLocation(), World) / 100.f : 0.f;
+	const FString Text = FString::Printf(TEXT("%s  %.0f m"), *Label, Dist);
+	float TW, TH;
+	GetTextSize(Text, TW, TH, Font, 1.05f * Scale);
+	const float TX = FMath::Clamp(P.X - TW * 0.5f, 8.f, Canvas->ClipX - TW - 8.f);
+	const float TY = bEdge && P.Y > Canvas->ClipY * 0.5f ? P.Y - D - TH - 6.f : P.Y + D + 6.f;
+	DrawText(Text, HudShadow, TX + 2.f, TY + 2.f, Font, 1.05f * Scale);
+	DrawText(Text, Color, TX, TY, Font, 1.05f * Scale);
+}
+
+void AZSHUD::DrawCompass(const AZSGameState_Survival* GS, float Scale)
+{
+	const APlayerController* PC = GetOwningPlayerController();
+	if (!PC || !PC->PlayerCameraManager)
+	{
+		return;
+	}
+	UFont* Font = ZSFonts::Condensed();
+	const float W = 640.f * Scale, H = 30.f * Scale;
+	const float CX = Canvas->ClipX * 0.5f, Y = 14.f * Scale;
+	const float Span = 150.f;   // degrees shown across the strip
+	const float Yaw = PC->PlayerCameraManager->GetCameraRotation().Yaw;
+	// A soft dark band that fades out at both ends.
+	const int32 Bands = 16;
+	for (int32 i = 0; i < Bands; ++i)
+	{
+		const float T = (i + 0.5f) / Bands;
+		const float A = 0.62f * FMath::Sin(T * PI);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, A), CX - W * 0.5f + W * i / Bands, Y, W / Bands + 1.f, H);
+	}
+	auto ToX = [&](float Bearing, float& OutX) -> bool
+	{
+		const float D = FRotator::NormalizeAxis(Bearing - Yaw);
+		OutX = CX + D / (Span * 0.5f) * (W * 0.5f);
+		return FMath::Abs(D) <= Span * 0.5f;
+	};
+	// Ticks every 15 degrees, letters on the eighths.
+	static const TCHAR* Names[] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW") };
+	for (int32 B = 0; B < 360; B += 15)
+	{
+		float X;
+		if (!ToX(float(B), X))
+		{
+			continue;
+		}
+		const float Edge = 1.f - FMath::Abs(X - CX) / (W * 0.5f);
+		const FLinearColor C(1.f, 1.f, 1.f, 0.85f * FMath::Clamp(Edge * 2.f, 0.f, 1.f));
+		if (B % 45 == 0)
+		{
+			const FString L = Names[B / 45];
+			float TW, TH;
+			GetTextSize(L, TW, TH, Font, (B % 90 == 0 ? 1.15f : 0.9f) * Scale);
+			DrawText(L, B == 0 ? FLinearColor(1.f, 0.35f, 0.25f, C.A) : C, X - TW * 0.5f, Y + (H - TH) * 0.5f, Font, (B % 90 == 0 ? 1.15f : 0.9f) * Scale);
+		}
+		else
+		{
+			DrawRect(C * FLinearColor(1.f, 1.f, 1.f, 0.6f), X - 1.f, Y + H * 0.62f, 2.f, H * 0.3f);
+		}
+	}
+	// The nearest ammo caches (amber), up to three within 120 m.
+	const APawn* Me = GetOwningPawn();
+	if (const AZSGameMode_Expedition* GM = Me ? GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>() : nullptr)
+	{
+		TArray<TPair<float, FVector>> Near;
+		for (const TWeakObjectPtr<AActor>& Weak : GM->GetSupplyCaches())
+		{
+			if (const AActor* Crate = Weak.Get())
+			{
+				const float D = FVector::Dist2D(Crate->GetActorLocation(), Me->GetActorLocation());
+				if (D < 12000.f) { Near.Emplace(D, Crate->GetActorLocation()); }
+			}
+		}
+		Near.Sort([](const TPair<float, FVector>& A, const TPair<float, FVector>& B) { return A.Key < B.Key; });
+		for (int32 i = 0; i < FMath::Min(3, Near.Num()); ++i)
+		{
+			float AX;
+			if (ToX((Near[i].Value - Me->GetActorLocation()).Rotation().Yaw, AX))
+			{
+				const FLinearColor C(1.f, 0.72f, 0.2f, i == 0 ? 0.95f : 0.6f);
+				const float S = 5.f * Scale;
+				DrawRect(C, AX - S, Y + H * 0.5f - S, S * 2.f, S * 2.f);
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), AX - S * 0.25f, Y + H * 0.5f - S * 0.7f, S * 0.5f, S * 1.4f);   // a round standing in the box
+				if (i == 0)
+				{
+					const FString T = FString::Printf(TEXT("AMMO %.0fm"), Near[i].Key / 100.f);
+					float TW, TH;
+					GetTextSize(T, TW, TH, Font, 0.75f * Scale);
+					DrawText(T, HudShadow, AX - TW * 0.5f + 1.f, Y + H + 3.f * Scale + 1.f, Font, 0.75f * Scale);
+					DrawText(T, C, AX - TW * 0.5f, Y + H + 3.f * Scale, Font, 0.75f * Scale);
+				}
+			}
+		}
+	}
+	// The LZ (green; red while the exfil is held).
+	float LX;
+	if (Me && ToX((GS->LZ - Me->GetActorLocation()).Rotation().Yaw, LX))
+	{
+		const FLinearColor C = GS->ExfilState == 1 ? KillRed : FLinearColor(0.4f, 1.f, 0.45f, 1.f);
+		const float D = 7.f * Scale, MY = Y + H + 7.f * Scale;
+		DrawQuad(FVector2D(LX, MY - D), FVector2D(LX + D, MY), FVector2D(LX, MY + D), FVector2D(LX - D, MY), C);
+		const FString T = FString::Printf(TEXT("LZ %.0fm"), FVector::Dist2D(Me->GetActorLocation(), GS->LZ) / 100.f);
+		float TW, TH;
+		GetTextSize(T, TW, TH, Font, 0.85f * Scale);
+		DrawText(T, HudShadow, LX - TW * 0.5f + 1.5f, MY + D + 3.f * Scale + 1.5f, Font, 0.85f * Scale);
+		DrawText(T, C, LX - TW * 0.5f, MY + D + 3.f * Scale, Font, 0.85f * Scale);
+	}
+	// Centre notch and the heading in degrees.
+	DrawRect(FLinearColor(1.f, 0.8f, 0.3f, 0.95f), CX - 1.5f, Y - 4.f * Scale, 3.f, 8.f * Scale);
+}
+
+bool AZSHUD::DrawExpedition(const AZSGameState_Survival* GS, float Scale)
+{
+	// Insertion: cinematic bars that slide away, the operation's title card and a typed location line, as the
+	// helicopter lifts off.
+	{
+		const float T = GetWorld()->GetTimeSeconds() - GS->InsertionTime;
+		if (T >= 0.f && T < 7.f)
+		{
+			const float Bars = T < 4.5f ? 1.f : 1.f - FMath::SmoothStep(4.5f, 6.5f, T);
+			const float BH = Canvas->ClipY * 0.11f * Bars;
+			DrawRect(FLinearColor::Black, 0.f, 0.f, Canvas->ClipX, BH);
+			DrawRect(FLinearColor::Black, 0.f, Canvas->ClipY - BH, Canvas->ClipX, BH);
+			// Title card: in at 0.6 s, out by 4.8 s.
+			const float TitleA = FMath::SmoothStep(0.6f, 1.2f, T) * (1.f - FMath::SmoothStep(4.0f, 4.8f, T));
+			if (TitleA > 0.01f)
+			{
+				const float Y0 = Canvas->ClipY * 0.28f;
+				DrawPunchText(GS->OperationName.ToString(), Canvas->ClipX * 0.5f, Y0, ZSFonts::Display(), (2.2f + 0.15f * (1.f - TitleA)) * Scale,
+					FLinearColor(0.95f, 0.92f, 0.85f, TitleA));
+				const float RuleW = 560.f * Scale * TitleA;
+				DrawRect(FLinearColor(0.8f, 0.1f, 0.06f, 0.9f * TitleA), Canvas->ClipX * 0.5f - RuleW * 0.5f, Y0 + 44.f * Scale, RuleW, 3.f * Scale);
+				DrawPunchText(FString::Printf(TEXT("KILL %s INFECTED   OR   RECOVER $%s IN VALUABLES"), *FText::AsNumber(GS->KillTarget).ToString(),
+					*FText::AsNumber(GS->ValueTarget).ToString()), Canvas->ClipX * 0.5f, Y0 + 74.f * Scale, ZSFonts::Condensed(), 1.35f * Scale, FLinearColor(1.f, 1.f, 1.f, 0.9f * TitleA));
+				DrawPunchText(TEXT("THEN CALL THE EXFIL AT THE LZ AND HOLD IT"), Canvas->ClipX * 0.5f, Y0 + 106.f * Scale, ZSFonts::Condensed(), 1.1f * Scale,
+					FLinearColor(0.75f, 0.95f, 0.75f, 0.85f * TitleA));
+			}
+			const FString Line = TEXT("ASHFORD  -  EAST QUARTER  -  DAY 41 OF THE OUTBREAK");
+			const int32 Shown = FMath::Clamp(FMath::FloorToInt((T - 0.6f) * 28.f), 0, Line.Len());
+			if (Shown > 0 && Bars > 0.05f)
+			{
+				const FString Typed = Line.Left(Shown) + ((Shown < Line.Len() && FMath::Frac(T * 3.f) < 0.5f) ? TEXT("_") : TEXT(""));
+				UFont* Mono = ZSFonts::Condensed();
+				DrawText(Typed, FLinearColor(0.75f, 0.95f, 0.75f, 0.9f * Bars), 60.f * Scale, Canvas->ClipY - BH + BH * 0.32f, Mono, 1.15f * Scale);
+			}
+			if (T < 4.5f)
+			{
+				return true;   // nothing else on screen while the bars are down
+			}
+		}
+	}
+	DrawCompass(GS, Scale);
+	UFont* Big = ZSFonts::Display();
+	UFont* Small = ZSFonts::Condensed();
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FLinearColor Green(0.4f, 1.f, 0.45f, 1.f), Gold(1.f, 0.78f, 0.3f, 1.f), Dim(0.65f, 0.63f, 0.6f, 0.9f), Bone(0.92f, 0.88f, 0.8f, 1.f);
+	auto Num = [](int32 N) { return FText::AsNumber(N).ToString(); };
+
+	// ---- The operation card (top left) ----
+	const float X = 30.f * Scale, W = 470.f * Scale;
+	float Y = 30.f * Scale;
+	const float CardH = (GS->bObjectiveDone ? 150.f : 196.f) * Scale;
+	DrawPlate(X, Y, W, CardH, FLinearColor(0.02f, 0.02f, 0.02f, 0.72f));
+	DrawRect(GS->bObjectiveDone ? Green : FLinearColor(0.75f, 0.08f, 0.05f, 0.95f), X, Y, 5.f * Scale, CardH);
+	const FString Op = GS->OperationName.ToString();
+	DrawText(Op, HudShadow, X + 22.f * Scale, Y + 12.f * Scale, Big, 0.95f * Scale);
+	DrawText(Op, Bone, X + 20.f * Scale, Y + 10.f * Scale, Big, 0.95f * Scale);
+	// Threat chip on the right of the title; it flashes when it rises.
+	{
+		const FString Threat = FString::Printf(TEXT("THREAT %d"), FMath::Max(1, GS->Round));
+		float TW, TH;
+		GetTextSize(Threat, TW, TH, Small, 1.f * Scale);
+		const float Flash = FMath::Clamp(1.f - (Now - GS->ThreatTime) / 1.5f, 0.f, 1.f) * (0.5f + 0.5f * FMath::Sin(Now * 18.f));
+		const float CX = X + W - TW - 26.f * Scale, CY = Y + 14.f * Scale;
+		DrawRect(FLinearColor(0.55f + 0.4f * Flash, 0.06f, 0.04f, 0.9f), CX - 8.f * Scale, CY - 3.f * Scale, TW + 16.f * Scale, TH + 6.f * Scale);
+		DrawText(Threat, FLinearColor::White, CX, CY, Small, 1.f * Scale);
+	}
+	Y += 58.f * Scale;
+	auto ObjectiveLine = [&](const FString& Label, const FString& Count, float Frac, const FLinearColor& BarColor)
+	{
+		DrawText(Label, HudShadow, X + 22.f * Scale, Y + 2.f, Small, 1.1f * Scale);
+		DrawText(Label, HudWhite, X + 20.f * Scale, Y, Small, 1.1f * Scale);
+		float CW, CH;
+		GetTextSize(Count, CW, CH, Small, 1.1f * Scale);
+		DrawText(Count, BarColor, X + W - CW - 18.f * Scale, Y, Small, 1.1f * Scale);
+		Y += 30.f * Scale;
+		DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.1f), X + 20.f * Scale, Y, W - 38.f * Scale, 5.f * Scale);
+		DrawRect(BarColor, X + 20.f * Scale, Y, (W - 38.f * Scale) * FMath::Clamp(Frac, 0.f, 1.f), 5.f * Scale);
+		Y += 14.f * Scale;
+	};
+	if (GS->bObjectiveDone)
+	{
+		const float P = 0.75f + 0.25f * FMath::Sin(Now * 4.f);
+		DrawText(TEXT("OBJECTIVE COMPLETE"), FLinearColor(Green.R, Green.G, Green.B, P), X + 20.f * Scale, Y, Small, 1.35f * Scale);
+		Y += 36.f * Scale;
+		DrawText(TEXT("Get to the LZ and call the exfil - or keep looting"), HudWhite, X + 20.f * Scale, Y, Small, 1.f * Scale);
+		Y += 28.f * Scale;
+	}
+	else
+	{
+		ObjectiveLine(FString::Printf(TEXT("KILL %s INFECTED"), *Num(GS->KillTarget)), FString::Printf(TEXT("%s / %s"), *Num(GS->Kills), *Num(GS->KillTarget)),
+			float(GS->Kills) / FMath::Max(1, GS->KillTarget), FLinearColor(0.85f, 0.15f, 0.1f, 0.95f));
+		DrawText(TEXT("- OR -"), Dim, X + W * 0.5f - 22.f * Scale, Y - 6.f * Scale, Small, 0.85f * Scale);
+		Y += 14.f * Scale;
+		ObjectiveLine(FString::Printf(TEXT("RECOVER $%s IN VALUABLES"), *Num(GS->ValueTarget)), FString::Printf(TEXT("$%s"), *Num(GS->HaulValue)),
+			float(GS->HaulValue) / FMath::Max(1, GS->ValueTarget), Gold);
+	}
+	// Carried haul: at risk until you're out.
+	Y = 30.f * Scale + CardH + 8.f * Scale;
+	if (GS->HaulItems > 0)
+	{
+		const FString Haul = FString::Printf(TEXT("HAUL  $%s  -  %d ITEM%s  (LOST IF YOU DIE)"), *Num(GS->HaulValue), GS->HaulItems, GS->HaulItems == 1 ? TEXT("") : TEXT("S"));
+		DrawText(Haul, HudShadow, X + 2.f, Y + 2.f, Small, 1.f * Scale);
+		DrawText(Haul, Gold, X, Y, Small, 1.f * Scale);
+	}
+
+	// ---- Loot labels: what's lying near you (Division-style): a tier-coloured tag with the name and value. ----
+	{
+		const APlayerController* PC = GetOwningPlayerController();
+		const FVector Cam = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+		const FVector Fwd = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Vector() : FVector::ForwardVector;
+		int32 Traces = 0;
+		for (const TWeakObjectPtr<AZSLootItem>& Weak : AZSLootItem::GetAll())
+		{
+			const AZSLootItem* V = Weak.Get();
+			if (!V || !PC)
+			{
+				continue;
+			}
+			const FZSValuable& Val = V->GetValuable();
+			const FVector At = V->GetLabelPoint();
+			const float Dist = FVector::Dist(Cam, At);
+			const float Range = Val.Tier >= 2 ? 3500.f : (Val.Tier == 1 ? 1800.f : 1000.f);
+			if (Dist > Range || FVector::DotProduct((At - Cam).GetSafeNormal(), Fwd) < 0.55f || Traces >= 14)
+			{
+				continue;
+			}
+			++Traces;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSLootLabel), false, PC->GetPawn());
+			Params.AddIgnoredActor(V);
+			if (GetWorld()->LineTraceTestByChannel(Cam, At, ECC_Visibility, Params))
+			{
+				continue;   // behind a wall
+			}
+			FVector2D S;
+			if (!PC->ProjectWorldLocationToScreen(At, S, false))
+			{
+				continue;
+			}
+			const FLinearColor C = ZSValuableCatalog::TierColor(Val.Tier);
+			const float Fade = FMath::Clamp((Range - Dist) / (Range * 0.25f), 0.f, 1.f);
+			const float D = 6.f * Scale;
+			DrawQuad(FVector2D(S.X, S.Y - D), FVector2D(S.X + D, S.Y), FVector2D(S.X, S.Y + D), FVector2D(S.X - D, S.Y), FLinearColor(C.R, C.G, C.B, 0.9f * Fade));
+			// Close: name and value. Further off (valuable / rare only): just the value.
+			const FString Text = Dist < 900.f ? FString::Printf(TEXT("%s  $%d"), *Val.Name.ToUpper(), Val.Value) : FString::Printf(TEXT("$%d"), Val.Value);
+			float TW, TH;
+			GetTextSize(Text, TW, TH, Small, 0.95f * Scale);
+			DrawText(Text, FLinearColor(0.f, 0.f, 0.f, 0.7f * Fade), S.X + D + 6.f * Scale + 1.5f, S.Y - TH * 0.5f + 1.5f, Small, 0.95f * Scale);
+			DrawText(Text, FLinearColor(C.R, C.G, C.B, Fade), S.X + D + 6.f * Scale, S.Y - TH * 0.5f, Small, 0.95f * Scale);
+		}
+	}
+
+	// ---- The LZ marker ----
+	const APawn* Me = GetOwningPawn();
+	const float LZDist = Me ? FVector::Dist2D(Me->GetActorLocation(), GS->LZ) : 0.f;
+	if (GS->ExfilState == 1 ? GS->bOutsideLZ : LZDist > 2500.f || GS->bObjectiveDone)
+	{
+		const bool bUrgent = GS->ExfilState == 1;
+		DrawWorldMarker(GS->LZ + FVector(0.f, 0.f, 350.f), GS->ExfilState == 1 ? TEXT("EXFIL") : TEXT("LZ"), bUrgent ? KillRed : Green, Scale, false);
+	}
+	// Ammo caches close by (on screen only; the compass shows the way to the nearest).
+	if (const AZSGameMode_Expedition* GM = Me ? GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>() : nullptr)
+	{
+		for (const TWeakObjectPtr<AActor>& Weak : GM->GetSupplyCaches())
+		{
+			const AActor* Crate = Weak.Get();
+			if (Crate && FVector::DistSquared(Crate->GetActorLocation(), Me->GetActorLocation()) < FMath::Square(2500.f)
+				&& FVector::DistSquared(Crate->GetActorLocation(), Me->GetActorLocation()) > FMath::Square(250.f))
+			{
+				DrawWorldMarker(Crate->GetActorLocation() + FVector(0.f, 0.f, 140.f), TEXT("AMMO"), FLinearColor(1.f, 0.72f, 0.2f, 1.f), Scale, false);
+			}
+		}
+	}
+
+	// ---- The exfil hold (top centre) ----
+	if (GS->ExfilState >= 1)
+	{
+		const float CX = Canvas->ClipX * 0.5f, TopY = 84.f * Scale;   // under the compass
+		if (GS->ExfilState == 2)
+		{
+			DrawPunchText(TEXT("EXTRACTING"), CX, TopY + 20.f * Scale, Big, 1.6f * Scale, Green);
+		}
+		else
+		{
+			const int32 Secs = FMath::CeilToInt(GS->ExfilTimeLeft);
+			const FString Title = GS->bOutsideLZ ? TEXT("GET BACK TO THE LZ") : TEXT("HOLD THE LZ");
+			const FLinearColor TC = GS->bOutsideLZ ? FLinearColor(1.f, 0.25f, 0.2f, 0.7f + 0.3f * FMath::Sin(Now * 9.f)) : Bone;
+			// Big and plain: it's read in glances mid-fight. The last 5 seconds pulse.
+			const float Last = Secs <= 5 ? 0.5f + 0.5f * FMath::Abs(FMath::Sin(Now * 6.f)) : 0.f;
+			DrawPunchText(Title, CX, TopY + 6.f * Scale, Small, 2.3f * Scale, TC);
+			DrawPunchText(FString::Printf(TEXT("%d:%02d"), Secs / 60, Secs % 60), CX, TopY + 66.f * Scale, Big, (2.6f + 0.4f * Last) * Scale,
+				GS->bOutsideLZ ? Dim : FMath::Lerp(Green, FLinearColor::White, Last));
+			const float BW = 520.f * Scale, BY = TopY + 116.f * Scale;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), CX - BW * 0.5f - 2.f, BY - 2.f, BW + 4.f, 12.f * Scale + 4.f);
+			DrawRect(Green, CX - BW * 0.5f, BY, BW * (1.f - GS->ExfilTimeLeft / FMath::Max(1.f, GS->ExfilHold)), 12.f * Scale);
+		}
+	}
+	return false;
 }
 
 void AZSHUD::AddScreenBlood(const APawn* Player, float Amount)
@@ -1700,8 +2066,218 @@ void AZSHUD::DrawRunEconomy(const AZSGameState_Survival* GS, float Scale)
 	}
 }
 
+float AZSHUD::DrawPanel(float X, float Y, float W, float H, const FString& Title, const FLinearColor& Accent, float Scale)
+{
+	DrawRect(FLinearColor(0.02f, 0.02f, 0.025f, 0.82f), X, Y, W, H);
+	DrawRect(Accent, X, Y, W, 3.f * Scale);
+	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.06f), X, Y + H - 1.f, W, 1.f);
+	if (!Title.IsEmpty())
+	{
+		DrawText(Title, FLinearColor(Accent.R, Accent.G, Accent.B, 0.95f), X + 16.f * Scale, Y + 12.f * Scale, ZSFonts::Condensed(), 1.05f * Scale);
+		return Y + 42.f * Scale;
+	}
+	return Y + 14.f * Scale;
+}
+
+void AZSHUD::DrawExpeditionResults(const AZSGameState_Survival* GS, float Scale)
+{
+	UFont* Big = ZSFonts::Display();
+	UFont* Small = ZSFonts::Condensed();
+	const FZSRunResult& R = GS->Result;
+	const bool bWon = R.Outcome == EZSRunOutcome::Won;
+	const float T = GetWorld()->GetRealTimeSeconds() - ResultsShownAt;
+	const FLinearColor Good(0.45f, 1.f, 0.55f, 1.f), Bad(1.f, 0.33f, 0.28f, 1.f), Gold(1.f, 0.78f, 0.3f, 1.f), Dim(0.72f, 0.72f, 0.7f, 1.f);
+	const FLinearColor Accent = bWon ? Good : Bad;
+
+	// Dim the world, darker toward the bottom.
+	DrawRect(bWon ? FLinearColor(0.f, 0.03f, 0.015f, 0.72f) : FLinearColor(0.06f, 0.f, 0.f, 0.74f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+	for (int32 i = 0; i < 12; ++i)   // darker toward the bottom, in soft steps
+	{
+		const float Y0 = Canvas->ClipY * (0.5f + 0.5f * i / 12.f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.03f * i), 0.f, Y0, Canvas->ClipX, Canvas->ClipY / 24.f + 1.f);
+	}
+
+	// Title.
+	float Y = Canvas->ClipY * 0.08f;
+	const FString Op = GS->OperationName.IsEmpty() ? FString(TEXT("OPERATION")) : GS->OperationName.ToString();
+	if (bWon)
+	{
+		DrawCentered(Op + TEXT("  -  DEBRIEF"), Y - 18.f * Scale, Small, 1.2f * Scale, Dim);
+		DrawPunchText(TEXT("EXTRACTED"), Canvas->ClipX * 0.5f, Y + 52.f * Scale, Big, 3.6f * Scale, Good);
+		Y += 128.f * Scale;
+	}
+	else
+	{
+		DrawBloodText(R.Outcome == EZSRunOutcome::Abandoned ? TEXT("ABANDONED") : TEXT("YOU DIED"), Canvas->ClipX * 0.5f, Y - 10.f * Scale, 130.f * Scale, 1.f);
+		DrawCentered(Op + TEXT("  -  MISSING IN ACTION"), Y + 118.f * Scale, Small, 1.2f * Scale, Dim);
+		Y += 160.f * Scale;
+	}
+
+	// Stat tiles (deal in one after another).
+	const int32 Minutes = FMath::FloorToInt(R.RunTime / 60.f);
+	const int32 Seconds = FMath::FloorToInt(R.RunTime) % 60;
+	const FString Values[] = { FString::Printf(TEXT("%d:%02d"), Minutes, Seconds), FText::AsNumber(R.Kills).ToString(),
+		FText::AsNumber(R.Headshots).ToString(), FString::FromInt(R.RoundReached), FString::Printf(TEXT("$%s"), *FText::AsNumber(R.HaulValue).ToString()) };
+	const TCHAR* Labels[] = { TEXT("TIME"), TEXT("KILLS"), TEXT("HEADSHOTS"), TEXT("THREAT"), TEXT("HAUL") };
+	const int32 NumTiles = 5;
+	const float TileW = 170.f * Scale, TileH = 78.f * Scale, Gap = 14.f * Scale;
+	const float RowW = NumTiles * TileW + (NumTiles - 1) * Gap;
+	for (int32 i = 0; i < NumTiles; ++i)
+	{
+		const float A = FMath::SmoothStep(0.15f + i * 0.08f, 0.4f + i * 0.08f, T);
+		if (A <= 0.f) { continue; }
+		const float X = Canvas->ClipX * 0.5f - RowW * 0.5f + i * (TileW + Gap);
+		const float TY = Y + (1.f - A) * 18.f * Scale;
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.025f, 0.85f * A), X, TY, TileW, TileH);
+		DrawRect(FLinearColor(Accent.R, Accent.G, Accent.B, 0.8f * A), X, TY + TileH - 3.f * Scale, TileW, 3.f * Scale);
+		float TW, TH;
+		GetTextSize(Labels[i], TW, TH, Small, 0.9f * Scale);
+		DrawText(Labels[i], FLinearColor(Dim.R, Dim.G, Dim.B, A), X + (TileW - TW) * 0.5f, TY + 8.f * Scale, Small, 0.9f * Scale);
+		const bool bHaulLost = i == 4 && !bWon && R.HaulValue > 0;
+		const FLinearColor VC = i == 4 ? (bHaulLost ? Bad : Gold) : HudWhite;
+		GetTextSize(Values[i], TW, TH, Big, 1.25f * Scale);
+		DrawText(Values[i], FLinearColor(VC.R, VC.G, VC.B, A), X + (TileW - TW) * 0.5f, TY + 28.f * Scale, Big, 1.25f * Scale);
+		if (bHaulLost)
+		{
+			DrawRect(FLinearColor(Bad.R, Bad.G, Bad.B, 0.9f * A), X + (TileW - TW) * 0.5f - 4.f, TY + 28.f * Scale + TH * 0.52f, TW + 8.f, 3.f * Scale);   // struck out
+		}
+	}
+	Y += TileH + 26.f * Scale;
+
+	// Two columns: the haul (left), earnings and gear (right).
+	const float ColW = 470.f * Scale, ColGap = 24.f * Scale, ColH = 300.f * Scale;
+	const float LX = Canvas->ClipX * 0.5f - ColW - ColGap * 0.5f, RX = Canvas->ClipX * 0.5f + ColGap * 0.5f;
+	const float ColA = FMath::SmoothStep(0.55f, 0.85f, T);
+	if (ColA > 0.f)
+	{
+		// ---- Haul ----
+		float HY = DrawPanel(LX, Y, ColW, ColH, bWon ? TEXT("HAUL  -  TO YOUR STASH") : TEXT("HAUL  -  LEFT BEHIND"), bWon ? Gold : Bad, Scale);
+		TArray<FZSValuable> Sorted = R.Haul;
+		Sorted.Sort([](const FZSValuable& A, const FZSValuable& B) { return A.Value > B.Value; });
+		const int32 Shown = FMath::Min(Sorted.Num(), 7);
+		if (Sorted.Num() == 0)
+		{
+			DrawText(TEXT("No valuables recovered."), Dim, LX + 16.f * Scale, HY, Small, 1.1f * Scale);
+		}
+		for (int32 i = 0; i < Shown; ++i)
+		{
+			const FZSValuable& V = Sorted[i];
+			const FLinearColor TC = ZSValuableCatalog::TierColor(V.Tier);
+			const float RowY = HY + i * 28.f * Scale;
+			DrawRect(FLinearColor(TC.R, TC.G, TC.B, 0.9f), LX + 16.f * Scale, RowY + 7.f * Scale, 6.f * Scale, 6.f * Scale);
+			DrawText(V.Name.ToUpper(), bWon ? HudWhite : Dim, LX + 30.f * Scale, RowY, Small, 1.05f * Scale);
+			const FString Val = FString::Printf(TEXT("$%s"), *FText::AsNumber(V.Value).ToString());
+			float TW, TH;
+			GetTextSize(Val, TW, TH, Small, 1.05f * Scale);
+			DrawText(Val, bWon ? TC : Dim, LX + ColW - 16.f * Scale - TW, RowY, Small, 1.05f * Scale);
+		}
+		if (Sorted.Num() > Shown)
+		{
+			DrawText(FString::Printf(TEXT("+ %d more"), Sorted.Num() - Shown), Dim, LX + 30.f * Scale, HY + Shown * 28.f * Scale, Small, 1.f * Scale);
+		}
+		if (Sorted.Num() > 0)
+		{
+			const float TotY = Y + ColH - 40.f * Scale;
+			DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.12f), LX + 16.f * Scale, TotY - 6.f * Scale, ColW - 32.f * Scale, 1.f);
+			DrawText(FString::Printf(TEXT("%d %s"), R.HaulItems, R.HaulItems == 1 ? TEXT("ITEM") : TEXT("ITEMS")), Dim, LX + 16.f * Scale, TotY, Small, 1.1f * Scale);
+			const FString Tot = FString::Printf(TEXT("$%s%s"), *FText::AsNumber(R.HaulValue).ToString(), bWon ? TEXT("") : TEXT("  LOST"));
+			float TW, TH;
+			GetTextSize(Tot, TW, TH, Big, 0.95f * Scale);
+			DrawText(Tot, bWon ? Gold : Bad, LX + ColW - 16.f * Scale - TW, TotY - 4.f * Scale, Big, 0.95f * Scale);
+		}
+
+		// ---- Earnings ----
+		float EY = DrawPanel(RX, Y, ColW, ColH, bWon ? TEXT("EARNINGS  -  BANKED") : TEXT("EARNINGS  -  LOST"), Accent, Scale);
+		auto Line = [&](const FString& L, const FString& V, const FLinearColor& C)
+		{
+			DrawText(L, Dim, RX + 16.f * Scale, EY, Small, 1.1f * Scale);
+			float TW, TH;
+			GetTextSize(V, TW, TH, Small, 1.25f * Scale);
+			DrawText(V, C, RX + ColW - 16.f * Scale - TW, EY - 2.f * Scale, Small, 1.25f * Scale);
+			EY += 32.f * Scale;
+		};
+		Line(TEXT("XP"), bWon ? FText::AsNumber(R.XPKept).ToString() : FString::Printf(TEXT("%s  LOST"), *FText::AsNumber(R.XPEarned).ToString()), bWon ? Good : Bad);
+		Line(TEXT("CASH"), bWon ? FString::Printf(TEXT("$%s"), *FText::AsNumber(R.CashKept).ToString())
+			: FString::Printf(TEXT("$%s  LOST"), *FText::AsNumber(R.CashEarned).ToString()), bWon ? Good : Bad);
+		if (bWon)
+		{
+			const AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
+			if (R.bObjectiveDone && GM)
+			{
+				Line(TEXT("OPERATION BONUS (INCLUDED)"), FString::Printf(TEXT("+%s XP  +$%s"), *FText::AsNumber(GM->CompletionXP).ToString(),
+					*FText::AsNumber(GM->CompletionCash).ToString()), Gold);
+			}
+			else
+			{
+				DrawText(TEXT("Extracted early: no operation bonus."), Dim, RX + 16.f * Scale, EY, Small, 1.f * Scale);
+				EY += 30.f * Scale;
+			}
+			EY += 8.f * Scale;
+			DrawText(TEXT("Loadout and gear kept."), Good, RX + 16.f * Scale, EY, Small, 1.05f * Scale);
+		}
+		else
+		{
+			EY += 8.f * Scale;
+			DrawText(TEXT("LOST WITH YOU"), Bad, RX + 16.f * Scale, EY, Small, 1.f * Scale);
+			EY += 28.f * Scale;
+			int32 Shown2 = 0;
+			for (const FText& L : R.LostItems)
+			{
+				const FString S = L.ToString();
+				if (S.StartsWith(TEXT("Haul left behind"))) { continue; }   // the haul panel shows it
+				if (++Shown2 > 5) { break; }
+				// Clipped to the column (a gun's name with its attachments can run long).
+				FString Clip = FString::Printf(TEXT("-  %s"), *S);
+				float CW, CH;
+				GetTextSize(Clip, CW, CH, Small, 1.0f * Scale);
+				while (CW > ColW - 32.f * Scale && Clip.Len() > 8)
+				{
+					Clip = Clip.LeftChop(4) + TEXT("...");
+					GetTextSize(Clip, CW, CH, Small, 1.0f * Scale);
+				}
+				DrawText(Clip, FLinearColor(0.9f, 0.6f, 0.55f, 1.f), RX + 16.f * Scale, EY, Small, 1.0f * Scale);
+				EY += 26.f * Scale;
+			}
+			if (Shown2 == 0)
+			{
+				DrawText(TEXT("No gear lost."), Dim, RX + 16.f * Scale, EY, Small, 1.0f * Scale);
+			}
+		}
+	}
+	Y += ColH + 26.f * Scale;
+
+	// Level bar.
+	const float BarW = RowW, BarH = 10.f * Scale;
+	const float BX = Canvas->ClipX * 0.5f - BarW * 0.5f;
+	const float Frac = FMath::Clamp(static_cast<float>(R.LevelXP) / FMath::Max(R.LevelXPNeeded, 1), 0.f, 1.f);
+	DrawText(FString::Printf(TEXT("LEVEL %d"), R.LevelAfter), HudWhite, BX, Y, Small, 1.2f * Scale);
+	const FString XPText = FString::Printf(TEXT("%s / %s XP"), *FText::AsNumber(R.LevelXP).ToString(), *FText::AsNumber(R.LevelXPNeeded).ToString());
+	float TW, TH;
+	GetTextSize(XPText, TW, TH, Small, 1.0f * Scale);
+	DrawText(XPText, Dim, BX + BarW - TW, Y + 2.f * Scale, Small, 1.0f * Scale);
+	Y += 30.f * Scale;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), BX - 2.f, Y - 2.f, BarW + 4.f, BarH + 4.f);
+	DrawRect(FLinearColor(0.95f, 0.8f, 0.25f, 0.95f), BX, Y, BarW * Frac * FMath::SmoothStep(0.8f, 1.6f, T), BarH);
+	Y += BarH + 16.f * Scale;
+	if (R.LevelAfter > R.LevelBefore)
+	{
+		DrawCentered(FString::Printf(TEXT("LEVEL UP!  %d  ->  %d"), R.LevelBefore, R.LevelAfter), Y, Big, 1.4f * Scale, HeadGold);
+		Y += 44.f * Scale;
+	}
+	DrawCentered(FString::Printf(TEXT("Profile cash $%s%s"), *FText::AsNumber(GS->ProfileCash).ToString(),
+		bWon && R.HaulItems > 0 ? TEXT("    -    sell the haul at the camp's MARKET (or keep it)") : TEXT("")), Y, Small, 1.05f * Scale, Dim);
+
+	DrawCentered(FString::Printf(TEXT("Press A / Enter to continue   (%d)"), FMath::CeilToInt(GS->RestartIn)), Canvas->ClipY * 0.92f, Small, 1.25f * Scale, HeadGold);
+}
+
 void AZSHUD::DrawResults(const AZSGameState_Survival* GS, float Scale)
 {
+	if (GS->Result.bExpedition)
+	{
+		if (ResultsShownAt < 0.f) { ResultsShownAt = GetWorld()->GetRealTimeSeconds(); }
+		DrawExpeditionResults(GS, Scale);
+		return;
+	}
 	UFont* Big = ZSFonts::Display();
 	UFont* Small = ZSFonts::Condensed();
 	const FZSRunResult& R = GS->Result;
@@ -1709,7 +2285,8 @@ void AZSHUD::DrawResults(const AZSGameState_Survival* GS, float Scale)
 
 	DrawRect(bWon ? FLinearColor(0.f, 0.05f, 0.02f, 0.78f) : FLinearColor(0.07f, 0.f, 0.f, 0.8f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 
-	const FString Title = bWon ? TEXT("RUN COMPLETE") : (R.Outcome == EZSRunOutcome::Abandoned ? TEXT("RUN ABANDONED") : TEXT("RUN FAILED"));
+	const FString Title = R.bExpedition ? (bWon ? TEXT("EXTRACTED") : TEXT("MISSING IN ACTION"))
+		: (bWon ? TEXT("RUN COMPLETE") : (R.Outcome == EZSRunOutcome::Abandoned ? TEXT("RUN ABANDONED") : TEXT("RUN FAILED")));
 	float Y = Canvas->ClipY * 0.14f;
 	if (bWon)
 	{
@@ -1725,9 +2302,30 @@ void AZSHUD::DrawResults(const AZSGameState_Survival* GS, float Scale)
 
 	const int32 Minutes = FMath::FloorToInt(R.RunTime / 60.f);
 	const int32 Seconds = FMath::FloorToInt(R.RunTime) % 60;
-	DrawCentered(FString::Printf(TEXT("Round %d      Kills %d      Headshots %d      Time %d:%02d"), R.RoundReached, R.Kills, R.Headshots, Minutes, Seconds),
-		Y, Small, 1.5f * Scale, HudWhite);
-	Y += 60.f * Scale;
+	if (R.bExpedition)
+	{
+		DrawCentered(FString::Printf(TEXT("Threat %d      Kills %d      Headshots %d      Time %d:%02d"), R.RoundReached, R.Kills, R.Headshots, Minutes, Seconds),
+			Y, Small, 1.5f * Scale, HudWhite);
+		Y += 44.f * Scale;
+		// The haul: banked into the stash, or left behind.
+		const FString Haul = R.HaulItems == 0 ? FString(TEXT("No valuables recovered"))
+			: (bWon ? FString::Printf(TEXT("HAUL  %d VALUABLES  -  $%s  (in your stash: sell at the MARKET)"), R.HaulItems, *FText::AsNumber(R.HaulValue).ToString())
+				: FString::Printf(TEXT("HAUL  %d VALUABLES  -  $%s   LOST"), R.HaulItems, *FText::AsNumber(R.HaulValue).ToString()));
+		DrawCentered(Haul, Y, Small, 1.5f * Scale, R.HaulItems == 0 ? HudWhite : (bWon ? FLinearColor(1.f, 0.8f, 0.3f, 1.f) : FLinearColor(1.f, 0.35f, 0.3f, 1.f)));
+		Y += 40.f * Scale;
+		if (bWon)
+		{
+			DrawCentered(R.bObjectiveDone ? TEXT("OBJECTIVE COMPLETE") : TEXT("Extracted early - objective not met, no completion bonus"), Y, Small, 1.2f * Scale,
+				R.bObjectiveDone ? FLinearColor(0.45f, 1.f, 0.5f, 1.f) : FLinearColor(0.8f, 0.78f, 0.7f, 1.f));
+		}
+		Y += 50.f * Scale;
+	}
+	else
+	{
+		DrawCentered(FString::Printf(TEXT("Round %d      Kills %d      Headshots %d      Time %d:%02d"), R.RoundReached, R.Kills, R.Headshots, Minutes, Seconds),
+			Y, Small, 1.5f * Scale, HudWhite);
+		Y += 60.f * Scale;
+	}
 
 	// Earnings: kept (green) or lost (red, "LOST").
 	const FLinearColor Kept(0.5f, 1.f, 0.5f, 1.f);

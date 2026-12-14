@@ -172,6 +172,24 @@ public:
 	// ---- Power and perks (AZSPowerSwitch, AZSPerkMachine) ----
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") bool bBlitzRound = false;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") bool bPowerOn = false;
+
+	// ---- Expedition (open-world extraction, AZSGameMode_Expedition) ----
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") bool bExpedition = false;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") FText OperationName;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 KillTarget = 1000;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 ValueTarget = 10000;
+	/** Value and count of the valuables carried: lost on death, brought to the camp on exfil. */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 HaulValue = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 HaulItems = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") bool bObjectiveDone = false;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") FVector LZ = FVector::ZeroVector;
+	/** 0 not called, 1 holding the LZ, 2 extracting. */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") uint8 ExfilState = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float ExfilTimeLeft = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float ExfilHold = 30.f;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") bool bOutsideLZ = false;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float InsertionTime = -100.f;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float ThreatTime = -100.f;   // when the threat level last rose
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") float PowerOnTime = -100.f;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 PerkMask = 0;
 	bool HasPerk(EZSPerk P) const { return (PerkMask & (1 << (int32)P)) != 0; }

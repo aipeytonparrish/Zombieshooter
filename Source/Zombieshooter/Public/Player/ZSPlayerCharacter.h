@@ -110,6 +110,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Player")
 	TObjectPtr<UZSCameraComponent> FirstPersonCamera;
 
+	/** Builds the NavMesh around the player on the open map (UZSOpenWorldNavigationSystem); ignored elsewhere. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Player")
+	TObjectPtr<class UNavigationInvokerComponent> NavInvoker;
+
 	/** First-person arms (owner-only), posed by IK onto the held weapon. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Player")
 	TObjectPtr<UZSFirstPersonArmsComponent> FirstPersonArms;

@@ -28,6 +28,10 @@
 #include "Sound/SoundBase.h"
 #include "GameFramework/DamageType.h"
 #include "Rounds/ZSGameMode_Survival.h"
+#include "Rounds/ZSGameMode_Expedition.h"
+#include "World/ZSLootItem.h"
+#include "World/ZSFireSpot.h"
+#include "EngineUtils.h"
 #include "Bunker/ZSBunkerGameMode.h"
 #include "Rounds/ZSRoundManagerComponent.h"
 #include "Profile/ZSProfileSubsystem.h"
@@ -1372,6 +1376,195 @@ void AZSPlayerController::ZSUseDoors()
 			It->Interact(Char);
 			UE_LOG(LogZS, Warning, TEXT("Door %s open: %d"), *It->GetName(), It->IsOpen() ? 1 : 0);
 		}
+	}
+}
+
+void AZSPlayerController::ZSWarp(float X, float Y)
+{
+	APawn* P = GetPawn();
+	if (!P)
+	{
+		return;
+	}
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSWarp), true, P);
+	if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(X, Y, 30000.f), FVector(X, Y, -30000.f), ECC_Visibility, Params))
+	{
+		P->TeleportTo(Hit.ImpactPoint + FVector(0.f, 0.f, 100.f), P->GetActorRotation());
+		if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(P); C && C->GetZSMovement()) { C->GetZSMovement()->SetPlayAnchor(Hit.ImpactPoint); }
+		UE_LOG(LogZS, Log, TEXT("Warped to %s"), *Hit.ImpactPoint.ToCompactString());
+	}
+}
+
+void AZSPlayerController::ZSTour(float Interval)
+{
+	GetWorldTimerManager().ClearTimer(TourTimer);
+	const AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
+	if (Interval <= 0.f || !GM)
+	{
+		return;
+	}
+	GetWorldTimerManager().SetTimer(TourTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		const AZSGameMode_Expedition* G = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
+		if (!G || !GetPawn())
+		{
+			return;
+		}
+		for (int32 Try = 0; Try < 40; ++Try)
+		{
+			const float X = FMath::FRandRange(G->OperationMin.X + 3000.f, G->OperationMax.X - 3000.f);
+			const float Y = FMath::FRandRange(G->OperationMin.Y + 3000.f, G->OperationMax.Y - 3000.f);
+			FHitResult Hit;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSTour), false, GetPawn());
+			// Open ground only (the landscape, low): a street or a yard, not a roof or a hilltop.
+			if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(X, Y, 30000.f), FVector(X, Y, -30000.f), ECC_Visibility, Params)
+				&& Hit.GetActor() && Hit.GetActor()->GetClass()->GetName().Contains(TEXT("Landscape")) && Hit.ImpactPoint.Z < 600.f)
+			{
+				ZSWarp(X, Y);
+				UE_LOG(LogZS, Log, TEXT("Tour: stop at %s"), *Hit.ImpactPoint.ToCompactString());
+				return;
+			}
+		}
+	}), Interval, true);
+}
+
+void AZSPlayerController::ZSLootWarp(int32 MinTier)
+{
+	APawn* P = GetPawn();
+	if (MinTier == -2 && P)
+	{
+		// -2: stand 9 m off the nearest street fire and look at it.
+		const AActor* Best = nullptr;
+		for (TActorIterator<AZSFireSpot> It(GetWorld()); It; ++It)
+		{
+			if (!Best || FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()) < FVector::DistSquared(Best->GetActorLocation(), P->GetActorLocation())) { Best = *It; }
+		}
+		if (!Best) { return; }
+		for (int32 i = 0; i < 8; ++i)
+		{
+			const FVector Stand = Best->GetActorLocation() + FRotator(0.f, i * 45.f, 0.f).Vector() * 900.f + FVector(0.f, 0.f, 100.f);
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSFireWarp), false, P);
+			if (!GetWorld()->LineTraceTestByChannel(Best->GetActorLocation() + FVector(0.f, 0.f, 100.f), Stand, ECC_Visibility, Params))
+			{
+				ZSWarp(Stand.X, Stand.Y);
+				SetControlRotation((Best->GetActorLocation() + FVector(0.f, 0.f, 150.f) - P->GetPawnViewLocation()).Rotation());
+				break;
+			}
+		}
+		UE_LOG(LogZS, Log, TEXT("LootWarp: fire at %s"), *Best->GetActorLocation().ToCompactString());
+		return;
+	}
+	if (MinTier < 0)
+	{
+		// -1: the second-nearest ammo cache (the nearest is the LZ's).
+		const AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
+		TArray<const AActor*> Caches;
+		for (const TWeakObjectPtr<AActor>& W : GM ? GM->GetSupplyCaches() : TArray<TWeakObjectPtr<AActor>>()) { if (W.IsValid()) { Caches.Add(W.Get()); } }
+		if (!P || Caches.Num() < 2) { return; }
+		Caches.Sort([P](const AActor& A, const AActor& B) { return FVector::DistSquared(A.GetActorLocation(), P->GetActorLocation()) < FVector::DistSquared(B.GetActorLocation(), P->GetActorLocation()); });
+		const AActor* Crate = Caches[1];
+		const FVector Stand = Crate->GetActorLocation() + Crate->GetActorForwardVector() * 450.f;
+		ZSWarp(Stand.X, Stand.Y);
+		SetControlRotation((Crate->GetActorLocation() + FVector(0.f, 0.f, 40.f) - P->GetPawnViewLocation()).Rotation());
+		UE_LOG(LogZS, Log, TEXT("LootWarp: ammo cache at %s"), *Crate->GetActorLocation().ToCompactString());
+		return;
+	}
+	const AZSLootItem* Best = nullptr;
+	float BestD = TNumericLimits<float>::Max();
+	for (const TWeakObjectPtr<AZSLootItem>& W : AZSLootItem::GetAll())
+	{
+		const AZSLootItem* V = W.Get();
+		if (P && V && V->GetValuable().Tier >= MinTier)
+		{
+			const float D = FVector::DistSquared(V->GetActorLocation(), P->GetActorLocation());
+			if (D < BestD) { BestD = D; Best = V; }
+		}
+	}
+	if (!Best || !P)
+	{
+		return;
+	}
+	// Step back from it along an open line (try a few directions), then look at it.
+	for (int32 i = 0; i < 8; ++i)
+	{
+		const FVector Dir = FRotator(0.f, i * 45.f, 0.f).Vector();
+		const FVector Stand = Best->GetActorLocation() + Dir * 300.f + FVector(0.f, 0.f, 60.f);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSLootWarp), false, P);
+		if (!GetWorld()->LineTraceTestByChannel(Best->GetActorLocation() + FVector(0.f, 0.f, 60.f), Stand, ECC_Visibility, Params))
+		{
+			ZSWarp(Stand.X, Stand.Y);
+			SetControlRotation((Best->GetActorLocation() - (P->GetActorLocation() + FVector(0.f, 0.f, 60.f))).Rotation());
+			UE_LOG(LogZS, Log, TEXT("LootWarp: %s ($%d, tier %d) at %s"), *Best->GetValuable().Name, Best->GetValuable().Value, Best->GetValuable().Tier, *Best->GetActorLocation().ToCompactString());
+			return;
+		}
+	}
+}
+
+void AZSPlayerController::ZSTakeLoot()
+{
+	APawn* P = GetPawn();
+	AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(P);
+	for (const TWeakObjectPtr<AZSLootItem>& W : AZSLootItem::GetAll())
+	{
+		AZSLootItem* V = W.Get();
+		if (C && V && FVector::Dist(V->GetActorLocation(), P->GetActorLocation()) < 900.f && V->CanInteract(C))
+		{
+			V->Interact(C);
+			return;
+		}
+	}
+	UE_LOG(LogZS, Warning, TEXT("ZSTakeLoot: nothing within 9 m"));
+}
+
+void AZSPlayerController::ZSFaceLurker()
+{
+	APawn* P = GetPawn();
+	const AZSZombieBase* Best = nullptr;
+	int32 Lurking = 0, Hunting = 0;
+	for (TActorIterator<AZSZombieBase> It(GetWorld()); P && It; ++It)
+	{
+		if (It->IsDead()) { continue; }
+		if (!It->IsLurking()) { ++Hunting; continue; }
+		++Lurking;
+		if (!Best || FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()) < FVector::DistSquared(Best->GetActorLocation(), P->GetActorLocation()))
+		{
+			Best = *It;
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("FaceLurker: %d lurking, %d hunting%s"), Lurking, Hunting, Best ? *FString::Printf(TEXT(", nearest %.0f m"), FVector::Dist(Best->GetActorLocation(), P->GetActorLocation()) / 100.f) : TEXT(""));
+	if (Best && P)
+	{
+		SetControlRotation((Best->GetActorLocation() - P->GetPawnViewLocation()).Rotation());
+	}
+}
+
+void AZSPlayerController::ZSDie()
+{
+	if (APawn* P = GetPawn())
+	{
+		UGameplayStatics::ApplyDamage(P, 100000.f, this, P, nullptr);
+	}
+}
+
+void AZSPlayerController::ZSExfil()
+{
+	if (AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>())
+	{
+		GM->CallExfil();
+	}
+}
+
+void AZSPlayerController::ZSAddValue(int32 Value)
+{
+	if (AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>(); GM && GetPawn())
+	{
+		FZSValuable V;
+		V.Id = TEXT("Debug");
+		V.Name = TEXT("Test valuable");
+		V.Value = FMath::Max(1, Value);
+		V.Tier = 2;
+		GM->AddValuable(V, GetPawn()->GetActorLocation());
 	}
 }
 

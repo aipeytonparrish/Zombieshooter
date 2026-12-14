@@ -97,6 +97,7 @@ void AZSGrenade::Explode()
 	const FVector C = GetActorLocation() + FVector(0.f, 0.f, 20.f);
 	AController* By = Thrower.Get();
 	UE_LOG(LogTemp, Log, TEXT("Pipe charge detonated at %s"), *C.ToCompactString());
+	AZSZombieBase::AlertNoise(GetWorld(), C, 4500.f);
 	if (UNiagaraSystem* Sys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/RealisticFireFX/FX/FireBallBurst/NS_FireBurst_1.NS_FireBurst_1"), nullptr, LOAD_NoWarn | LOAD_Quiet))
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Sys, C, FRotator::ZeroRotator, FVector(1.2f));

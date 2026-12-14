@@ -226,6 +226,110 @@ void AZSZombieBase::BeginPlay()
 	State = EZSZombieState::Spawning;
 	StateTime = 0.f;
 	StateDuration = FMath::FRandRange(0.3f, 0.8f);
+	if (bLurker && ZombieType != EZSZombieType::Boss)
+	{
+		State = EZSZombieState::Lurking;
+		LurkMoveTimer = FMath::FRandRange(1.f, 6.f);
+		SetActorRotation(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f));
+	}
+}
+
+void AZSZombieBase::UpdateLurk(float DeltaSeconds)
+{
+	const APawn* Target = GetTarget();
+	if (!Target)
+	{
+		return;
+	}
+	// Notice: within 4.5 m always; within 16 m if the player is in front of it and in sight; within 9 m in sight
+	// anywhere (it hears you).
+	LurkCheckTimer -= DeltaSeconds;
+	if (LurkCheckTimer <= 0.f)
+	{
+		LurkCheckTimer = FMath::FRandRange(0.2f, 0.35f);
+		const FVector Eye = GetActorLocation() + FVector(0.f, 0.f, 60.f);
+		const FVector ToPlayer = Target->GetActorLocation() - GetActorLocation();
+		const float Dist = ToPlayer.Size2D();
+		const float Facing = FVector::DotProduct(GetActorForwardVector().GetSafeNormal2D(), ToPlayer.GetSafeNormal2D());
+		bool bNotice = Dist < 450.f;
+		if (!bNotice && (Dist < 900.f || (Dist < 1600.f && Facing > 0.2f)))
+		{
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSLurkSight), false, this);
+			Params.AddIgnoredActor(Target);
+			bNotice = !GetWorld()->LineTraceTestByChannel(Eye, Target->GetActorLocation() + FVector(0.f, 0.f, 50.f), ECC_Visibility, Params);
+		}
+		if (bNotice)
+		{
+			WakeUp(true);
+			return;
+		}
+	}
+	// Shuffle about: a few steps somewhere near every so often, at a stagger.
+	LurkMoveTimer -= DeltaSeconds;
+	if (LurkMoveTimer <= 0.f)
+	{
+		LurkMoveTimer = FMath::FRandRange(4.f, 10.f);
+		if (FMath::FRand() < 0.6f)
+		{
+			if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
+			{
+				GetCharacterMovement()->MaxWalkSpeed = 55.f * ZSGamePace();
+				const FVector To = GetActorLocation() + FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector() * FMath::FRandRange(150.f, 450.f);
+				AI->MoveToLocation(To, 40.f, true, true, true, false);
+			}
+		}
+	}
+}
+
+void AZSZombieBase::WakeUp(bool bAlertPack)
+{
+	if (State != EZSZombieState::Lurking)
+	{
+		return;
+	}
+	if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
+	{
+		AI->StopMovement();
+	}
+	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
+	StateTime = 0.f;
+	RepathTimer = 0.f;
+	if (ZombieType == EZSZombieType::Runner && RageAnim && GetZombieAnim())
+	{
+		State = EZSZombieState::Enraging;
+		StateDuration = GetZombieAnim()->PlayAction(RageAnim, 1.3f, 0.2f, 0.25f) * 0.85f;
+		Vocalize(2);
+	}
+	else
+	{
+		State = EZSZombieState::Chasing;
+		Vocalize(1);
+	}
+	if (bAlertPack)
+	{
+		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+		{
+			if (*It != this && It->IsLurking() && FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) < FMath::Square(1100.f))
+			{
+				It->WakeUp(false);
+			}
+		}
+	}
+}
+
+void AZSZombieBase::AlertNoise(UWorld* World, const FVector& Where, float Radius)
+{
+	if (!World)
+	{
+		return;
+	}
+	for (TActorIterator<AZSZombieBase> It(World); It; ++It)
+	{
+		if (It->IsLurking() && FVector::DistSquared(It->GetActorLocation(), Where) < FMath::Square(Radius))
+		{
+			It->WakeUp(false);
+		}
+	}
 }
 
 void AZSZombieBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -475,7 +579,7 @@ void AZSZombieBase::Tick(float DeltaSeconds)
 	{
 		if (NextVocalTime > 0.f)
 		{
-			Vocalize(ZombieType == EZSZombieType::Runner && FMath::FRand() < 0.5f ? 2 : 0);
+			Vocalize(ZombieType == EZSZombieType::Runner && !IsLurking() && FMath::FRand() < 0.5f ? 2 : 0);
 		}
 		NextVocalTime = Now + FMath::FRandRange(3.f, 8.5f);
 	}
@@ -558,6 +662,10 @@ void AZSZombieBase::Tick(float DeltaSeconds)
 			StateTime = 0.f;
 			RepathTimer = 0.f;
 		}
+		break;
+
+	case EZSZombieState::Lurking:
+		UpdateLurk(DeltaSeconds);
 		break;
 
 	default:
@@ -1040,6 +1148,7 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 	LastHitDamage = DamageAmount;
 	LastHitTime = GetWorld()->GetTimeSeconds();
 	const bool bLethal = DamageAmount >= Health->GetHealth();
+	WakeUp(true);   // a lurker that's hit comes for you (and so do the ones round it)
 
 	// Dismemberment: limbs come off after enough damage, or from a heavy killing shot; heads pop on big headshot kills.
 	if (!IsBoss() && UZSGoreSubsystem::DismemberEnabled() && LastHitBone != NAME_None && DamageEvent.IsOfType(FPointDamageEvent::ClassID))
@@ -1058,7 +1167,10 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 			}
 			else
 			{
-				bCut = Taken >= Health->MaxHealth * 0.5f || (bLethal && bBigHit && FMath::FRand() < 0.5f);
+				// Arms come off sooner than legs; heavy rounds can take a limb off a zombie that keeps coming.
+				const bool bArm = Cut.ToString().Contains(TEXT("arm"));
+				const float Chance = bLethal ? (bBigHit ? 0.6f : 0.f) : (DamageAmount >= 45.f ? 0.15f : 0.f);
+				bCut = Taken >= Health->MaxHealth * (bArm ? 0.35f : 0.45f) || (Chance > 0.f && FMath::FRand() < Chance);
 			}
 			if (bCut)
 			{
@@ -1837,6 +1949,11 @@ void AZSZombieBase::StartPhysicalHit(FName Bone, const FVector& Direction, float
 	JoltVel.Roll += Local.Y * 75.f * K;
 	JoltVel.Yaw += FMath::FRandRange(-1.f, 1.f) * 45.f * K;
 	HitReactAlpha = 1.f;
+	// A leg shot buckles the knee: the stride stalls for longer (aim low to slow a rush down).
+	if (bLeg && ZombieType != EZSZombieType::Brute)
+	{
+		LegBuckleTime = FMath::Max(LegBuckleTime, 0.55f * FMath::Min(K, 1.5f));
+	}
 }
 
 void AZSZombieBase::UpdatePhysicalHit(float DeltaSeconds)
@@ -1863,13 +1980,15 @@ void AZSZombieBase::UpdatePhysicalHit(float DeltaSeconds)
 		const float Half = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
 		MeshComp->SetRelativeLocationAndRotation(J.RotateVector(FVector(0.f, 0.f, -Half)), J * FRotator(0.f, -90.f, 0.f).Quaternion());
 	}
-	if (HitReactAlpha > 0.f)
+	if (HitReactAlpha > 0.f || LegBuckleTime > 0.f)
 	{
 		HitReactAlpha = FMath::Max(0.f, HitReactAlpha - DeltaSeconds / 0.35f);
-		// Stopping power: the stride stutters while the hit plays out.
+		LegBuckleTime = FMath::Max(0.f, LegBuckleTime - DeltaSeconds);
+		// Stopping power: the stride stutters while the hit plays out (more, and longer, from a leg shot).
 		if (UCharacterMovementComponent* Move = GetCharacterMovement(); Move && !bCrawling)
 		{
-			Move->MaxWalkSpeed = MoveSpeed * BuffMultiplier * (1.f - 0.6f * HitReactAlpha);
+			const float Slow = FMath::Max(0.6f * HitReactAlpha, LegBuckleTime > 0.f ? 0.75f : 0.f);
+			Move->MaxWalkSpeed = MoveSpeed * BuffMultiplier * (1.f - Slow);
 		}
 	}
 }
@@ -2241,7 +2360,10 @@ void AZSZombieBase::ApplySpeedBuff(float Multiplier, float Duration)
 	}
 	BuffMultiplier = FMath::Max(BuffMultiplier, Multiplier);
 	BuffTime = FMath::Max(BuffTime, Duration);
-	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed * BuffMultiplier;
+	if (!IsLurking())
+	{
+		GetCharacterMovement()->MaxWalkSpeed = MoveSpeed * BuffMultiplier;
+	}
 }
 
 bool AZSZombieBase::HasLineOfSight(const APawn* Target) const
@@ -2261,7 +2383,10 @@ void AZSZombieBase::UpdateSpecial(float DeltaSeconds)
 		if (BuffTime <= 0.f)
 		{
 			BuffMultiplier = 1.f;
-			GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
+			if (!IsLurking())   // a lurker keeps its shuffle (WakeUp restores the full pace)
+			{
+				GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
+			}
 		}
 	}
 	if (ChargeTime > 0.f)
@@ -2536,7 +2661,7 @@ void AZSZombieBase::Sever(FName Bone, const FVector& Direction)
 				Blood->SpawnHitBlood(Where, (Direction + FMath::VRand() * 0.5f + FVector(0.f, 0.f, 0.6f)).GetSafeNormal(), bHead ? 2.4f : 1.6f);
 			}
 		}
-		Gore->AddStump(MeshComp, Bone, bHead ? 3.f : 2.2f);
+		Gore->AddStump(MeshComp, Bone, 3.5f);   // the stump pumps for a few seconds
 		const int32 Parent = MeshComp->GetBoneIndex(MeshComp->GetParentBone(Bone));
 		if (Parent != INDEX_NONE)
 		{

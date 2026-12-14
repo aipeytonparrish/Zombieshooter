@@ -13,6 +13,7 @@
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 #include "Missions/ZSMissionSubsystem.h"
+#include "Core/ZSValuableCatalog.h"
 #include "Zombieshooter.h"
 
 namespace ZSBunkerMenus
@@ -173,8 +174,18 @@ namespace ZSBunkerMenus
 					{
 						const UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
 						if (!Pr) { return; }
-						C.Subtitle = FText::Format(NSLOCTEXT("ZS", "AtRiskLine", "AT RISK: {0}"), LoadoutSummary(Pr));
-						const FText Detail = NSLOCTEXT("ZS", "DeployDetail", "If you die or abandon the run you lose the weapons you take (with their attachments) and everything you earn during the run. Kill the round-20 boss to bring it all home, plus a win bonus.");
+						FText AtRisk = LoadoutSummary(Pr);
+						if (Id == TEXT("DeadCity"))
+						{
+							for (const FText& G : Pr->GetWornPaidGearNames())
+							{
+								AtRisk = FText::Format(NSLOCTEXT("ZS", "AtRiskJoin", "{0}, {1}"), AtRisk, G);
+							}
+						}
+						C.Subtitle = FText::Format(NSLOCTEXT("ZS", "AtRiskLine", "AT RISK: {0}"), AtRisk);
+						const FText Detail = Id == TEXT("DeadCity")
+							? NSLOCTEXT("ZS", "DeployDetailExp", "If you die or abandon the operation you lose the weapons you take (with their attachments), the bought gear you wear, every valuable you find and everything you earn. Call the exfil at the LZ and hold it for 30 seconds to bring it all home. Meet the objective first for the completion bonus.")
+							: NSLOCTEXT("ZS", "DeployDetail", "If you die or abandon the run you lose the weapons you take (with their attachments) and everything you earn during the run. Kill the round-20 boss to bring it all home, plus a win bonus.");
 						C.Items.Reset();
 						const bool bArmed = Pr->GetWeapons().Num() > 0;
 						C.Items.Emplace(NSLOCTEXT("ZS", "DeployNow", "DEPLOY NOW"), [WeakPC, Id]() { if (WeakPC.IsValid()) { Deploy(WeakPC.Get(), Id); } },
@@ -471,6 +482,55 @@ namespace ZSBunkerMenus
 
 	// ---- Market ---------------------------------------------------------------------------------
 
+	// The camp buys what you brought out of the city: by kind (all of a kind at once) or the lot. Or keep it.
+	static void OpenStashPage(const FWeakPC& WeakPC)
+	{
+		FZSMenuPage Page;
+		Page.Title = NSLOCTEXT("ZS", "StashTitle", "SELL VALUABLES");
+		Page.Refresh = [WeakPC](FZSMenuPage& P)
+		{
+			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
+			if (!Profile) { return; }
+			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "StashSub", "{0}   The camp pays full value. Keep what you like - it waits in your stash."), CashLine(Profile));
+			P.Items.Reset();
+			// Group by kind, most valuable groups first.
+			struct FGroup { FName Id; FString Name; uint8 Tier = 0; int32 Count = 0; int32 Value = 0; };
+			TArray<FGroup> Groups;
+			for (const FZSValuable& V : Profile->GetStash())
+			{
+				FGroup* G = Groups.FindByPredicate([&V](const FGroup& X) { return X.Id == V.Id; });
+				if (!G) { G = &Groups.AddDefaulted_GetRef(); G->Id = V.Id; G->Name = V.Name; G->Tier = V.Tier; }
+				++G->Count;
+				G->Value += V.Value;
+			}
+			Groups.Sort([](const FGroup& A, const FGroup& B) { return A.Value > B.Value; });
+			const int32 Total = Profile->GetStashValue();
+			P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "SellAll", "SELL EVERYTHING ({0} items)"), FText::AsNumber(Profile->GetStash().Num())), [WeakPC]()
+			{
+				FText Msg;
+				UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
+				const bool bOk = Pr && Pr->SellStash(NAME_None, Msg) > 0;
+				Result(WeakPC, bOk, Msg);
+			}, Money(Total), NSLOCTEXT("ZS", "SellAllDetail", "Sell the whole stash to the camp at full value."), Total > 0);
+			for (const FGroup& G : Groups)
+			{
+				const FName Id = G.Id;
+				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "StashGroup", "{0}  x{1}"), FText::FromString(G.Name), FText::AsNumber(G.Count)), [WeakPC, Id]()
+				{
+					FText Msg;
+					UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
+					const bool bOk = Pr && Pr->SellStash(Id, Msg) > 0;
+					Result(WeakPC, bOk, Msg);
+				}, Money(G.Value), FText::Format(NSLOCTEXT("ZS", "StashGroupDetail", "{0}. Sell all {1} to the camp for {2}."),
+					ZSValuableCatalog::TierName(G.Tier), FText::AsNumber(G.Count), Money(G.Value)));
+			}
+			P.Items.Add(BackItem(WeakPC));
+		};
+		WeakPC->PushMenu(Page);
+	}
+
+	void OpenCharacter(AZSPlayerController* PC);
+
 	void OpenMarket(AZSPlayerController* PC)
 	{
 		if (!PC) { return; }
@@ -485,6 +545,20 @@ namespace ZSBunkerMenus
 			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "MarketSub", "{0}   New stock in {1}h {2}m"), CashLine(Profile),
 				FText::AsNumber(Left.GetHours()), FText::AsNumber(Left.GetMinutes()));
 			P.Items.Reset();
+			// What you brought back from the city, first: the camp buys it.
+			{
+				const int32 N = Profile->GetStash().Num();
+				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "SellValuables", "SELL VALUABLES ({0})"), FText::AsNumber(N)),
+					[WeakPC]() { OpenStashPage(WeakPC); }, N > 0 ? Money(Profile->GetStashValue()) : NSLOCTEXT("ZS", "StashNone", "STASH EMPTY"),
+					NSLOCTEXT("ZS", "SellValuablesDetail", "Valuables you extracted from the city. The camp buys them at full value, or keep them in your stash."), N > 0);
+			}
+			// The other counters: outfits and gear (the locker), attachments and camos (the armory).
+			P.Items.Emplace(NSLOCTEXT("ZS", "MarketGear", "OUTFITS & GEAR"), [WeakPC]() { if (AZSPlayerController* C = WeakPC.Get()) { OpenCharacter(C); } },
+				NSLOCTEXT("ZS", "MarketGearTag", "LOCKER"),
+				NSLOCTEXT("ZS", "MarketGearDetail", "Masks, head gear, tops, trousers, packs, belts and kit. Each piece adds armor in a run.\n\nBought gear you wear on an expedition is lost if you die out there."), true);
+			P.Items.Emplace(NSLOCTEXT("ZS", "MarketMods", "ATTACHMENTS & CAMOS"), [WeakPC]() { if (AZSPlayerController* C = WeakPC.Get()) { OpenArmory(C); } },
+				NSLOCTEXT("ZS", "MarketModsTag", "ARMORY"),
+				NSLOCTEXT("ZS", "MarketModsDetail", "Fit optics, grips, muzzles and magazines to the guns you own, and paint them. The gun goes into the run as you built it."), true);
 			for (const FZSMarketOffer& O : Profile->GetMarketOffers())
 			{
 				const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(O.ItemId);
@@ -534,7 +608,7 @@ namespace ZSBunkerMenus
 			const FZSCharacterLook Look = Profile->GetLook();
 			const FName Worn = ZSGearCatalog::WornIn(Look, Slot);
 			const bool bModularLook = Look.Body == ZSCharacterCatalog::ModularBody;
-			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "GearSub", "{0}   Gear is never lost. Each piece adds armor in a run (and you start with that much)."), CashLine(Profile));
+			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "GearSub", "{0}   Each piece adds armor in a run. Bought gear worn on an expedition is lost if you die."), CashLine(Profile));
 			P.Items.Reset();
 			P.Items.Emplace(NSLOCTEXT("ZS", "GearNone", "NOTHING"), [WeakPC, Slot]()
 			{

@@ -10,6 +10,7 @@ class UZSRunTaskComponent;
 enum class EZSPowerUp : uint8;
 class AZSWeaponBase;
 class AZSZombieBase;
+struct FZSRunStats;
 
 /**
  * Survival match: rounds (UZSRoundManagerComponent), the run economy (XP / cash per kill, headshot, multi-kill and
@@ -52,7 +53,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 HitCash = 5;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 MaxPaidHits = 8;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Economy") int32 MeleeKillBonus = 35;
-	void OnRoundStarted(int32 Round);
+	virtual void OnRoundStarted(int32 Round);
 	void OnRoundCleared(int32 Round);
 	/** The round-20 boss died: slow motion, victory banner, then the run is won. */
 	void OnBossKilled();
@@ -70,7 +71,8 @@ public:
 	// ---- Run end ----
 	virtual bool HandlePlayerDeath(class AZSPlayerCharacter* Player) override;
 	/** Pause menu: give up (counts as a fail). */
-	void AbandonRun();
+	virtual void AbandonRun();
+	virtual bool IsExpeditionMode() const { return false; }
 	void EndRun(EZSRunOutcome Outcome);
 	/** Continue from the results screen: back to the bunker (or restarts the map if there is no bunker map). */
 	void RestartRun();
@@ -85,6 +87,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Survival")
 	TObjectPtr<UZSRunTaskComponent> Tasks;
+
+	/** Lets a mode add to what the run hands the profile at the end (the expedition's haul). */
+	virtual void FillRunStats(FZSRunStats& Stats) const {}
 
 private:
 	void EnsureDeployed();

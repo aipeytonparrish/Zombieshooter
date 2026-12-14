@@ -1,6 +1,8 @@
 #include "World/ZSSmokeColumn.h"
 #include "Combat/ZSBloodSubsystem.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 
 AZSSmokeColumn::AZSSmokeColumn()
 {
@@ -17,7 +19,13 @@ void AZSSmokeColumn::Tick(float DeltaSeconds)
 		return;
 	}
 	const FVector Base = GetActorLocation();
-	SmokeAcc += DeltaSeconds * Rate;
+	// Far from the camera (over 200 m): half the smoke and no embers; nobody sees them, and they share the blood pool.
+	bool bFar = false;
+	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager)
+	{
+		bFar = FVector::DistSquared(PC->PlayerCameraManager->GetCameraLocation(), Base) > FMath::Square(20000.f);
+	}
+	SmokeAcc += DeltaSeconds * Rate * (bFar ? 0.5f : 1.f);
 	while (SmokeAcc >= 1.f)
 	{
 		SmokeAcc -= 1.f;
@@ -26,7 +34,7 @@ void AZSSmokeColumn::Tick(float DeltaSeconds)
 		FX->SpawnSmoke(Base + Jitter * 0.5f, Vel, Size.X, Size.Y * FMath::FRandRange(0.75f, 1.15f), Life * FMath::FRandRange(0.8f, 1.1f),
 			Color * FMath::FRandRange(0.8f, 1.25f), Opacity);
 	}
-	EmberAcc += DeltaSeconds * EmberRate;
+	EmberAcc += bFar ? 0.f : DeltaSeconds * EmberRate;
 	while (EmberAcc >= 1.f)
 	{
 		EmberAcc -= 1.f;

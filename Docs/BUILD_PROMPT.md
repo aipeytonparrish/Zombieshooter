@@ -282,6 +282,16 @@ plus pickups found on the map.
     painted front-end menus (brush strokes, grunge, slide-in pages, gliding highlight), full-res zombie textures,
     real weathered planks on barricades and buy doors, one-at-a-time HUD messages, a low-health heartbeat,
     synthesized ambience / hub music / menu sounds, and a dead-city skyline around the hub.
+17. **Expedition (2026-12-14) - the game is now an open-world extraction shooter.** One operation, Operation Dead
+    City: a helicopter drops you at the LZ of a ruined square-kilometre city (the PostApocalypticPack demo city,
+    streamed); objective = kill 1,000 infected OR recover $10,000 in valuables scattered through the city (three
+    tiers, randomized each run); then call the exfil at the LZ radio and hold the LZ for 30 s against the horde.
+    Extract = keep everything (haul into the stash, sold to the camp at the Market or kept); die = lose the weapons
+    and bought gear you took in, the haul and the run's earnings. Endless open-world spawning with a rising threat
+    level, NavMesh generated around the player, compass and operation HUD. Zombie packs lurk in the streets until
+    noise or sight wakes them; ammo caches round the city; an insertion title card and a full debrief screen; bought
+    gear worn in is lost on death; the city burns (fires on wrecks, smoke columns, ash) under a hazy, graded sky.
+    See EditorSetup.md, "Expedition builds".
 
 ## Definition of done for v1
 

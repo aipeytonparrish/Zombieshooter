@@ -24,7 +24,7 @@ public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 
 private:
-	enum class EMood : uint8 { None, Bunker, Streets, Hub };
+	enum class EMood : uint8 { None, Bunker, Streets, Hub, DeadCity };
 	EMood MoodFor(const UWorld& World) const;
 	void ApplyFog(UWorld& World, EMood Mood);
 	void ApplyLights(UWorld& World, EMood Mood);

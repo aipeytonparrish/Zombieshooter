@@ -31,9 +31,22 @@ private:
 	void DrawToasts(float Scale);
 	void DrawRunEconomy(const AZSGameState_Survival* GS, float Scale);
 	void DrawResults(const AZSGameState_Survival* GS, float Scale);
+	/** The expedition debrief: stat tiles, the haul item by item, earnings, gear lost, level. */
+	void DrawExpeditionResults(const AZSGameState_Survival* GS, float Scale);
+	/** A dark panel with a coloured top rule and a small caps title. Returns the Y to write from. */
+	float DrawPanel(float X, float Y, float W, float H, const FString& Title, const FLinearColor& Accent, float Scale);
+	/** Real time the debrief first drew (its tiles and panels deal in from there). */
+	float ResultsShownAt = -1.f;
 	void DrawPauseMenu(float Scale);
 	void DrawBunker(class AZSBunkerGameMode* GM, float Scale);
 	void DrawTask(const AZSGameState_Survival* GS, float Scale);
+	/** Expeditions: the operation card (objectives, threat, haul), the LZ marker and the exfil hold. */
+	/** Returns true while the insertion intro owns the screen (the rest of the match HUD waits). */
+	bool DrawExpedition(const AZSGameState_Survival* GS, float Scale);
+	/** bPinToEdge: when off screen, pin it to the screen edge (else only drawn while on screen). */
+	void DrawWorldMarker(const FVector& World, const FString& Label, const FLinearColor& Color, float Scale, bool bPinToEdge = true);
+	/** Open-world compass strip along the top: heading, the LZ and anything else worth steering by. */
+	void DrawCompass(const AZSGameState_Survival* GS, float Scale);
 	void DrawPowerUps(const AZSGameState_Survival* GS, float Scale);
 	void DrawBoss(const AZSGameState_Survival* GS, float Scale);
 	void DrawScreenBlood(float DeltaTime);

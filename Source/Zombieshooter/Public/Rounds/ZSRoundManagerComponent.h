@@ -132,6 +132,34 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ZS|Rounds", meta = (ForceUnits = "s"))
 	float SurgeInterval = 25.f;
 
+	// ---- Open world (expeditions) ----
+	/** Endless mode for the open map: no rounds. A population is kept in a ring around the player; the round number
+	 *  becomes a threat level that rises every ThreatInterval (tougher, faster, more of them, specials join). */
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld")
+	bool bOpenWorld = false;
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld", meta = (ForceUnits = "s"))
+	float ThreatInterval = 210.f;
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld")
+	int32 MaxThreat = 12;
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld", meta = (ForceUnits = "cm"))
+	float OpenSpawnMin = 2600.f;
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld", meta = (ForceUnits = "cm"))
+	float OpenSpawnMax = 5200.f;
+
+	/** Open world: share of spawns that are lurking packs (2-4 standing about further out, 32-58 m) rather than
+	 *  hunters. Lurkers wake when they see or hear the player. */
+	UPROPERTY(EditAnywhere, Category = "ZS|Rounds|Open world")
+	float LurkerShare = 0.3f;
+	/** Zombies left this far behind (and out of view) are quietly removed; the population refills near the player. */
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld", meta = (ForceUnits = "cm"))
+	float RecycleDistance = 8000.f;
+
+	/** Tuning for a threat level in the open world. */
+	FZSRoundTuning GetOpenTuning(int32 Threat) const;
+	/** The exfil hold: zombies pour in around Center (more alive, quicker spawns, more sprinters) until switched off. */
+	void SetSiege(bool bOn, const FVector& Center = FVector::ZeroVector);
+	bool IsSieging() const { return bSiege; }
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
@@ -196,4 +224,16 @@ private:
 	float SpawnTimer = 0.f;
 	float PhaseTimer = 0.f;
 	bool bRunOver = false;
+
+	// Open world.
+	bool PickOpenSpawnLocation(FVector& OutLocation, FRotator& OutRotation, float MinOverride = -1.f, float MaxOverride = -1.f) const;
+	/** Open world: the rest of a lurking pack still to place round LurkAnchor. */
+	int32 LurkGroupLeft = 0;
+	FVector LurkAnchor = FVector::ZeroVector;
+	void RaiseThreat();
+	void RecycleFarZombies();
+	bool bSiege = false;
+	FVector SiegeCenter = FVector::ZeroVector;
+	float ThreatTimer = 0.f;
+	float RecycleTimer = 0.f;
 };

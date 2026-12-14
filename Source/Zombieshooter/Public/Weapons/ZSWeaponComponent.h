@@ -220,6 +220,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class USoundBase> FleshHitSound;
 	UPROPERTY(Transient) TObjectPtr<class USoundBase> LowAmmoSound;
 	bool bLowAmmoSoundTried = false;
+	double LastNoiseTime = -10.0;
 	UPROPERTY(Transient) TObjectPtr<class USoundBase> HeadPingSound;
 
 	AZSPlayerCharacter* GetCharacter() const;

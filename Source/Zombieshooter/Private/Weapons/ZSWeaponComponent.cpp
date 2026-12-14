@@ -1053,6 +1053,12 @@ void UZSWeaponComponent::FireShot()
 	{
 		return;
 	}
+	// Gunfire carries: lurking zombies within 32 m come to it. Checked a few times a second.
+	if (const double Now = GetWorld()->GetTimeSeconds(); Now - LastNoiseTime > 0.3)
+	{
+		LastNoiseTime = Now;
+		AZSZombieBase::AlertNoise(GetWorld(), Char->GetActorLocation(), 3200.f);
+	}
 	// Running dry: the last few rounds of a mag each give a light mechanical tick that rises in pitch, so you hear the
 	// reload coming before the click. Not on pump/bolt guns with tiny mags.
 	if (const int32 Cap = W->Stats.MagSize; Cap >= 8 && Char->IsFirstPerson())

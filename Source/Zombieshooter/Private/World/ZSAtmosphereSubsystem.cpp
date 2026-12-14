@@ -45,6 +45,7 @@ UZSAtmosphereSubsystem::EMood UZSAtmosphereSubsystem::MoodFor(const UWorld& Worl
 {
 	const FString Map = World.GetMapName();
 	if (Map.Contains(TEXT("ColdWar")) || Map.Contains(TEXT("L_Bunker"))) { return EMood::Bunker; }
+	if (Map.Contains(TEXT("L_Expedition"))) { return EMood::DeadCity; }
 	if (Map.Contains(TEXT("L_NYC"))) { return EMood::Streets; }
 	if (Map.Contains(TEXT("L_Rooftop"))) { return EMood::Hub; }
 	return EMood::None;
@@ -123,6 +124,19 @@ void UZSAtmosphereSubsystem::ApplyFog(UWorld& World, EMood Mood)
 		Fog->SetVolumetricFogExtinctionScale(1.2f * Scale);
 		Fog->SetVolumetricFogDistance(9000.f);
 		break;
+	case EMood::DeadCity:
+		// Dust and smoke hanging in the valley: thicker low down (the streets), thinner over the roofs; the sun cuts
+		// shafts through it between the towers. Warm, ash-coloured, and it eats the far blocks into silhouettes.
+		Fog->SetFogDensity(0.03f * Scale);
+		Fog->SetFogHeightFalloff(0.12f);
+		Fog->SetStartDistance(400.f);
+		Fog->SetFogMaxOpacity(0.9f);
+		Fog->SetFogInscatteringColor(FLinearColor(0.22f, 0.19f, 0.15f));
+		Fog->SetVolumetricFogScatteringDistribution(0.78f);
+		Fog->SetVolumetricFogAlbedo(FColor(236, 222, 196));
+		Fog->SetVolumetricFogExtinctionScale(1.5f * Scale);
+		Fog->SetVolumetricFogDistance(12000.f);
+		break;
 	default:
 		break;
 	}
@@ -147,6 +161,7 @@ void UZSAtmosphereSubsystem::ApplyLights(UWorld& World, EMood Mood)
 		case EMood::Bunker: Scatter = bBeam ? 3.5f : 1.f; break;
 		case EMood::Streets: Scatter = bBeam ? 3.f : 1.2f; break;
 		case EMood::Hub: Scatter = bBeam ? 2.f : 1.f; break;
+		case EMood::DeadCity: Scatter = bBeam ? 3.f : 1.2f; break;   // fires glow in the smoke (unshadowed, so kept soft)
 		default: break;
 		}
 		if (L->Mobility == EComponentMobility::Static)
@@ -177,6 +192,22 @@ void UZSAtmosphereSubsystem::ApplyLights(UWorld& World, EMood Mood)
 		else if (Mood == EMood::Streets)
 		{
 			Sun->SetVolumetricScatteringIntensity(1.5f);
+		}
+		else if (Mood == EMood::DeadCity)
+		{
+			// God rays through the haze, and sharper, longer sun shadows (out to ~310 m with r.Shadow.DistanceScale;
+			// 4 cascades, the project's cap; VSM stays off). Both distances: the map's sun may be stationary.
+			Sun->SetVolumetricScatteringIntensity(2.6f);
+			Sun->SetEnableLightShaftBloom(true);
+			Sun->SetBloomScale(0.1f);
+			Sun->SetBloomThreshold(3.f);
+			Sun->SetOcclusionMaskDarkness(0.3f);
+			Sun->SetDynamicShadowDistanceMovableLight(25000.f);
+			Sun->SetDynamicShadowDistanceStationaryLight(25000.f);
+			Sun->SetDynamicShadowCascades(4);
+			Sun->SetCascadeDistributionExponent(2.6f);
+			Sun->ContactShadowLength = 0.03f;
+			Sun->MarkRenderStateDirty();
 		}
 	}
 	UE_LOG(LogZS, Log, TEXT("Atmosphere: mood %d on %s (%d local lights set to scatter)"), int32(Mood), *World.GetMapName(), Locals);
@@ -216,6 +247,19 @@ void UZSAtmosphereSubsystem::ApplyGrade(UWorld& World, EMood Mood)
 		S.bOverride_VignetteIntensity = true; S.VignetteIntensity = 0.55f;
 		S.bOverride_FilmGrainIntensity = true; S.FilmGrainIntensity = 0.1f;
 		break;
+	case EMood::DeadCity:
+		// Dramatic and dirty: a stop darker, harder contrast, warm dusty highlights over cold blue-grey shadows, colour
+		// drained a little, a heavy vignette and fine grain.
+		ZS_SET4(ColorContrast, FVector4(1.16, 1.16, 1.16, 1.0));
+		ZS_SET4(ColorSaturation, FVector4(0.86, 0.84, 0.82, 1.0));
+		ZS_SET4(ColorGainShadows, FVector4(0.9, 0.96, 1.08, 1.0));
+		ZS_SET4(ColorGainHighlights, FVector4(1.08, 1.0, 0.88, 1.0));
+		ZS_SET4(ColorGammaShadows, FVector4(0.94, 0.95, 1.0, 1.0));
+		S.bOverride_AutoExposureBias = true; S.AutoExposureBias = -0.6f;
+		S.bOverride_VignetteIntensity = true; S.VignetteIntensity = 0.6f;
+		S.bOverride_BloomIntensity = true; S.BloomIntensity = 0.85f;
+		S.bOverride_FilmGrainIntensity = true; S.FilmGrainIntensity = 0.08f;
+		break;
 	case EMood::Hub:
 		ZS_SET4(ColorContrast, FVector4(1.08, 1.08, 1.08, 1.0));
 		ZS_SET4(ColorGainHighlights, FVector4(1.06, 1.01, 0.92, 1.0));
@@ -239,6 +283,7 @@ void UZSAtmosphereSubsystem::ApplyAmbience(UWorld& World, EMood Mood)
 	{
 	case EMood::Bunker:  AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Bunker.ZS_Amb_Bunker");   AmbVolume = 0.35f; break;
 	case EMood::Streets: AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Streets.ZS_Amb_Streets"); AmbVolume = 0.32f; break;
+	case EMood::DeadCity: AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Streets.ZS_Amb_Streets"); AmbVolume = 0.36f; break;
 	case EMood::Hub:     AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Hub.ZS_Amb_Hub");         AmbVolume = 0.28f; break;
 	default: return;
 	}

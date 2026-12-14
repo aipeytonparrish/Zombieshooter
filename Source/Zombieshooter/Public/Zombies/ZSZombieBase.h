@@ -44,6 +44,7 @@ enum class EZSZombieState : uint8
 	Chasing,
 	Attacking,
 	Staggered,
+	Lurking,    // open world: standing about / shuffling until it notices the player
 	Dead
 };
 
@@ -142,6 +143,14 @@ public:
 
 	/** A walker that jogs (round-based pace tiers: shamble, jog, sprint). Set before FinishSpawning. */
 	bool bJogger = false;
+	/** Open world: starts out lurking (idle, shuffling about) until it sees or hears the player, or is hurt. Set
+	 *  before FinishSpawning. */
+	bool bLurker = false;
+	bool IsLurking() const { return State == EZSZombieState::Lurking; }
+	/** Lurking -> hunting (a snarl, sprinters scream first). bAlertPack wakes the lurkers standing round it. */
+	void WakeUp(bool bAlertPack = true);
+	/** A loud noise (a gunshot, a blast): lurkers within Radius wake (and come). */
+	static void AlertNoise(UWorld* World, const FVector& Where, float Radius);
 	/** Bullet hits that paid hit cash this life (capped), and whether the hit being applied is a knife. */
 	int32 PaidHits = 0;
 	bool bMeleeHit = false;
@@ -225,6 +234,9 @@ private:
 	 *  voices sound at once across the horde. Kind: 0 groan, 1 snarl, 2 scream, 3 death. */
 	void Vocalize(int32 Kind);
 	float NextVocalTime = 0.f;
+	void UpdateLurk(float DeltaSeconds);
+	float LurkCheckTimer = 0.f;
+	float LurkMoveTimer = 0.f;
 	void ApplyAppearance();
 	void ApplyTypeDefaults();
 	UAnimSequence* LoadAnim(const FString& Name) const;
@@ -331,6 +343,8 @@ private:
 	float AttackHitFraction = 0.45f;
 	bool bAttackLanded = false;
 	float FlinchTimer = 0.f;
+	/** Left by a leg shot: the zombie's stride stalls until it runs out. */
+	float LegBuckleTime = 0.f;
 	float MoveSpeed = 120.f;
 
 	// Last hit (for the ragdoll impulse).

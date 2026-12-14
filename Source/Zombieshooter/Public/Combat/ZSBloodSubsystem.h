@@ -65,7 +65,7 @@ public:
 	virtual TStatId GetStatId() const override;
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
-	int32 MaxParticles = 1400;
+	int32 MaxParticles = 2200;   // room for the expedition's fires, smoke columns and ash on top of a fight
 	int32 MaxBloodDecals = 96;
 	int32 MaxHoleDecals = 160;
 

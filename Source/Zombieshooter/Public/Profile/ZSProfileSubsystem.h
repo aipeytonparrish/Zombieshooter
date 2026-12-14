@@ -20,6 +20,11 @@ struct FZSRunStats
 	int32 CashEarned = 0;
 	/** Guns looted in the run: banked on a win, left behind otherwise. */
 	TArray<FZSInventoryWeapon> Loot;
+	/** Expeditions: valuables carried (to the stash on exfil, lost on death) and whether the objective was met
+	 *  (the completion bonus is only paid then; an early exfil keeps what you carry and nothing more). */
+	TArray<FZSValuable> Haul;
+	bool bExpedition = false;
+	bool bObjectiveDone = false;
 };
 
 /** One item for sale in today's market. */
@@ -89,6 +94,14 @@ public:
 	int32 XPToNext(int32 Level) const;
 	const TArray<FZSInventoryWeapon>& GetWeapons() const;
 	const FZSInventoryWeapon* FindWeapon(const FGuid& Id) const;
+
+	// ---- Stash (expedition valuables) ----
+	const TArray<FZSValuable>& GetStash() const;
+	int32 GetStashValue() const;
+	/** Sell every stash item with this id (NAME_None = the whole stash) to the camp. Returns the cash paid. */
+	int32 SellStash(FName Id, FText& OutMessage);
+	/** Bought gear being worn (it goes on an expedition with you, and is lost if you die there). */
+	TArray<FText> GetWornPaidGearNames() const;
 	const FZSLifetimeStats& GetStats() const;
 
 	// ---- Loadouts ----
@@ -143,7 +156,7 @@ public:
 
 	// ---- Runs ----
 	/** Deploy: validates the active preset, saves the active-run flag. Returns the deployed weapons (primary first). */
-	TArray<FZSInventoryWeapon> BeginRun();
+	TArray<FZSInventoryWeapon> BeginRun(bool bExpedition = false);
 	bool IsRunActive() const;
 	/** Weapons currently deployed (empty outside a run). */
 	TArray<FZSInventoryWeapon> GetDeployedWeapons() const;
@@ -183,6 +196,9 @@ private:
 	int32 AddXP(int32 Amount);
 	/** Removes the deployed weapons; returns their names. */
 	TArray<FText> LoseDeployedWeapons();
+	/** Expedition loss: the bought (paid) gear being worn is gone. Returns its names. No look broadcast (the pawn is
+	 *  still on screen; the next level reads the new look). */
+	TArray<FText> LoseWornPaidGear();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UZSSaveGame> Profile;

@@ -193,3 +193,16 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
   a tiling grunge / scratch overlay and a splatter -> `Saved/GeneratedFX` -> `import_menu_textures.py` ->
   `/Game/ZS/Textures/UI` (tracked). The death animations now played on kills are the ZombieCity01 / ZombieDoctor
   packs' own Death1-3 clips (already listed above).
+
+## 11. Expedition (2026-12-14)
+
+- **The city:** the UE5 Post-Apocalyptic City pack's demo map (`/Game/PostApocalypticPack/Maps/demo`, already in the
+  project) is streamed, unchanged, into our `/Game/ZS/Maps/L_Expedition`. Nothing of the pack is copied or saved.
+- **Valuables** are existing meshes from packs already listed: UndergroundBunker (cans, bottle, ration box, books,
+  clock, phone, mug, radios, fuel can, computer, evidence box, devices, weapons crate), InfimaGames Tactical FPS
+  Animations (syringe, rifle case), our imported ammo boxes and the Post-Apocalyptic pack's bag. The gold bar is an
+  engine cube with our paint material.
+- **Sounds** (helicopter loop, pick-ups) are synthesized by `Tools/Audio/gen_expedition_audio.py` (ours, tracked).
+- No helicopter model is in the project (none of the installed packs has one); the drop-off is sound, fade and camera.
+- **Fires:** the street fires use RealisticFireFX's `NS_CampFire_01` (the pack already supplies the
+  pipe charge and Cinder burn effects); the smoke, embers and ash are our own particle sprites. Ammo caches are our `AZSAmmoCrate`.

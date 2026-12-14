@@ -1144,3 +1144,72 @@ Each build was tested with screenshots / bot soaks and reviewed by a Fable model
   `GunSoundsPackVol1/Foley/cue` (low-ammo click), which are loaded by path.
 - **Dev:** `-ZSAutoShotOnKill=0.15,0.35,0.8` screenshots after the first gun kill (and logs the camera for 1.5 s);
   `-ZSAutoExec2=` / `-ZSAutoExec2At=` is a second timed console batch.
+
+## Expedition builds (2026-12-14): open-world extraction, Operation Dead City
+
+The game moved from round survival to an open-world extraction mode. One operation for now; the round maps (New York,
+Site 9) stay in the project but are off the map table.
+
+- **The map** (`Tools/Import/create_expedition_map.py` -> `/Game/ZS/Maps/L_Expedition`): a persistent level of ours that
+  streams the PostApocalypticPack's demo city in (always loaded; about 1 km x 1 km, its own landscape, sky, sun, fog and
+  clouds; the demo map itself is never saved). PlayerStart = the LZ, a flat field on the south-east edge of town at
+  (30000, -8250), facing the city. A NavMesh bounds volume covers the whole valley; World Settings select
+  `UZSOpenWorldNavigationSystem` (NavMesh built only around navigation invokers, i.e. the player's 75 m circle,
+  dropped past 95 m). Re-run the script to rebuild (open it with `?game=Expedition`; the alias is in DefaultEngine.ini).
+- **The run** (`AZSGameMode_Expedition`, on the survival mode): the helicopter drops you (fade from black, rotor
+  loop fading away, letterbox + typed location line); objective = kill `KillTarget` (1,000) OR recover `ValueTarget`
+  ($10,000) in valuables; then use the field radio at the LZ (`AZSExfilPoint`: radio on a weapons crate, green flare
+  beam) to CALL EXFIL and hold within `ExfilRadius` (22 m) for `ExfilHold` (30 s) while the horde converges on the LZ
+  (siege). Leave the LZ for `ExfilAbortTime` (20 s) and the exfil is called off (call again after 20 s). Extracting =
+  a won run (everything banked + `CompletionCash`/`CompletionXP` if the objective was met); calling early is allowed
+  but pays no completion bonus. Dying or abandoning loses the deployed weapons, the bought gear you wore, the haul and
+  everything earned.
+- **Open-world spawning** (`UZSRoundManagerComponent::bOpenWorld`): endless; zombies spawn on the NavMesh 26-52 m
+  from the player, mostly ahead of where they're heading, never in view, only where there's a full path to the player
+  (no roof or basement islands). Threat level (the HUD's THREAT chip; reuses `Round`) rises every 210 s (health,
+  speed, runners, spawn rate, max alive; capped at 12). Zombies more than 80 m away and out of sight are recycled (no
+  kill, no reward); the live count is re-counted every 2 s.
+- **Play area:** the operation area box (`OperationMin/Max`) turns you back at the valley edge; the "reachable ground"
+  test re-anchors every 30 m of confirmed street (the NavMesh only exists near the player), so roofs are still out.
+- **Valuables** (`ZSValuableCatalog`, `AZSLootItem`): 21 kinds in three tiers (scrap $25-200, valuable $250-1,300,
+  rare $1,800-5,000: gun cases, arms crates, data cores, gold). `ValuableCount` (170) are scattered at random street
+  spots every run (against walls, kerbs and wrecks, a few in the open, none within 15 m of the LZ); rare ones are
+  likelier deeper into the city and glint gold. Take one with Interact; the HUD tags near loot (tier colour, name and
+  value; rare ones from 35 m) and the operation card tallies the haul (lost if you die).
+- **The camp** (Market > SELL VALUABLES): extracted valuables go into the stash (`UZSSaveGame::Stash`); sell them by
+  kind or all at once at full value, or keep them. The hub reminds you of an unsold stash.
+- **HUD:** compass strip (heading, the LZ with distance), operation card (objectives with bars, threat chip, carried
+  haul), LZ marker, exfil hold countdown (big, pulses in the last 5 s; GET BACK TO THE LZ when you stray), results
+  screen EXTRACTED / MISSING IN ACTION with the haul.
+- **Sounds** (`Tools/Audio/gen_expedition_audio.py` -> `SourceArt/Generated/Expedition` -> `import_expedition_audio.py`
+  -> `/Game/ZS/Audio/Expedition`, synthesized): a looping utility-helicopter hover (rotor slap, turbine whine), and
+  pick-up sounds per tier (rustle, clink, a two-note chime for rare finds).
+- **Lurkers** (`AZSZombieBase::bLurker`, state `Lurking`): about 30% of open-world spawns (`LurkerShare`) are packs of
+  2-4 standing idle in the streets ahead (shuffling now and then, groaning) instead of hunting you. They notice you up
+  close (4.5 m always, 9 m in sight, 16 m if facing you) and wake their pack (11 m). Gunfire wakes every lurker
+  within 32 m (`AlertNoise`, at most every 0.3 s), a pipe charge 45 m, being hit wakes that one, and calling the exfil
+  wakes them all. Lurkers are capped at 40% of the live count (never during a surge or the exfil siege), so hunters
+  keep coming; specials never lurk.
+- **Ammo caches:** an ammo crate beside the LZ plus `SupplyCount` (14) against walls round the city (30 m apart, 25 m
+  or more from the LZ); each paid as usual. The compass shows the nearest three (amber squares, distance under the
+  nearest) and an AMMO marker appears 2.5-25 m out.
+- **Unreachable loot:** once a second, while the NavMesh is idle and you stand on reachable ground, up to 6 unchecked
+  valuables (and caches) within 45 m are path-tested; one that fails 8 times (inside closed rubble) is removed.
+- **Insertion:** 7 s letterbox with the operation title card (objectives, then "call the exfil at the LZ") and a
+  typed location line; the rest of the HUD waits until it ends.
+- **Debrief** (`AZSHUD::DrawExpeditionResults`): EXTRACTED or YOU DIED / MISSING IN ACTION, stat tiles (time,
+  kills, headshots, threat, haul), the haul listed by value (struck through if lost), earnings banked or lost with the
+  operation bonus, the gear you lost, and the level bar filling in. `FZSRunResult::Haul` carries the items.
+- **Gear loss:** bought (price > 0) gear worn on an expedition is lost with the run, also on a force-quit
+  (`UZSSaveGame::bRunExpedition`, `UZSProfileSubsystem::LoseWornPaidGear`). Free gear and round-mode runs keep it.
+- **Market shortcuts:** OUTFITS & GEAR opens the locker, ATTACHMENTS & CAMOS opens the armory.
+- **Look** (`UZSAtmosphereSubsystem`, mood `DeadCity`): low dusty volumetric haze (thicker in the streets), sun shafts
+  with light-shaft bloom, sun shadows to about 310 m in 4 cascades (VSM stays off) with contact shadows, a darker graded
+  look (warm highlights, cool shadows, vignette, grain) and the street ambience bed.
+- **Fires** (`AZSFireSpot`, spawned by `AZSGameMode_Expedition::SpawnFires`): `FireCount` (10) per run, about two
+  thirds on the city's own burnt-out cars and the rest as debris fires in the street, 45 m apart, none near the LZ:
+  RealisticFireFX flames, a flickering shadowless orange light and a smoke column with embers (half the smoke and no embers past 200 m). Five tall smoke
+  columns rise from deeper in the city for the skyline, and ash drifts down round the player (not under a roof).
+- **Dev:** `ZSWarp X Y`, `ZSExfil`, `ZSAddValue 2500`, `ZSTour 40` (warp to a random open-ground spot every 40 s, to soak
+  the whole map), `ZSLootWarp tier` (stand at the nearest valuable of that tier or better; -1 = an ammo cache, -2 = a
+  fire), `ZSTakeLoot` (take the nearest valuable within 9 m), `ZSDie`, `ZSFaceLurker` (log lurking/hunting counts).

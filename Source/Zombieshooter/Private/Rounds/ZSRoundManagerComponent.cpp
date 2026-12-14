@@ -22,6 +22,7 @@
 #include "Profile/ZSLoot.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "Combat/ZSHealthComponent.h"
+#include "NavigationSystem.h"
 
 namespace
 {
@@ -66,7 +67,7 @@ void UZSRoundManagerComponent::BeginPlay()
 
 	AZSZombieBase::PreloadMeshes(PreloadedZombieMeshes);
 	GPickups.Reset();
-	PhaseTimer = PreGameDuration;
+	PhaseTimer = bOpenWorld ? FMath::Min(PreGameDuration, 5.f) : PreGameDuration;   // the open world: a short insertion
 	if (AZSGameState_Survival* GS = GetState())
 	{
 		GS->Phase = EZSRoundPhase::PreGame;
@@ -160,6 +161,23 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	case EZSRoundPhase::Active:
 		SpawnTimer -= DeltaTime;
 		TickDirector(DeltaTime);
+		if (bOpenWorld)
+		{
+			// Endless: the threat level climbs on a clock, the far-behind are recycled, and the population is topped
+			// up around the player (or around the LZ while the exfil is held).
+			ThreatTimer += DeltaTime;
+			if (ThreatTimer >= ThreatInterval && GS->Round < MaxThreat && !bSiege)
+			{
+				RaiseThreat();
+			}
+			RecycleTimer -= DeltaTime;
+			if (RecycleTimer <= 0.f)
+			{
+				RecycleTimer = 2.f;
+				RecycleFarZombies();
+			}
+			ToSpawn = 1000000;
+		}
 		if (GS->Round >= SurgeFromRound && !bBossRound && ReliefLeft <= 0.f && SurgeLeft <= 0)
 		{
 			// A player who is coping gets the next horde sooner; one who is struggling, later. No horde while they're
@@ -178,22 +196,23 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 				}
 			}
 		}
-		// A surge pours its zombies in quickly and may go a few over the live cap.
-		if (ToSpawn > 0 && Alive < Tuning.MaxAlive + (SurgeLeft > 0 ? 6 : 0) && SpawnTimer <= 0.f)
+		// A surge pours its zombies in quickly and may go a few over the live cap. The exfil siege adds its own.
+		if (ToSpawn > 0 && Alive < Tuning.MaxAlive + (SurgeLeft > 0 ? 6 : 0) + (bSiege ? 12 : 0) && SpawnTimer <= 0.f)
 		{
 			const bool bSurging = SurgeLeft > 0;
 			if (SpawnOne())
 			{
 				SurgeLeft = FMath::Max(0, SurgeLeft - 1);
 				// In relief the trickle slows right down: a breather after a peak.
-				SpawnTimer = bSurging ? 0.2f : Tuning.SpawnInterval * FMath::FRandRange(0.7f, 1.3f) * GetReliefSpawnScale();
+				SpawnTimer = bSiege ? FMath::FRandRange(0.25f, 0.45f)
+					: (bSurging ? 0.2f : Tuning.SpawnInterval * FMath::FRandRange(0.7f, 1.3f) * GetReliefSpawnScale());
 			}
 			else
 			{
 				SpawnTimer = 0.25f;   // every point in view: try again soon (the surge keeps its count)
 			}
 		}
-		GS->ZombiesRemaining = ToSpawn + Alive;
+		GS->ZombiesRemaining = bOpenWorld ? Alive : ToSpawn + Alive;
 		// The last stragglers (all spawned, two or fewer left) break into a run after 20 s, so a round never stalls
 		// on one shambler lost at the back of the map.
 		if (ToSpawn <= 0 && Alive > 0 && Alive <= 2 && !bBossRound)
@@ -273,9 +292,9 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 		UE_LOG(LogZS, Log, TEXT("Round manager: %d spawn points%s."), SpawnPoints.Num(), SpawnPoints.Num() == 0 ? TEXT(" (using a ring around the player)") : TEXT(""));
 	}
 	AZSGameState_Survival* GS = GetState();
-	Tuning = GetTuning(Round);
-	ToSpawn = Tuning.ZombieCount;
-	bBossRound = Round == GS->WinRound;
+	Tuning = bOpenWorld ? GetOpenTuning(Round) : GetTuning(Round);
+	ToSpawn = bOpenWorld ? 1000000 : Tuning.ZombieCount;
+	bBossRound = !bOpenWorld && Round == GS->WinRound;
 	if (bBossRound)
 	{
 		// Boss round: the Abomination plus a small escort; its roars call in more.
@@ -283,7 +302,7 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 		Tuning.MaxAlive = FMath::Min(Tuning.MaxAlive, 18);
 	}
 	// Blitz: every 5th round before the boss, the whole round sprints (a few fewer of them, more at once).
-	bBlitzRound = !bBossRound && Round >= 10 && Round % 5 == 0;
+	bBlitzRound = !bOpenWorld && !bBossRound && Round >= 10 && Round % 5 == 0;
 	if (bBlitzRound)
 	{
 		ToSpawn = FMath::Max(6, FMath::RoundToInt(ToSpawn * 0.7f));
@@ -291,7 +310,9 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 	}
 	GS->bBlitzRound = bBlitzRound;
 	SpawnTimer = 0.5f;
-	SurgeTimer = bBlitzRound ? 1.e6f : 9.f;   // first surge early, while most of the round is still to come (none in a blitz)
+	// First surge early, while most of the round is still to come (none in a blitz). The open world gives the player
+	// a minute to get their bearings first.
+	SurgeTimer = bBlitzRound ? 1.e6f : (bOpenWorld ? 60.f : 9.f);
 	SurgeLeft = 0;
 	ReliefLeft = 0.f;
 	ReliefTime = 0.f;
@@ -309,8 +330,157 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 	{
 		SpawnBoss();
 	}
-	UE_LOG(LogZS, Log, TEXT("Round %d: %d zombies, health x%.2f, speed x%.2f, runners %.0f%%, interval %.2fs, max alive %d"),
+	UE_LOG(LogZS, Log, TEXT("%s %d: %d zombies, health x%.2f, speed x%.2f, runners %.0f%%, interval %.2fs, max alive %d"), bOpenWorld ? TEXT("Threat") : TEXT("Round"),
 		Round, Tuning.ZombieCount, Tuning.HealthMultiplier, Tuning.SpeedMultiplier, Tuning.RunnerChance * 100.f, Tuning.SpawnInterval, Tuning.MaxAlive);
+}
+
+// ---- Open world -------------------------------------------------------------------------------
+
+FZSRoundTuning UZSRoundManagerComponent::GetOpenTuning(int32 Threat) const
+{
+	// A denser crowd than a round (the city is big and the kill target is 1,000), shamblers only at first, sprinters
+	// from threat 2, tougher and quicker every level (threat 12: health x2.3, 34 alive).
+	const float T = static_cast<float>(FMath::Clamp(Threat, 1, MaxThreat));
+	FZSRoundTuning R;
+	R.ZombieCount = 1000000;
+	R.HealthMultiplier = 1.f + 0.12f * (T - 1.f);
+	R.SpeedMultiplier = FMath::Min(1.3f, 1.f + 0.025f * (T - 1.f));
+	R.RunnerChance = T < 2.f ? 0.f : FMath::Min(0.45f, 0.04f + 0.04f * (T - 2.f));
+	R.SpawnInterval = FMath::Max(0.45f, 1.5f - 0.09f * (T - 1.f));
+	R.MaxAlive = FMath::Min(34, FMath::RoundToInt(16.f + 1.7f * (T - 1.f)));
+	const float Pace = ZSGamePace();
+	R.SpeedMultiplier *= Pace;
+	R.SpawnInterval /= Pace;
+	return R;
+}
+
+void UZSRoundManagerComponent::RaiseThreat()
+{
+	AZSGameState_Survival* GS = GetState();
+	if (!GS)
+	{
+		return;
+	}
+	ThreatTimer = 0.f;
+	++GS->Round;
+	GS->ThreatTime = GetWorld()->GetTimeSeconds();
+	Tuning = GetOpenTuning(GS->Round);
+	PlayStinger(RoundStartSound, 0.35f, 0.55f);
+	if (AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())
+	{
+		GM->OnRoundStarted(GS->Round);
+	}
+	UE_LOG(LogZS, Log, TEXT("Threat %d: health x%.2f, speed x%.2f, runners %.0f%%, interval %.2fs, max alive %d"),
+		GS->Round, Tuning.HealthMultiplier, Tuning.SpeedMultiplier, Tuning.RunnerChance * 100.f, Tuning.SpawnInterval, Tuning.MaxAlive);
+}
+
+void UZSRoundManagerComponent::SetSiege(bool bOn, const FVector& Center)
+{
+	bSiege = bOn;
+	SiegeCenter = Center;
+	if (bOn)
+	{
+		SpawnTimer = 0.f;
+		Tuning.RunnerChance = FMath::Min(0.6f, Tuning.RunnerChance + 0.3f);
+		LurkGroupLeft = 0;
+		AZSZombieBase::AlertNoise(GetWorld(), Center, 1.0e7f);   // the rotor wakes the whole quarter
+	}
+	else if (const AZSGameState_Survival* GS = GetState())
+	{
+		Tuning = GetOpenTuning(GS->Round);
+	}
+	UE_LOG(LogZS, Log, TEXT("Siege %s at %s"), bOn ? TEXT("on") : TEXT("off"), *Center.ToCompactString());
+}
+
+void UZSRoundManagerComponent::RecycleFarZombies()
+{
+	const APawn* Player = GetPlayerPawn();
+	if (!Player)
+	{
+		return;
+	}
+	const FVector P = Player->GetActorLocation();
+	int32 Removed = 0, Living = 0;
+	for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+	{
+		AZSZombieBase* Z = *It;
+		if (Z->IsDead() || Z->IsActorBeingDestroyed())
+		{
+			continue;
+		}
+		if (Z->IsBoss() || FVector::DistSquared2D(Z->GetActorLocation(), P) < FMath::Square(RecycleDistance)
+			|| IsVisibleToPlayer(Z->GetActorLocation() + FVector(0.f, 0.f, 60.f)))
+		{
+			++Living;
+			continue;
+		}
+		Z->OnKilled.RemoveAll(this);
+		Z->Destroy();
+		++Removed;
+	}
+	// The open world runs for 40 minutes: re-count rather than trust the running tally (a zombie destroyed without
+	// dying, e.g. fallen out of the world, never decrements it, and the phantoms would thin the spawns out over time).
+	Alive = Living;
+	if (Removed > 0)
+	{
+		UE_LOG(LogZS, Verbose, TEXT("Recycled %d far zombie(s)"), Removed);
+	}
+}
+
+bool UZSRoundManagerComponent::PickOpenSpawnLocation(FVector& OutLocation, FRotator& OutRotation, float MinOverride, float MaxOverride) const
+{
+	const APawn* Player = GetPlayerPawn();
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (!Player || !Nav)
+	{
+		return false;
+	}
+	const FVector P = Player->GetActorLocation();
+	// Round the player as they roam; round the LZ (closer in) while the exfil is held.
+	const FVector Center = bSiege ? SiegeCenter : P;
+	const float MinD = bSiege ? 1800.f : (MinOverride > 0.f ? MinOverride : OpenSpawnMin);
+	const float MaxD = bSiege ? 3600.f : (MaxOverride > 0.f ? MaxOverride : OpenSpawnMax);
+	// Mostly ahead of where the player is heading, so the street they walk into is the one that's alive.
+	const FVector Vel = Player->GetVelocity();
+	const float Heading = Vel.SizeSquared2D() > 10000.f ? Vel.Rotation().Yaw : Player->GetActorRotation().Yaw;
+	for (int32 Attempt = 0; Attempt < 20; ++Attempt)
+	{
+		const float Yaw = (!bSiege && Attempt % 3 != 2) ? Heading + FMath::FRandRange(-110.f, 110.f) : FMath::FRandRange(0.f, 360.f);
+		const FVector Flat = Center + FRotator(0.f, Yaw, 0.f).Vector() * FMath::FRandRange(MinD, MaxD);
+		FNavLocation OnNav;
+		if (!Nav->ProjectPointToNavigation(Flat, OnNav, FVector(400.f, 400.f, 1500.f)))
+		{
+			continue;
+		}
+		const FVector Candidate = OnNav.Location + FVector(0.f, 0.f, 95.f);
+		if (FVector::Dist2D(Candidate, P) < (bSiege ? 1400.f : MinD * 0.8f) || FMath::Abs(Candidate.Z - P.Z) > 1500.f)
+		{
+			continue;
+		}
+		// Never pop out in plain view; the siege may use a far, visible spot after a while (they're running in).
+		if (IsVisibleToPlayer(Candidate) && !(bSiege && Attempt >= 14 && FVector::Dist2D(Candidate, P) > 2600.f))
+		{
+			continue;
+		}
+		// Not on a roof or in a sealed basement: it must be able to walk to the player (a full path, not a partial one).
+		if (const ANavigationData* NavData = Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate))
+		{
+			FNavLocation PlayerOnNav;
+			if (Nav->ProjectPointToNavigation(P, PlayerOnNav, FVector(200.f, 200.f, 300.f)))
+			{
+				FPathFindingQuery Query(this, *NavData, OnNav.Location, PlayerOnNav.Location);
+				Query.SetAllowPartialPaths(false);
+				if (!Nav->TestPathSync(Query))
+				{
+					continue;
+				}
+			}
+		}
+		OutLocation = Candidate;
+		OutRotation = FRotator(0.f, (P - Candidate).Rotation().Yaw, 0.f);
+		return true;
+	}
+	return false;
 }
 
 void UZSRoundManagerComponent::EndRun()
@@ -524,6 +694,16 @@ bool UZSRoundManagerComponent::PickSpawnLocation(FVector& OutLocation, FRotator&
 	bOutAllowRunners = true;
 	LastPickedPoint = nullptr;
 
+	if (bOpenWorld)
+	{
+		const bool bFound = PickOpenSpawnLocation(OutLocation, OutRotation);
+		if (bForSpawn)
+		{
+			SpawnBlockedSince = bFound ? -1.f : (SpawnBlockedSince < 0.f ? GetWorld()->GetTimeSeconds() : SpawnBlockedSince);
+		}
+		return bFound;
+	}
+
 	if (SpawnPoints.Num() > 0)
 	{
 		// Valid = enabled, in the distance band, out of view. Pick randomly among the closest few so the horde
@@ -635,7 +815,44 @@ bool UZSRoundManagerComponent::SpawnOne()
 	FVector Loc;
 	FRotator Rot;
 	bool bAllowRunners = true;
-	if (!PickSpawnLocation(Loc, Rot, bAllowRunners))
+	// Open world: some spawns are lurking packs further out (standing about in the street until they notice you).
+	bool bLurk = false;
+	if (bOpenWorld && !bSiege && SurgeLeft <= 0)
+	{
+		// Lurkers never take more than 40% of the population (they persist; the hunters are what keep coming).
+		int32 Lurking = 0;
+		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It) { Lurking += It->IsLurking(); }
+		if (Lurking >= FMath::Max(2, FMath::FloorToInt(Tuning.MaxAlive * 0.4f)))
+		{
+			LurkGroupLeft = 0;
+		}
+		const APawn* Player = GetPlayerPawn();
+		if (LurkGroupLeft > 0)
+		{
+			UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+			FNavLocation Near;
+			if (Nav && Player && Nav->GetRandomReachablePointInRadius(LurkAnchor, 320.f, Near) && !IsVisibleToPlayer(Near.Location + FVector(0.f, 0.f, 95.f))
+				&& FVector::Dist2D(Near.Location, Player->GetActorLocation()) > OpenSpawnMin)
+			{
+				Loc = Near.Location + FVector(0.f, 0.f, 95.f);
+				Rot = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f);
+				bLurk = true;
+				--LurkGroupLeft;
+			}
+			else
+			{
+				LurkGroupLeft = 0;   // the player can see the spot now: the pack stays short
+			}
+		}
+		if (!bLurk && Lurking < FMath::FloorToInt(Tuning.MaxAlive * 0.4f) && FMath::FRand() < LurkerShare
+			&& PickOpenSpawnLocation(Loc, Rot, OpenSpawnMax * 0.62f, OpenSpawnMax * 1.12f))
+		{
+			bLurk = true;
+			LurkAnchor = Loc - FVector(0.f, 0.f, 95.f);
+			LurkGroupLeft = FMath::RandRange(1, 3);
+		}
+	}
+	if (!bLurk && !PickSpawnLocation(Loc, Rot, bAllowRunners))
 	{
 		static double LastWarn = -100.0;
 		if (GetWorld()->GetTimeSeconds() - LastWarn > 10.0)
@@ -684,6 +901,11 @@ bool UZSRoundManagerComponent::SpawnOne()
 			Roll -= Chance;
 		}
 	}
+	Z->bLurker = bLurk;
+	if (bLurk && Z->ZombieType != EZSZombieType::Runner && Z->ZombieType != EZSZombieType::Walker)
+	{
+		Z->ZombieType = EZSZombieType::Walker;   // specials come hunting; packs are walkers (and the odd sprinter)
+	}
 	Z->HealthMultiplier = Tuning.HealthMultiplier;
 	Z->SpeedMultiplier = Tuning.SpeedMultiplier;
 	if (const AZSSpawnPoint* From = LastPickedPoint.Get())
@@ -698,7 +920,8 @@ bool UZSRoundManagerComponent::SpawnOne()
 		return true;
 	}
 	Z->OnKilled.AddUObject(this, &ThisClass::HandleZombieKilled);
-	UE_LOG(LogZS, Log, TEXT("Spawned %s at %s%s"), *Z->GetName(), *Loc.ToCompactString(), Z->Barricade ? *FString::Printf(TEXT(" (outside %s)"), *Z->Barricade->GetName()) : TEXT(""));
+	UE_LOG(LogZS, Log, TEXT("Spawned %s at %s%s%s"), *Z->GetName(), *Loc.ToCompactString(), Z->Barricade ? *FString::Printf(TEXT(" (outside %s)"), *Z->Barricade->GetName()) : TEXT(""),
+		bLurk ? TEXT(" (lurking)") : TEXT(""));
 	--ToSpawn;
 	++Alive;
 	return true;

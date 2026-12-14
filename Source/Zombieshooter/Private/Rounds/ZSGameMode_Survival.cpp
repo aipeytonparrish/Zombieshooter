@@ -76,7 +76,7 @@ void AZSGameMode_Survival::EnsureDeployed()
 	bDeployed = true;
 	if (UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this))
 	{
-		Deployed = Profile->BeginRun();
+		Deployed = Profile->BeginRun(IsExpeditionMode());
 		if (UZSMissionSubsystem* Missions = UZSMissionSubsystem::Get(this)) { Missions->BeginRun(); }
 		if (AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>())
 		{
@@ -359,6 +359,7 @@ void AZSGameMode_Survival::EndRun(EZSRunOutcome Outcome)
 		Stats.CashEarned = GS->RunCash;
 		Stats.TasksCompleted = GS->TasksCompleted;
 		Stats.Loot = GS->RunLoot;
+		FillRunStats(Stats);
 		Tasks->EndRun();
 		GS->Result = Profile->EndRun(Outcome, Stats);
 		if (UZSMissionSubsystem* Missions = UZSMissionSubsystem::Get(this))

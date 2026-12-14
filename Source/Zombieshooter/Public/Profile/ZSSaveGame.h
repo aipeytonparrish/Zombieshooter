@@ -44,6 +44,8 @@ public:
 
 	// ---- Force-quit guard: set at deploy, cleared at the end of a run ----
 	UPROPERTY(SaveGame) bool bRunActive = false;
+	/** The active run is an expedition (a force quit then also costs the bought gear worn in). */
+	UPROPERTY(SaveGame) bool bRunExpedition = false;
 	UPROPERTY(SaveGame) TArray<FGuid> DeployedWeapons;
 
 	// ---- Stats ----
@@ -56,4 +58,6 @@ public:
 	// Weapon progression (per gun type, kept even when a gun is lost): total XP and the camo picked for it.
 	UPROPERTY(SaveGame) TMap<FName, int32> WeaponXP;
 	UPROPERTY(SaveGame) TMap<FName, FName> WeaponCamo;
+	/** Valuables brought home from expeditions and not yet sold to the camp. */
+	UPROPERTY(SaveGame) TArray<FZSValuable> Stash;
 };

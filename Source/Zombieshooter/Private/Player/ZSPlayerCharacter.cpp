@@ -40,6 +40,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
+#include "NavigationInvokerComponent.h"
+#include "Rounds/ZSGameMode_Expedition.h"
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarZSCamInspect(TEXT("zs.CamInspect"), 0,
@@ -84,6 +86,11 @@ AZSPlayerCharacter::AZSPlayerCharacter(const FObjectInitializer& ObjectInitializ
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationRoll = false;
+
+	// Open map: navigation is generated in a 75 m circle round the player (zombies spawn inside 52 m) and dropped
+	// beyond 95 m. Other maps' navigation systems ignore invokers.
+	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
+	NavInvoker->SetGenerationRadii(7500.f, 9500.f);
 
 	ShoulderBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("ShoulderBoom"));
 	ShoulderBoom->SetupAttachment(GetCapsuleComponent());
@@ -652,11 +659,24 @@ void AZSPlayerCharacter::UpdatePlayBounds(float DeltaSeconds)
 		// Survival: measure reachability from the player start (on the NavMesh), not wherever the player first lands.
 		Move->SetPlayAnchor(PlayAnchorPoint());
 	}
+	// The open map: the valley floor is the operation area; walking out of it turns you back.
+	const AZSGameMode_Expedition* Expedition = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
+	if (Expedition && bHasSafeSpot && !Expedition->IsInOperationArea(Loc))
+	{
+		ReturnToSafeSpot(true);
+		return;
+	}
 	if (Move->IsReachableGround(Feet, 120.f))
 	{
 		SafeSpot = Loc;
 		bHasSafeSpot = true;
 		OffGroundTime = 0.f;
+		// The NavMesh only exists near the player there, so "reachable" is measured from a rolling anchor: the last
+		// confirmed street spot 30 m back (a roof still has no path down to it; the far side of the city never matters).
+		if (Expedition && FVector::DistSquared2D(Move->GetPlayAnchor(), Feet) > FMath::Square(3000.f))
+		{
+			Move->SetPlayAnchor(Feet);
+		}
 		return;
 	}
 	// Off the zombies' ground. On the same level (a gap behind a car, the edge of the NavMesh) is fine; up on a roof or

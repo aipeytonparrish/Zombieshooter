@@ -101,6 +101,19 @@ enum class EZSRunOutcome : uint8
 	ForceQuit   // detected on the next launch
 };
 
+/** A valuable found on an expedition: carried home, then sold to the camp or kept in the stash. */
+USTRUCT(BlueprintType)
+struct FZSValuable
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Loot") FName Id;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Loot") FString Name;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Loot") int32 Value = 0;
+	/** 0 cheap, 1 medium, 2 rare. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Loot") uint8 Tier = 0;
+};
+
 /** Everything the results screen shows. */
 USTRUCT(BlueprintType)
 struct FZSRunResult
@@ -132,6 +145,13 @@ struct FZSRunResult
 
 	/** Display names of weapons removed from the inventory by a fail. */
 	UPROPERTY(BlueprintReadOnly, Category = "Run") TArray<FText> LostItems;
+	/** Expeditions: the haul brought home (or lost) and whether the operation's objective was met. */
+	UPROPERTY(BlueprintReadOnly, Category = "Run") bool bExpedition = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") bool bObjectiveDone = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 HaulValue = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 HaulItems = 0;
+	/** What was carried (the debrief lists it). */
+	UPROPERTY(BlueprintReadOnly, Category = "Run") TArray<FZSValuable> Haul;
 	/** Display names of things unlocked by level-ups (market items arrive in Milestone 8). */
 	UPROPERTY(BlueprintReadOnly, Category = "Run") TArray<FText> Unlocks;
 };

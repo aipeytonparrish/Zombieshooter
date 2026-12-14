@@ -193,6 +193,32 @@ public:
 	UFUNCTION(Exec)
 	void ZSWinRun();
 
+	/** Expedition testing: ZSWarp X Y -> stand on the ground at X,Y; ZSExfil -> call the exfil from anywhere;
+	 *  ZSAddValue 2500 -> add a test valuable to the carried haul (this run only). */
+	UFUNCTION(Exec)
+	void ZSWarp(float X, float Y);
+	UFUNCTION(Exec)
+	void ZSExfil();
+	UFUNCTION(Exec)
+	void ZSAddValue(int32 Value);
+	/** Test: every Interval seconds, warp to a random open-ground spot in the city (exercises navigation and spawns
+	 *  across the whole open map). ZSTour 0 stops. */
+	UFUNCTION(Exec)
+	void ZSTour(float Interval);
+	/** Test: stand 3 m from the nearest valuable of at least this tier, looking at it. */
+	UFUNCTION(Exec)
+	void ZSLootWarp(int32 MinTier = 0);
+	/** Test: take the valuable under the crosshair / nearest within 4 m (as if Interact was pressed). */
+	UFUNCTION(Exec)
+	void ZSTakeLoot();
+	/** Test: take lethal damage (to check what a death costs). */
+	UFUNCTION(Exec)
+	void ZSDie();
+	/** Test: look at the nearest lurking zombie (logs how many lurk). */
+	UFUNCTION(Exec)
+	void ZSFaceLurker();
+	FTimerHandle TourTimer;
+
 	/** Logs distances to walls in 16 directions and the floor height around the player (level layout work). */
 	UFUNCTION(Exec)
 	void ZSProbe();

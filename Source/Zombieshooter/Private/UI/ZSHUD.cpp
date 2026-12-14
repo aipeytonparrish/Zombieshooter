@@ -992,12 +992,28 @@ void AZSHUD::Toast(const APawn* Player, const FText& Message)
 
 void AZSHUD::AddToast(const FText& Message)
 {
+	const float Now = GetWorld()->GetTimeSeconds();
+	// The same message again: if it's the one showing, keep it up a little longer; if it's waiting, it waits once.
+	if (Toasts.Num() && Toasts[0].Time >= 0.f && Toasts[0].Text.EqualTo(Message))
+	{
+		Toasts[0].End = FMath::Max(Toasts[0].End, Now + 1.2f);
+		return;
+	}
+	if (Toasts.ContainsByPredicate([&Message](const FToast& T) { return T.Text.EqualTo(Message); }))
+	{
+		return;
+	}
+	// Something else is waiting now: the one showing hurries (never cut short of a 0.3 s fade, or under 1.4 s on screen).
+	if (Toasts.Num() && Toasts[0].Time >= 0.f)
+	{
+		Toasts[0].End = FMath::Min(Toasts[0].End, FMath::Max(Now + 0.3f, Toasts[0].Time + 1.4f));
+	}
 	FToast& T = Toasts.AddDefaulted_GetRef();
 	T.Text = Message;
-	T.Time = GetWorld()->GetTimeSeconds();
-	if (Toasts.Num() > 3)
+	// Never a backlog: past four waiting, the oldest waiting one (not the one showing) is dropped.
+	if (Toasts.Num() > 5)
 	{
-		Toasts.RemoveAt(0);
+		Toasts.RemoveAt(1);
 	}
 }
 
@@ -1013,17 +1029,36 @@ void AZSHUD::DrawCentered(const FString& Text, float Y, UFont* Font, float TextS
 void AZSHUD::DrawToasts(float Scale)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
-	Toasts.RemoveAll([Now](const FToast& T) { return Now - T.Time > 1.8f; });
-	UFont* Font = ZSFonts::Condensed();
-	float Y = Canvas->ClipY * 0.72f;
-	for (int32 i = Toasts.Num() - 1; i >= 0; --i)
+	while (Toasts.Num() && Toasts[0].Time >= 0.f && Now >= Toasts[0].End)
 	{
-		const float Age = Now - Toasts[i].Time;
-		FLinearColor C = HudWhite;
-		C.A = FMath::Clamp((1.8f - Age) / 0.5f, 0.f, 1.f);
-		DrawCentered(Toasts[i].Text.ToString(), Y, Font, 1.4f * Scale, C);
-		Y -= 30.f * Scale;
+		Toasts.RemoveAt(0);
 	}
+	if (!Toasts.Num())
+	{
+		return;
+	}
+	FToast& T = Toasts[0];
+	if (T.Time < 0.f)
+	{
+		// Shorter turns while others wait, so a burst of unlocks still clears in a few seconds.
+		T.Time = Now;
+		T.End = Now + (Toasts.Num() > 1 ? 1.4f : 2.2f);
+	}
+	const float Age = Now - T.Time;
+	const float A = FMath::Clamp(Age / 0.12f, 0.f, 1.f) * FMath::Clamp((T.End - Now) / 0.3f, 0.f, 1.f);
+	const float In = 1.f - FMath::Pow(1.f - FMath::Clamp(Age / 0.2f, 0.f, 1.f), 3.f);
+	UFont* Font = ZSFonts::Condensed();
+	const FString Text = T.Text.ToString();
+	const float TS = 1.35f * Scale;
+	float TW, TH;
+	GetTextSize(Text, TW, TH, Font, TS);
+	const float X = Canvas->ClipX * 0.5f - TW * 0.5f + (1.f - In) * -40.f * Scale;
+	const float Y = Canvas->ClipY * 0.68f;
+	// A dark brush stroke behind it with a gold notch: the menus' look, in the match.
+	DrawStroke(X - 46.f * Scale, Y - 10.f * Scale, TW + 92.f * Scale, TH + 20.f * Scale, FLinearColor(0.04f, 0.02f, 0.02f, 0.85f * A));
+	DrawRect(HeadGold * FLinearColor(1, 1, 1, A), X - 20.f * Scale, Y + 2.f * Scale, 4.f * Scale, TH - 4.f * Scale);
+	DrawText(Text, HudShadow * FLinearColor(1, 1, 1, A), X + 2.f, Y + 2.f, Font, TS);
+	DrawText(Text, HudWhite * FLinearColor(1, 1, 1, A), X, Y, Font, TS);
 }
 
 void AZSHUD::DrawInteractPrompt(const AZSPlayerCharacter* Char, float Scale)
@@ -1041,8 +1076,24 @@ void AZSHUD::DrawInteractPrompt(const AZSPlayerCharacter* Char, float Scale)
 			bGamepad = Input->GetCurrentInputType() == ECommonInputType::Gamepad;
 		}
 	}
-	const FString Text = FString::Printf(TEXT("[%s]  %s"), bGamepad ? TEXT("X") : TEXT("E"), *Interaction->GetPrompt().ToString());
-	DrawCentered(Text, Canvas->ClipY * 0.58f, ZSFonts::Condensed(), 1.5f * Scale, HeadGold);
+	// A key chip (the menus' style) and the prompt, below the reload bar so the two never overlap.
+	UFont* Font = ZSFonts::Condensed();
+	const FString Key = bGamepad ? TEXT("X") : TEXT("E");
+	const FString Text = Interaction->GetPrompt().ToString();
+	const float TS = 1.4f * Scale;
+	float KW, KH, TW, TH;
+	GetTextSize(Key, KW, KH, Font, TS);
+	GetTextSize(Text, TW, TH, Font, TS);
+	const float ChipW = FMath::Max(KW + 18.f * Scale, TH + 2.f * Scale);
+	const float Gap = 12.f * Scale;
+	const float Total = ChipW + Gap + TW;
+	const float X = Canvas->ClipX * 0.5f - Total * 0.5f;
+	const float Y = Canvas->ClipY * 0.5f + 104.f * Scale;
+	DrawRect(FLinearColor(0.02f, 0.015f, 0.015f, 0.6f), X - 10.f * Scale, Y - 6.f * Scale, Total + 20.f * Scale, TH + 12.f * Scale);
+	DrawRect(FLinearColor(0.88f, 0.84f, 0.76f, 0.95f), X, Y - 1.f * Scale, ChipW, TH + 2.f * Scale);
+	DrawText(Key, FLinearColor(0.06f, 0.05f, 0.05f, 1.f), X + (ChipW - KW) * 0.5f, Y, Font, TS);
+	DrawText(Text, HudShadow, X + ChipW + Gap + 2.f, Y + 2.f, Font, TS);
+	DrawText(Text, HeadGold, X + ChipW + Gap, Y, Font, TS);
 }
 
 void AZSHUD::DrawSurvival(const AZSGameState_Survival* GS, const AZSPlayerCharacter* Char, float Scale)
@@ -1625,14 +1676,26 @@ void AZSHUD::DrawRunEconomy(const AZSGameState_Survival* GS, float Scale)
 		{
 			Risk += (Risk.IsEmpty() ? TEXT("") : TEXT(",  ")) + T.ToString();
 		}
+		// One compact card low on the screen, clear of the crosshair, the reload bar and the message slot above it.
+		float CY = Canvas->ClipY * 0.8f;
 		if (!Risk.IsEmpty())
 		{
-			DrawCentered(FString::Printf(TEXT("AT RISK:  %s"), *Risk), Canvas->ClipY * 0.76f, Small, 1.3f * Scale, FLinearColor(0.95f, 0.45f, 0.35f, 1.f));
-			DrawCentered(TEXT("Die or abandon and you lose this gear and everything you earn this run."), Canvas->ClipY * 0.76f + 34.f * Scale, Small, 1.05f * Scale, FLinearColor(0.8f, 0.8f, 0.8f, 0.9f));
+			const FString Line1 = FString::Printf(TEXT("AT RISK:  %s"), *Risk);
+			const FString Line2 = TEXT("Die or abandon and you lose this gear and everything you earn this run.");
+			float W1, H1, W2, H2;
+			GetTextSize(Line1, W1, H1, Small, 1.15f * Scale);
+			GetTextSize(Line2, W2, H2, Small, 0.9f * Scale);
+			const float CW = FMath::Max(W1, W2) + 48.f * Scale;
+			const float CX = Canvas->ClipX * 0.5f - CW * 0.5f;
+			DrawRect(FLinearColor(0.02f, 0.015f, 0.015f, 0.72f), CX, CY - 8.f * Scale, CW, H1 + H2 + 22.f * Scale);
+			DrawRect(FLinearColor(0.75f, 0.12f, 0.08f, 0.9f), CX, CY - 8.f * Scale, 4.f * Scale, H1 + H2 + 22.f * Scale);
+			DrawCentered(Line1, CY, Small, 1.15f * Scale, FLinearColor(0.95f, 0.45f, 0.35f, 1.f));
+			DrawCentered(Line2, CY + H1 + 4.f * Scale, Small, 0.9f * Scale, FLinearColor(0.8f, 0.8f, 0.8f, 0.9f));
+			CY += H1 + H2 + 30.f * Scale;
 		}
 		if (!GS->Notice.IsEmpty())
 		{
-			DrawCentered(GS->Notice.ToString(), Canvas->ClipY * 0.76f + 66.f * Scale, Small, 1.1f * Scale, HeadGold);
+			DrawCentered(GS->Notice.ToString(), CY, Small, 1.0f * Scale, HeadGold);
 		}
 	}
 }
@@ -1725,13 +1788,7 @@ void AZSHUD::DrawResults(const AZSGameState_Survival* GS, float Scale)
 
 void AZSHUD::DrawStroke(float X, float Y, float W, float H, const FLinearColor& Tint)
 {
-	if (!bTriedMenuTextures)
-	{
-		bTriedMenuTextures = true;
-		MenuStrokeTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/ZS/Textures/UI/T_ZS_MenuStroke.T_ZS_MenuStroke"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		MenuGrungeTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/ZS/Textures/UI/T_ZS_MenuGrunge.T_ZS_MenuGrunge"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		MenuSplatterTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/ZS/Textures/UI/T_ZS_MenuSplatter.T_ZS_MenuSplatter"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	}
+	EnsureMenuTextures();
 	if (MenuStrokeTex)
 	{
 		DrawTexture(MenuStrokeTex, X, Y, W, H, 0.f, 0.f, 1.f, 1.f, Tint);
@@ -1826,7 +1883,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.66f), 0.f, 0.f, W, H);
 	const float PanelR = W * 0.52f;
 	DrawQuad(FVector2D(0.f, 0.f), FVector2D(PanelR + 60.f * Scale, 0.f), FVector2D(PanelR, H), FVector2D(0.f, H), FLinearColor(0.01f, 0.01f, 0.012f, 0.9f));
-	DrawStroke(0.f, 0.f, 0.f, 0.f, FLinearColor::Transparent);   // loads the menu art
+	EnsureMenuTextures();
 	if (MenuGrungeTex)
 	{
 		// Worn, scratched slab: the grunge tiles faintly over the panel.
@@ -2008,4 +2065,22 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			HX += AW + Gap;
 		}
 	}
+}
+
+void AZSHUD::BeginPlay()
+{
+	Super::BeginPlay();
+	EnsureMenuTextures();
+}
+
+void AZSHUD::EnsureMenuTextures()
+{
+	if (bTriedMenuTextures)
+	{
+		return;
+	}
+	bTriedMenuTextures = true;
+	MenuStrokeTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/ZS/Textures/UI/T_ZS_MenuStroke.T_ZS_MenuStroke"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	MenuGrungeTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/ZS/Textures/UI/T_ZS_MenuGrunge.T_ZS_MenuGrunge"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	MenuSplatterTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/ZS/Textures/UI/T_ZS_MenuSplatter.T_ZS_MenuSplatter"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 }

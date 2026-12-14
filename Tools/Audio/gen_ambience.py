@@ -4,6 +4,7 @@
   amb_streets - gusting wind through a dead city, a distant low rumble, the odd creak of metal
   amb_hub     - high rooftop wind and a far city drone
   music_hub   - a slow, dark pad (D minor: Dm - Bb - Gm - A) with a sparse music-box line over it
+  heartbeat   - a low lub-dub loop the player hears when close to death
 
 Pure standard library. Usage: python -I gen_ambience.py <outDir>
 """
@@ -189,11 +190,34 @@ def music_hub(seed=5):
     return make_loop(out, 2.5)
 
 
+def heartbeat(bpm=78.0, beats=8, seed=3):
+    """Lub-dub, low and close: two pitched-down thumps per beat. Loops seamlessly (a whole number of beats)."""
+    rnd = random.Random(seed)
+    period = 60.0 / bpm
+    n = int(period * beats * RATE)
+    out = [0.0] * n
+
+    def thump(at, f0, amp, decay):
+        ph = 0.0
+        ln = min(n - at, int(decay * 6 * RATE))
+        for i in range(ln):
+            t = i / RATE
+            f = f0 * (1.0 + 0.9 * math.exp(-t * 40.0))   # a quick downward pitch sweep gives it the "thud"
+            ph += f / RATE
+            out[at + i] += amp * math.exp(-t / decay) * min(1.0, t * 300.0) * math.sin(TAU * ph)
+
+    for b in range(beats):
+        at = int(b * period * RATE)
+        thump(at, 52.0, 1.0, 0.07)
+        thump(at + int(0.27 * RATE), 46.0, 0.7 + rnd.uniform(-0.05, 0.05), 0.08)
+    return out
+
+
 def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out_dir, exist_ok=True)
     for name, fn, level in (("ZS_Amb_Bunker", amb_bunker, 0.8), ("ZS_Amb_Streets", amb_streets, 0.8),
-                            ("ZS_Amb_Hub", amb_hub, 0.8), ("ZS_Music_Hub", music_hub, 0.85)):
+                            ("ZS_Amb_Hub", amb_hub, 0.8), ("ZS_Music_Hub", music_hub, 0.85), ("ZS_Heartbeat", heartbeat, 0.9)):
         samples = fn()
         write(os.path.join(out_dir, name + ".wav"), samples, level)
         print("wrote %s (%.1f s)" % (name, len(samples) / RATE))

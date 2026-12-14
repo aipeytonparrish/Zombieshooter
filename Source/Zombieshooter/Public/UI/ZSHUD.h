@@ -16,6 +16,7 @@ class ZOMBIESHOOTER_API AZSHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+	virtual void BeginPlay() override;
 
 	/** Short message near the bottom of the screen ("AMMO REFILLED", "+ARMOR PLATE"). */
 	static void Toast(const APawn* Player, const FText& Message);
@@ -59,10 +60,12 @@ private:
 	void DrawText(const FString& Text, FLinearColor TextColor, float ScreenX, float ScreenY, class UFont* Font = nullptr, float Scale = 1.f, bool bScalePosition = false);
 	void GetTextSize(const FString& Text, float& OutWidth, float& OutHeight, class UFont* Font = nullptr, float Scale = 1.f) const;
 
+	/** One message at a time in one slot: the first is showing (Time = when it started), the rest wait their turn. */
 	struct FToast
 	{
 		FText Text;
-		float Time = 0.f;
+		float Time = -1.f;   // when it started showing (-1 = still waiting)
+		float End = -1.f;    // when it goes
 	};
 	TArray<FToast> Toasts;
 
@@ -110,6 +113,8 @@ private:
 	float MenuSelY = -1.f;
 	/** A painted brush stroke from X to X+W (falls back to a slanted quad if the texture is missing). */
 	void DrawStroke(float X, float Y, float W, float H, const FLinearColor& Tint);
+	/** Load the menu / toast brush art once (at BeginPlay, so the first toast doesn't hitch). */
+	void EnsureMenuTextures();
 	float HealthTrail = -1.f;     // the white "damage taken" trail behind the health bar
 	float LastHealthSeen = -1.f;
 	float HealthTrailHold = 0.f;

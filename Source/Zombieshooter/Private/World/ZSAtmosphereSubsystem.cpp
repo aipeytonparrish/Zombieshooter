@@ -15,6 +15,10 @@
 #include "GameFramework/PlayerStart.h"
 #include "HAL/IConsoleManager.h"
 #include "Components/AudioComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/UObjectIterator.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Zombieshooter.h"
@@ -25,6 +29,9 @@ static TAutoConsoleVariable<float> CVarZSMoodFog(TEXT("zs.MoodFog"), 1.f,
 	TEXT("Scales the mood's fog density (0.5 = half as hazy)."));
 static TAutoConsoleVariable<float> CVarZSAmbience(TEXT("zs.Ambience"), 1.f,
 	TEXT("Volume of the map's looping ambience bed (0 = off). Read when a map starts."));
+static TAutoConsoleVariable<int32> CVarZSDeadCity(TEXT("zs.DeadCity"), 2,
+	TEXT("Hub skyline weathering at level start: 0 = the kitbash towers as shipped, 1 = dead unpowered windows and grimy ")
+	TEXT("trim, 2 = also sooty stone and tile facades."));
 static TAutoConsoleVariable<float> CVarZSMusic(TEXT("zs.Music"), 1.f,
 	TEXT("Volume of the hub's music bed (0 = off). Read when a map starts."));
 
@@ -55,6 +62,7 @@ void UZSAtmosphereSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	ApplyLights(InWorld, Mood);
 	ApplyGrade(InWorld, Mood);
 	ApplyAmbience(InWorld, Mood);
+	WeatherSkyline(InWorld, Mood);
 	// Lights that actors add in their own BeginPlay (bunker layout, machines, fires) come after this: catch them next tick.
 	InWorld.GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Mood]()
 	{
@@ -229,9 +237,9 @@ void UZSAtmosphereSubsystem::ApplyAmbience(UWorld& World, EMood Mood)
 	float AmbVolume = 0.f;
 	switch (Mood)
 	{
-	case EMood::Bunker:  AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Bunker.ZS_Amb_Bunker");   AmbVolume = 0.42f; break;
-	case EMood::Streets: AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Streets.ZS_Amb_Streets"); AmbVolume = 0.38f; break;
-	case EMood::Hub:     AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Hub.ZS_Amb_Hub");         AmbVolume = 0.3f;  break;
+	case EMood::Bunker:  AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Bunker.ZS_Amb_Bunker");   AmbVolume = 0.35f; break;
+	case EMood::Streets: AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Streets.ZS_Amb_Streets"); AmbVolume = 0.32f; break;
+	case EMood::Hub:     AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Hub.ZS_Amb_Hub");         AmbVolume = 0.28f; break;
 	default: return;
 	}
 	// In the hub the menus pause the game: its beds are flagged UI sounds so they keep playing under the menus (set
@@ -248,14 +256,86 @@ void UZSAtmosphereSubsystem::ApplyAmbience(UWorld& World, EMood Mood)
 		if (C)
 		{
 			C->bIsUISound = bUI;
-			C->FadeIn(3.f, Volume);
+			C->FadeIn(3.f, 1.f);   // CreateSound2D already set the volume multiplier
 		}
 		return C;
 	};
 	AmbienceComp = Start(AmbPath, AmbVolume * FMath::Max(0.f, CVarZSAmbience.GetValueOnGameThread()));
 	if (Mood == EMood::Hub)
 	{
-		MusicComp = Start(TEXT("/Game/ZS/Audio/Ambience/ZS_Music_Hub.ZS_Music_Hub"), 0.32f * FMath::Max(0.f, CVarZSMusic.GetValueOnGameThread()));
+		MusicComp = Start(TEXT("/Game/ZS/Audio/Ambience/ZS_Music_Hub.ZS_Music_Hub"), 0.3f * FMath::Max(0.f, CVarZSMusic.GetValueOnGameThread()));
 	}
 	UE_LOG(LogZS, Log, TEXT("Atmosphere: ambience %s, music %s"), AmbienceComp ? TEXT("on") : TEXT("off"), MusicComp ? TEXT("on") : TEXT("off"));
+}
+
+void UZSAtmosphereSubsystem::WeatherSkyline(UWorld& World, EMood Mood)
+{
+	// The kitbash towers around the hub came out of the pack showroom-clean: white metal, lit blue glass. In a dead
+	// city the power is out and the facades are filthy, so their bright materials are swapped for the pack's own dark
+	// ones (black glass, grey metal, weathered concrete). Plain materials with no parameters, so it's a swap, per slot.
+	if (Mood != EMood::Hub || CVarZSDeadCity.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+	static const TCHAR* Dir = TEXT("/Game/MS_NewYorkCityKitbash_Assets/Materials/");
+	auto Load = [](const TCHAR* Name) -> UMaterialInterface*
+	{
+		const FString Path = FString::Printf(TEXT("%s%s.%s"), Dir, Name, Name);
+		return LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	};
+	UMaterialInterface* DeadGlass = Load(TEXT("M_GlassBlack"));
+	UMaterialInterface* DirtyMetal = Load(TEXT("M_GrayMetal"));
+	UMaterialInterface* DarkMetal = Load(TEXT("M_BlackMetal"));
+	UMaterialInterface* Grime = Load(TEXT("M_ConcreteWall"));
+	UMaterialInterface* Soot = Load(TEXT("M_BrownConcere"));
+	TMap<FName, UMaterialInterface*> Swap;
+	if (DeadGlass) { Swap.Add(TEXT("M_GlassBlue"), DeadGlass); Swap.Add(TEXT("M_GlassWin"), DeadGlass); }
+	if (DirtyMetal) { Swap.Add(TEXT("M_WhiteMetal"), DirtyMetal); Swap.Add(TEXT("M_Aluminium"), DirtyMetal); }
+	if (DarkMetal) { Swap.Add(TEXT("M_WhitePlastic"), DarkMetal); }
+	if (Grime) { Swap.Add(TEXT("M_WhiteConcrete"), Grime); Swap.Add(TEXT("M_Concrete01"), Grime); }
+	// zs.DeadCity 2 also weathers the pale stone and tile facades (the striped towers).
+	if (CVarZSDeadCity.GetValueOnGameThread() >= 2)
+	{
+		for (const TCHAR* Pale : { TEXT("M_WallStone03"), TEXT("M_WallStone04"), TEXT("M_WallStone05"), TEXT("M_Concrete") })
+		{
+			if (Grime) { Swap.Add(Pale, Grime); }
+		}
+		for (const TCHAR* Pale : { TEXT("M_WallTile03"), TEXT("M_WallTile07"), TEXT("M_WallTile10") })
+		{
+			if (Soot) { Swap.Add(Pale, Soot); }
+		}
+	}
+	if (!Swap.Num())
+	{
+		return;
+	}
+	int32 Slots = 0, Buildings = 0;
+	for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+	{
+		UStaticMeshComponent* C = *It;
+		if (!C || C->GetWorld() != &World || !C->GetStaticMesh())
+		{
+			continue;
+		}
+		// Only the skyline: kitbash building shells, not the camp's own props or the podium the camp stands on.
+		const FString MeshPath = C->GetStaticMesh()->GetPathName();
+		if (!MeshPath.StartsWith(TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Buildings/SM_Building")) || MeshPath.Contains(TEXT("-Base"))
+			|| C->GetComponentLocation().Size2D() < 9000.f)
+		{
+			continue;
+		}
+		bool bAny = false;
+		for (int32 i = 0; i < C->GetNumMaterials(); ++i)
+		{
+			const UMaterialInterface* M = C->GetMaterial(i);
+			if (UMaterialInterface* const* To = M ? Swap.Find(M->GetFName()) : nullptr)
+			{
+				C->SetMaterial(i, *To);
+				++Slots;
+				bAny = true;
+			}
+		}
+		Buildings += bAny ? 1 : 0;
+	}
+	UE_LOG(LogZS, Log, TEXT("Atmosphere: dead city - %d slots on %d skyline buildings"), Slots, Buildings);
 }

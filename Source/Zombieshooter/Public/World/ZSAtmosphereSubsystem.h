@@ -30,6 +30,7 @@ private:
 	void ApplyLights(UWorld& World, EMood Mood);
 	void ApplyGrade(UWorld& World, EMood Mood);
 	void ApplyAmbience(UWorld& World, EMood Mood);
+	void WeatherSkyline(UWorld& World, EMood Mood);
 
 	/** The map's looping air bed (bunker ventilation, street wind, rooftop wind) and, in the hub, the music bed. */
 	UPROPERTY(Transient)

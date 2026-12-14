@@ -38,6 +38,8 @@
 #include "GameFramework/PlayerStart.h"
 #include "World/ZSGrenade.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundBase.h"
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarZSCamInspect(TEXT("zs.CamInspect"), 0,
@@ -260,6 +262,10 @@ void AZSPlayerCharacter::BeginPlay()
 
 void AZSPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (HeartbeatComp)
+	{
+		HeartbeatComp->Stop();   // it isn't owned by the pawn: a pawn swapped out at low health would leave it beating
+	}
 	if (UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this))
 	{
 		Profile->OnLookChanged.Remove(LookChangedHandle);
@@ -757,6 +763,33 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 		const float AdsVignette = FMath::Lerp(0.4f, 0.75f, Ads);
 		PP.bOverride_VignetteIntensity = LowHealthSaturation < 0.995f || Ads > 0.01f;
 		PP.VignetteIntensity = FMath::Max(FMath::Lerp(0.9f, 0.4f, LowHealthSaturation), AdsVignette);
+
+		// And a heartbeat in your ears, louder and quicker the closer you are to going down.
+		const float Danger = HC->IsDead() ? 0.f : FMath::Clamp((1.f - LowHealthSaturation) / 0.85f, 0.f, 1.f);
+		if (Danger > 0.02f && IsLocallyControlled())
+		{
+			if (!HeartbeatComp && !bTriedHeartbeat)
+			{
+				bTriedHeartbeat = true;
+				if (USoundBase* Beat = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Ambience/ZS_Heartbeat.ZS_Heartbeat"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+				{
+					HeartbeatComp = UGameplayStatics::CreateSound2D(this, Beat, 1.f, 1.f, 0.f, nullptr, false, false);
+				}
+			}
+			if (HeartbeatComp)
+			{
+				if (!HeartbeatComp->IsPlaying())
+				{
+					HeartbeatComp->Play();
+				}
+				HeartbeatComp->SetVolumeMultiplier(0.95f * Danger);
+				HeartbeatComp->SetPitchMultiplier(1.f + 0.3f * Danger);
+			}
+		}
+		else if (HeartbeatComp && HeartbeatComp->IsPlaying())
+		{
+			HeartbeatComp->Stop();
+		}
 	}
 
 	// Dust off the floor while sliding.

@@ -270,6 +270,12 @@ private:
 	float BoundsTimer = 0.f;
 	float LowHealthSaturation = 1.f;
 
+	/** The heartbeat that fades in (and quickens) as health runs low. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> HeartbeatComp;
+
+	bool bTriedHeartbeat = false;
+
 	void StartSprint(bool bToggleMode);
 	void StopSprint(bool bToggleMode);
 

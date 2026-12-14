@@ -1,5 +1,6 @@
 #include "Zombies/ZSZombieBase.h"
 #include "Combat/ZSForgedRounds.h"
+#include "Movement/ZSMovementComponent.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Zombies/ZSZombieAnimInstance.h"
 #include "Zombies/ZSZombieAIController.h"
@@ -50,8 +51,10 @@ int32 AZSZombieBase::LiveCount = 0;
 static TAutoConsoleVariable<FString> CVarEyeOffset(TEXT("zs.EyeOffset"), TEXT("3.3,11,8.5"),
 	TEXT("Glowing zombie eyes, from the head bone in the mesh's own axes: half spread (X), forward (Y), up (Z), in cm."));
 static TAutoConsoleVariable<float> CVarEyeUE4Extra(TEXT("zs.EyeUE4Extra"), 6.f, TEXT("Glowing zombie eyes: extra forward offset on UE4-mannequin heads (cm)."));
-static TAutoConsoleVariable<float> CVarEyeGlow(TEXT("zs.EyeGlow"), 140.f, TEXT("Glowing zombie eyes: emissive strength (0 = off)."));
+static TAutoConsoleVariable<float> CVarEyeGlow(TEXT("zs.EyeGlow"), 55.f, TEXT("Glowing zombie eyes: emissive strength (0 = off). Pinpricks, not headlights, under the map's bloom."));
 
+static TAutoConsoleVariable<int32> CVarZSDeathBlend(TEXT("zs.DeathBlend"), 1,
+	TEXT("1 = a zombie death plays its clip into the ragdoll over 0.4 s; 0 = straight to ragdoll."));
 static TAutoConsoleVariable<int32> CVarDismemberBodies(TEXT("zs.DismemberBodies"), 0,
 	TEXT("1 = the dismemberment pack's bodies join the horde (set before the first zombie spawns)."));
 
@@ -75,6 +78,7 @@ namespace
 		City.Attacks = { TEXT("Attack1"), TEXT("Attack2"), TEXT("Attack4"), TEXT("Attack5") };   // Attack3 lunges 1.4 m
 		City.AttackHitFractions = { 0.45f, 0.45f, 0.5f, 0.45f };
 		City.HitReacts = { TEXT("GetHit2"), TEXT("GetHit3"), TEXT("GetHit4") };
+		City.Deaths = { TEXT("Death1"), TEXT("Death2"), TEXT("Death3") };
 		City.WalkAnimSpeed = 120.f;
 		City.RunAnimSpeed = 380.f;
 		Out.Add(City);
@@ -89,6 +93,7 @@ namespace
 		Doctor.Attacks = { TEXT("Attack1"), TEXT("Attack2"), TEXT("Attack4"), TEXT("Attack5") };
 		Doctor.AttackHitFractions = { 0.45f, 0.45f, 0.5f, 0.45f };
 		Doctor.HitReacts = { TEXT("GetHit2"), TEXT("GetHit3"), TEXT("GetHit4") };
+		Doctor.Deaths = { TEXT("Death1"), TEXT("Death2"), TEXT("Death3") };
 		Doctor.WalkAnimSpeed = 80.f;
 		Doctor.RunAnimSpeed = 320.f;
 		Out.Add(Doctor);
@@ -305,6 +310,9 @@ void AZSZombieBase::ApplyAppearance()
 
 	USkeletalMeshComponent* MeshComp = GetMesh();
 	MeshComp->SetSkeletalMeshAsset(ChosenMesh);
+	// Full-resolution skin and clothes from the moment it spawns: the horde is only two bodies' worth of textures, and a
+	// zombie that lunges into your face shouldn't still be streaming in blurry mips.
+	MeshComp->bForceMipStreaming = true;
 	// Without a physics asset a body can't ragdoll: it froze standing when it died. The dismemberment pack's bodies came
 	// in without one; they share the UE5 mannequin skeleton, so they use its physics asset.
 	if (!MeshComp->GetPhysicsAsset())
@@ -365,6 +373,7 @@ void AZSZombieBase::ApplyAppearance()
 			C->SetGenerateOverlapEvents(false);
 			C->SetCastShadow(false);                       // the body's shadow covers it; 30 zombies x 2 garments of shadow cost
 			C->bUseBoundsFromLeaderPoseComponent = true;   // no per-garment bounds update
+			C->bForceMipStreaming = true;
 			C->RegisterComponent();
 			C->SetLeaderPoseComponent(MeshComp);
 			Clothes.Add(C);
@@ -373,6 +382,7 @@ void AZSZombieBase::ApplyAppearance()
 
 	for (const FString& Name : Appearance.Attacks) { if (UAnimSequence* A = LoadAnim(Name)) { AttackAnims.Add(A); } }
 	for (const FString& Name : Appearance.HitReacts) { if (UAnimSequence* A = LoadAnim(Name)) { HitAnims.Add(A); } }
+	for (const FString& Name : Appearance.Deaths) { if (UAnimSequence* A = LoadAnim(Name)) { DeathAnims.Add(A); } }
 	RageAnim = LoadAnim(Appearance.Rage);
 
 	if (UZSZombieAnimInstance* Anim = GetZombieAnim())
@@ -454,6 +464,7 @@ void AZSZombieBase::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (State == EZSZombieState::Dead)
 	{
+		UpdateRagdollBlend(DeltaSeconds);
 		return;
 	}
 
@@ -1820,9 +1831,11 @@ void AZSZombieBase::StartPhysicalHit(FName Bone, const FVector& Direction, float
 	const bool bLeg = B.StartsWith(TEXT("thigh")) || B.StartsWith(TEXT("calf")) || B.StartsWith(TEXT("foot"));
 	const float K = FMath::Clamp(Damage / 30.f, 0.6f, 2.2f) * (bHead ? 1.5f : 1.f);
 	// Shot from the front (Local.X < 0) pitches the body back; from the side, rolls it away; always a little twist.
-	JoltVel.Pitch += -Local.X * 140.f * K * (bLeg ? 0.4f : 1.f);
-	JoltVel.Roll += Local.Y * 110.f * K;
-	JoltVel.Yaw += FMath::FRandRange(-1.f, 1.f) * 90.f * K;
+	// Gentler than it was: the per-bone jolt (UZSZombieAnimInstance::AddHitPunch) now carries most of the hit, this
+	// only rocks the whole body a little so it reads as weight, not a wobble.
+	JoltVel.Pitch += -Local.X * 95.f * K * (bLeg ? 0.4f : 1.f);
+	JoltVel.Roll += Local.Y * 75.f * K;
+	JoltVel.Yaw += FMath::FRandRange(-1.f, 1.f) * 45.f * K;
 	HitReactAlpha = 1.f;
 }
 
@@ -1867,12 +1880,44 @@ void AZSZombieBase::StopPhysicalHit()
 	Jolt = JoltVel = FRotator::ZeroRotator;
 }
 
+void AZSZombieBase::UpdateRagdollBlend(float DeltaSeconds)
+{
+	if (!bBlendingToRagdoll)
+	{
+		return;
+	}
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	RagdollBlend = FMath::Min(1.f, RagdollBlend + DeltaSeconds / 0.35f);
+	// Ease in: the death clip leads (the knees go, the body turns), then physics takes the weight.
+	const float W = RagdollBlend * RagdollBlend * (3.f - 2.f * RagdollBlend);
+	MeshComp->SetAllBodiesPhysicsBlendWeight(W);
+	if (RagdollBlend >= 1.f)
+	{
+		bBlendingToRagdoll = false;
+		MeshComp->bBlendPhysics = true;
+		if (UZSZombieAnimInstance* Anim = GetZombieAnim())
+		{
+			Anim->Freeze();
+		}
+	}
+}
+
 void AZSZombieBase::EnterRagdoll()
 {
 	StopPhysicalHit();
-	if (UZSZombieAnimInstance* Anim = GetZombieAnim())
+	// Fluid deaths: the first part of a death clip plays while the ragdoll blends in over 0.35 s, instead of the body
+	// going limp in one frame and being thrown. Crawlers and the boss drop straight to physics.
+	UZSZombieAnimInstance* DyingAnim = GetZombieAnim();
+	bool bBlend = false;
+	if (CVarZSDeathBlend.GetValueOnGameThread() != 0 && DeathAnims.Num() > 0 && !bCrawling && !IsBoss() && DyingAnim
+		&& !GetMesh()->IsSimulatingPhysics())
 	{
-		Anim->Freeze();
+		UAnimSequence* Clip = DeathAnims[FMath::RandRange(0, DeathAnims.Num() - 1)];
+		bBlend = DyingAnim->PlayAction(Clip, 1.35f, 0.08f, 0.2f) > 0.f;
+	}
+	if (!bBlend && DyingAnim)
+	{
+		DyingAnim->Freeze();
 	}
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -1887,8 +1932,18 @@ void AZSZombieBase::EnterRagdoll()
 	MeshComp->SetEnableGravity(true);
 	MeshComp->SetAllBodiesSimulatePhysics(true);
 	MeshComp->SetSimulatePhysics(true);
-	MeshComp->SetAllBodiesPhysicsBlendWeight(1.f);
-	MeshComp->bBlendPhysics = true;
+	if (bBlend)
+	{
+		RagdollBlend = 0.f;
+		bBlendingToRagdoll = true;
+		MeshComp->bBlendPhysics = false;
+		MeshComp->SetAllBodiesPhysicsBlendWeight(0.f);
+	}
+	else
+	{
+		MeshComp->SetAllBodiesPhysicsBlendWeight(1.f);
+		MeshComp->bBlendPhysics = true;
+	}
 	// Limp, not a statue: some packs' physics assets lock joints or drive them, so the corpse tipped over in one stiff
 	// piece over a second or more ("they just stand there"). Every joint gets a loose limit and no motor.
 	for (FConstraintInstance* CI : MeshComp->Constraints)
@@ -1921,7 +1976,8 @@ void AZSZombieBase::EnterRagdoll()
 
 	// Shove from the killing shot: the hit body gets most of it, the pelvis a little so the whole body reacts.
 	const float Scale = FMath::Clamp(LastHitDamage / 35.f, 0.7f, 1.8f) * (bLastHitHead ? 1.2f : 1.f);
-	const FVector Push = LastHitDirection * DeathImpulse * 0.04f * Scale;   // DeathImpulse 9000 -> ~360 cm/s
+	// A push, not a launch (owner: "not that their bodies just fly away"): ~250 cm/s at the hit body.
+	const FVector Push = LastHitDirection * DeathImpulse * 0.028f * Scale;
 	if (LastHitBone != NAME_None && MeshComp->GetBodyInstance(LastHitBone))
 	{
 		MeshComp->AddImpulse(Push, LastHitBone, true);
@@ -2041,7 +2097,7 @@ void AZSZombieBase::AddGlowingEyes()
 		Eye->bAffectDistanceFieldLighting = false;
 		Eye->SetupAttachment(MeshComp, HeadBone);
 		Eye->SetRelativeLocation(HeadCS.InverseTransformPosition(CS));
-		Eye->SetRelativeScale3D(FVector(0.02f));
+		Eye->SetRelativeScale3D(FVector(0.017f));
 		Eye->RegisterComponent();
 		Eyes.Add(Eye);
 	}
@@ -2294,7 +2350,7 @@ bool AZSZombieBase::TrySpecialAction(float Dist2D, APawn* Target)
 			// Charge: sprint straight at the player for a moment.
 			ChargeTime = 1.7f;
 			SpecialCooldown = FMath::FRandRange(7.f, 10.f);
-			GetCharacterMovement()->MaxWalkSpeed = 560.f;
+			GetCharacterMovement()->MaxWalkSpeed = 560.f * ZSGamePace();
 			if (UZSZombieAnimInstance* Anim = GetZombieAnim())
 			{
 				UAnimSequence* Run = LoadAnim(Appearance.Run);

@@ -4,6 +4,10 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "ZSMovementComponent.generated.h"
 
+/** The whole game's pace (zs.Pace, default 0.8): player and zombie speeds and the spawn rate together, so they stay
+ *  in balance. Read when a level starts. */
+ZOMBIESHOOTER_API float ZSGamePace();
+
 
 
 /** Custom movement modes used with MOVE_Custom. */
@@ -203,7 +207,7 @@ public:
 
 	/** Slide ends (becomes a crouch) below this speed. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))
-	float SlideMinSpeed = 260.f;
+	float SlideMinSpeed = 300.f;   // (x pace) the slide hands back to the run while still moving, so you rise into a jog
 
 	/** Speed added along the movement direction when a slide starts. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide", meta = (ForceUnits = "cm/s"))
@@ -218,7 +222,7 @@ public:
 	float SlideGravityForce = 4000.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide")
-	float SlideFriction = 1.6f;   // ~0.85 s from a sprint
+	float SlideFriction = 1.2f;   // ~0.8 s from a sprint at pace 0.8; eases in (light at first, firmer as it slows)
 
 	/** Sideways steering acceleration while sliding. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Slide")

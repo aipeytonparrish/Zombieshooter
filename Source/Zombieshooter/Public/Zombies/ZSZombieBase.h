@@ -55,7 +55,7 @@ struct FZSZombieAppearance
 
 	FString MeshPath;
 	FString AnimPrefix;               // e.g. /Game/ZombieCity01/Animations/Anim_ZombieCity01_
-	TArray<FString> Idles, Walks, Attacks, HitReacts;
+	TArray<FString> Idles, Walks, Attacks, HitReacts, Deaths;
 	FString Run, Rage;
 	float WalkAnimSpeed = 120.f;      // cm/s the walk clip was authored at
 	float RunAnimSpeed = 380.f;
@@ -298,6 +298,14 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAnimSequence>> HitAnims;
+
+	/** Death clips: the first moments of a death play out and blend into the ragdoll (see EnterRagdoll). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequence>> DeathAnims;
+
+	float RagdollBlend = 1.f;
+	bool bBlendingToRagdoll = false;
+	void UpdateRagdollBlend(float DeltaSeconds);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequence> RageAnim;

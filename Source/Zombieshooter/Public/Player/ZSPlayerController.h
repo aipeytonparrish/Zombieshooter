@@ -30,6 +30,7 @@ public:
 	void PopMenu();
 	void CloseAllMenus();
 	bool IsMenuOpen() const { return MenuStack.Num() > 0; }
+	int32 GetMenuDepth() const { return MenuStack.Num(); }
 	const FZSMenuPage* GetTopMenu() const { return MenuStack.Num() > 0 ? &MenuStack.Last() : nullptr; }
 	void OpenPauseMenu();
 	/** Kept for the HUD / harness. */

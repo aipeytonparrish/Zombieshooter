@@ -14,6 +14,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
+#include "World/ZSPlanks.h"
 
 AZSBuyDoor::AZSBuyDoor()
 {
@@ -92,13 +93,20 @@ void AZSBuyDoor::Build()
 		B->SetCanEverAffectNavigation(false);
 		const float Z = H * (0.1f + 0.85f * (i + 0.5f) / Count);
 		const float Roll = Rand.FRandRange(-14.f, 14.f);
-		B->SetRelativeLocationAndRotation(FVector(Rand.FRandRange(-6.f, 6.f), 0.f, Z), FRotator(0.f, 0.f, Roll));
-		B->SetRelativeScale3D(FVector(0.05f, (W + 40.f) / 100.f, Rand.FRandRange(0.16f, 0.24f)));
-		if (BoardMaterial)
+		const FVector Loc(Rand.FRandRange(-6.f, 6.f), 0.f, Z);
+		const float BoardH = Rand.FRandRange(16.f, 24.f);
+		// A real weathered plank (its own wood material) when the pack is there; otherwise a painted cube.
+		const bool bPlank = ZSPlanks::MakePlank(B, W + 40.f, BoardH, 5.f, Loc, FRotator(0.f, 0.f, Roll), Rand);
+		if (!bPlank)
+		{
+			B->SetRelativeLocationAndRotation(Loc, FRotator(0.f, 0.f, Roll));
+			B->SetRelativeScale3D(FVector(0.05f, (W + 40.f) / 100.f, BoardH / 100.f));
+		}
+		if (!bPlank && BoardMaterial)
 		{
 			B->SetMaterial(0, BoardMaterial);
 		}
-		else if (Mat)
+		else if (!bPlank && Mat)
 		{
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Mat, B);
 			const float Shade = Rand.FRandRange(0.7f, 1.1f);
@@ -168,14 +176,9 @@ void AZSBuyDoor::Open()
 		{
 			continue;
 		}
-		B->SetCollisionProfileName(TEXT("PhysicsActor"));
-		B->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		B->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-		B->SetCollisionResponseToChannel(ZS_TRACE_WEAPON, ECR_Ignore);
-		B->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-		B->SetSimulatePhysics(true);
-		B->AddImpulse((Out * FMath::FRandRange(250.f, 450.f) + FVector(0.f, FMath::FRandRange(-80.f, 80.f), FMath::FRandRange(50.f, 150.f))), NAME_None, true);
-		B->AddAngularImpulseInDegrees(FVector(FMath::FRandRange(-300.f, 300.f), FMath::FRandRange(-300.f, 300.f), 0.f), NAME_None, true);
+		ZSPlanks::Fling(this, B, Out * FMath::FRandRange(250.f, 450.f) + FVector(0.f, FMath::FRandRange(-80.f, 80.f), FMath::FRandRange(50.f, 150.f)),
+			FVector(FMath::FRandRange(-300.f, 300.f), FMath::FRandRange(-300.f, 300.f), 0.f), 8.f);
+		B->SetVisibility(false);
 	}
 	FTimerHandle Cleanup;
 	GetWorldTimerManager().SetTimer(Cleanup, FTimerDelegate::CreateWeakLambda(this, [this]()

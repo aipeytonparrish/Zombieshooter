@@ -1094,3 +1094,31 @@ Each build was tested with screenshots / bot soaks and reviewed by a Fable model
   kills and pays the kill, but no hit cash and no wound; Cinder burns don't stack (`AZSZombieBase::BurningUntil`). The
   paid crate refuses when every reserve is full and refills spare ammo only (so does Resupply, like a max-ammo drop).
   The last one or two zombies of a round break into a run (~340 cm/s) after 20 s.
+
+## Ten builds (2026-12-14): pace, fluid deaths, gun weight, mood lighting, menus
+
+- **Game pace** (`zs.Pace`, default 0.8, read by `ZSGamePace()` in `ZSMovementComponent`): every player speed
+  (jog, sprint, crouch, slide, dive, dash, mantle, wall-run), both accelerations and jump height (sqrt) are scaled at
+  `InitializeComponent`; zombie speeds (round tuning `SpeedMultiplier`, brute and boss charges, boss walk, straggler
+  hurry) and spawn gaps scale with it too. Guns (ADS, reload, swap, fire rate) and zombie wind-ups stay at full speed.
+  Set it before the level loads (the player reads it once).
+- **Slide / get-up.** Slide friction eases (light while fast, firmer as it slows) so the slide bleeds speed smoothly into
+  a jog; eye height rides a critically damped spring (faster down than up), and the camera's slide-in / stand-up
+  kicks are softer. Head-bob cadence follows the pace.
+- **Deaths** (`zs.DeathBlend`, default 1). A killed zombie plays one of its pack's death clips while the ragdoll blends
+  in over 0.35 s (`AZSZombieBase::UpdateRagdollBlend`), so it buckles and drops where it stood; crawlers and the boss
+  go straight to physics. The killing shot nudges the body (70 / 90 cm/s, level) instead of throwing it, and the
+  whole-body hit rock is gentler (the per-bone jolt carries each hit).
+- **Gun weight.** View-model look sway is a damped spring (`UZSWeaponComponent::StepSway`, slight overshoot, sub-stepped);
+  the last 20 % of a magazine (3-8 rounds) ticks with a rising mechanical click before the dry fire.
+- **Mood lighting** (`UZSAtmosphereSubsystem`, `zs.Mood`, `zs.MoodFog`): at level start, volumetric fog (the bunker
+  gets a transient height fog), local light scattering (spots and the bunker's downward rect panels throw beams), sun
+  light shafts on the hub, and a transient unbound post volume (priority 50) per map: bunker = warm lamp pools against
+  cool shadow, film grain; streets = cool contrasty grey; hub = warm golden hour. Map assets are unchanged.
+- **Menus.** `AZSHUD::DrawPauseMenu` uses painted art from `Tools/Import/gen_menu_textures.py` ->
+  `Saved/GeneratedFX` -> `import_menu_textures.py` -> `/Game/ZS/Textures/UI` (brush stroke, grunge, splatter): pages
+  slide in, rows deal in one after another, the highlight is a red brush stroke that glides between rows, the title
+  sits on a splatter over a stroke, pictures get a pinned-photo frame and a stroke name banner, and a level / cash
+  chip sits top right.
+- **Dev:** `-ZSAutoShotOnKill=0.15,0.35,0.8` screenshots after the first gun kill (and logs the camera for 1.5 s);
+  `-ZSAutoExec2=` / `-ZSAutoExec2At=` is a second timed console batch.

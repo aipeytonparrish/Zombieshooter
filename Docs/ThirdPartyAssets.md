@@ -178,3 +178,10 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
   `SourceArt/Generated/RoundStings` -> `/Game/ZS/Audio/Rounds`.
 - Reused from installed packs: GunSoundsPackVol1 foley (aim-in rustle), RealisticFireFX (pipe charge, Cinder burn,
   Arc sparks).
+
+## 9. Generated menu art (2026-12-14, ours)
+
+- `Tools/Import/gen_menu_textures.py` paints the front-end art procedurally (no third-party images): a dry-brush stroke,
+  a tiling grunge / scratch overlay and a splatter -> `Saved/GeneratedFX` -> `import_menu_textures.py` ->
+  `/Game/ZS/Textures/UI` (tracked). The death animations now played on kills are the ZombieCity01 / ZombieDoctor
+  packs' own Death1-3 clips (already listed above).

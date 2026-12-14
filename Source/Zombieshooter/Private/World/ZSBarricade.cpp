@@ -1,4 +1,5 @@
 #include "World/ZSBarricade.h"
+#include "World/ZSPlanks.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Rounds/ZSGameState_Survival.h"
 #include "UI/ZSHUD.h"
@@ -93,13 +94,20 @@ void AZSBarricade::Build()
 		B->SetCastShadow(true);
 		const float Z = SillHeight + H * (0.08f + 0.84f * (i + 0.5f) / MaxBoards);
 		const float Roll = (i % 2 ? 1.f : -1.f) * Rand.FRandRange(6.f, 22.f);
-		B->SetRelativeLocationAndRotation(FVector(10.f + Rand.FRandRange(-3.f, 3.f), Rand.FRandRange(-8.f, 8.f), Z), FRotator(0.f, 0.f, Roll));
-		B->SetRelativeScale3D(FVector(0.04f, (W + 30.f) / 100.f, Rand.FRandRange(0.14f, 0.2f)));
-		if (BoardMaterial)
+		const FVector Loc(10.f + Rand.FRandRange(-3.f, 3.f), Rand.FRandRange(-8.f, 8.f), Z);
+		const float BoardH = Rand.FRandRange(14.f, 20.f);
+		// A real weathered plank (its own wood material) when the pack is there; otherwise a painted cube.
+		const bool bPlank = ZSPlanks::MakePlank(B, W + 30.f, BoardH, 4.f, Loc, FRotator(0.f, 0.f, Roll), Rand);
+		if (!bPlank)
+		{
+			B->SetRelativeLocationAndRotation(Loc, FRotator(0.f, 0.f, Roll));
+			B->SetRelativeScale3D(FVector(0.04f, (W + 30.f) / 100.f, BoardH / 100.f));
+		}
+		if (!bPlank && BoardMaterial)
 		{
 			B->SetMaterial(0, BoardMaterial);
 		}
-		else if (Paint)
+		else if (!bPlank && Paint)
 		{
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Paint, B);
 			const float Shade = Rand.FRandRange(0.65f, 1.1f);
@@ -135,22 +143,8 @@ void AZSBarricade::TearBoard(AActor* Zombie)
 	// Fling a copy of the board inward; the slot itself just hides.
 	if (UStaticMeshComponent* Slot = BoardMeshes.IsValidIndex(Boards) ? BoardMeshes[Boards].Get() : nullptr)
 	{
-		UStaticMeshComponent* Flung = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
-		Flung->SetStaticMesh(Slot->GetStaticMesh());
-		Flung->SetMaterial(0, Slot->GetMaterial(0));
-		Flung->SetWorldTransform(Slot->GetComponentTransform());
-		Flung->SetCollisionProfileName(TEXT("PhysicsActor"));
-		Flung->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		Flung->SetCollisionResponseToChannel(ZS_TRACE_WEAPON, ECR_Ignore);
-		Flung->SetCanEverAffectNavigation(false);
-		Flung->RegisterComponent();
-		Flung->SetSimulatePhysics(true);
-		Flung->SetMassOverrideInKg(NAME_None, 4.f, true);
-		Flung->SetPhysicsLinearVelocity(-GetActorForwardVector() * FMath::FRandRange(250.f, 450.f) + FVector(0.f, 0.f, 150.f) + FMath::VRand() * 80.f);
-		Flung->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * 400.f);
-		TWeakObjectPtr<UStaticMeshComponent> Weak = Flung;
-		FTimerHandle H;
-		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [Weak]() { if (Weak.IsValid()) { Weak->DestroyComponent(); } }), 6.f, false);
+		ZSPlanks::Fling(this, Slot, -GetActorForwardVector() * FMath::FRandRange(250.f, 450.f) + FVector(0.f, 0.f, 150.f) + FMath::VRand() * 80.f,
+			FMath::VRand() * 400.f, 6.f);
 	}
 	RefreshBoards();
 	if (BreakSound)

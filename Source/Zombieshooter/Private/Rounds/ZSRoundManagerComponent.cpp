@@ -1,6 +1,7 @@
 #include "Rounds/ZSRoundManagerComponent.h"
 #include "Rounds/ZSGameState_Survival.h"
 #include "Zombies/ZSZombieBase.h"
+#include "Movement/ZSMovementComponent.h"
 #include "World/ZSSpawnPoint.h"
 #include "World/ZSBarricade.h"
 #include "World/ZSPickup.h"
@@ -125,6 +126,10 @@ FZSRoundTuning UZSRoundManagerComponent::GetTuning(int32 Round) const
 	// Rounds 1-3 shamble (no sprinters at all, even in surges); sprinters ease in from round 4 (owner playtest).
 	T.RunnerChance = R < 4.f ? 0.f : FMath::Min(T.RunnerChance, 0.04f + 0.04f * (R - 3.f));
 	T.MaxAlive = FMath::Clamp(T.MaxAlive, 1, MaxAliveCeiling);
+	// The game's pace slows the horde with the player (and spaces the spawns to match).
+	const float Pace = ZSGamePace();
+	T.SpeedMultiplier *= Pace;
+	T.SpawnInterval /= Pace;
 	return T;
 }
 
@@ -201,7 +206,7 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 				{
 					if (!It->IsDead() && !It->IsBoss())
 					{
-						It->Hurry(340.f);
+						It->Hurry(340.f * ZSGamePace());
 					}
 				}
 				UE_LOG(LogZS, Log, TEXT("Last %d zombie(s) hurried"), Alive);

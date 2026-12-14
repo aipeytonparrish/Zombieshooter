@@ -98,6 +98,18 @@ private:
 	/** Word-wraps Text into MaxW; returns the height used. */
 	float DrawWrapped(const FString& Text, float X, float Y, float MaxW, class UFont* Font, float TextScale, float LineH, const FLinearColor& Color);
 	bool bTriedHudTextures = false;
+	// Front-end menu art (painted stroke, grunge, splatter) and the menu's animation state.
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> MenuStrokeTex;
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> MenuGrungeTex;
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> MenuSplatterTex;
+	bool bTriedMenuTextures = false;
+	FString MenuPageKey;
+	double MenuOpenTime = 0.0;
+	double MenuLastDraw = 0.0;
+	uint64 MenuLastFrame = 0;
+	float MenuSelY = -1.f;
+	/** A painted brush stroke from X to X+W (falls back to a slanted quad if the texture is missing). */
+	void DrawStroke(float X, float Y, float W, float H, const FLinearColor& Tint);
 	float HealthTrail = -1.f;     // the white "damage taken" trail behind the health bar
 	float LastHealthSeen = -1.f;
 	float HealthTrailHold = 0.f;

@@ -277,6 +277,9 @@ plus pickups found on the map.
     knife kills, jogger pace tier, zombie voices, round-change ritual audio, pipe charges, tracers, omni-sprint and
     dive, knife lunge, per-bullet hit jolt, forged-gun Cinder / Arc rounds, power-up cycle, compounding health from
     round 10, paid ammo crates in runs. Survival is ground-only movement (one jump, no wall-run or air dash).
+16. **Ten builds (2026-12-14):** overall pace 0.8 (`zs.Pace`), smooth slide and get-up, death clips blended into
+    ragdolls (no thrown bodies), weighted gun sway and a low-mag tick, per-map volumetric mood lighting and grade,
+    painted front-end menus (brush strokes, grunge, slide-in pages, gliding highlight).
 
 ## Definition of done for v1
 

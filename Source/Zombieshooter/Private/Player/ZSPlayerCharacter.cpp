@@ -785,7 +785,17 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 
 void AZSPlayerCharacter::UpdateEyeHeight(float DeltaSeconds)
 {
-	CurrentEyeHeight = FMath::FInterpTo(CurrentEyeHeight, BaseEyeHeight, DeltaSeconds, EyeHeightInterpSpeed);
+	// A critically damped spring (no snap at the start, no long tail): quick going down into a crouch or slide, a
+	// touch slower rising back up so the get-up reads as a smooth push off the floor.
+	{
+		const float Omega = CurrentEyeHeight < BaseEyeHeight - 0.5f ? 11.f : 16.f;   // rising : dropping
+		const float Dt = FMath::Min(DeltaSeconds, 1.f / 20.f);
+		const float X = CurrentEyeHeight - BaseEyeHeight;
+		const float Exp = FMath::Exp(-Omega * Dt);
+		const float Tmp = (EyeHeightVel + Omega * X) * Dt;
+		EyeHeightVel = (EyeHeightVel - Omega * Tmp) * Exp;
+		CurrentEyeHeight = BaseEyeHeight + (X + Tmp) * Exp;
+	}
 	if (bFirstPerson)
 	{
 		FirstPersonCamera->SetRelativeLocation(FVector(0.f, 0.f, CurrentEyeHeight));

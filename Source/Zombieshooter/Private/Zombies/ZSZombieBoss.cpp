@@ -9,6 +9,7 @@
 #include "Zombies/ZSZombieBase.h"
 #include "Zombies/ZSZombieAIController.h"
 #include "Zombies/ZSZombieAnimInstance.h"
+#include "Movement/ZSMovementComponent.h"
 #include "Zombies/ZSSpitProjectile.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Combat/ZSGoreSubsystem.h"
@@ -41,7 +42,7 @@ void AZSZombieBase::ApplyBossDefaults()
 {
 	SetActorScale3D(FVector(2.3f));
 	Health->MaxHealth = BossMaxHealth;
-	MoveSpeed = 150.f;
+	MoveSpeed = 150.f * ZSGamePace();
 	AttackDamage = 60.f;
 	AttackRange = 210.f;   // scaled capsule: ~2 m reach
 	AttackReachBonus = 80.f;
@@ -152,7 +153,7 @@ void AZSZombieBase::StartBossAction(EZSBossAction Action)
 		if (GS) { GS->BossSay(NSLOCTEXT("ZS", "BossExposed", "IT'S STUNNED - SHOOT THE HEAD AND CHEST")); }
 		break;
 	case EZSBossAction::Charge:
-		GetCharacterMovement()->MaxWalkSpeed = 620.f;
+		GetCharacterMovement()->MaxWalkSpeed = 620.f * ZSGamePace();
 		if (UZSZombieAnimInstance* A = GetZombieAnim())
 		{
 			UAnimSequence* Run = LoadAnim(Appearance.Run);
@@ -246,7 +247,7 @@ void AZSZombieBase::UpdateBoss(float DeltaSeconds)
 		if (GS) { GS->BossSay(BossPhase == 2 ? NSLOCTEXT("ZS", "BossP2", "IT'S CALLING THE HORDE") : NSLOCTEXT("ZS", "BossP3", "IT'S ENRAGED")); }
 		if (BossPhase == 3)
 		{
-			MoveSpeed = 210.f;
+			MoveSpeed = 210.f * ZSGamePace();
 			GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
 		}
 		StartBossAction(EZSBossAction::Roar);

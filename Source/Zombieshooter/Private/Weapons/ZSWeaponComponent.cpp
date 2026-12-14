@@ -1053,6 +1053,26 @@ void UZSWeaponComponent::FireShot()
 	{
 		return;
 	}
+	// Running dry: the last few rounds of a mag each give a light mechanical tick that rises in pitch, so you hear the
+	// reload coming before the click. Not on pump/bolt guns with tiny mags.
+	if (const int32 Cap = W->Stats.MagSize; Cap >= 8 && Char->IsFirstPerson())
+	{
+		const int32 Left = W->GetAmmoInMag();
+		const int32 Warn = FMath::Clamp(FMath::RoundToInt(Cap * 0.2f), 3, 8);   // LMGs don't chatter
+		if (Left <= Warn)
+		{
+			if (!bLowAmmoSoundTried)
+			{
+				bLowAmmoSoundTried = true;
+				LowAmmoSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/GunSoundsPackVol1/Foley/cue/Dry_Fire_1-1_Cue.Dry_Fire_1-1_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			}
+			if (LowAmmoSound)
+			{
+				const float T = 1.f - float(Left) / float(Warn);
+				UGameplayStatics::PlaySound2D(this, LowAmmoSound, FMath::Lerp(0.18f, 0.32f, T), FMath::Lerp(1.25f, 1.6f, T));
+			}
+		}
+	}
 
 	TimeSinceLastShot = 0.f;
 	++ShotsInSequence;
@@ -1219,6 +1239,28 @@ void UZSWeaponComponent::PlayHitConfirm(bool bKill, bool bHead)
 	}
 }
 
+void UZSWeaponComponent::StepSway(const FRotator& Target, float DeltaTime)
+{
+	// Damped spring, ratio ~0.65: the gun trails a flick, overshoots a hair and settles - weight, not rubber.
+	// Stiffness follows SwayInterpSpeed (9 -> omega ~14 rad/s). Sub-stepped so a hitch can't blow it up.
+	const float Omega = FMath::Max(SwayInterpSpeed, 1.f) * 1.55f;
+	const float Zeta = 0.65f;
+	float Remaining = FMath::Min(DeltaTime, 0.1f);
+	while (Remaining > 0.f)
+	{
+		const float Dt = FMath::Min(Remaining, 1.f / 120.f);
+		Remaining -= Dt;
+		auto Step = [&](double& X, double& V, double T)
+		{
+			V += (Omega * Omega * (T - X) - 2.f * Zeta * Omega * V) * Dt;
+			X += V * Dt;
+		};
+		Step(SwayRotation.Pitch, SwayVelocity.Pitch, Target.Pitch);
+		Step(SwayRotation.Yaw, SwayVelocity.Yaw, Target.Yaw);
+		Step(SwayRotation.Roll, SwayVelocity.Roll, Target.Roll);
+	}
+}
+
 void UZSWeaponComponent::EjectCasing(AZSWeaponBase* Weapon)
 {
 	AZSPlayerCharacter* Char = GetCharacter();
@@ -1303,6 +1345,36 @@ void UZSWeaponComponent::KillFeel(AActor* Victim, const FVector& Direction, bool
 	{
 		Char->GetFirstPersonCamera()->AddKillPunch(bHead);
 	}
+#if !UE_BUILD_SHIPPING
+	// Test harness: -ZSAutoShotOnKill=0.2,0.5,1 screenshots that long after the first gun kill (checks death motion).
+	static bool bKillShotsQueued = false;
+	FString KillShots;
+	if (!bKillShotsQueued && FParse::Value(FCommandLine::Get(), TEXT("ZSAutoShotOnKill="), KillShots, false))
+	{
+		bKillShotsQueued = true;
+		TArray<FString> Delays;
+		KillShots.ParseIntoArray(Delays, TEXT(","));
+		APlayerController* PC = Char ? Cast<APlayerController>(Char->GetController()) : nullptr;
+		for (const FString& D : Delays)
+		{
+			FTimerHandle H;
+			GetWorld()->GetTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(PC, [PC]() { PC->ConsoleCommand(TEXT("HighResShot 1")); }),
+				FMath::Max(0.02f, FCString::Atof(*D)), false);
+		}
+		for (int32 k = 0; k <= 15; ++k)
+		{
+			FTimerHandle H;
+			GetWorld()->GetTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(PC, [PC, k]()
+			{
+				const ACharacter* P = Cast<ACharacter>(PC->GetPawn());
+				const APlayerCameraManager* Cam = PC->PlayerCameraManager;
+				UE_LOG(LogZS, Warning, TEXT("KillShot t=%.1f pawn %s ctrl %s cam %s %s mode %d"), k * 0.1f, P ? *P->GetActorLocation().ToCompactString() : TEXT("-"),
+					*PC->GetControlRotation().ToCompactString(), Cam ? *Cam->GetCameraLocation().ToCompactString() : TEXT("-"),
+					Cam ? *Cam->GetCameraRotation().ToCompactString() : TEXT("-"), P ? int32(P->GetCharacterMovement()->MovementMode.GetValue()) : -1);
+			}), 0.02f + k * 0.1f, false);
+		}
+	}
+#endif
 	// Knock the body back along the shot (lifted a little so it isn't driven into the floor), once per 0.12 s.
 	// (Headshot kills also hold their pose for a few frames before going limp: AZSZombieBase::HandleDeath.)
 	const double Now = GetWorld()->GetRealTimeSeconds();
@@ -1312,8 +1384,9 @@ void UZSWeaponComponent::KillFeel(AActor* Victim, const FVector& Direction, bool
 		return;
 	}
 	LastKillFeelTime = Now;
-	FVector Push = Direction.GetSafeNormal() * (bHead ? 300.f : 220.f);
-	Push.Z = FMath::Max(Push.Z, 0.f) + 120.f;
+	// A nudge, not a throw: the death clip and the per-bone push in AZSZombieBase::EnterRagdoll carry the fall; a big
+	// whole-body velocity here carried the dying pose backwards and hopped it up ("bodies just fly away").
+	FVector Push = Direction.GetSafeNormal2D() * (bHead ? 90.f : 70.f);
 	C->GetMesh()->SetAllPhysicsLinearVelocity(Push, true);
 }
 
@@ -2012,7 +2085,7 @@ void UZSWeaponComponent::UpdateViewModelFP(float DeltaTime, const FRotator& Play
 		FMath::Clamp(-PitchRate * SwayPerDegPerSec, -SwayMax, SwayMax) * SwayScale,
 		FMath::Clamp(-YawRate * SwayPerDegPerSec, -SwayMax, SwayMax) * SwayScale,
 		FMath::Clamp(-YawRate * SwayPerDegPerSec * 0.8f, -SwayMax, SwayMax) * SwayScale);
-	SwayRotation = FMath::RInterpTo(SwayRotation, SwayTarget, DeltaTime, SwayInterpSpeed);
+	StepSway(SwayTarget, DeltaTime);
 	Rot += SwayRotation;
 	Loc.Y += SwayRotation.Yaw * 0.15f;
 	Loc.Z += SwayRotation.Pitch * 0.12f;
@@ -2214,7 +2287,7 @@ void UZSWeaponComponent::UpdateAnimatedViewModel(float DeltaTime, const FRotator
 		FMath::Clamp(-PitchRate * SwayPerDegPerSec, -SwayMax, SwayMax) * SwayScale,
 		FMath::Clamp(-YawRate * SwayPerDegPerSec, -SwayMax, SwayMax) * SwayScale,
 		FMath::Clamp(-YawRate * SwayPerDegPerSec * 0.6f, -SwayMax, SwayMax) * SwayScale);
-	SwayRotation = FMath::RInterpTo(SwayRotation, SwayTarget, DeltaTime, SwayInterpSpeed);
+	StepSway(SwayTarget, DeltaTime);
 	Rot += SwayRotation;
 
 	// A borrowed rig's offset is how far this gun's sight sits from the rig gun's: applied at the hip too, so a compact SMG

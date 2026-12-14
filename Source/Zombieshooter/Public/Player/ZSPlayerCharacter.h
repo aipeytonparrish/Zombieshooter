@@ -185,6 +185,7 @@ protected:
 	/** Camera eye height interpolation speed when crouching / sliding. */
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera")
 	float EyeHeightInterpSpeed = 14.f;
+	float EyeHeightVel = 0.f;
 
 private:
 	void UpdateBodyAnim();

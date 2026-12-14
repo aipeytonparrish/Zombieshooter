@@ -273,6 +273,20 @@ void AZSPlayerController::StartAutoShotIfRequested()
 		GetWorldTimerManager().SetTimer(KillTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { ZSKillZombies(); }), 2.f, true, 2.f);
 	}
 	// -ZSAutoExec=ZSRunCash+400|ZSUseDoors -ZSAutoExecAt=12: console commands at a given time ('+' for spaces).
+	// A second timed batch (-ZSAutoExec2= / -ZSAutoExec2At=): e.g. set a scene up with the first, act on it later.
+	FString Exec2Str;
+	if (FParse::Value(Cmd, TEXT("ZSAutoExec2="), Exec2Str, false))
+	{
+		float Exec2At = 6.f;
+		FParse::Value(Cmd, TEXT("ZSAutoExec2At="), Exec2At);
+		FTimerHandle Exec2Timer;
+		GetWorldTimerManager().SetTimer(Exec2Timer, FTimerDelegate::CreateWeakLambda(this, [this, Exec2Str]()
+		{
+			TArray<FString> Lines;
+			Exec2Str.ParseIntoArray(Lines, TEXT("|"));
+			for (const FString& L : Lines) { ConsoleCommand(L.Replace(TEXT("+"), TEXT(" ")).TrimStartAndEnd()); }
+		}), FMath::Max(0.1f, Exec2At), false);
+	}
 	FString ExecStr;
 	if (FParse::Value(Cmd, TEXT("ZSAutoExec="), ExecStr, false))
 	{

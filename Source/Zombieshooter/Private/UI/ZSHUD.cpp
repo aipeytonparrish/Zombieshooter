@@ -1723,6 +1723,26 @@ void AZSHUD::DrawResults(const AZSGameState_Survival* GS, float Scale)
 	DrawCentered(FString::Printf(TEXT("Press A / Enter to continue   (%d)"), FMath::CeilToInt(GS->RestartIn)), Canvas->ClipY * 0.88f, Small, 1.3f * Scale, HeadGold);
 }
 
+void AZSHUD::DrawStroke(float X, float Y, float W, float H, const FLinearColor& Tint)
+{
+	if (!bTriedMenuTextures)
+	{
+		bTriedMenuTextures = true;
+		MenuStrokeTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/ZS/Textures/UI/T_ZS_MenuStroke.T_ZS_MenuStroke"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		MenuGrungeTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/ZS/Textures/UI/T_ZS_MenuGrunge.T_ZS_MenuGrunge"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		MenuSplatterTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/ZS/Textures/UI/T_ZS_MenuSplatter.T_ZS_MenuSplatter"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	if (MenuStrokeTex)
+	{
+		DrawTexture(MenuStrokeTex, X, Y, W, H, 0.f, 0.f, 1.f, 1.f, Tint);
+	}
+	else
+	{
+		const float K = H * 0.3f;
+		DrawQuad(FVector2D(X + K, Y), FVector2D(X + W + K, Y), FVector2D(X + W, Y + H), FVector2D(X, Y + H), Tint);
+	}
+}
+
 UTexture2D* AZSHUD::GetMenuImage(const FString& Path)
 {
 	if (Path.IsEmpty())
@@ -1785,23 +1805,53 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const FLinearColor Blood(0.62f, 0.04f, 0.03f, 1.f), BloodDim(0.35f, 0.02f, 0.02f, 1.f);
 	const FLinearColor Bone(0.88f, 0.86f, 0.8f, 1.f), Dim(0.55f, 0.55f, 0.55f, 1.f);
+
+	// Animation clock (real time: the pause menu stops game time). A new page slides in; the highlight glides.
+	const double RealNow = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
+	const FString PageKey = FString::Printf(TEXT("%d|%s"), PC->GetMenuDepth(), *Page->Title.ToString());
+	// A new page, or the same page opened again (not drawn last frame - frame-based, so a hitch doesn't replay it).
+	if (PageKey != MenuPageKey || GFrameCounter > MenuLastFrame + 1)
+	{
+		MenuPageKey = PageKey;
+		MenuOpenTime = RealNow;
+		MenuSelY = -1.f;
+	}
+	const float MenuDt = FMath::Clamp(static_cast<float>(RealNow - MenuLastDraw), 0.f, 0.1f);
+	MenuLastDraw = RealNow;
+	MenuLastFrame = GFrameCounter;
+	const float Age = static_cast<float>(RealNow - MenuOpenTime);
+	auto EaseOut = [](float T) { T = FMath::Clamp(T, 0.f, 1.f); return 1.f - (1.f - T) * (1.f - T) * (1.f - T); };
+	const float In = EaseOut(Age / 0.3f);
+
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.66f), 0.f, 0.f, W, H);
 	const float PanelR = W * 0.52f;
 	DrawQuad(FVector2D(0.f, 0.f), FVector2D(PanelR + 60.f * Scale, 0.f), FVector2D(PanelR, H), FVector2D(0.f, H), FLinearColor(0.01f, 0.01f, 0.012f, 0.9f));
+	DrawStroke(0.f, 0.f, 0.f, 0.f, FLinearColor::Transparent);   // loads the menu art
+	if (MenuGrungeTex)
+	{
+		// Worn, scratched slab: the grunge tiles faintly over the panel.
+		DrawTexture(MenuGrungeTex, 0.f, 0.f, PanelR, H, 0.f, 0.f, PanelR / (512.f * Scale), H / (512.f * Scale), FLinearColor(0.9f, 0.85f, 0.78f, 0.07f));
+	}
 	DrawQuad(FVector2D(PanelR + 60.f * Scale, 0.f), FVector2D(PanelR + 66.f * Scale, 0.f), FVector2D(PanelR + 6.f * Scale, H), FVector2D(PanelR, H), Blood);
-	DrawRect(Blood, W * 0.06f, H * 0.1f, 6.f * Scale, H * 0.78f);
+	DrawRect(Blood, W * 0.06f, H * 0.1f, 6.f * Scale, H * 0.78f * In);
 
 	const float ListX = W * 0.09f;
 	const float ListW = W * 0.38f;
 	float Y = H * 0.1f;
-	// Title: big, slanted bar under it.
+	// Title: a blood splatter behind it, a painted stroke under it, sliding in from the left.
 	const FString Title = Page->Title.ToString();
 	float TW, TH;
 	GetTextSize(Title, TW, TH, Big, 2.9f * Scale);
-	DrawQuad(FVector2D(ListX - 10.f * Scale, Y + TH * 0.62f), FVector2D(ListX + TW + 40.f * Scale, Y + TH * 0.62f),
-		FVector2D(ListX + TW + 20.f * Scale, Y + TH * 0.98f), FVector2D(ListX - 30.f * Scale, Y + TH * 0.98f), BloodDim);
-	DrawText(Title, FLinearColor(0.f, 0.f, 0.f, 0.8f), ListX + 4.f * Scale, Y + 4.f * Scale, Big, 2.9f * Scale);
-	DrawText(Title, Bone, ListX, Y, Big, 2.9f * Scale);
+	const float TX = ListX - (1.f - In) * 70.f * Scale;
+	if (MenuSplatterTex)
+	{
+		const float SS = 420.f * Scale;
+		DrawTexture(MenuSplatterTex, ListX + TW * 0.55f - SS * 0.5f, Y + TH * 0.5f - SS * 0.5f, SS, SS, 0.f, 0.f, 1.f, 1.f,
+			FLinearColor(0.42f, 0.02f, 0.02f, 0.55f * In));
+	}
+	DrawStroke(TX - 34.f * Scale, Y + TH * 0.56f, (TW + 110.f * Scale) * In, TH * 0.5f, FLinearColor(0.5f, 0.03f, 0.02f, 0.95f));
+	DrawText(Title, FLinearColor(0.f, 0.f, 0.f, 0.8f * In), TX + 4.f * Scale, Y + 4.f * Scale, Big, 2.9f * Scale);
+	DrawText(Title, FLinearColor(Bone.R, Bone.G, Bone.B, In), TX, Y, Big, 2.9f * Scale);
 	Y += TH + 14.f * Scale;
 	if (!Page->Subtitle.IsEmpty())
 	{
@@ -1814,30 +1864,44 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	const int32 MaxRows = FMath::Max(4, FMath::FloorToInt((H * 0.86f - Y) / RowH));
 	const int32 First = FMath::Clamp(Page->Index - MaxRows / 2, 0, FMath::Max(0, Page->Items.Num() - MaxRows));
 	const double Now = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
+	// The highlight is a painted stroke that glides to the selected row (eased, so moving through a list reads as motion).
+	{
+		const int32 SelRow = Page->Index - First;
+		if (SelRow >= 0 && SelRow < MaxRows)
+		{
+			const float TargetY = Y + SelRow * RowH;
+			MenuSelY = MenuSelY < 0.f ? TargetY : MenuSelY + (TargetY - MenuSelY) * FMath::Min(1.f, MenuDt * 20.f);
+			const float Pulse = 0.88f + 0.12f * FMath::Sin(Now * 5.0);
+			const float SelIn = EaseOut((Age - 0.05f) / 0.25f);
+			const float L = ListX - 30.f * Scale, SW = (ListW + 80.f * Scale) * SelIn, SH = RowH * 1.12f;
+			DrawStroke(L, MenuSelY - RowH * 0.1f, SW, SH, FLinearColor(Blood.R * Pulse, Blood.G, Blood.B, 0.95f));
+			// Gold notch at the left edge, like a tab on a file.
+			DrawQuad(FVector2D(L - 4.f * Scale, MenuSelY + 4.f * Scale), FVector2D(L + 4.f * Scale, MenuSelY + 4.f * Scale),
+				FVector2D(L, MenuSelY + RowH - 10.f * Scale), FVector2D(L - 8.f * Scale, MenuSelY + RowH - 10.f * Scale), FLinearColor(1.f, 0.78f, 0.25f, SelIn));
+		}
+	}
 	for (int32 i = First; i < FMath::Min(Page->Items.Num(), First + MaxRows); ++i)
 	{
 		const FZSMenuItem& Item = Page->Items[i];
 		const bool bSel = i == Page->Index;
-		const float Top = Y, Bot = Y + RowH - 6.f * Scale;
-		if (bSel)
+		const float Top = Y;
+		// Rows deal in one after another from the left.
+		const float RowIn = EaseOut((Age - 0.04f - (i - First) * 0.035f) / 0.22f);
+		const float RX = ListX - (1.f - RowIn) * 48.f * Scale;
+		if (!bSel)
 		{
-			const float Pulse = 0.85f + 0.15f * FMath::Sin(Now * 5.0);
-			const float L = ListX - 18.f * Scale, R = ListX + ListW + 18.f * Scale, K = 14.f * Scale;
-			DrawQuad(FVector2D(L + K, Top), FVector2D(R + K, Top), FVector2D(R, Bot), FVector2D(L, Bot), FLinearColor(Blood.R * Pulse, Blood.G, Blood.B, 0.92f));
-			DrawQuad(FVector2D(L - 6.f * Scale + K, Top), FVector2D(L + K, Top), FVector2D(L, Bot), FVector2D(L - 6.f * Scale, Bot), FLinearColor(1.f, 0.78f, 0.25f, 1.f));
+			DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.035f * RowIn), RX - 18.f * Scale, Top, ListW + 36.f * Scale, RowH - 6.f * Scale);
 		}
-		else
-		{
-			DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.035f), ListX - 18.f * Scale, Top, ListW + 36.f * Scale, RowH - 6.f * Scale);
-		}
-		const FLinearColor C = !Item.bEnabled ? FLinearColor(0.4f, 0.4f, 0.4f, 1.f) : (bSel ? FLinearColor::White : Bone);
-		DrawText(Item.Label.ToString().ToUpper(), C, ListX, Top + 6.f * Scale, Small, 1.45f * Scale);
+		FLinearColor C = !Item.bEnabled ? FLinearColor(0.4f, 0.4f, 0.4f, 1.f) : (bSel ? FLinearColor::White : Bone);
+		C.A *= RowIn;
+		DrawText(Item.Label.ToString().ToUpper(), C, RX + (bSel ? 8.f * Scale : 0.f), Top + 6.f * Scale, Small, 1.45f * Scale);
 		if (!Item.Value.IsEmpty())
 		{
 			float VW, VH;
 			GetTextSize(Item.Value.ToString(), VW, VH, Small, 1.2f * Scale);
-			const FLinearColor VC = bSel ? FLinearColor(1.f, 0.85f, 0.45f, 1.f) : (Item.bEnabled ? FLinearColor(0.72f, 0.85f, 0.62f, 1.f) : Dim);
-			DrawText(Item.Value.ToString(), VC, ListX + ListW - VW, Top + 9.f * Scale, Small, 1.2f * Scale);
+			FLinearColor VC = bSel ? FLinearColor(1.f, 0.85f, 0.45f, 1.f) : (Item.bEnabled ? FLinearColor(0.72f, 0.85f, 0.62f, 1.f) : Dim);
+			VC.A *= RowIn;
+			DrawText(Item.Value.ToString(), VC, RX + ListW - VW, Top + 9.f * Scale, Small, 1.2f * Scale);
 		}
 		Y += RowH;
 	}
@@ -1853,32 +1917,65 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		UTexture2D* Img = GetMenuImage(Item.Image);
 		if (Img || !Item.Detail.IsEmpty())
 		{
-			const float CX = W * 0.58f, CW = W * 0.36f;
+			const float CX = W * 0.58f + (1.f - In) * 80.f * Scale, CW = W * 0.36f;
 			float CY = H * 0.16f;
 			if (Img)
 			{
 				const float IH = CW * 9.f / 16.f;
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), CX - 6.f * Scale, CY - 6.f * Scale, CW + 12.f * Scale, IH + 12.f * Scale);
+				// Picture in a dark frame with a bone-white border (a print), grunge over it and a stroke name banner.
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), CX - 8.f * Scale, CY - 8.f * Scale, CW + 16.f * Scale, IH + 16.f * Scale);
+				DrawRect(FLinearColor(0.88f, 0.86f, 0.8f, 0.85f), CX - 3.f * Scale, CY - 3.f * Scale, CW + 6.f * Scale, IH + 6.f * Scale);
 				DrawTexture(Img, CX, CY, CW, IH, 0.f, 0.f, 1.f, 1.f, Item.bEnabled ? FLinearColor::White : FLinearColor(0.35f, 0.35f, 0.35f, 1.f));
-				// Name plate across the bottom of the picture.
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), CX, CY + IH - 56.f * Scale, CW, 56.f * Scale);
-				DrawRect(Blood, CX, CY + IH - 56.f * Scale, 6.f * Scale, 56.f * Scale);
-				DrawText(Item.Label.ToString().ToUpper(), Bone, CX + 18.f * Scale, CY + IH - 50.f * Scale, Big, 1.25f * Scale);
-				CY += IH + 26.f * Scale;
+				if (MenuGrungeTex)
+				{
+					DrawTexture(MenuGrungeTex, CX, CY, CW, IH, 0.3f, 0.1f, CW / (700.f * Scale), IH / (700.f * Scale), FLinearColor(0.1f, 0.08f, 0.06f, 0.35f));
+				}
+				float LW, LH;
+				GetTextSize(Item.Label.ToString().ToUpper(), LW, LH, Big, 1.3f * Scale);
+				DrawStroke(CX - 26.f * Scale, CY + IH - 44.f * Scale, FMath::Min(LW + 90.f * Scale, CW + 26.f * Scale), 70.f * Scale, FLinearColor(0.5f, 0.03f, 0.02f, 0.97f));
+				DrawText(Item.Label.ToString().ToUpper(), FLinearColor(0.f, 0.f, 0.f, 0.7f), CX + 2.f * Scale + 3.f * Scale, CY + IH - 36.f * Scale + 3.f * Scale, Big, 1.3f * Scale);
+				DrawText(Item.Label.ToString().ToUpper(), Bone, CX + 2.f * Scale, CY + IH - 36.f * Scale, Big, 1.3f * Scale);
+				CY += IH + 46.f * Scale;
 			}
 			else
 			{
 				DrawRect(FLinearColor(0.01f, 0.01f, 0.012f, 0.88f), CX - 20.f * Scale, CY - 20.f * Scale, CW + 40.f * Scale, H * 0.5f);
+				if (MenuGrungeTex)
+				{
+					DrawTexture(MenuGrungeTex, CX - 20.f * Scale, CY - 20.f * Scale, CW + 40.f * Scale, H * 0.5f, 0.5f, 0.2f,
+						(CW + 40.f * Scale) / (512.f * Scale), H * 0.5f / (512.f * Scale), FLinearColor(0.9f, 0.85f, 0.78f, 0.06f));
+				}
 				DrawRect(Blood, CX - 20.f * Scale, CY - 20.f * Scale, 6.f * Scale, H * 0.5f);
+				float LW, LH;
+				GetTextSize(Item.Label.ToString().ToUpper(), LW, LH, Big, 1.5f * Scale);
+				DrawStroke(CX - 12.f * Scale, CY + LH * 0.55f, FMath::Min(LW + 70.f * Scale, CW), LH * 0.55f, FLinearColor(0.5f, 0.03f, 0.02f, 0.9f));
 				DrawText(Item.Label.ToString().ToUpper(), Bone, CX, CY, Big, 1.5f * Scale);
-				CY += 62.f * Scale;
-				DrawRect(BloodDim, CX, CY - 10.f * Scale, CW * 0.5f, 3.f * Scale);
+				CY += 66.f * Scale;
 			}
 			if (!Item.Detail.IsEmpty())
 			{
 				DrawWrapped(Item.Detail.ToString(), CX, CY, CW, Small, 1.35f * Scale, 34.f * Scale, FLinearColor(0.88f, 0.86f, 0.82f, 1.f));
 			}
 		}
+	}
+
+	// Survivor chip, top right: level badge and cash, so prices always have something to compare against.
+	if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this))
+	{
+		const FString Lv = FString::Printf(TEXT("LV %d"), Profile->GetLevel());
+		const FString Cash = FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetCash()).ToString());
+		float LW, LH, CW2, CH2;
+		GetTextSize(Lv, LW, LH, Big, 1.05f * Scale);
+		GetTextSize(Cash, CW2, CH2, Big, 1.25f * Scale);
+		const float CY0 = H * 0.045f, Pad = 12.f * Scale;
+		const float Right = W - 48.f * Scale + (1.f - In) * 60.f * Scale;
+		const float CashX = Right - CW2;
+		DrawText(Cash, FLinearColor(0.f, 0.f, 0.f, 0.7f * In), CashX + 3.f * Scale, CY0 + 3.f * Scale, Big, 1.25f * Scale);
+		DrawText(Cash, FLinearColor(0.55f, 0.95f, 0.45f, In), CashX, CY0, Big, 1.25f * Scale);
+		const float BX = CashX - LW - Pad * 2.f - 22.f * Scale;
+		DrawQuad(FVector2D(BX, CY0 + 4.f * Scale), FVector2D(BX + LW + Pad * 2.f + 6.f * Scale, CY0 + 4.f * Scale),
+			FVector2D(BX + LW + Pad * 2.f, CY0 + LH + 8.f * Scale), FVector2D(BX - 6.f * Scale, CY0 + LH + 8.f * Scale), FLinearColor(0.95f, 0.72f, 0.2f, 0.95f * In));
+		DrawText(Lv, FLinearColor(0.08f, 0.06f, 0.03f, In), BX + Pad, CY0 + 6.f * Scale, Big, 1.05f * Scale);
 	}
 
 	// Button hints in a bar at the bottom.

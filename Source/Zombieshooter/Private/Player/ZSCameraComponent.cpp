@@ -94,15 +94,16 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 		const bool bSlidingNow = Movement->IsSliding();
 		if (bSlidingNow != bWasSliding)
 		{
+			// Soft: the eye-height spring already carries the drop and the rise; these only add weight to them.
 			if (bSlidingNow)
 			{
-				DipVelocity -= 140.f * EffectScale;
-				PunchVel.Pitch -= 22.f * EffectScale;
+				DipVelocity -= 80.f * EffectScale;
+				PunchVel.Pitch -= 9.f * EffectScale;
 			}
 			else
 			{
-				DipVelocity += 70.f * EffectScale;
-				PunchVel.Pitch += 10.f * EffectScale;
+				DipVelocity += 30.f * EffectScale;
+				PunchVel.Pitch += 3.f * EffectScale;
 			}
 			bWasSliding = bSlidingNow;
 		}
@@ -120,7 +121,8 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 		BobTarget = 0.f;
 	}
 	BobWeight = FMath::FInterpTo(BobWeight, BobTarget, DeltaTime, 6.f);
-	const float Frequency = FMath::Lerp(BobFrequencyJog, BobFrequencySprint, SprintAlpha);
+	// Steps come a little slower at a slower game pace (cadence changes less than speed).
+	const float Frequency = FMath::Lerp(BobFrequencyJog, BobFrequencySprint, SprintAlpha) * FMath::Lerp(1.f, ZSGamePace(), 0.5f);
 	BobPhase = FMath::Fmod(BobPhase + DeltaTime * Frequency * 2.f * PI, 2.f * PI);
 	const float AmpScale = FMath::Lerp(1.f, BobSprintAmplitudeScale, SprintAlpha) * BobWeight * EffectScale;
 	const float BobZ = FMath::Sin(BobPhase * 2.f) * BobVerticalAmplitude * AmpScale;

@@ -1,0 +1,261 @@
+// Copyright Zombieshooter project.
+
+#include "World/ZSAtmosphereSubsystem.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/LocalLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/RectLightComponent.h"
+#include "TimerManager.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/PostProcessVolume.h"
+#include "GameFramework/PlayerStart.h"
+#include "HAL/IConsoleManager.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Zombieshooter.h"
+
+static TAutoConsoleVariable<int32> CVarZSMood(TEXT("zs.Mood"), 1,
+	TEXT("1 = per-map volumetric fog, lamp beams and colour grade at level start; 0 = the maps as built."));
+static TAutoConsoleVariable<float> CVarZSMoodFog(TEXT("zs.MoodFog"), 1.f,
+	TEXT("Scales the mood's fog density (0.5 = half as hazy)."));
+static TAutoConsoleVariable<float> CVarZSAmbience(TEXT("zs.Ambience"), 1.f,
+	TEXT("Volume of the map's looping ambience bed (0 = off). Read when a map starts."));
+static TAutoConsoleVariable<float> CVarZSMusic(TEXT("zs.Music"), 1.f,
+	TEXT("Volume of the hub's music bed (0 = off). Read when a map starts."));
+
+bool UZSAtmosphereSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	const UWorld* World = Cast<UWorld>(Outer);
+	return World && World->IsGameWorld() && Super::ShouldCreateSubsystem(Outer);
+}
+
+UZSAtmosphereSubsystem::EMood UZSAtmosphereSubsystem::MoodFor(const UWorld& World) const
+{
+	const FString Map = World.GetMapName();
+	if (Map.Contains(TEXT("ColdWar")) || Map.Contains(TEXT("L_Bunker"))) { return EMood::Bunker; }
+	if (Map.Contains(TEXT("L_NYC"))) { return EMood::Streets; }
+	if (Map.Contains(TEXT("L_Rooftop"))) { return EMood::Hub; }
+	return EMood::None;
+}
+
+void UZSAtmosphereSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	const EMood Mood = MoodFor(InWorld);
+	if (Mood == EMood::None || CVarZSMood.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+	ApplyFog(InWorld, Mood);
+	ApplyLights(InWorld, Mood);
+	ApplyGrade(InWorld, Mood);
+	ApplyAmbience(InWorld, Mood);
+	// Lights that actors add in their own BeginPlay (bunker layout, machines, fires) come after this: catch them next tick.
+	InWorld.GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Mood]()
+	{
+		if (UWorld* W = GetWorld()) { ApplyLights(*W, Mood); }
+	}));
+}
+
+void UZSAtmosphereSubsystem::ApplyFog(UWorld& World, EMood Mood)
+{
+	UExponentialHeightFogComponent* Fog = nullptr;
+	for (TActorIterator<AExponentialHeightFog> It(&World); It; ++It)
+	{
+		Fog = It->GetComponent();
+		break;
+	}
+	if (!Fog && Mood == EMood::Bunker)
+	{
+		// The bunker was built without fog: add one level with the floor (its falloff is near flat, so height barely matters).
+		FVector At = FVector::ZeroVector;
+		for (TActorIterator<APlayerStart> It(&World); It; ++It) { At = It->GetActorLocation() - FVector(0.f, 0.f, 200.f); break; }
+		FActorSpawnParameters P;
+		P.ObjectFlags |= RF_Transient;
+		if (AExponentialHeightFog* New = World.SpawnActor<AExponentialHeightFog>(At, FRotator::ZeroRotator, P))
+		{
+			Fog = New->GetComponent();
+		}
+	}
+	if (!Fog)
+	{
+		return;
+	}
+	const float Scale = FMath::Clamp(CVarZSMoodFog.GetValueOnGameThread(), 0.f, 4.f);
+	Fog->SetVolumetricFog(true);
+	switch (Mood)
+	{
+	case EMood::Bunker:
+		// Dusty, dark air: the plain fog only darkens the far end of a room; the volumetric part is lit by the lamps,
+		// so every ceiling light hangs a visible cone of dust under it.
+		Fog->SetFogDensity(0.054f * Scale);   // dense enough for the lamp panels to hang visible cones
+		Fog->SetFogHeightFalloff(0.02f);
+		Fog->SetFogInscatteringColor(FLinearColor(0.010f, 0.012f, 0.016f));
+		Fog->SetStartDistance(150.f);
+		Fog->SetFogMaxOpacity(0.5f);   // long sightlines fade, not black out
+		Fog->SetVolumetricFogScatteringDistribution(0.45f);
+		Fog->SetVolumetricFogAlbedo(FColor(235, 228, 215));
+		Fog->SetVolumetricFogExtinctionScale(1.2f);
+		Fog->SetVolumetricFogDistance(3500.f);
+		break;
+	case EMood::Streets:
+		// Low street haze the sky and street lights scatter through; the far blocks fall off into grey.
+		Fog->SetFogDensity(0.04f * Scale);
+		Fog->SetVolumetricFogScatteringDistribution(0.55f);
+		Fog->SetVolumetricFogExtinctionScale(1.4f);
+		Fog->SetVolumetricFogDistance(6000.f);
+		break;
+	case EMood::Hub:
+		Fog->SetVolumetricFogScatteringDistribution(0.7f);   // strong forward scatter: shafts toward the low sun
+		Fog->SetVolumetricFogExtinctionScale(1.2f * Scale);
+		Fog->SetVolumetricFogDistance(9000.f);
+		break;
+	default:
+		break;
+	}
+}
+
+void UZSAtmosphereSubsystem::ApplyLights(UWorld& World, EMood Mood)
+{
+	int32 Locals = 0;
+	for (TObjectIterator<ULocalLightComponent> It; It; ++It)
+	{
+		ULocalLightComponent* L = *It;
+		if (!L || L->GetWorld() != &World || !L->IsVisible())
+		{
+			continue;
+		}
+		// Spots and rect lights (the bunker's ceiling panels, aimed down) throw the beams; points only glow (their
+		// light isn't shadowed, so a strong point glow would bleed through walls into the next room's air).
+		const bool bBeam = L->IsA<USpotLightComponent>() || L->IsA<URectLightComponent>();
+		float Scatter = 1.f;
+		switch (Mood)
+		{
+		case EMood::Bunker: Scatter = bBeam ? 3.5f : 1.f; break;
+		case EMood::Streets: Scatter = bBeam ? 3.f : 1.2f; break;
+		case EMood::Hub: Scatter = bBeam ? 2.f : 1.f; break;
+		default: break;
+		}
+		if (L->Mobility == EComponentMobility::Static)
+		{
+			continue;   // the setter ignores static lights
+		}
+		if (!FMath::IsNearlyEqual(L->VolumetricScatteringIntensity, Scatter))
+		{
+			L->SetVolumetricScatteringIntensity(Scatter);
+			++Locals;
+		}
+	}
+	for (TObjectIterator<UDirectionalLightComponent> It; It; ++It)
+	{
+		UDirectionalLightComponent* Sun = *It;
+		if (!Sun || Sun->GetWorld() != &World)
+		{
+			continue;
+		}
+		if (Mood == EMood::Hub)
+		{
+			Sun->SetVolumetricScatteringIntensity(1.8f);
+			Sun->SetEnableLightShaftBloom(true);
+			Sun->SetBloomScale(0.12f);
+			Sun->SetBloomThreshold(4.f);
+			Sun->SetOcclusionMaskDarkness(0.4f);
+		}
+		else if (Mood == EMood::Streets)
+		{
+			Sun->SetVolumetricScatteringIntensity(1.5f);
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("Atmosphere: mood %d on %s (%d local lights set to scatter)"), int32(Mood), *World.GetMapName(), Locals);
+}
+
+void UZSAtmosphereSubsystem::ApplyGrade(UWorld& World, EMood Mood)
+{
+	FActorSpawnParameters P;
+	P.ObjectFlags |= RF_Transient;
+	APostProcessVolume* PPV = World.SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator, P);
+	if (!PPV)
+	{
+		return;
+	}
+	PPV->bUnbound = true;
+	PPV->Priority = 50.f;   // above the maps' own volumes; only the fields set here override them
+	PPV->BlendWeight = 1.f;
+	FPostProcessSettings& S = PPV->Settings;
+#define ZS_SET4(Name, V) S.bOverride_##Name = true; S.Name = V
+	switch (Mood)
+	{
+	case EMood::Bunker:
+		// Warm lamp pools against cold shadow, deeper blacks, a little grain: tense but readable.
+		ZS_SET4(ColorContrast, FVector4(1.06, 1.06, 1.06, 1.0));
+		ZS_SET4(ColorSaturation, FVector4(0.92, 0.92, 0.92, 1.0));
+		ZS_SET4(ColorGainShadows, FVector4(0.96, 0.98, 1.05, 1.0));
+		ZS_SET4(ColorGainHighlights, FVector4(1.06, 1.0, 0.9, 1.0));
+		S.bOverride_VignetteIntensity = true; S.VignetteIntensity = 0.45f;
+		S.bOverride_BloomIntensity = true; S.BloomIntensity = 0.75f;
+		S.bOverride_FilmGrainIntensity = true; S.FilmGrainIntensity = 0.12f;
+		break;
+	case EMood::Streets:
+		ZS_SET4(ColorContrast, FVector4(1.1, 1.1, 1.1, 1.0));
+		ZS_SET4(ColorSaturation, FVector4(0.85, 0.87, 0.92, 1.0));
+		ZS_SET4(ColorGainShadows, FVector4(0.93, 0.98, 1.05, 1.0));
+		ZS_SET4(ColorGainHighlights, FVector4(1.03, 1.0, 0.95, 1.0));
+		S.bOverride_VignetteIntensity = true; S.VignetteIntensity = 0.55f;
+		S.bOverride_FilmGrainIntensity = true; S.FilmGrainIntensity = 0.1f;
+		break;
+	case EMood::Hub:
+		ZS_SET4(ColorContrast, FVector4(1.08, 1.08, 1.08, 1.0));
+		ZS_SET4(ColorGainHighlights, FVector4(1.06, 1.01, 0.92, 1.0));
+		ZS_SET4(ColorGainShadows, FVector4(0.95, 0.98, 1.05, 1.0));
+		S.bOverride_VignetteIntensity = true; S.VignetteIntensity = 0.45f;
+		S.bOverride_BloomIntensity = true; S.BloomIntensity = 0.8f;
+		break;
+	default:
+		break;
+	}
+}
+#undef ZS_SET4
+
+void UZSAtmosphereSubsystem::ApplyAmbience(UWorld& World, EMood Mood)
+{
+	// Our own synthesized loops (Tools/Audio/gen_ambience.py). Quiet beds: the fight, the zombies and the round stings
+	// sit on top. The hub also gets the music bed, the way a zombies lobby always has its tune.
+	const TCHAR* AmbPath = nullptr;
+	float AmbVolume = 0.f;
+	switch (Mood)
+	{
+	case EMood::Bunker:  AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Bunker.ZS_Amb_Bunker");   AmbVolume = 0.42f; break;
+	case EMood::Streets: AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Streets.ZS_Amb_Streets"); AmbVolume = 0.38f; break;
+	case EMood::Hub:     AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Hub.ZS_Amb_Hub");         AmbVolume = 0.3f;  break;
+	default: return;
+	}
+	// In the hub the menus pause the game: its beds are flagged UI sounds so they keep playing under the menus (set
+	// before playing; the flag is copied into the active sound when it starts). In a match they pause with the game.
+	const bool bUI = Mood == EMood::Hub;
+	auto Start = [&World, bUI](const TCHAR* Path, float Volume) -> UAudioComponent*
+	{
+		USoundBase* Sound = Volume > 0.01f ? LoadObject<USoundBase>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+		if (!Sound)
+		{
+			return nullptr;
+		}
+		UAudioComponent* C = UGameplayStatics::CreateSound2D(&World, Sound, Volume, 1.f, 0.f, nullptr, false, false);
+		if (C)
+		{
+			C->bIsUISound = bUI;
+			C->FadeIn(3.f, Volume);
+		}
+		return C;
+	};
+	AmbienceComp = Start(AmbPath, AmbVolume * FMath::Max(0.f, CVarZSAmbience.GetValueOnGameThread()));
+	if (Mood == EMood::Hub)
+	{
+		MusicComp = Start(TEXT("/Game/ZS/Audio/Ambience/ZS_Music_Hub.ZS_Music_Hub"), 0.32f * FMath::Max(0.f, CVarZSMusic.GetValueOnGameThread()));
+	}
+	UE_LOG(LogZS, Log, TEXT("Atmosphere: ambience %s, music %s"), AmbienceComp ? TEXT("on") : TEXT("off"), MusicComp ? TEXT("on") : TEXT("off"));
+}

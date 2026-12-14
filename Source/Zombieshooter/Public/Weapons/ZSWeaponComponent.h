@@ -218,6 +218,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class USoundBase> HitConfirmSound;
 	UPROPERTY(Transient) TObjectPtr<class USoundBase> KillConfirmSound;
 	UPROPERTY(Transient) TObjectPtr<class USoundBase> FleshHitSound;
+	UPROPERTY(Transient) TObjectPtr<class USoundBase> LowAmmoSound;
+	bool bLowAmmoSoundTried = false;
 	UPROPERTY(Transient) TObjectPtr<class USoundBase> HeadPingSound;
 
 	AZSPlayerCharacter* GetCharacter() const;
@@ -291,6 +293,9 @@ private:
 
 	// View model
 	FRotator SwayRotation = FRotator::ZeroRotator;
+	FRotator SwayVelocity = FRotator::ZeroRotator;
+	/** Spring the gun's look-lag toward its target: a little overshoot so it has weight, frame-rate independent. */
+	void StepSway(const FRotator& Target, float DeltaTime);
 	float BobPhase = 0.f;
 	float EquipAlpha = 0.f;
 	float KickBack = 0.f;

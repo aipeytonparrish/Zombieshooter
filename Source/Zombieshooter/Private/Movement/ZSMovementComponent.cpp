@@ -8,6 +8,14 @@
 #include "NavigationData.h"
 #include "Rounds/ZSGameMode_Survival.h"
 
+static TAutoConsoleVariable<float> CVarZSPace(TEXT("zs.Pace"), 0.8f,
+	TEXT("Overall game pace: player and zombie speeds and spawn rate (1 = the old pace; takes effect on the next level load)."));
+
+float ZSGamePace()
+{
+	return FMath::Clamp(CVarZSPace.GetValueOnGameThread(), 0.4f, 1.5f);
+}
+
 namespace ZSMovement
 {
 	static FVector Flatten(const FVector& V)
@@ -58,6 +66,27 @@ UZSMovementComponent::UZSMovementComponent()
 void UZSMovementComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
+	// Everything that moves the player scales with the game's pace (owner: the game felt ~20% too fast).
+	const float Pace = ZSGamePace();
+	JogSpeed *= Pace;
+	SprintSpeed *= Pace;
+	CrouchSpeed *= Pace;
+	SlideMinEnterSpeed *= Pace;
+	SlideMinSpeed *= Pace;
+	SlideEnterBoost *= Pace;
+	SlideMaxSpeed *= Pace;
+	SlideSteerAcceleration *= Pace;
+	DiveSpeed *= Pace;
+	DashSpeed *= Pace;
+	DashExitSpeed *= Pace;
+	SlideHopBoost *= Pace;
+	MantleExitSpeed *= Pace;
+	WallRunSpeed *= Pace;
+	DoubleJumpZVelocity *= FMath::Sqrt(Pace);
+	// Reach top speed over the same time as before (a slower top speed with the old push felt twitchy).
+	MaxAcceleration *= Pace;
+	SprintAcceleration *= Pace;
+	JumpZVelocity *= FMath::Sqrt(Pace);   // a gentler hop, still clears a curb
 	AirControl = ZSAirControl;
 	MaxWalkSpeed = JogSpeed;
 	MaxWalkSpeedCrouched = CrouchSpeed;
@@ -646,8 +675,9 @@ void UZSMovementComponent::PhysSlide(float DeltaTime, int32 Iterations)
 	const float Steer = FVector::DotProduct(GetInputDirection2D(), Right);
 	Velocity += Right * Steer * SlideSteerAcceleration * DeltaTime;
 
-	// Friction and cap
-	Velocity -= Velocity * FMath::Min(SlideFriction * DeltaTime, 1.f);
+	// Friction and cap: light while fast (a glide), firmer as it slows (it settles rather than stops dead).
+	const float SlideT = FMath::Clamp((SlideMaxSpeed - GetHorizontalSpeed()) / FMath::Max(SlideMaxSpeed - SlideMinSpeed, 1.f), 0.f, 1.f);
+	Velocity -= Velocity * FMath::Min(SlideFriction * FMath::Lerp(0.7f, 1.5f, SlideT) * DeltaTime, 1.f);
 	Velocity = FVector::VectorPlaneProject(Velocity, Normal).GetClampedToMaxSize(SlideMaxSpeed);
 
 	// Move

@@ -31,6 +31,8 @@ struct FZSMenuItem
 		float Base = -1.f;
 	};
 	TArray<FStat> Stats;
+	/** A colour stripe at the row's left edge and on its value (a gun's rarity); transparent = none. */
+	FLinearColor Accent = FLinearColor::Transparent;
 
 	FZSMenuItem() = default;
 	FZSMenuItem(const FText& InLabel, TFunction<void()> InSelect, const FText& InValue = FText::GetEmpty(), const FText& InDetail = FText::GetEmpty(), bool bInEnabled = true)
@@ -54,4 +56,8 @@ struct FZSMenuPage
 	/** The front-end's main menu: always at the bottom of the stack; Back and Pause never close it (only deploying or
 	 *  quitting leaves it). Drawn in its own layout (logo, survivor card, field report). */
 	bool bRoot = false;
+	/** A gunsmith page with the gun on the bench: the detail card moves to the right column so the gun has the middle. */
+	bool bShowcase = false;
+	/** The survivor page: the look input (right stick / mouse) turns the survivor round. */
+	bool bTurnSurvivor = false;
 };

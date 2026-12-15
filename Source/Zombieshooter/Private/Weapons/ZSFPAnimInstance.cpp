@@ -2,6 +2,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimNotifies/AnimNotify_PlaySound.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -53,6 +54,32 @@ float UZSFPAnimInstance::PlayAction(UAnimSequence* Anim, float PlayRate, float B
 	return Anim->GetPlayLength() / ActionRate;
 }
 
+void UZSFPAnimInstance::UpdateMagCues()
+{
+	// Held through the blend-out too: the pack's windows run to the clip's end, by which time the fresh magazine is
+	// in the gun on the reserve bone and the old one is gone.
+	bCueHideMain = bCueShowReserve = false;
+	if (!ActionAnim || !ActionNotifySource)
+	{
+		return;
+	}
+	for (const FAnimNotifyEvent& Event : ActionNotifySource->Notifies)
+	{
+		if (!Event.NotifyStateClass)
+		{
+			continue;
+		}
+		const float T = Event.GetTriggerTime();
+		if (ActionTime < T || ActionTime > T + Event.GetDuration())
+		{
+			continue;
+		}
+		const FString Name = Event.NotifyStateClass->GetClass()->GetName();
+		if (Name.Contains(TEXT("HideMainMag"))) { bCueHideMain = true; }
+		else if (Name.Contains(TEXT("ShowReserveMag"))) { bCueShowReserve = true; }
+	}
+}
+
 void UZSFPAnimInstance::StopAction(float BlendOut)
 {
 	if (ActionAnim)
@@ -93,6 +120,10 @@ void UZSFPAnimInstance::FireSounds(float FromTime, float ToTime)
 				if (const UAnimNotify_PlaySound* PlaySound = Cast<UAnimNotify_PlaySound>(Event.Notify))
 				{
 					Play(PlaySound->Sound, PlaySound->VolumeMultiplier, PlaySound->PitchMultiplier);
+				}
+				else if (Event.Notify && Event.Notify->GetClass()->GetName().Contains(TEXT("DropMagazine")))
+				{
+					++MagDropCount;   // the pack's "drop the magazine" cue (its blueprint notify; we act on it in C++)
 				}
 			}
 		}
@@ -200,6 +231,7 @@ void UZSFPAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		const float Previous = ActionTime;
 		ActionTime += DeltaSeconds * ActionRate;
+		UpdateMagCues();
 		if (!bActionEnding)
 		{
 			FireSounds(Previous, ActionTime);
@@ -226,6 +258,7 @@ void UZSFPAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	else
 	{
 		ActionWeight = 0.f;
+		bCueHideMain = bCueShowReserve = false;
 	}
 }
 

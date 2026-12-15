@@ -163,7 +163,7 @@ AZSStation::AZSStation()
 	Preview->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	PreviewCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("PreviewCamera"));
 	PreviewCamera->SetupAttachment(Collision);
-	PreviewCamera->SetRelativeLocationAndRotation(FVector(-250.f, -215.f, 75.f), FRotator(-6.f, 0.f, 0.f));
+	PreviewCamera->SetRelativeLocationAndRotation(FVector(-250.f, -180.f, 75.f), FRotator(-6.f, 0.f, 0.f));   // the survivor just right of centre, clear of the menu and the card
 	PreviewCamera->SetFieldOfView(70.f);
 	PreviewCamera->SetAutoActivate(false);
 }
@@ -210,9 +210,19 @@ void AZSStation::OnConstruction(const FTransform& Transform)
 
 void AZSStation::PreviewCamo(FName CamoId)
 {
+	FocusSlot = -1;   // a finish is judged on the whole gun (also covers a fast select from a part row)
 	if (PreviewWeapon)
 	{
 		PreviewWeapon->ApplyCamo(CamoId);
+	}
+}
+
+void AZSStation::PreviewCharm(FName CharmId)
+{
+	FocusSlot = -1;
+	if (PreviewWeapon)
+	{
+		PreviewWeapon->ApplyCharm(CharmId);
 	}
 }
 
@@ -221,12 +231,20 @@ void AZSStation::ShowWeaponPreview(FName ItemId, const TArray<FName>& Attachment
 	// The page refreshes after every selection: keep the same gun turning if nothing on it changed.
 	if (PreviewWeapon && PreviewItemId == ItemId && PreviewAttachments == Attachments)
 	{
-		if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this)) { PreviewWeapon->ApplyCamo(Profile->GetWeaponCamo(ItemId)); }
+		if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this))
+		{
+			PreviewWeapon->ApplyCamo(Profile->GetWeaponCamo(ItemId));
+			PreviewWeapon->ApplyCharm(Profile->GetWeaponCharm(ItemId));
+		}
 		return;
 	}
 	if (PreviewItemId != ItemId)
 	{
 		PreviewWeaponTime = 0.f;
+		ManualYaw = ManualRoll = 0.f;   // a different gun starts side-on
+		LastSpinTime = -100.f;
+		FocusSlot = -1;
+		bSnapView = true;
 	}
 	HideWeaponPreview();
 	PreviewItemId = ItemId;
@@ -248,6 +266,11 @@ void AZSStation::ShowWeaponPreview(FName ItemId, const TArray<FName>& Attachment
 	W->SetActorEnableCollision(false);
 	if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this)) { W->ApplyCamo(Profile->GetWeaponCamo(ItemId)); }
 	PreviewWeapon = W;
+	ON_SCOPE_EXIT
+	{
+		// The charm goes on after the gun is measured and placed (it shouldn't shift the framing).
+		if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this); Profile && PreviewWeapon) { PreviewWeapon->ApplyCharm(Profile->GetWeaponCharm(ItemId)); }
+	};
 	// Centre the visible gun (actor origins sit at the grip or the rig root; the borrowed hand rig is hidden but has
 	// bounds of its own, so only visible parts count) and back the camera off far enough to fit its length.
 	FBox Box(ForceInit);
@@ -270,8 +293,16 @@ void AZSStation::ShowWeaponPreview(FName ItemId, const TArray<FName>& Attachment
 		Box = FBox::BuildAABB(Box.Min, Box.Max);
 	}
 	PreviewWeaponOffset = Box.GetCenter() - W->GetActorLocation();
+	PreviewLocalBox = Box.ShiftBy(-W->GetActorLocation());   // spawned unrotated: world axes are the gun's
+	if (bSnapView)
+	{
+		// A new gun: framed at once, not swum to from the last gun's framing.
+		ViewOffset = FocusSlot >= 0 ? FocusPointFor(FocusSlot) : PreviewWeaponOffset;
+		ViewZoom = FocusSlot >= 0 ? 0.5f : 1.f;
+		bSnapView = false;
+	}
 	const float HalfLen = FMath::Max(Box.GetExtent().GetMax(), 15.f);
-	PreviewWeaponDistance = FMath::Clamp(HalfLen / FMath::Tan(FMath::DegreesToRadians(PreviewCamera->FieldOfView * 0.5f)) * 2.9f, 70.f, 480.f);   // fits the open lower-right of the screen, under the stat card
+	PreviewWeaponDistance = FMath::Clamp(HalfLen / FMath::Tan(FMath::DegreesToRadians(PreviewCamera->FieldOfView * 0.5f)) * 2.7f, 70.f, 480.f);   // fills the open middle of the screen
 	PlaceWeaponPreview();   // no frame at the world origin
 }
 
@@ -284,11 +315,79 @@ void AZSStation::PlaceWeaponPreview()
 	// On display: side-on to the camera, barrel to the right, turning slowly to show both sides of the receiver.
 	const FTransform Cam = PreviewCamera->GetComponentTransform();
 	// Lower right of the screen: the menu list fills the left and the stat card the upper right.
-	const float D = PreviewWeaponDistance;
-	const FVector Spot = Cam.GetLocation() + Cam.GetUnitAxis(EAxis::X) * D + Cam.GetUnitAxis(EAxis::Y) * D * 0.27f - Cam.GetUnitAxis(EAxis::Z) * D * 0.2f;
-	const FRotator Rot(0.f, Cam.Rotator().Yaw + 90.f + 28.f * FMath::Sin(PreviewWeaponTime * 0.7f), 6.f * FMath::Sin(PreviewWeaponTime * 0.5f));
+	const float D = PreviewWeaponDistance * ViewZoom;
+	// The middle of the frame, a little right and low: the menu list is on the left, the cards in the right column.
+	const FVector Spot = Cam.GetLocation() + Cam.GetUnitAxis(EAxis::X) * D + Cam.GetUnitAxis(EAxis::Y) * D * 0.085f - Cam.GetUnitAxis(EAxis::Z) * D * 0.08f;
+	// The slow sway stops while the gun is turned by hand and eases back in 2-3.5 s after.
+	const float Sway = FMath::SmoothStep(2.f, 3.5f, PreviewWeaponTime - LastSpinTime) * FMath::Lerp(0.35f, 1.f, FMath::Clamp((ViewZoom - 0.5f) * 2.f, 0.f, 1.f));
+	const FRotator Rot(0.f, Cam.Rotator().Yaw + 90.f + ManualYaw + Sway * 28.f * FMath::Sin(PreviewWeaponTime * 0.7f),
+		ManualRoll + Sway * 6.f * FMath::Sin(PreviewWeaponTime * 0.5f));
 	PreviewWeapon->SetActorRotation(Rot);
-	PreviewWeapon->SetActorLocation(Spot - Rot.RotateVector(PreviewWeaponOffset));   // the offset was measured unrotated
+	PreviewWeapon->SetActorLocation(Spot - Rot.RotateVector(ViewOffset));   // the offset was measured unrotated
+}
+
+void AZSStation::SpinWeaponPreview(float YawDegrees, float RollDegrees)
+{
+	if (!PreviewWeapon || (FMath::IsNearlyZero(YawDegrees, 0.01f) && FMath::IsNearlyZero(RollDegrees, 0.01f)))
+	{
+		return;
+	}
+	ManualYaw = FRotator::NormalizeAxis(ManualYaw + YawDegrees);
+	ManualRoll = FMath::Clamp(ManualRoll + RollDegrees, -40.f, 40.f);
+	LastSpinTime = PreviewWeaponTime;
+	PlaceWeaponPreview();
+}
+
+void AZSStation::SetPreviewFocus(int32 Slot)
+{
+	FocusSlot = Slot;
+}
+
+FVector AZSStation::FocusPointFor(int32 Slot) const
+{
+	if (!PreviewLocalBox.IsValid)
+	{
+		return PreviewWeaponOffset;
+	}
+	// Rough spots on a gun lying barrel-forward (+X), top up (+Z): good enough to frame the part.
+	const FVector C = PreviewLocalBox.GetCenter();
+	const FVector S = PreviewLocalBox.GetSize();
+	const FVector Lo = PreviewLocalBox.Min, Hi = PreviewLocalBox.Max;
+	switch ((EZSAttachmentSlot)Slot)
+	{
+	case EZSAttachmentSlot::Optic:       return FVector(C.X - 0.05f * S.X, C.Y, Hi.Z - 0.22f * S.Z);
+	case EZSAttachmentSlot::Muzzle:      return FVector(Hi.X - 0.1f * S.X, C.Y, C.Z + 0.12f * S.Z);
+	case EZSAttachmentSlot::Underbarrel: return FVector(C.X + 0.2f * S.X, C.Y, C.Z - 0.12f * S.Z);
+	case EZSAttachmentSlot::Laser:       return FVector(C.X + 0.22f * S.X, C.Y, C.Z + 0.05f * S.Z);
+	case EZSAttachmentSlot::Magazine:
+	case EZSAttachmentSlot::Ammo:        return FVector(C.X + 0.03f * S.X, C.Y, Lo.Z + 0.32f * S.Z);
+	case EZSAttachmentSlot::Stock:       return FVector(Lo.X + 0.14f * S.X, C.Y, C.Z);
+	default:                             return PreviewWeaponOffset;
+	}
+}
+
+void AZSStation::TurnSurvivor(float YawDegrees)
+{
+	if (!Preview || FMath::IsNearlyZero(YawDegrees, 0.01f))
+	{
+		return;
+	}
+	if (!bSurvivorBaseKnown)
+	{
+		SurvivorBaseRotation = Preview->GetRelativeRotation();
+		bSurvivorBaseKnown = true;
+	}
+	bSurvivorReturning = false;
+	SurvivorYaw = FRotator::NormalizeAxis(SurvivorYaw + YawDegrees);
+	Preview->SetRelativeRotation(SurvivorBaseRotation + FRotator(0.f, SurvivorYaw, 0.f));
+}
+
+void AZSStation::ResetSurvivorTurn()
+{
+	if (Preview && bSurvivorBaseKnown && !FMath::IsNearlyZero(SurvivorYaw))
+	{
+		bSurvivorReturning = true;   // eased in Tick
+	}
 }
 
 void AZSStation::HideWeaponPreview()
@@ -308,7 +407,31 @@ void AZSStation::Tick(float DeltaSeconds)
 	if (PreviewWeapon)
 	{
 		PreviewWeaponTime += DeltaSeconds;
+		const FVector TargetOffset = FocusSlot >= 0 ? FocusPointFor(FocusSlot) : PreviewWeaponOffset;
+		const float TargetZoom = FocusSlot >= 0 ? 0.5f : 1.f;
+		if (bSnapView)
+		{
+			ViewOffset = TargetOffset;
+			ViewZoom = TargetZoom;
+			bSnapView = false;
+		}
+		else
+		{
+			ViewOffset = FMath::VInterpTo(ViewOffset, TargetOffset, DeltaSeconds, 6.f);
+			ViewZoom = FMath::FInterpTo(ViewZoom, TargetZoom, DeltaSeconds, 6.f);
+		}
 		PlaceWeaponPreview();
+	}
+	if (bSurvivorReturning && Preview)
+	{
+		// Back to facing the camera, eased (not a snap while the view is still blending away).
+		SurvivorYaw = FMath::FInterpTo(SurvivorYaw, 0.f, DeltaSeconds, 8.f);
+		if (FMath::Abs(SurvivorYaw) < 0.5f)
+		{
+			SurvivorYaw = 0.f;
+			bSurvivorReturning = false;
+		}
+		Preview->SetRelativeRotation(SurvivorBaseRotation + FRotator(0.f, SurvivorYaw, 0.f));
 	}
 	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
 	{
@@ -341,23 +464,44 @@ void AZSStation::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void AZSStation::PreviewLook(const FZSCharacterLook& Look)
+{
+	bLookOverride = true;
+	LookOverride = Look;
+	RefreshPreview();
+}
+
+void AZSStation::ClearPreviewLook()
+{
+	if (bLookOverride)
+	{
+		bLookOverride = false;
+		RefreshPreview();
+	}
+}
+
 void AZSStation::RefreshPreview()
 {
 	const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this);
-	const int32 Body = Profile ? Profile->GetLook().Body : 0;
+	const FZSCharacterLook Worn = bLookOverride ? LookOverride : Profile ? Profile->GetLook() : FZSCharacterLook();
+	const int32 Body = Worn.Body;
 	USkeletalMesh* BodyMesh = ZSCharacterCatalog::LoadBody(Body);
 	if (!BodyMesh) { BodyMesh = ZSCharacterCatalog::LoadBody(0); }
-	if (USkeletalMesh* Mesh = ZSGearCatalog::OutfitMesh(BodyMesh, Profile ? Profile->GetLook().Face : NAME_None))
+	if (USkeletalMesh* Mesh = ZSGearCatalog::OutfitMesh(BodyMesh, Worn.Face))
 	{
-		Preview->SetSkeletalMeshAsset(Mesh);
-		Preview->SetAnimationMode(EAnimationMode::AnimationSingleNode);
-		if (UAnimSequence* Idle = ZSCharacterCatalog::LoadIdle(Body))
+		// Only restart the idle when the mesh really changes (trying pieces on shouldn't make the survivor twitch).
+		if (Preview->GetSkeletalMeshAsset() != Mesh)
 		{
-			Preview->PlayAnimation(Idle, true);
+			Preview->SetSkeletalMeshAsset(Mesh);
+			Preview->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+			if (UAnimSequence* Idle = ZSCharacterCatalog::LoadIdle(Body))
+			{
+				Preview->PlayAnimation(Idle, true);
+			}
 		}
 	}
 	{
-		const FZSCharacterLook Look = Profile ? Profile->GetLook() : FZSCharacterLook();
+		const FZSCharacterLook Look = Worn;
 		ZSGearCatalog::ApplyOutfit(Preview, Look);
 		auto BoltOn = [](FName Id) { const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Id); return G && !G->bModularOnly ? Id : NAME_None; };
 		ZSGearCatalog::ApplyToBody(this, Preview, BoltOn(Look.Face), BoltOn(Look.Head), PreviewGear);

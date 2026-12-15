@@ -303,6 +303,71 @@ bool UZSProfileSubsystem::OwnsGear(FName Id) const
 	return Profile && (Profile->OwnedGear.Contains(Id) || (G && G->Price <= 0));
 }
 
+bool UZSProfileSubsystem::OwnsCamo(FName CamoId) const
+{
+	const ZSWeaponCatalog::FCamo* C = ZSWeaponCatalog::FindCamo(CamoId);
+	return C && (C->Price <= 0 || (Profile && Profile->OwnedCamos.Contains(CamoId)));
+}
+
+bool UZSProfileSubsystem::BuyCamo(FName ItemId, FName CamoId, FText& OutMessage)
+{
+	const ZSWeaponCatalog::FCamo* C = ZSWeaponCatalog::FindCamo(CamoId);
+	if (!Profile || !C || C->Price <= 0)
+	{
+		return false;
+	}
+	if (!Profile->OwnedCamos.Contains(CamoId))
+	{
+		if (Profile->Cash < C->Price)
+		{
+			OutMessage = FText::Format(NSLOCTEXT("ZS", "CamoCash", "{0} costs ${1}."), C->DisplayName, FText::AsNumber(C->Price));
+			return false;
+		}
+		Profile->Cash -= C->Price;
+		Profile->OwnedCamos.Add(CamoId);
+	}
+	Profile->WeaponCamo.Add(ItemId, CamoId);
+	Save();
+	OutMessage = FText::Format(NSLOCTEXT("ZS", "CamoBought", "{0} bought - wear it on any gun."), C->DisplayName);
+	return true;
+}
+
+FName UZSProfileSubsystem::GetWeaponCharm(FName ItemId) const
+{
+	return Profile ? Profile->WeaponCharm.FindRef(ItemId) : NAME_None;
+}
+
+bool UZSProfileSubsystem::OwnsCharm(FName CharmId) const
+{
+	const ZSWeaponCatalog::FCharm* C = ZSWeaponCatalog::FindCharm(CharmId);
+	return C && (C->Price <= 0 || (Profile && Profile->OwnedCharms.Contains(CharmId)));
+}
+
+bool UZSProfileSubsystem::SetWeaponCharm(FName ItemId, FName CharmId, FText& OutMessage)
+{
+	const ZSWeaponCatalog::FCharm* C = ZSWeaponCatalog::FindCharm(CharmId);
+	if (!Profile || !C)
+	{
+		return false;
+	}
+	const bool bBuying = !OwnsCharm(CharmId);
+	if (bBuying)
+	{
+		if (Profile->Cash < C->Price)
+		{
+			OutMessage = FText::Format(NSLOCTEXT("ZS", "CharmCash", "{0} costs ${1}."), C->DisplayName, FText::AsNumber(C->Price));
+			return false;
+		}
+		Profile->Cash -= C->Price;
+		Profile->OwnedCharms.Add(CharmId);
+	}
+	Profile->WeaponCharm.Add(ItemId, CharmId);
+	Save();
+	OutMessage = bBuying ? FText::Format(NSLOCTEXT("ZS", "CharmBought", "{0} bought - hang it on any gun."), C->DisplayName)
+		: FText::Format(NSLOCTEXT("ZS", "CharmSet", "{0} hung on the gun."), C->DisplayName);
+	return true;
+}
+
 bool UZSProfileSubsystem::BuyGear(FName Id, FText& OutMessage)
 {
 	const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Id);
@@ -1060,7 +1125,11 @@ bool UZSProfileSubsystem::SetWeaponCamo(FName ItemId, FName CamoId, FText& OutMe
 	{
 		return false;
 	}
-	if (GetWeaponLevel(ItemId) < C->RequiredLevel)
+	if (C->Price > 0 && !OwnsCamo(CamoId))
+	{
+		return BuyCamo(ItemId, CamoId, OutMessage);
+	}
+	if (C->Price <= 0 && GetWeaponLevel(ItemId) < C->RequiredLevel)
 	{
 		OutMessage = FText::Format(NSLOCTEXT("ZS", "CamoLocked", "{0} unlocks at weapon level {1}."), C->DisplayName, FText::AsNumber(C->RequiredLevel));
 		return false;

@@ -245,7 +245,8 @@ void AZSLootCrate::Open(AZSPlayerCharacter* Player)
 	{
 		const float Roll = Rand.FRand();
 		const uint8 Tier = Roll < RareOdds[Kind] ? 2 : (Roll < RareOdds[Kind] + MidOdds[Kind] ? 1 : 0);
-		const FZSValuable V = ZSValuableCatalog::Roll(ZSValuableCatalog::Pick(Tier, Rand), Rand);
+		const AZSGameState_Survival* LootGS = GetWorld() ? GetWorld()->GetGameState<AZSGameState_Survival>() : nullptr;
+		const FZSValuable V = ZSValuableCatalog::Roll(ZSValuableCatalog::Pick(Tier, Rand, LootGS ? LootGS->LootRegion : NAME_None), Rand, LootGS ? LootGS->LootScale : 1.f);
 		GM->AddValuable(V, GetActorLocation());
 		Found.Add(V);
 		Best = FMath::Max(Best, V.Tier);

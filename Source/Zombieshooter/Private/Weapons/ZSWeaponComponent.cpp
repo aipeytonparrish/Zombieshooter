@@ -249,6 +249,7 @@ AZSWeaponBase* UZSWeaponComponent::SpawnWeapon(TSubclassOf<AZSWeaponBase> Class,
 	if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this))
 	{
 		Weapon->ApplyCamo(Profile->GetWeaponCamo(ItemId));
+		Weapon->ApplyCharm(Profile->GetWeaponCharm(ItemId));
 	}
 	return Weapon;
 }
@@ -695,6 +696,10 @@ void UZSWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	const UZSMovementComponent* Move = Char->GetZSMovement();
 	const bool bSprinting = Move && Move->IsSprinting();
 	TimeSinceSprint = bSprinting ? 0.f : TimeSinceSprint + DeltaTime;
+	if (bInspecting && (State != EZSWeaponState::Idle || ADSAlpha > 0.05f || bSprinting || GetWorld()->GetTimeSeconds() >= InspectEndTime))
+	{
+		StopInspect();   // aiming, sprinting, reloading, switching or melee takes the gun back
+	}
 	SprintAlpha = FMath::FInterpTo(SprintAlpha, bSprinting && State != EZSWeaponState::Reloading ? 1.f : 0.f, DeltaTime, 10.f);
 	LowerAlpha = FMath::FInterpTo(LowerAlpha, (Move && Move->IsMantling()) ? 1.f : 0.f, DeltaTime, 12.f);
 
@@ -775,6 +780,21 @@ void UZSWeaponComponent::UpdateStateMachine(float DeltaTime)
 	}
 
 	case EZSWeaponState::Reloading:
+		// Pack rigs: their reload montage says when the old magazine is hidden or dropped and the fresh one is in hand.
+		if (W->IsAnimated())
+		{
+			if (const UZSFPAnimInstance* G = W->GetWeaponAnim())
+			{
+				W->SetRigMagCues(G->IsMainMagHiddenCue(), G->IsReserveMagCue());
+				if (G->GetMagDropCount() != ReloadMagDrops)
+				{
+					ReloadMagDrops = G->GetMagDropCount();
+					const AZSPlayerCharacter* Holder = GetCharacter();
+					const FVector Fwd = Holder ? Holder->GetControlRotation().Vector() : FVector::ForwardVector;
+					W->DropRigMagazine((Holder ? Holder->GetVelocity() : FVector::ZeroVector) + Fwd * 30.f + FVector(0.f, 0.f, -90.f));
+				}
+			}
+		}
 		if (const float Pin = CVarZSDebugReloadT.GetValueOnGameThread(); Pin >= 0.f)
 		{
 			StateTime = FMath::Clamp(Pin, 0.f, 0.99f) * StateDuration;   // held there for a screenshot
@@ -790,6 +810,7 @@ void UZSWeaponComponent::UpdateStateMachine(float DeltaTime)
 			State = EZSWeaponState::Idle;
 			W->SetMagazineOffset(FVector::ZeroVector, FRotator::ZeroRotator);
 			W->SetMagazineHidden(false);
+			W->SetRigMagCues(false, false);
 			if (UZSFPAnimInstance* G = W->GetWeaponAnim()) { G->StopAction(0.1f); }
 		}
 		break;
@@ -865,6 +886,7 @@ void UZSWeaponComponent::BeginReload()
 			if (UZSFPAnimInstance* GunAnim = W->GetWeaponAnim())
 			{
 				GunAnim->PlayAction(GunClip, Rate, 0.05f, 0.2f, SoundSource);
+				ReloadMagDrops = GunAnim->GetMagDropCount();
 			}
 		}
 	}
@@ -894,6 +916,7 @@ void UZSWeaponComponent::CancelReload()
 				if (UZSFPAnimInstance* G = W->GetWeaponAnim()) { G->StopAction(0.1f); }
 			}
 			W->SetMagazineOffset(FVector::ZeroVector, FRotator::ZeroRotator);
+			W->SetRigMagCues(false, false);
 			W->SetMagazineHidden(false);   // a reload cut short keeps the old mag and its rounds (if it was cut after the drop, the dropped copy stays on the floor: accepted, it is a fallback path)
 		}
 	}
@@ -1073,6 +1096,49 @@ void UZSWeaponComponent::UpdateFiring(float DeltaTime)
 	}
 }
 
+bool UZSWeaponComponent::Inspect()
+{
+	AZSWeaponBase* W = GetCurrentWeapon();
+	const AZSPlayerCharacter* Char = GetCharacter();
+	if (!W || !Char || bInspecting || State != EZSWeaponState::Idle || ADSAlpha > 0.05f || SprintAlpha > 0.3f || !W->IsAnimated())
+	{
+		return false;
+	}
+	const FZSLoadedAnimSet& L = W->GetLoadedAnims();
+	UZSFPAnimInstance* ArmsAnim = W->GetArmsAnim();
+	if (!L.Inspect || !ArmsAnim)
+	{
+		return false;
+	}
+	const float Duration = ArmsAnim->PlayAction(L.Inspect, 1.f, 0.25f, 0.35f);
+	if (UZSFPAnimInstance* GunAnim = W->GetWeaponAnim(); GunAnim && L.WeaponInspect)
+	{
+		GunAnim->PlayAction(L.WeaponInspect, 1.f, 0.25f, 0.35f, L.InspectSoundMontage);
+	}
+	bInspecting = true;
+	InspectEndTime = GetWorld()->GetTimeSeconds() + Duration;
+	UE_LOG(LogZS, Log, TEXT("Inspect: %s (%.1f s)"), *W->GetName(), Duration);
+	return true;
+}
+
+void UZSWeaponComponent::StopInspect()
+{
+	if (!bInspecting)
+	{
+		return;
+	}
+	bInspecting = false;
+	if (GetWorld()->GetTimeSeconds() < InspectEndTime - 0.05)
+	{
+		// Cut short: hand the arms and the gun back to the loops quickly.
+		if (AZSWeaponBase* W = GetCurrentWeapon())
+		{
+			if (UZSFPAnimInstance* A = W->GetArmsAnim()) { A->StopAction(0.15f); }
+			if (UZSFPAnimInstance* G = W->GetWeaponAnim()) { G->StopAction(0.15f); }
+		}
+	}
+}
+
 void UZSWeaponComponent::FireShot()
 {
 	AZSWeaponBase* W = GetCurrentWeapon();
@@ -1081,6 +1147,7 @@ void UZSWeaponComponent::FireShot()
 	{
 		return;
 	}
+	StopInspect();
 	// Gunfire carries: lurking zombies within 32 m come to it. Checked a few times a second.
 	if (const double Now = GetWorld()->GetTimeSeconds(); Now - LastNoiseTime > 0.3)
 	{
@@ -1157,7 +1224,7 @@ void UZSWeaponComponent::FireShot()
 					? TracerHit.ImpactPoint : EyeShot + Dir * FMath::Min(S.MaxRange, 8000.f);
 				if (UZSTracerSubsystem* Tracers = GetWorld()->GetSubsystem<UZSTracerSubsystem>())
 				{
-					Tracers->Fire(Char->ViewModelVisualLocation(Muzzle), TracerEnd, W->IsForged());
+					Tracers->Fire(Char->ViewModelVisualLocation(Muzzle), TracerEnd, W->IsForged(), 32000.f, 260.f, W->GetTracerTint());
 				}
 			}
 			continue;
@@ -2481,7 +2548,7 @@ void UZSWeaponComponent::UpdateAnimatedViewModel(float DeltaTime, const FRotator
 	{
 		if (UZSFPAnimInstance* ArmsAnim = W->GetArmsAnim())
 		{
-			const bool bWant = GetReloadProgress() <= 0.f && MeleeAlpha < 0.05f && SprintAlpha < 0.3f && EquipAlpha > 0.9f;
+			const bool bWant = GetReloadProgress() <= 0.f && MeleeAlpha < 0.05f && SprintAlpha < 0.3f && EquipAlpha > 0.9f && !bInspecting;
 			ArmsAnim->SetLeftHandIK(bWant, W->GetBorrowRoot()->GetRelativeTransform(), S.LeftHand.Location, W->AnimSet.WeaponAttachBone);
 		}
 	}

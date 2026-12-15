@@ -69,7 +69,27 @@ bool UZSTracerSubsystem::Setup()
 	return true;
 }
 
-void UZSTracerSubsystem::Fire(const FVector& Start, const FVector& End, bool bHot, float Speed, float Length)
+UMaterialInterface* UZSTracerSubsystem::TintedMaterial(const FLinearColor& Tint)
+{
+	const int32 Found = TintedColours.IndexOfByKey(Tint);
+	if (Found != INDEX_NONE)
+	{
+		return Tinted[Found];
+	}
+	UMaterialInterface* Paint = Warm ? Warm->Parent.Get() : nullptr;
+	if (!Paint || Tinted.Num() >= 16)
+	{
+		return Warm;
+	}
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Paint, this);
+	M->SetVectorParameterValue(TEXT("Color"), FLinearColor(Tint.R, Tint.G, Tint.B, 1.f));
+	M->SetScalarParameterValue(TEXT("Emissive"), 70.f);
+	Tinted.Add(M);
+	TintedColours.Add(Tint);
+	return M;
+}
+
+void UZSTracerSubsystem::Fire(const FVector& Start, const FVector& End, bool bHot, float Speed, float Length, FLinearColor Tint)
 {
 	if (CVarZSTracers.GetValueOnGameThread() <= 0 || !Setup())
 	{
@@ -112,7 +132,7 @@ void UZSTracerSubsystem::Fire(const FVector& Start, const FVector& End, bool bHo
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Tracer %s -> %s (%.0f cm at %.0f cm/s)"), *Start.ToCompactString(), *End.ToCompactString(), Total, Use->Speed);
 	}
-	Use->Mesh->SetMaterial(0, bHot ? Hot.Get() : Warm.Get());
+	Use->Mesh->SetMaterial(0, bHot ? Hot.Get() : (Tint.A > 0.f ? TintedMaterial(Tint) : Warm.Get()));
 }
 
 void UZSTracerSubsystem::Tick(float DeltaTime)

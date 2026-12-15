@@ -192,6 +192,12 @@ public:
 	// ---- Expedition (open-world extraction, AZSGameMode_Expedition) ----
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") bool bExpedition = false;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") FText OperationName;
+	/** Where it is (the map's title line), e.g. "ASHFORD". */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") FText OperationRegion;
+	/** This operation's tuning (from the level catalog): valuables worth this much more; the threat it starts at. */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float LootScale = 1.f;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 StartThreat = 1;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") FName LootRegion;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 KillTarget = 1000;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 ValueTarget = 10000;
 	/** Value and count of the valuables carried: lost on death, brought to the camp on exfil. */

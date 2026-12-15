@@ -19,7 +19,8 @@ class ZOMBIESHOOTER_API UZSTracerSubsystem : public UTickableWorldSubsystem
 
 public:
 	/** A streak from Start to End. Speed in cm/s; Length of the streak in cm; bHot = upgraded / special round colour. */
-	void Fire(const FVector& Start, const FVector& End, bool bHot = false, float Speed = 32000.f, float Length = 260.f);
+	void Fire(const FVector& Start, const FVector& End, bool bHot = false, float Speed = 32000.f, float Length = 260.f,
+		FLinearColor Tint = FLinearColor::Transparent);   // Tint: a camo's tracer colour (alpha 0 = standard; forged rounds keep theirs)
 
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UZSTracerSubsystem, STATGROUP_Tickables); }
@@ -43,6 +44,11 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> Warm;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> Hot;
+	/** One material per camo tracer colour, made on first use. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> Tinted;
+	TArray<FLinearColor> TintedColours;
+	UMaterialInterface* TintedMaterial(const FLinearColor& Tint);
 	bool bTriedSetup = false;
 	bool Setup();
 };

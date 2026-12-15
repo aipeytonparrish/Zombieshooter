@@ -1070,6 +1070,12 @@ void AZSPlayerCharacter::Input_Cover(const FInputActionValue& Value)
 
 void AZSPlayerCharacter::Input_ShoulderSwap(const FInputActionValue& Value)
 {
+	if (bFirstPerson)
+	{
+		// First person has no shoulder: the same button (X / D-pad right) inspects the gun.
+		if (WeaponComponent) { WeaponComponent->Inspect(); }
+		return;
+	}
 	SwapShoulder();
 }
 

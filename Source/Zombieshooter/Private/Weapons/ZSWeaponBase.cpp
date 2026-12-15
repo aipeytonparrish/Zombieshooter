@@ -1,4 +1,5 @@
 #include "Weapons/ZSWeaponBase.h"
+#include "AnimationRuntime.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Weapons/ZSWeapon_TacticalAR.h"
 #include "Profile/ZSLoot.h"
@@ -174,6 +175,8 @@ void AZSWeaponBase::BorrowRifleRig()
 	AnimSet.FireSounds.Reset();          // the gun's own shot sound plays instead
 	AnimSet.FireTail.Reset();            // (and not the AR's tail)
 	AnimSet.MuzzleFlash.Reset();         // the rig's flash sits on the hidden rig gun's muzzle
+	AnimSet.ReserveMagMesh.Reset();      // this gun's own magazine parts ride the rig's magazine bones instead
+	AnimSet.DropMagMesh.Reset();
 	AnimSet.ADSViewOffset = FVector::ZeroVector;   // solved per gun
 }
 
@@ -391,15 +394,18 @@ void AZSWeaponBase::SolveBorrowedRig()
 		if (!MagBone.IsNone())
 		{
 			BorrowRoot->UpdateComponentToWorld();
+			TArray<UStaticMeshComponent*> Mains;
 			for (UStaticMeshComponent* Mag : MagazineComponents)
 			{
 				if (Mag)
 				{
 					Mag->UpdateComponentToWorld();
 					Mag->AttachToComponent(WeaponMesh, FAttachmentTransformRules::KeepWorldTransform, MagBone);
+					Mains.Add(Mag);
 				}
 			}
 			MagazineComponents.Reset();   // (the procedural magazine drop is for code-posed guns)
+			SetupRigMags(Mains);
 		}
 	}
 	UE_LOG(LogZS, Log, TEXT("%s: borrowed rifle rig, grip %s, ADS offset %s"), *GetName(), *Rel.GetLocation().ToCompactString(),
@@ -414,8 +420,9 @@ void AZSWeaponBase::ApplyCamo(FName CamoId)
 		return;   // the Forge's finish stays
 	}
 	const ZSWeaponCatalog::FCamo* C = ZSWeaponCatalog::FindCamo(CamoId);
+	TracerTint = C ? C->Tracer : FLinearColor::Transparent;
 	UMaterialInstanceDynamic* MID = nullptr;
-	UTexture* Pattern = (C && C->Texture) ? LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/ZS_Imported/Camo/%s.%s"), C->Texture, C->Texture), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+	UTexture* Pattern = (C && C->Texture) ? LoadObject<UTexture>(nullptr, *ZSWeaponCatalog::CamoTexturePath(*C), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
 	UMaterialInterface* TexBase = Pattern ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_CamoTex.M_ZS_CamoTex"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
 	if (TexBase)
 	{
@@ -497,7 +504,7 @@ void AZSWeaponBase::TickLaser()
 	// The beam runs down the bore and the dot sits on the camera ray: they only agree while the gun is up and steady at
 	// the hip, so both go off while aiming, sprinting, lowered, reloading or swapping.
 	const bool bShow = WC && WC->GetCurrentWeapon() == this && !IsHidden() && WC->GetADSAlpha() < 0.35f && Holder->GetController()
-		&& !WC->IsWeaponLowered() && WC->GetWeaponState() == EZSWeaponState::Idle;
+		&& !WC->IsWeaponLowered() && WC->GetWeaponState() == EZSWeaponState::Idle && !WC->IsInspecting();
 	if (LaserBeam)
 	{
 		LaserBeam->SetVisibility(bShow);
@@ -545,9 +552,198 @@ void AZSWeaponBase::TickLaser()
 	}
 }
 
+static TAutoConsoleVariable<float> CVarZSCharmFwd(TEXT("zs.CharmFwd"), 0.1f, TEXT("Charm mount along the gun (fraction of its half-length, + forward)."));
+static TAutoConsoleVariable<float> CVarZSCharmUp(TEXT("zs.CharmUp"), 0.2f, TEXT("Charm mount height (fraction of the gun's half-height, + up)."));
+
+void AZSWeaponBase::ApplyCharm(FName InCharmId)
+{
+	const ZSWeaponCatalog::FCharm* C = ZSWeaponCatalog::FindCharm(InCharmId);
+	if (InCharmId == CharmId && CharmPivot)
+	{
+		return;
+	}
+	CharmId = InCharmId;
+	for (USceneComponent* Old : { static_cast<USceneComponent*>(CharmMesh.Get()), static_cast<USceneComponent*>(CharmChain.Get()), CharmPivot.Get() })
+	{
+		if (Old) { Old->DestroyComponent(); }
+	}
+	CharmMesh = nullptr;
+	CharmChain = nullptr;
+	CharmPivot = nullptr;
+	UStaticMesh* Trinket = (C && C->Mesh) ? LoadObject<UStaticMesh>(nullptr, C->Mesh, nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+	if (!Trinket)
+	{
+		return;
+	}
+
+	// Where it hangs: the gun's left side (the side the player sees), just behind the middle, a little low.
+	// Parts-built guns are in gun space (X forward, Y right, Z up); the pack's own skinned guns go by the actor's frame.
+	USceneComponent* Parent = BorrowRoot ? BorrowRoot.Get() : nullptr;
+	FBox Box(ForceInit);
+	FVector Fwd = FVector::ForwardVector, Left = -FVector::RightVector, Up = FVector::UpVector;
+	if (!Parent && bAnimated && WeaponMesh && WeaponMesh->GetSkinnedAsset())
+	{
+		Parent = WeaponMesh;
+		Box = WeaponMesh->GetSkinnedAsset()->GetBounds().GetBox();
+		// The actor's forward / left / up in the gun mesh's space, snapped to its nearest axes.
+		const FTransform ToActor = WeaponMesh->GetComponentTransform().GetRelativeTransform(GetActorTransform());
+		auto Snap = [](const FVector& V)
+		{
+			const FVector A = V.GetAbs();
+			if (A.X >= A.Y && A.X >= A.Z) { return FVector(FMath::Sign(V.X), 0.f, 0.f); }
+			if (A.Y >= A.Z) { return FVector(0.f, FMath::Sign(V.Y), 0.f); }
+			return FVector(0.f, 0.f, FMath::Sign(V.Z));
+		};
+		Fwd = Snap(ToActor.InverseTransformVectorNoScale(FVector::ForwardVector));
+		Left = Snap(ToActor.InverseTransformVectorNoScale(-FVector::RightVector));
+		Up = Snap(ToActor.InverseTransformVectorNoScale(FVector::UpVector));
+	}
+	else
+	{
+		Parent = Parent ? Parent : WeaponRoot.Get();
+		for (const UStaticMeshComponent* P : PartComponents)
+		{
+			if (P && P->GetStaticMesh() && P->GetAttachParent() == Parent && !MagazineComponents.Contains(P))
+			{
+				Box += P->GetStaticMesh()->GetBoundingBox().TransformBy(P->GetRelativeTransform());
+			}
+		}
+	}
+	if (!Parent || !Box.IsValid)
+	{
+		return;
+	}
+	const FVector Ext = Box.GetExtent();
+	auto Along = [&Ext](const FVector& Axis) { return FMath::Abs(FVector::DotProduct(Ext, Axis.GetAbs())); };
+	// Behind the middle, by the receiver (the support hand holds the middle and would hide it there).
+	// High on the left edge, so it hangs down the side the player sees (below the gun it's out of view).
+	const float FwdK = CVarZSCharmFwd.GetValueOnGameThread(), UpK = CVarZSCharmUp.GetValueOnGameThread();
+	const FVector Anchor = Box.GetCenter() + Fwd * Along(Fwd) * FwdK + Left * (Along(Left) + 0.4f) + Up * Along(Up) * UpK;
+
+	// On the pack's skinned guns, ride the gun body's bone (if its rig moves the whole gun, the charm goes with it).
+	FName AttachBone = NAME_None;
+	FVector AttachAt = Anchor;
+	if (Parent == WeaponMesh && WeaponMesh)
+	{
+		for (int32 B = 0; B < WeaponMesh->GetNumBones(); ++B)
+		{
+			const FString Name = WeaponMesh->GetBoneName(B).ToString();
+			if (Name.Equals(TEXT("Weapon"), ESearchCase::IgnoreCase) || Name.Equals(TEXT("Body"), ESearchCase::IgnoreCase)
+				|| Name.Equals(TEXT("Receiver"), ESearchCase::IgnoreCase) || Name.Equals(TEXT("Gun"), ESearchCase::IgnoreCase))
+			{
+				AttachBone = WeaponMesh->GetBoneName(B);
+				break;
+			}
+		}
+		if (AttachBone.IsNone() && WeaponMesh->GetNumBones() > 0)
+		{
+			AttachBone = WeaponMesh->GetBoneName(0);
+		}
+		if (!AttachBone.IsNone())
+		{
+			const FTransform BoneCS = WeaponMesh->GetSkinnedAsset()->GetRefSkeleton().GetRefBonePose().IsValidIndex(WeaponMesh->GetBoneIndex(AttachBone))
+				? FAnimationRuntime::GetComponentSpaceTransformRefPose(WeaponMesh->GetSkinnedAsset()->GetRefSkeleton(), WeaponMesh->GetBoneIndex(AttachBone))
+				: FTransform::Identity;
+			AttachAt = BoneCS.InverseTransformPosition(Anchor);
+		}
+	}
+	CharmPivot = NewObject<USceneComponent>(this, NAME_None, RF_Transient);
+	CharmPivot->SetupAttachment(Parent, AttachBone);
+	CharmPivot->SetRelativeLocation(AttachAt);
+	CharmPivot->SetAbsolute(false, true, true);   // aimed in world space by the swing; scale 1
+	CharmPivot->RegisterComponent();
+
+	// Seen and drawn like the gun's own parts (first-person view model when held; plain on the bench).
+	const UPrimitiveComponent* Like = PartComponents.Num() > 0 && PartComponents[0] ? static_cast<const UPrimitiveComponent*>(PartComponents[0].Get())
+		: static_cast<const UPrimitiveComponent*>(WeaponMesh.Get());
+	auto MakePart = [this, Like](UStaticMesh* Mesh)
+	{
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+		Comp->SetupAttachment(CharmPivot);
+		Comp->SetStaticMesh(Mesh);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(false);
+		if (Like)
+		{
+			Comp->SetFirstPersonPrimitiveType(Like->FirstPersonPrimitiveType);
+			Comp->SetOnlyOwnerSee(Like->bOnlyOwnerSee);
+		}
+		return Comp;
+	};
+	// The chain: a thin dark rod 3 cm long along the pivot's -Z.
+	if (UStaticMesh* Rod = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+	{
+		CharmChain = MakePart(Rod);
+		CharmChain->SetRelativeTransform(FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, -1.5f), FVector(0.0025f, 0.0025f, 0.03f)));
+		if (UMaterialInterface* Shape = LoadObject<UMaterialInterface>(nullptr, ZSWeaponPaths::ShapeMaterial))
+		{
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Shape, CharmChain);
+			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.05f, 0.05f, 0.055f));
+			CharmChain->SetMaterial(0, MID);
+		}
+		CharmChain->RegisterComponent();
+	}
+	// The trinket at the chain's end, its top at the end of the chain.
+	CharmMesh = MakePart(Trinket);
+	// Hang it by its long axis (whichever way the mesh was modelled), then the catalog's own turn on top.
+	const FBox TB = Trinket->GetBoundingBox();
+	const FVector TE = TB.GetExtent() * C->Scale;
+	const FRotator LongUp = (TE.X >= TE.Y && TE.X >= TE.Z) ? FRotator(90.f, 0.f, 0.f) : (TE.Y >= TE.Z ? FRotator(0.f, 0.f, 90.f) : FRotator::ZeroRotator);
+	const FQuat Rot = C->Rotation.Quaternion() * LongUp.Quaternion();
+	const FTransform Local(Rot, FVector::ZeroVector, C->Scale);
+	const FBox Placed = TB.TransformBy(Local);
+	CharmMesh->SetRelativeTransform(FTransform(Rot, FVector(-Placed.GetCenter().X, -Placed.GetCenter().Y, -3.f - Placed.Max.Z), C->Scale));
+	if (C->MaterialFrom)
+	{
+		if (const UStaticMesh* From = LoadObject<UStaticMesh>(nullptr, C->MaterialFrom, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			CharmMesh->SetMaterial(0, From->GetMaterial(0));
+		}
+	}
+	CharmMesh->RegisterComponent();
+	bCharmFresh = true;
+	TickCharm(0.f);
+	UE_LOG(LogZS, Log, TEXT("%s: charm %s on %s at %s (gun box %s, fwd %s left %s)"), *GetName(), *CharmId.ToString(), *Parent->GetName(),
+		*Anchor.ToCompactString(), *Box.GetExtent().ToCompactString(), *Fwd.ToCompactString(), *Left.ToCompactString());
+}
+
+void AZSWeaponBase::TickCharm(float DeltaSeconds)
+{
+	if (!CharmPivot)
+	{
+		return;
+	}
+	// A pendulum: the chain leans against the gun's acceleration and settles back under gravity.
+	const FVector Pos = CharmPivot->GetComponentLocation();
+	const FVector GunFwd = CharmPivot->GetAttachParent() ? GetActorForwardVector() : FVector::ForwardVector;
+	if (bCharmFresh || DeltaSeconds <= KINDA_SMALL_NUMBER)
+	{
+		CharmLastPos = Pos;
+		CharmLastVel = FVector::ZeroVector;
+		CharmHang = FVector(0.f, 0.f, -1.f);
+		CharmHangVel = FVector::ZeroVector;
+		bCharmFresh = false;
+	}
+	else
+	{
+		const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+		const FVector Vel = (Pos - CharmLastPos) / Dt;
+		const FVector Acc = ((Vel - CharmLastVel) / Dt).GetClampedToMaxSize(6000.f);
+		CharmLastPos = Pos;
+		CharmLastVel = Vel;
+		const FVector Want = (FVector(0.f, 0.f, -980.f) - Acc * 0.6f).GetSafeNormal();
+		CharmHangVel += (Want - CharmHang) * 220.f * Dt;
+		CharmHangVel *= FMath::Exp(-6.f * Dt);
+		CharmHang = (CharmHang + CharmHangVel * Dt).GetSafeNormal();
+		if (CharmHang.IsNearlyZero()) { CharmHang = FVector(0.f, 0.f, -1.f); }
+	}
+	CharmPivot->SetWorldRotation(FRotationMatrix::MakeFromZX(-CharmHang, GunFwd).Rotator());
+}
+
 void AZSWeaponBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickCharm(DeltaSeconds);
 	if (Stats.bLaser)
 	{
 		TickLaser();
@@ -786,6 +982,9 @@ bool AZSWeaponBase::TryBuildAnimated()
 	Loaded.Equip = LoadKept(A.Equip, KeepAlive);
 	Loaded.Holster = LoadKept(A.Holster, KeepAlive);
 	Loaded.Melee = LoadKept(A.Melee, KeepAlive);
+	Loaded.Inspect = LoadKept(A.Inspect, KeepAlive);
+	Loaded.WeaponInspect = LoadKept(A.WeaponInspect, KeepAlive);
+	Loaded.InspectSoundMontage = LoadKept(A.InspectSoundMontage, KeepAlive);
 	Loaded.WeaponFire = LoadKept(A.WeaponFire, KeepAlive);
 	Loaded.WeaponReload = LoadKept(A.WeaponReload, KeepAlive);
 	Loaded.WeaponReloadEmpty = LoadKept(A.WeaponReloadEmpty, KeepAlive);
@@ -847,7 +1046,165 @@ bool AZSWeaponBase::TryBuildAnimated()
 	}
 
 	bAnimated = true;
+	if (!A.ReserveMagMesh.IsNull())
+	{
+		bRigMagInMesh = true;
+		SetupRigMags(TArray<UStaticMeshComponent*>());
+	}
 	return true;
+}
+
+void AZSWeaponBase::SetupRigMags(const TArray<UStaticMeshComponent*>& MainMags)
+{
+	if (!WeaponMesh || !WeaponMesh->GetSkinnedAsset())
+	{
+		return;
+	}
+	// The pack's rifle skeleton has a bone for the magazine in the gun and one for the spare the hand brings.
+	for (UStaticMeshComponent* Old : RigReserveMags) { if (Old) { Old->DestroyComponent(); } }
+	RigReserveMags.Reset();
+	RigMainMagBone = RigReserveMagBone = NAME_None;
+	const FReferenceSkeleton& RS = WeaponMesh->GetSkinnedAsset()->GetRefSkeleton();
+	if (RS.FindBoneIndex(TEXT("Magazine")) != INDEX_NONE && RS.FindBoneIndex(TEXT("Magazine_Reserve")) != INDEX_NONE)
+	{
+		RigMainMagBone = TEXT("Magazine");
+		RigReserveMagBone = TEXT("Magazine_Reserve");
+	}
+	for (int32 i = 0; i < RS.GetNum() && (RigMainMagBone.IsNone() || RigReserveMagBone.IsNone()); ++i)
+	{
+		const FString N = RS.GetBoneName(i).ToString();
+		if (!N.Contains(TEXT("mag"), ESearchCase::IgnoreCase)) { continue; }
+		const bool bReserve = N.Contains(TEXT("reserve"), ESearchCase::IgnoreCase) || N.Contains(TEXT("spare"), ESearchCase::IgnoreCase)
+			|| N.Contains(TEXT("new"), ESearchCase::IgnoreCase);
+		if (N.Contains(TEXT("release"), ESearchCase::IgnoreCase) || N.Contains(TEXT("well"), ESearchCase::IgnoreCase)) { continue; }
+		if (bReserve && RigReserveMagBone.IsNone()) { RigReserveMagBone = RS.GetBoneName(i); }
+		else if (!bReserve && RigMainMagBone.IsNone()) { RigMainMagBone = RS.GetBoneName(i); }
+	}
+	RigMainMags.Reset();
+	for (UStaticMeshComponent* M : MainMags) { if (M) { RigMainMags.Add(M); } }
+	if (RigReserveMagBone.IsNone() || RigMainMagBone.IsNone())
+	{
+		UE_LOG(LogZS, Log, TEXT("%s: no reserve-magazine bone (%s)"), *GetName(), *DescribeRigMags());
+		return;
+	}
+	// The spare: a copy of each magazine part, on the reserve bone exactly as the original sits on the main bone.
+	auto MakeSpare = [this](UStaticMesh* Mesh, const FTransform& Rel, const UStaticMeshComponent* Like)
+	{
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+		C->SetStaticMesh(Mesh);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+		C->SetupAttachment(WeaponMesh, RigReserveMagBone);
+		C->SetRelativeTransform(Rel);
+		if (Like)
+		{
+			C->SetFirstPersonPrimitiveType(Like->FirstPersonPrimitiveType);
+			for (int32 m = 0; m < Like->GetNumMaterials(); ++m) { C->SetMaterial(m, Like->GetMaterial(m)); }
+		}
+		else
+		{
+			C->SetFirstPersonPrimitiveType(WeaponMesh->FirstPersonPrimitiveType);
+		}
+		C->SetVisibility(false);
+		C->RegisterComponent();
+		RigReserveMags.Add(C);
+	};
+	if (bRigMagInMesh)
+	{
+		if (UStaticMesh* Spare = LoadKept(AnimSet.ReserveMagMesh, KeepAlive)) { MakeSpare(Spare, FTransform::Identity, nullptr); }
+		RigDropMesh = LoadKept(AnimSet.DropMagMesh, KeepAlive);
+	}
+	else
+	{
+		for (UStaticMeshComponent* M : RigMainMags)
+		{
+			if (M->GetStaticMesh()) { MakeSpare(M->GetStaticMesh(), M->GetRelativeTransform(), M); }
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("%s: rig magazines %s, %d spare part(s)"), *GetName(), *DescribeRigMags(), RigReserveMags.Num());
+}
+
+FString AZSWeaponBase::DescribeRigMags() const
+{
+	FString Bones;
+	if (WeaponMesh && WeaponMesh->GetSkinnedAsset())
+	{
+		const FReferenceSkeleton& RS = WeaponMesh->GetSkinnedAsset()->GetRefSkeleton();
+		for (int32 i = 0; i < RS.GetNum(); ++i)
+		{
+			const FString N = RS.GetBoneName(i).ToString();
+			if (N.Contains(TEXT("mag"), ESearchCase::IgnoreCase) || N.Contains(TEXT("reserve"), ESearchCase::IgnoreCase)) { Bones += N + TEXT(" "); }
+		}
+	}
+	return FString::Printf(TEXT("main=%s reserve=%s inmesh=%d parts=%d bones: %s"), *RigMainMagBone.ToString(), *RigReserveMagBone.ToString(),
+		bRigMagInMesh ? 1 : 0, RigMainMags.Num(), *Bones);
+}
+
+void AZSWeaponBase::SetRigMagCues(bool bHideMain, bool bShowReserve)
+{
+	if (bShowReserve != bRigReserveShown)
+	{
+		bRigReserveShown = bShowReserve;
+		for (int32 i = 0; i < RigReserveMags.Num(); ++i)
+		{
+			UStaticMeshComponent* Spare = RigReserveMags[i];
+			if (!Spare) { continue; }
+			// Same finish as the gun's own magazine (the camo may have changed since it was made).
+			if (bShowReserve && RigMainMags.IsValidIndex(i) && RigMainMags[i])
+			{
+				for (int32 m = 0; m < RigMainMags[i]->GetNumMaterials(); ++m) { Spare->SetMaterial(m, RigMainMags[i]->GetMaterial(m)); }
+			}
+			if (bShowReserve)
+			{
+				// The camo / forged finish rides the overlay: the fresh magazine wears it too.
+				const UMeshComponent* Like = RigMainMags.IsValidIndex(i) && RigMainMags[i] ? static_cast<const UMeshComponent*>(RigMainMags[i]) : WeaponMesh.Get();
+				Spare->SetOverlayMaterial(Like ? Like->GetOverlayMaterial() : nullptr);
+			}
+			Spare->SetVisibility(bShowReserve);
+		}
+	}
+	if (bHideMain != bRigMainHidden)
+	{
+		bRigMainHidden = bHideMain;
+		for (UStaticMeshComponent* M : RigMainMags) { if (M) { M->SetVisibility(!bHideMain); } }
+		if (bRigMagInMesh && WeaponMesh && !RigMainMagBone.IsNone())
+		{
+			if (bHideMain) { WeaponMesh->HideBoneByName(RigMainMagBone, PBO_None); }
+			else { WeaponMesh->UnHideBoneByName(RigMainMagBone); }
+		}
+	}
+}
+
+void AZSWeaponBase::DropRigMagazine(const FVector& Velocity)
+{
+	if (!WeaponMesh || RigMainMagBone.IsNone())
+	{
+		return;
+	}
+	const AZSPlayerCharacter* Viewer = Cast<AZSPlayerCharacter>(GetOwner());
+	auto DropOne = [&](UStaticMesh* M, const TArray<UMaterialInterface*>& Mats, const FTransform& T)
+	{
+		const FBox LB = M->GetBoundingBox();
+		float Apparent = 1.f;
+		const FVector Centre = T.TransformPosition(LB.GetCenter());
+		// The gun is drawn with its own field of view: drop it from where it was seen.
+		const FVector Seen = Viewer ? Viewer->ViewModelVisualLocation(Centre, &Apparent) : Centre;
+		AZSDroppedMag::Drop(GetWorld(), M, Mats, FTransform(T.GetRotation(), Seen - T.GetRotation().RotateVector(LB.GetCenter() * T.GetScale3D()), T.GetScale3D()),
+			LB, Apparent, Velocity, WeaponMesh->GetOverlayMaterial());
+	};
+	UE_LOG(LogZS, Log, TEXT("%s: old magazine dropped"), *GetName());
+	if (bRigMagInMesh)
+	{
+		if (RigDropMesh) { DropOne(RigDropMesh, TArray<UMaterialInterface*>(), WeaponMesh->GetSocketTransform(RigMainMagBone)); }
+		return;
+	}
+	for (const UStaticMeshComponent* C : RigMainMags)
+	{
+		if (!C || !C->GetStaticMesh()) { continue; }
+		TArray<UMaterialInterface*> Mats;
+		for (int32 m = 0; m < C->GetNumMaterials(); ++m) { Mats.Add(C->GetMaterial(m)); }
+		DropOne(C->GetStaticMesh(), Mats, C->GetComponentTransform());
+	}
 }
 
 UZSFPAnimInstance* AZSWeaponBase::GetArmsAnim() const

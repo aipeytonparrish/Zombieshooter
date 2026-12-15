@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/ZSInteractable.h"
+#include "Profile/ZSProfileTypes.h"
 #include "ZSStation.generated.h"
 
 class UStaticMeshComponent;
@@ -49,8 +50,21 @@ public:
 	void HideWeaponPreview();
 	/** The gun on the bench tries a camo on (the camo page's highlight). */
 	void PreviewCamo(FName CamoId);
+	void PreviewCharm(FName CharmId);
+	/** Locker: the survivor tries this look on (the gear page's highlight); ClearPreviewLook goes back to the profile's. */
+	void PreviewLook(const FZSCharacterLook& Look);
+	void ClearPreviewLook();
 	/** Dev: the gun on display, if any. */
 	bool HasWeaponPreview() const { return PreviewWeapon != nullptr; }
+	/** Turn the bench gun by hand (right stick / mouse): yaw round, roll to show the top or underside. The slow
+	 *  automatic sway pauses while it is being turned and eases back after a couple of seconds. */
+	void SpinWeaponPreview(float YawDegrees, float RollDegrees);
+	/** The locker: turn the survivor round (right stick / mouse); 0 puts them back facing the camera. */
+	void TurnSurvivor(float YawDegrees);
+	void ResetSurvivorTurn();
+	/** Gunsmith: frame one part of the bench gun (an EZSAttachmentSlot as int) - the camera closes in on the optic,
+	 *  muzzle, grip, magazine, stock or rail; -1 = the whole gun. Eased. */
+	void SetPreviewFocus(int32 Slot);
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -61,6 +75,8 @@ protected:
 	/** Locker: show the profile's survivor body. */
 	void RefreshPreview();
 	FDelegateHandle LookChangedHandle;
+	bool bLookOverride = false;
+	FZSCharacterLook LookOverride;
 
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Station") TObjectPtr<UBoxComponent> Collision;
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Station") TObjectPtr<UStaticMeshComponent> Table;
@@ -78,5 +94,18 @@ protected:
 	float PreviewWeaponDistance = 100.f;
 	FName PreviewItemId;
 	TArray<FName> PreviewAttachments;
+	float ManualYaw = 0.f;
+	float SurvivorYaw = 0.f;
+	bool bSurvivorReturning = false;
+	int32 FocusSlot = -1;
+	FBox PreviewLocalBox = FBox(ForceInit);   // the visible gun, in its own (unrotated) space
+	FVector ViewOffset = FVector::ZeroVector; // eased: the point of the gun held at the screen spot
+	float ViewZoom = 1.f;                      // eased: 1 = whole gun, < 1 = closer
+	bool bSnapView = true;
+	FVector FocusPointFor(int32 Slot) const;
+	FRotator SurvivorBaseRotation = FRotator::ZeroRotator;
+	bool bSurvivorBaseKnown = false;
+	float ManualRoll = 0.f;
+	float LastSpinTime = -100.f;   // PreviewWeaponTime of the last hand turn
 	void PlaceWeaponPreview();
 };

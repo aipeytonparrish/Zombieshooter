@@ -157,7 +157,8 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		GS->PhaseTimeLeft = FMath::Max(0.f, PhaseTimer);
 		if (PhaseTimer <= 0.f)
 		{
-			StartRound(GS->Round + 1);
+			// The open world's first threat is the operation's (a night op starts harder).
+			StartRound(bOpenWorld && GS->Round == 0 ? FMath::Clamp(GS->StartThreat, 1, MaxThreat) : GS->Round + 1);
 		}
 		break;
 
@@ -321,7 +322,7 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 	{
 		SpawnPoints.Add(*It);
 	}
-	if (Round == 1)
+	if (Round == 1 || (GetState() && GetState()->Round == 0))
 	{
 		UE_LOG(LogZS, Log, TEXT("Round manager: %d spawn points%s."), SpawnPoints.Num(), SpawnPoints.Num() == 0 ? TEXT(" (using a ring around the player)") : TEXT(""));
 	}
@@ -595,6 +596,12 @@ void UZSRoundManagerComponent::TickBlackout(float DeltaTime)
 		GS->BlackoutLeft = BlackoutDuration;
 		GS->BlackoutFrom = GS->RunTime;
 		if (Air) { Air->SetBlackout(1.f, false); }
+		// Torches on: in the dark nobody should have to hunt for the key first.
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		{
+			AZSPlayerCharacter* Char = It->IsValid() ? Cast<AZSPlayerCharacter>((*It)->GetPawn()) : nullptr;
+			if (Char && !Char->IsFlashlightOn()) { Char->ToggleFlashlight(); }
+		}
 		// The dark comes with a rush, and an alpha leads it.
 		SurgeLeft = FMath::Max(SurgeLeft, 12 + 2 * FMath::Min(GS->Round, 5));
 		bAlphaPending = true;

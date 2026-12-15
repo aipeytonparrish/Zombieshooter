@@ -1302,3 +1302,84 @@ except re-running the import scripts listed at the end on a fresh clone.
 - **Scripts (re-run on a fresh clone, in the editor's Python):** `Tools/Import/import_camos.py`,
   `Tools/Import/import_gun_devices.py`, `Tools/Import/create_laser_material.py`, `Tools/Import/import_weapon_handling.py`
   (after `Tools/Audio/gen_weapon_handling.py`).
+
+## Cosmetics builds (2026-12-15): real magazines, a simpler HUD, camos, charms, try-on
+
+- **Real magazine reloads:** the Infima reload animations carry cues for when the gun's magazine is hidden, when the
+  fresh one shows in the support hand and when the old one is dropped (`ANS_TFA_HideMainMag`,
+  `ANS_TFA_ShowReserveMag`, `AN_TFA_DropMagazine`). `UZSFPAnimInstance` reads them each frame and the weapon hides its
+  own magazine, shows a spare on the rig's `Magazine_Reserve` bone and throws a physics copy (`AZSDroppedMag`, with the
+  gun's camo). The M4 Tactical uses the pack's full / empty magazine meshes. Dev: `ZSReloadSheet ids|all shots` films
+  reloads as screenshot strips.
+- **Simpler screens:** the main menu keeps the survivor in the clear middle (`zs.MenuCamY`; the NEXT UP and FIELD
+  REPORT panels are behind `zs.MenuExtras 1`). In a run the top left is one card (kills, loot) with a threat chip, and
+  one money card ($, XP, level, loot); the horde line only shows in its last minute, the exfil hint after 90 s. The
+  results screen is four tiles (cash, XP, level, loot value), the top six finds, and one line on what next or what was
+  lost.
+- **Camos:** eight original procedural patterns (`Tools/Art/gen_camos.py` writes the PNGs to
+  `SourceArt/Generated/Camo`; `Tools/Import/import_gen_camos.py` imports them to `/Game/ZS/Textures/Camo`). Splinter,
+  Rust, Boneyard and Carbon are earned at weapon levels 6 / 10 / 14 / 17; Hive, Toxic, Ember and Foldsteel are premium
+  ($1,500-$5,000, bought once, any gun). The camo page sorts earned then premium.
+- **Charms:** a trinket on a short chain hung from the gun's left side (`AZSWeaponBase::ApplyCharm`, a pendulum spring
+  in `TickCharm`): Lucky Round, Buckshot, Fifty and Brass Tag, $300-$750, bought once and hung on any gun. Its own
+  CHARM row in the gunsmith. On the pack's skinned guns it rides the gun body's bone. Dev: `ZSCharm ID`, `zs.CharmFwd`,
+  `zs.CharmUp`. The two shell meshes come from ProFPSAnimationBundleV2 (added to the cook list).
+- **Gunsmith layout:** the weapon, camo and charm pages put the stats card in the right column and the gun large in
+  the middle (`FZSMenuPage::bShowcase`).
+- **Try before you buy:** highlighting a piece on a locker gear page dresses the survivor in it; leaving the page puts
+  their own gear back (`AZSStation::PreviewLook`). Every cosmetic purchase (camo, charm, gear) asks "BUY X FOR $N?"
+  first.
+- **Per-map operations:** an expedition map names itself on its PlayerStart with tags `ZSOpName=...`,
+  `ZSOpRegion=...`, and `ZSAreaFromNav` (the play area is the map's NavMeshBoundsVolume, not Dead City's numbers).
+- **Second operation, Last Light (`/Game/ZS/Maps/L_Harbor`):** the CityCore_HongKong night city streamed in
+  always-loaded (`Tools/Import/create_harbor_map.py`, re-run to rebuild; `ZS_LZ_X` / `ZS_LZ_Y` / `ZS_LZ_YAW` move the
+  LZ). The play area is the dense northern blocks (x -5000..35000, y -28000..5500); the LZ sits on the city's southern
+  edge facing the shop streets, with the exfil building behind it. Its mood (`EMood::NightCity`): the pack's lights
+  made movable, a dim cold moon (`zs.NightMoon`), sky light `zs.NightSky`, a fixed night exposure (`zs.NightEVMin` /
+  `zs.NightEVMax`, EV100), blue haze, lamps scattering in it, strong bloom on the neon. On the map table as
+  "Operation Last Light - Harbor District" (thumbnail `T_Map_Harbor`).
+- **Wrecks on a clean city:** `SpawnWrecks` (expedition game mode) puts `WreckCount` PostApocalypticPack wrecked cars
+  and `BarrierCount` barriers in the streets of a map that has none of its own (Dead City has, so it skips). Each one
+  keeps 35 m from the exfil building, stands on flat ground under its middle and both ends, and leaves 1.5 m clear at
+  one end so it never closes an alley. Fires then burn in some of them.
+- **Front-end menu layout:** every front-end page puts its detail card in the right column, under the survivor card;
+  row labels shrink to 3/4 then cut short with "..." before they reach their value; `FZSMenuItem::Accent` draws a
+  colour stripe (a gun's rarity). Test helpers: `-ZSAutoSteps=A|B,C -ZSAutoStepsAt=8 -ZSAutoStepsEvery=1.6` runs one step
+  per interval ('|' between steps, ',' within a step, '+' for spaces), and `ZSMenuBack` backs out of a page - together
+  they screenshot every menu page in one launch.
+- **Operation tuning:** each level-catalog entry (`ZSLevelCatalog.cpp`) has `LootScale` (every valuable rolled in that
+  operation is worth this much more: street loot, crates, stash houses) and `StartThreat` (the threat level the run
+  opens at). The game mode finds its entry by map package (`FindByMap`) and copies both to the game state; the
+  insertion card shows them in gold. Last Light: x1.35, threat 2 - keep its map-card text in step.
+  The value goal scales with it (`ScaledValueTarget`: base x LootScale, to the nearest $500).
+  `LootRegion` (Last Light: "Harbor") adds that district's own finds: `ZSValuableCatalog` entries with a matching
+  `Region` join the pool for street loot, crates and stash houses, twice as likely as the common finds (about a third
+  of a harbor run's valuables). Entries with no mesh are painted blocks (`Paint`, `PaintSize`): the gold bar, the jade
+  seal. Dev: `ZSLootWarp 9` (nearest regional find), `ZSDropValuables Id,Id,...` (lay finds in a row to look at them).
+- **Camo tracers:** `FCamo::Tracer` / `TracerName` (set at the end of `Camos()` in `ZSWeaponCatalog.cpp`). The weapon
+  keeps its camo's tint (`AZSWeaponBase::GetTracerTint`) and `UZSTracerSubsystem::Fire` makes one material per colour
+  (at most 16). Forged rounds keep their own violet. The camo page says which camos colour tracers and tints the row.
+- **Weapon inspect:** `FZSWeaponAnimSet::Inspect` / `WeaponInspect` / `InspectSoundMontage` (the rifle rig sets the
+  Infima AR inspect, so every rifle on that rig has it; the pistol has none). `UZSWeaponComponent::Inspect()` plays
+  it when idle at the hip; aiming, firing, sprinting, reloading or switching cuts it short. In first person the shoulder
+  swap button (X / D-pad right) inspects. Dev exec `ZSInspect`.
+- **Bench gun by hand:** in the gunsmith the look input (mouse / right stick) turns the gun on the bench
+  (`AZSStation::SpinWeaponPreview`: yaw all round, roll +-40 deg); the slow sway pauses and eases back after ~2 s.
+  The controller binds the look actions itself because the pawn's input is off in menus. Dev exec `ZSBenchSpin Yaw Roll`.
+  The page decides what turns: `FZSMenuPage::bTurnSurvivor` (the SURVIVOR page and its gear pages) turns the locker's
+  survivor (`AZSStation::TurnSurvivor`, eased back to facing the camera when the page closes); otherwise a `bShowcase`
+  page turns the bench gun. Mouse movement turns them with no button held (menus have no cursor).
+- **Gunsmith part framing:** an attachment row's `OnFocus` calls `AZSStation::SetPreviewFocus(slot)`; the bench eases
+  the point of the gun it holds at the screen spot (`ViewOffset`) and its distance (`ViewZoom` 1 -> 0.5) to that part.
+  The points are rough spots on the gun's bounds (`FocusPointFor`: optic top-middle, muzzle front, grip/rail under or
+  beside the front half, magazine/ammo bottom-middle, stock rear). Other rows call `SetPreviewFocus(-1)`.
+  `PreviewCamo` / `PreviewCharm` also go back to the whole gun (a finish is judged on all of it).
+- **Weapon card rarity:** in a run the HUD weapon card gets a coloured left edge and name in the loot rarity colour
+  (`ZSLoot::RarityColor`); Common guns stay plain, and Exotic keeps a plain name (its orange would read as the
+  low-ammo warning). Dev exec `ZSRarity 0-4` shows the gun in hand as a rarity (display only).
+- **Banners:** the game state holds one announcement (no queue). Event and loot banners (horde, blackout, threat,
+  exfil, exotic drop) stay up 3 s. While one is up, a kill call-out of the same or a lower tier is skipped (text and
+  voice; the XP and combo still count) and a lower-tier event waits it out; a higher tier still replaces it (BOSS
+  DOWN and SCORCHED EARTH borrow kill lines at tier 6). A warning or event (horde, exfil, objective complete) always
+  replaces a loot plate (EPIC / EXOTIC DROP, BOSS LOOT: the "Exotic" line), whatever its tier. The horde also has state-driven cues that can't be dropped: the countdown line under the
+  objective, the red screen-edge pulse and the compass marker.

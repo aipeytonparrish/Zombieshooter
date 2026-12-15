@@ -60,6 +60,11 @@ void AZSLootItem::Setup(const FZSValuable& InValuable)
 	if (E && E->Mesh)
 	{
 		SM = LoadObject<UStaticMesh>(nullptr, E->Mesh, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!SM)
+		{
+			// Not cooked or moved: it shows as a painted block, so say so rather than fail quietly.
+			UE_LOG(LogZS, Warning, TEXT("Valuable %s: mesh %s did not load; shown as a painted block"), *Valuable.Id.ToString(), E->Mesh);
+		}
 	}
 	const bool bGold = !SM;
 	if (bGold)
@@ -74,7 +79,7 @@ void AZSLootItem::Setup(const FZSValuable& InValuable)
 		FVector Scale;
 		if (bGold)
 		{
-			Scale = FVector(0.30f, 0.14f, 0.09f);   // a 30 x 14 x 9 cm bar
+			Scale = (E ? E->PaintSize : FVector(30.f, 14.f, 9.f)) / 100.f;   // the engine cube is 1 m: a 30 x 14 x 9 cm bar by default
 		}
 		else
 		{
@@ -92,8 +97,9 @@ void AZSLootItem::Setup(const FZSValuable& InValuable)
 		if (UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Paint.M_ZS_Paint")))
 		{
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Paint, this);
-			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.6f, 0.12f));
-			MID->SetVectorParameterValue(TEXT("Emissive"), FLinearColor(0.25f, 0.16f, 0.02f));
+			const FLinearColor Col = E ? E->Paint : FLinearColor(0.85f, 0.6f, 0.12f);
+			MID->SetVectorParameterValue(TEXT("Color"), Col);
+			MID->SetVectorParameterValue(TEXT("Emissive"), Col * 0.29f);
 			Mesh->SetMaterial(0, MID);
 		}
 	}

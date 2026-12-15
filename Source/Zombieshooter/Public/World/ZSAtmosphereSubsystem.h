@@ -47,13 +47,17 @@ private:
 	struct FSkyBase { TWeakObjectPtr<class USkyLightComponent> Light; float Intensity = 0.f; };
 	TArray<FSunBase> BlackoutSuns;
 	TArray<FSkyBase> BlackoutSkies;
+	/** The night city's lamps: the blackout there is the power failing, not the sun going in. */
+	struct FLocalBase { TWeakObjectPtr<class ULocalLightComponent> Light; float Intensity = 0.f; };
+	TArray<FLocalBase> BlackoutLocals;
+	float LampApplied = 1.f;
 	TWeakObjectPtr<class UExponentialHeightFogComponent> BlackoutFog;
 	FLinearColor FogBase = FLinearColor::Black;
 	FLinearColor FogDirBase = FLinearColor::Black;
 	UPROPERTY(Transient)
 	TObjectPtr<class APostProcessVolume> BlackoutPPV;
 
-	enum class EMood : uint8 { None, Bunker, Streets, Hub, DeadCity };
+	enum class EMood : uint8 { None, Bunker, Streets, Hub, DeadCity, NightCity };
 	EMood MoodFor(const UWorld& World) const;
 	void ApplyFog(UWorld& World, EMood Mood);
 	void ApplyLights(UWorld& World, EMood Mood);

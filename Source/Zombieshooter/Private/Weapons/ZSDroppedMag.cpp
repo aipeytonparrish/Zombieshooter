@@ -40,7 +40,7 @@ AZSDroppedMag::AZSDroppedMag()
 }
 
 AZSDroppedMag* AZSDroppedMag::Drop(UWorld* World, UStaticMesh* InMesh, const TArray<UMaterialInterface*>& Materials, const FTransform& At,
-	const FBox& LocalBounds, float InStartScale, const FVector& Velocity)
+	const FBox& LocalBounds, float InStartScale, const FVector& Velocity, UMaterialInterface* Overlay)
 {
 	if (!World || !InMesh || !LocalBounds.IsValid)
 	{
@@ -70,6 +70,7 @@ AZSDroppedMag* AZSDroppedMag::Drop(UWorld* World, UStaticMesh* InMesh, const TAr
 	{
 		if (Materials[i]) { M->Mesh->SetMaterial(i, Materials[i]); }
 	}
+	if (Overlay) { M->Mesh->SetOverlayMaterial(Overlay); }   // the gun's camo / forged finish
 	M->Body->SetMassOverrideInKg(NAME_None, 0.45f, true);
 	M->Body->SetAngularDamping(0.6f);
 	M->Body->SetSimulatePhysics(true);

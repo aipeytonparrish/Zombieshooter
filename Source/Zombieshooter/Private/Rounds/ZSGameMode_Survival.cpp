@@ -274,15 +274,26 @@ void AZSGameMode_Survival::Announce(const TCHAR* Line, const FText& Text, int32 
 		return;
 	}
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (Tier < GS->Announcement.Tier && Now - GS->Announcement.Time < 1.4f)
+	static const TSet<FName> KillLines = { TEXT("DoubleKill"), TEXT("TripleKill"), TEXT("QuadKill"), TEXT("Rampage"), TEXT("Massacre"),
+		TEXT("Carnage"), TEXT("Excommunicated"), TEXT("OnFire"), TEXT("Unstoppable"), TEXT("Untouchable"), TEXT("Legendary"), TEXT("Headshot") };
+	const FName LineName(Line);
+	// An event or loot banner on screen (horde, blackout, threat, exfil, exotic drop) is not wiped by an everyday kill
+	// call-out: a kill line of the same or a lower tier (and its voice) is skipped while the banner is up (the HUD shows
+	// those for 3 s). Bigger ones still land (SCORCHED EARTH and BOSS DOWN borrow kill lines at tier 6).
+	const bool bEventUp = GS->Announcement.Style != 1 && !GS->Announcement.Text.IsEmpty() && Now - GS->Announcement.Time < 2.8f;
+	if (bEventUp && KillLines.Contains(LineName) && Tier <= GS->Announcement.Tier)
 	{
-		return;   // a bigger call-out is still on screen
+		return;
+	}
+	// A warning (horde, blackout, exfil...) always replaces a loot brag (EXOTIC DROP) - the warning matters more.
+	const bool bIncomingEvent = !KillLines.Contains(LineName) && LineName != TEXT("Exotic");
+	const bool bLootUp = GS->Announcement.Style == 2;
+	if (Tier < GS->Announcement.Tier && Now - GS->Announcement.Time < (bEventUp ? 2.8f : 1.4f) && !(bIncomingEvent && bLootUp))
+	{
+		return;   // a bigger call-out is still on screen (an event banner holds for its whole life)
 	}
 	if (!Text.IsEmpty())   // empty text = voice only
 	{
-		static const TSet<FName> KillLines = { TEXT("DoubleKill"), TEXT("TripleKill"), TEXT("QuadKill"), TEXT("Rampage"), TEXT("Massacre"),
-			TEXT("Carnage"), TEXT("Excommunicated"), TEXT("OnFire"), TEXT("Unstoppable"), TEXT("Untouchable"), TEXT("Legendary"), TEXT("Headshot") };
-		const FName LineName(Line);
 		GS->Announcement.Text = Text;
 		GS->Announcement.SubText = SubText;
 		GS->Announcement.Time = Now;

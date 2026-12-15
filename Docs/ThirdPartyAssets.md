@@ -99,7 +99,7 @@ Restore on another PC by adding them to the project again from Fab / the Epic la
 | `Hitreact_Content` | 118 directional hit reacts + stun + hit-react component | UE5 Manny (`/Game/Characters`) | **Chooser** | Zombie hit reacts (M11) |
 | `InteractionAnimation` | Door kick/shoulder, cabinet, drawer, chest, generator, lever, valve + props | UE5 Manny | — | Interactions (M5/M7) |
 | `RealisticFireFX` | ~50 fire / spark Niagara systems | — | — | Burning city (M14), Exploder / boss (M11/M12) |
-| `CityCore_HongKong` | 5.4 GB city kit: buildings, roads, sidewalks, market, pipes, trash, poles; day/night maps | — | GeometryScripting (editor tools) | Street filler props (M14); signage is Asian, not NYC |
+| `CityCore_HongKong` | 5.4 GB city kit: buildings, roads, sidewalks, market, pipes, trash, poles; day/night maps | — | GeometryScripting (editor tools) | Street filler props (M14); signage is Asian, not NYC. **Operation Last Light** (`L_Harbor`) streams its `Scenes/HongKong_Night_FinalPrefab` as the whole map; PostApocalypticPack wrecked cars and barriers are scattered in its streets at run time. Its market props are the harbor's own valuables (hanging lamp, tea cup, lychee box, stacked clothes; `Models/Market` and `Models/Props` are always cooked) |
 | `UltimateTraversals` | Vault / climb / ladder / window traversal anims (UE4 + UE5) | UE4 / UE5 Manny | ControlRig | Possible mantle polish later |
 | `MC_Idles_Pack`, `MaleLocomotionSet`, `MovementAnimsetPro`, `RifleAnimsetPro`, `RifleMotionMatchingLoco` | Third-person civilian idles / locomotion / rifle motion matching | various | RifleMotionMatchingLoco needs PoseSearch, Chooser, MotionWarping, AnimationWarping, BlendStack | **RifleAnimsetPro is used**: the third-person player body (locomotion, aim offsets, reload, melee, hit reacts, vault). The others are unused |
 | `ModularSciFi`, `FastParallaxOcclusionMapping` | Sci-fi gun parts; parallax material functions | — | — | Probably unused (maybe boss ray gun); material polish |
@@ -228,3 +228,11 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
 - **Reload sounds** `ZS_Mag_Out`, `ZS_Mag_In`, `ZS_Mag_Drop`, `ZS_Bolt_Rack`: synthesized by our own
   `Tools/Audio/gen_weapon_handling.py` (tracked, standard library only).
 - **The blackout, alphas, armour, ammo, contracts and menus:** code only.
+
+## Original art made by our scripts (2026-12-15)
+- `Tools/Art/gen_camos.py`: eight seamless 512 px camo patterns (Splinter, Hive, Boneyard, Toxic, Rust, Ember, Carbon,
+  Foldsteel), pure Python noise, written to `SourceArt/Generated/Camo` and imported by `Tools/Import/import_gen_camos.py`
+  to `/Game/ZS/Textures/Camo`. Ours; no third-party source.
+- Weapon charms reuse pack meshes: the Infima AR cartridge and casing material (Lucky Round, Brass Tag), the
+  ProFPSAnimationBundleV2 sawed-off shell and sniper round (Buckshot, Fifty; that pack already drives the pistol, knife
+  and grenade animations).

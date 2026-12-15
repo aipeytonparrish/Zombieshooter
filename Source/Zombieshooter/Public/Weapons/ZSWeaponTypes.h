@@ -204,6 +204,10 @@ struct FZSWeaponAnimSet
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arms") TSoftObjectPtr<UAnimSequence> Holster;
 	/** Optional melee bash; without one the melee is a procedural lunge of the view model. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arms") TSoftObjectPtr<UAnimSequence> Melee;
+	/** Optional weapon inspect (turning the gun over to look at it); the gun's own clip plays with it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arms") TSoftObjectPtr<UAnimSequence> Inspect;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon") TSoftObjectPtr<UAnimSequence> WeaponInspect;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon") TSoftObjectPtr<UAnimMontage> InspectSoundMontage;
 
 	/** Weapon-mesh clips played in sync with the arms (bolt, magazine, slide). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon") TSoftObjectPtr<UAnimSequence> WeaponIdle;
@@ -213,6 +217,9 @@ struct FZSWeaponAnimSet
 	/** Montages whose PlaySound notifies give the reload its sounds (optional). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon") TSoftObjectPtr<UAnimMontage> ReloadSoundMontage;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon") TSoftObjectPtr<UAnimMontage> ReloadEmptySoundMontage;
+	/** Gun meshes with the magazine skinned in: a loose full magazine for the hand on a reload, and an empty one to drop. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon") TSoftObjectPtr<UStaticMesh> ReserveMagMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon") TSoftObjectPtr<UStaticMesh> DropMagMesh;
 	/** Used instead of montage notifies when the pack has none. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon") TArray<FZSTimedSound> ReloadSounds;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon") TArray<FZSTimedSound> ReloadEmptySounds;

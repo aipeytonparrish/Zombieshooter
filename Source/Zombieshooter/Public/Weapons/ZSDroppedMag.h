@@ -26,7 +26,7 @@ public:
 	 *  the player saw it; LocalBounds are the mesh's own bounds. It starts at StartScale (the view model's apparent size)
 	 *  and grows to full size as it falls out of view. */
 	static AZSDroppedMag* Drop(UWorld* World, UStaticMesh* Mesh, const TArray<UMaterialInterface*>& Materials, const FTransform& At,
-		const FBox& LocalBounds, float StartScale, const FVector& Velocity);
+		const FBox& LocalBounds, float StartScale, const FVector& Velocity, UMaterialInterface* Overlay = nullptr);
 
 	virtual void Tick(float DeltaSeconds) override;
 

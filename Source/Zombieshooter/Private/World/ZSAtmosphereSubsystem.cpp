@@ -33,6 +33,10 @@ static TAutoConsoleVariable<float> CVarZSAmbience(TEXT("zs.Ambience"), 1.f,
 static TAutoConsoleVariable<int32> CVarZSDeadCity(TEXT("zs.DeadCity"), 2,
 	TEXT("Hub skyline weathering at level start: 0 = the kitbash towers as shipped, 1 = dead unpowered windows and grimy ")
 	TEXT("trim, 2 = also sooty stone and tile facades."));
+static TAutoConsoleVariable<float> CVarZSNightMoon(TEXT("zs.NightMoon"), 0.3f, TEXT("Night city: moonlight intensity (lux). Read when the map starts."));
+static TAutoConsoleVariable<float> CVarZSNightSky(TEXT("zs.NightSky"), 1.5f, TEXT("Night city: sky light intensity. Read when the map starts."));
+static TAutoConsoleVariable<float> CVarZSNightEVMin(TEXT("zs.NightEVMin"), 0.4f, TEXT("Night city: darkest the eye adapts to (EV100)."));
+static TAutoConsoleVariable<float> CVarZSNightEVMax(TEXT("zs.NightEVMax"), 0.4f, TEXT("Night city: brightest the eye adapts to (EV100): keeps the night dark."));
 static TAutoConsoleVariable<float> CVarZSMusic(TEXT("zs.Music"), 1.f,
 	TEXT("Volume of the hub's music bed (0 = off). Read when a map starts."));
 
@@ -47,6 +51,7 @@ UZSAtmosphereSubsystem::EMood UZSAtmosphereSubsystem::MoodFor(const UWorld& Worl
 	const FString Map = World.GetMapName();
 	if (Map.Contains(TEXT("ColdWar")) || Map.Contains(TEXT("L_Bunker"))) { return EMood::Bunker; }
 	if (Map.Contains(TEXT("L_Expedition"))) { return EMood::DeadCity; }
+	if (Map.Contains(TEXT("L_Harbor"))) { return EMood::NightCity; }
 	if (Map.Contains(TEXT("L_NYC"))) { return EMood::Streets; }
 	if (Map.Contains(TEXT("L_Rooftop"))) { return EMood::Hub; }
 	return EMood::None;
@@ -104,7 +109,21 @@ void UZSAtmosphereSubsystem::SetBlackout(float Target, bool bFlicker)
 			}
 			break;
 		}
-		UE_LOG(LogZS, Log, TEXT("Blackout: %d sun(s), %d sky light(s), fog %s"), BlackoutSuns.Num(), BlackoutSkies.Num(), BlackoutFog.IsValid() ? TEXT("yes") : TEXT("no"));
+		if (MoodFor(*World) == EMood::NightCity)
+		{
+			for (TObjectIterator<ULocalLightComponent> It; It; ++It)
+			{
+				// Only the city's own lamps (its streamed art level): not the survivor's torch, a gun's light, a stash
+				// house bulb or a fire.
+				const AActor* O = *It ? It->GetOwner() : nullptr;
+				if (O && It->GetWorld() == World && It->Mobility != EComponentMobility::Static && It->Intensity > 0.f
+					&& O->GetLevel() != World->PersistentLevel && !O->IsA<APawn>() && !(O->GetAttachParentActor() && O->GetAttachParentActor()->IsA<APawn>()))
+				{
+					BlackoutLocals.Add({ *It, It->Intensity });
+				}
+			}
+		}
+		UE_LOG(LogZS, Log, TEXT("Blackout: %d sun(s), %d sky light(s), %d lamp(s), fog %s"), BlackoutSuns.Num(), BlackoutSkies.Num(), BlackoutLocals.Num(), BlackoutFog.IsValid() ? TEXT("yes") : TEXT("no"));
 	}
 	if (!BlackoutPPV)
 	{
@@ -181,6 +200,17 @@ void UZSAtmosphereSubsystem::TickBlackout()
 	for (const FSkyBase& S : BlackoutSkies)
 	{
 		if (S.Light.IsValid()) { S.Light->SetIntensity(S.Intensity * SkyScale); }
+	}
+	// Hundreds of lamps: they don't follow the flicker. They go out together halfway into lights-out and come back
+	// halfway through the restore - two changes a blackout (many lights changing at once is heavy on the GPU).
+	const float LampScale = BlackoutAlpha >= 0.5f ? 0.04f : 1.f;
+	if (BlackoutLocals.Num() > 0 && !FMath::IsNearlyEqual(LampScale, LampApplied))
+	{
+		LampApplied = LampScale;
+		for (const FLocalBase& L : BlackoutLocals)
+		{
+			if (L.Light.IsValid()) { L.Light->SetIntensity(L.Intensity * LampScale); }
+		}
 	}
 	if (BlackoutFog.IsValid())
 	{
@@ -264,6 +294,20 @@ void UZSAtmosphereSubsystem::ApplyFog(UWorld& World, EMood Mood)
 		Fog->SetVolumetricFogExtinctionScale(1.5f * Scale);
 		Fog->SetVolumetricFogDistance(12000.f);
 		break;
+	case EMood::NightCity:
+		// A wet night haze: cold and blue in the distance, thick enough that every street lamp and neon sign hangs a
+		// glow in the air, and the far towers fade to silhouettes against the sky.
+		Fog->SetFogDensity(0.016f * Scale);
+		Fog->SetFogHeightFalloff(0.06f);
+		Fog->SetStartDistance(300.f);
+		Fog->SetFogMaxOpacity(0.92f);
+		Fog->SetFogInscatteringColor(FLinearColor(0.010f, 0.014f, 0.028f));
+		Fog->SetDirectionalInscatteringColor(FLinearColor(0.02f, 0.03f, 0.06f));
+		Fog->SetVolumetricFogScatteringDistribution(0.6f);
+		Fog->SetVolumetricFogAlbedo(FColor(200, 214, 240));
+		Fog->SetVolumetricFogExtinctionScale(1.3f * Scale);
+		Fog->SetVolumetricFogDistance(9000.f);
+		break;
 	default:
 		break;
 	}
@@ -289,6 +333,7 @@ void UZSAtmosphereSubsystem::ApplyLights(UWorld& World, EMood Mood)
 		case EMood::Streets: Scatter = bBeam ? 3.f : 1.2f; break;
 		case EMood::Hub: Scatter = bBeam ? 2.f : 1.f; break;
 		case EMood::DeadCity: Scatter = bBeam ? 3.f : 1.2f; break;   // fires glow in the smoke (unshadowed, so kept soft)
+		case EMood::NightCity: Scatter = bBeam ? 2.5f : 0.8f; break;  // street lamps cut cones through the haze
 		default: break;
 		}
 		if (L->Mobility == EComponentMobility::Static)
@@ -320,6 +365,20 @@ void UZSAtmosphereSubsystem::ApplyLights(UWorld& World, EMood Mood)
 		{
 			Sun->SetVolumetricScatteringIntensity(1.5f);
 		}
+		else if (Mood == EMood::NightCity)
+		{
+			// The sun becomes a cold moon; the sky light drops with it, so the sky itself goes dark. The pack's lights may
+			// be static (the setters ignore those): make them movable first (Lumen lights the city either way).
+			UE_LOG(LogZS, Log, TEXT("Night: sun %s mobility %d intensity %.2f"), *Sun->GetOwner()->GetName(), int32(Sun->Mobility.GetValue()), Sun->Intensity);
+			if (Sun->Mobility != EComponentMobility::Movable) { Sun->SetMobility(EComponentMobility::Movable); }
+			Sun->SetIntensity(CVarZSNightMoon.GetValueOnGameThread());
+			Sun->SetLightColor(FLinearColor(0.55f, 0.66f, 1.f));
+			Sun->SetVolumetricScatteringIntensity(1.4f);
+			Sun->SetDynamicShadowDistanceMovableLight(20000.f);
+			Sun->SetDynamicShadowDistanceStationaryLight(20000.f);
+			Sun->SetDynamicShadowCascades(4);
+			Sun->MarkRenderStateDirty();
+		}
 		else if (Mood == EMood::DeadCity)
 		{
 			// God rays through the haze, and sharper, longer sun shadows (out to ~310 m with r.Shadow.DistanceScale;
@@ -335,6 +394,19 @@ void UZSAtmosphereSubsystem::ApplyLights(UWorld& World, EMood Mood)
 			Sun->SetCascadeDistributionExponent(2.6f);
 			Sun->ContactShadowLength = 0.03f;
 			Sun->MarkRenderStateDirty();
+		}
+	}
+	if (Mood == EMood::NightCity)
+	{
+		for (TObjectIterator<USkyLightComponent> It; It; ++It)
+		{
+			if (*It && It->GetWorld() == &World)
+			{
+				UE_LOG(LogZS, Log, TEXT("Night: sky light %s mobility %d intensity %.2f realtime %d"), *It->GetOwner()->GetName(), int32(It->Mobility.GetValue()), It->Intensity, It->bRealTimeCapture ? 1 : 0);
+				if (It->Mobility != EComponentMobility::Movable) { It->SetMobility(EComponentMobility::Movable); }
+				It->SetIntensity(CVarZSNightSky.GetValueOnGameThread());
+				It->SetLightColor(FLinearColor(0.6f, 0.7f, 1.f));
+			}
 		}
 	}
 	UE_LOG(LogZS, Log, TEXT("Atmosphere: mood %d on %s (%d local lights set to scatter)"), int32(Mood), *World.GetMapName(), Locals);
@@ -387,6 +459,18 @@ void UZSAtmosphereSubsystem::ApplyGrade(UWorld& World, EMood Mood)
 		S.bOverride_BloomIntensity = true; S.BloomIntensity = 0.85f;
 		S.bOverride_FilmGrainIntensity = true; S.FilmGrainIntensity = 0.08f;
 		break;
+	case EMood::NightCity:
+		// Night: the eye can't adapt the dark away (a clamped range), deep blue shadows, the neon and lamps bloom.
+		S.bOverride_AutoExposureMinBrightness = true; S.AutoExposureMinBrightness = CVarZSNightEVMin.GetValueOnGameThread();
+		S.bOverride_AutoExposureMaxBrightness = true; S.AutoExposureMaxBrightness = CVarZSNightEVMax.GetValueOnGameThread();
+		ZS_SET4(ColorContrast, FVector4(1.14, 1.14, 1.14, 1.0));
+		ZS_SET4(ColorSaturation, FVector4(0.95, 0.97, 1.05, 1.0));
+		ZS_SET4(ColorGainShadows, FVector4(0.86, 0.95, 1.12, 1.0));
+		ZS_SET4(ColorGainHighlights, FVector4(1.06, 1.0, 0.94, 1.0));
+		S.bOverride_VignetteIntensity = true; S.VignetteIntensity = 0.6f;
+		S.bOverride_BloomIntensity = true; S.BloomIntensity = 1.2f;
+		S.bOverride_FilmGrainIntensity = true; S.FilmGrainIntensity = 0.1f;
+		break;
 	case EMood::Hub:
 		ZS_SET4(ColorContrast, FVector4(1.08, 1.08, 1.08, 1.0));
 		ZS_SET4(ColorGainHighlights, FVector4(1.06, 1.01, 0.92, 1.0));
@@ -411,6 +495,7 @@ void UZSAtmosphereSubsystem::ApplyAmbience(UWorld& World, EMood Mood)
 	case EMood::Bunker:  AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Bunker.ZS_Amb_Bunker");   AmbVolume = 0.35f; break;
 	case EMood::Streets: AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Streets.ZS_Amb_Streets"); AmbVolume = 0.32f; break;
 	case EMood::DeadCity: AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Streets.ZS_Amb_Streets"); AmbVolume = 0.36f; break;
+	case EMood::NightCity: AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Streets.ZS_Amb_Streets"); AmbVolume = 0.34f; break;
 	case EMood::Hub:     AmbPath = TEXT("/Game/ZS/Audio/Ambience/ZS_Amb_Hub.ZS_Amb_Hub");         AmbVolume = 0.28f; break;
 	default: return;
 	}

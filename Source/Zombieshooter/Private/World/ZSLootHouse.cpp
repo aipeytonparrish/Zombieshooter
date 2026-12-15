@@ -9,6 +9,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
+#include "Rounds/ZSGameState_Survival.h"
 #include "Kismet/GameplayStatics.h"
 #include "LandscapeProxy.h"
 #include "EngineUtils.h"
@@ -314,7 +315,8 @@ bool AZSLootHouse::Build(FRandomStream& Rand, float Deep)
 	for (int32 k = 0; k < 2; ++k)
 	{
 		const uint8 Tier = Rand.FRand() < 0.15f + 0.25f * Deep ? 2 : 1;
-		const FZSValuable V = ZSValuableCatalog::Roll(ZSValuableCatalog::Pick(Tier, Rand), Rand);
+		const AZSGameState_Survival* LootGS = GetWorld() ? GetWorld()->GetGameState<AZSGameState_Survival>() : nullptr;
+		const FZSValuable V = ZSValuableCatalog::Roll(ZSValuableCatalog::Pick(Tier, Rand, LootGS ? LootGS->LootRegion : NAME_None), Rand, LootGS ? LootGS->LootScale : 1.f);
 		const FVector At = W(-HalfX * 0.5f + Rand.FRandRange(-80.f, 80.f), (k == 0 ? -1.f : 1.f) * HalfY * Rand.FRandRange(0.25f, 0.6f), FloorZ + 21.f);
 		if (AZSLootItem* Item = World->SpawnActor<AZSLootItem>(AZSLootItem::StaticClass(), At, FRotator(0.f, Rand.FRandRange(0.f, 360.f), 0.f), SP))
 		{

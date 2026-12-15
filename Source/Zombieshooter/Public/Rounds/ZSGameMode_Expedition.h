@@ -34,6 +34,11 @@ public:
 	/** The operation area (the valley floor); leaving it turns the player back. */
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") FVector2D OperationMin = FVector2D(-30000.f, -36000.f);
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") FVector2D OperationMax = FVector2D(42000.f, 34000.f);
+	/** A margin in from the play area's edge (Want, or less on a small map). */
+	float AreaInset(float Want) const;
+	/** Wrecked cars and barriers in the streets, for a city that came without (Dead City has its own). */
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 WreckCount = 26;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 BarrierCount = 12;
 	/** Valuables scattered through the city at the start of each run (random spots and items every time). */
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 ValuableCount = 170;
 	/** Containers to search (supply boxes, military crates, lockers): the easy way to find valuables. */
@@ -74,6 +79,7 @@ private:
 	/** Stash houses: enterable two-room blocks with a crate, a locker, good finds and lurkers inside. */
 	void SpawnHouses();
 	/** Burning wrecks (the city's own destroyed cars set alight, or debris fires) and big smoke columns on the skyline. */
+	void SpawnWrecks();
 	void SpawnFires();
 	/** A flat street-level spot, snapped against the nearest wall within 6 m (OutWallDir points at it; zero = in the
 	 *  open, allowed for OpenChance of the tries). */

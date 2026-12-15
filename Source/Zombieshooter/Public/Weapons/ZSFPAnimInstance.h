@@ -63,6 +63,12 @@ public:
 
 	bool IsPlayingAction() const { return ActionAnim != nullptr && !bActionEnding; }
 
+	/** The pack's magazine cues in the current action's notify source (its reload montage): the gun's own magazine
+	 *  hidden, a fresh one shown in the hand, and how many times the old one has been dropped. */
+	bool IsMainMagHiddenCue() const { return bCueHideMain; }
+	bool IsReserveMagCue() const { return bCueShowReserve; }
+	int32 GetMagDropCount() const { return MagDropCount; }
+
 	/** Every frame for borrowed-rig guns: where the support hand goes (bWant = false lets the clip have it, e.g. reloads). */
 	void SetLeftHandIK(bool bWant, const FTransform& GunInBone, const FVector& LeftGrip, FName GunBone);
 	const FZSFPHandIK& GetHandIK() const { return HandIK; }
@@ -97,4 +103,8 @@ private:
 	bool bActionEnding = false;
 	FZSFPHandIK HandIK;
 	float HandIKTarget = 0.f;
+	void UpdateMagCues();
+	bool bCueHideMain = false;
+	bool bCueShowReserve = false;
+	int32 MagDropCount = 0;
 };

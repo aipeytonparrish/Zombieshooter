@@ -26,6 +26,9 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
+#include "Engine/CollisionProfile.h"
+#include "Core/ZSLevelCatalog.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "EngineUtils.h"
@@ -40,6 +43,12 @@ AZSGameMode_Expedition::AZSGameMode_Expedition()
 	// No dropped power-ups or weapon loot from kills here beyond the usual rare drops; the city is the loot.
 }
 
+float AZSGameMode_Expedition::AreaInset(float Want) const
+{
+	// A margin in from the area's edge, never more than a fifth of its narrow side (small maps).
+	return FMath::Min(Want, 0.2f * FMath::Min(OperationMax.X - OperationMin.X, OperationMax.Y - OperationMin.Y));
+}
+
 bool AZSGameMode_Expedition::IsInOperationArea(const FVector& Location) const
 {
 	return Location.X >= OperationMin.X && Location.X <= OperationMax.X && Location.Y >= OperationMin.Y && Location.Y <= OperationMax.Y;
@@ -50,6 +59,43 @@ void AZSGameMode_Expedition::BeginPlay()
 	Super::BeginPlay();
 	AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>();
 	FRotator StartRotation = FRotator::ZeroRotator;
+	// Each operation's map says who it is on its PlayerStart: tags "ZSOpName=...", "ZSOpRegion=..." and "ZSAreaFromNav"
+	// (the play area is then the map's NavMeshBoundsVolume, not Dead City's defaults).
+	FText OpName = NSLOCTEXT("ZS", "OpDeadCity", "OPERATION DEAD CITY");
+	FText OpRegion = NSLOCTEXT("ZS", "OpAshford", "ASHFORD");
+	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+	{
+		for (const FName& Tag : It->Tags)
+		{
+			const FString T = Tag.ToString();
+			// Upper-cased: FName text does not reliably keep its letter case.
+			if (T.StartsWith(TEXT("ZSOpName="))) { OpName = FText::FromString(T.Mid(9).ToUpper()); }
+			else if (T.StartsWith(TEXT("ZSOpRegion="))) { OpRegion = FText::FromString(T.Mid(11).ToUpper()); }
+			else if (T == TEXT("ZSAreaFromNav"))
+			{
+				// Every bounds volume together; with none, a 400 m square round the start (and say so).
+				FBox All(ForceInit);
+				for (TActorIterator<ANavMeshBoundsVolume> V(GetWorld()); V; ++V)
+				{
+					All += V->GetComponentsBoundingBox(true);
+				}
+				if (All.IsValid)
+				{
+					OperationMin = FVector2D(All.Min.X + 500.f, All.Min.Y + 500.f);
+					OperationMax = FVector2D(All.Max.X - 500.f, All.Max.Y - 500.f);
+					UE_LOG(LogZS, Log, TEXT("Expedition: play area from the NavMesh bounds %s - %s"), *OperationMin.ToString(), *OperationMax.ToString());
+				}
+				else
+				{
+					const FVector S = It->GetActorLocation();
+					OperationMin = FVector2D(S.X - 20000.f, S.Y - 20000.f);
+					OperationMax = FVector2D(S.X + 20000.f, S.Y + 20000.f);
+					UE_LOG(LogZS, Warning, TEXT("Expedition: ZSAreaFromNav but no NavMeshBoundsVolume - a 400 m square round the start"));
+				}
+			}
+		}
+		break;
+	}
 	// The LZ is the level's PlayerStart (where the helicopter put us down).
 	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
 	{
@@ -89,10 +135,27 @@ void AZSGameMode_Expedition::BeginPlay()
 		GS->LZ = LZ;
 		GS->bLZOnRoof = Tower != nullptr;
 		GS->ExfilRadio = ExfilPoint ? ExfilPoint->GetActorLocation() : LZ;
-		GS->OperationName = NSLOCTEXT("ZS", "OpDeadCity", "OPERATION DEAD CITY");
+		GS->OperationName = OpName;
+		GS->OperationRegion = OpRegion;
+		const FString MapPackage = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
+		if (const ZSLevelCatalog::FEntry* Op = ZSLevelCatalog::FindByMap(MapPackage))
+		{
+			GS->LootScale = Op->LootScale;
+			GS->StartThreat = Op->StartThreat;
+			GS->LootRegion = Op->LootRegion;
+			// Richer loot raises the value goal with it, so the loot route stays as hard as the kill route.
+			ValueTarget = ZSLevelCatalog::ScaledValueTarget(ValueTarget, Op->LootScale);
+			GS->ValueTarget = ValueTarget;
+		}
+		else
+		{
+			UE_LOG(LogZS, Warning, TEXT("Expedition: %s is not in the level catalog - default loot and threat"), *MapPackage);
+		}
 	}
-	UE_LOG(LogZS, Log, TEXT("Expedition: LZ at %s, kill %d or recover $%d, hold %.0f s"), *LZ.ToCompactString(), KillTarget, ValueTarget, ExfilHold);
+	UE_LOG(LogZS, Log, TEXT("Expedition: LZ at %s, kill %d or recover $%d, hold %.0f s, loot x%.2f, threat from %d"), *LZ.ToCompactString(), KillTarget, ValueTarget, ExfilHold,
+		GS ? GS->LootScale : 1.f, GS ? GS->StartThreat : 1);
 	SpawnHouses();   // first: the street loot then can't land inside their walls
+	SpawnWrecks();   // then the wrecks: loot is left against them, fires burn in them
 	SpawnValuables();
 	SpawnSupplyCaches(StartRotation);
 	SpawnLootCrates();
@@ -143,7 +206,8 @@ bool AZSGameMode_Expedition::FindStreetSpot(FRandomStream& Rand, float OpenChanc
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSValuableSpot), false);
 	OutWallDir = FVector::ZeroVector;
 	{
-		const FVector2D XY(Rand.FRandRange(OperationMin.X + 1500.f, OperationMax.X - 1500.f), Rand.FRandRange(OperationMin.Y + 1500.f, OperationMax.Y - 1500.f));
+		const float In = AreaInset(1500.f);
+		const FVector2D XY(Rand.FRandRange(OperationMin.X + In, OperationMax.X - In), Rand.FRandRange(OperationMin.Y + In, OperationMax.Y - In));
 		FHitResult Down;
 		if (!World->LineTraceSingleByChannel(Down, FVector(XY, 30000.f), FVector(XY, -30000.f), ECC_Visibility, Params))
 		{
@@ -265,7 +329,8 @@ void AZSGameMode_Expedition::SpawnHouses()
 	for (; Tries < HouseCount * 400 && Placed.Num() < HouseCount; ++Tries)
 	{
 		// A flat open lot at street level, 40 m or more from the LZ and 45 m from the next house.
-		const FVector2D XY(Rand.FRandRange(OperationMin.X + 2500.f, OperationMax.X - 2500.f), Rand.FRandRange(OperationMin.Y + 2500.f, OperationMax.Y - 2500.f));
+		const float In = AreaInset(2500.f);
+		const FVector2D XY(Rand.FRandRange(OperationMin.X + In, OperationMax.X - In), Rand.FRandRange(OperationMin.Y + In, OperationMax.Y - In));
 		FHitResult Down;
 		if (!World->LineTraceSingleByChannel(Down, FVector(XY, 30000.f), FVector(XY, -30000.f), ECC_Visibility, Params)
 			|| Down.ImpactNormal.Z < 0.95f || Down.ImpactPoint.Z > 600.f || FVector::Dist2D(Down.ImpactPoint, LZ) < 4000.f
@@ -401,6 +466,110 @@ void AZSGameMode_Expedition::CaptureMap()
 	}
 }
 
+void AZSGameMode_Expedition::SpawnWrecks()
+{
+	UWorld* World = GetWorld();
+	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+	{
+		const UStaticMeshComponent* C = It->GetStaticMeshComponent();
+		if (C && C->GetStaticMesh() && C->GetStaticMesh()->GetName().Contains(TEXT("destroyed-car")))
+		{
+			return;   // the map has its own wrecks
+		}
+	}
+	static const TCHAR* Cars[] = {
+		TEXT("/Game/PostApocalypticPack/Models/Cars/SM_destroyed-car1.SM_destroyed-car1"), TEXT("/Game/PostApocalypticPack/Models/Cars/SM_destroyed-car2.SM_destroyed-car2"),
+		TEXT("/Game/PostApocalypticPack/Models/Cars/SM_destroyed-car3.SM_destroyed-car3"), TEXT("/Game/PostApocalypticPack/Models/Cars/SM_destroyed-car4.SM_destroyed-car4"),
+		TEXT("/Game/PostApocalypticPack/Models/Cars/SM_destroyed-car5.SM_destroyed-car5") };
+	static const TCHAR* Barriers[] = {
+		TEXT("/Game/PostApocalypticPack/Models/GatesWallsBarriers/SM_concrete-barrier1.SM_concrete-barrier1"),
+		TEXT("/Game/PostApocalypticPack/Models/GatesWallsBarriers/SM_concrete-barrier2.SM_concrete-barrier2"),
+		TEXT("/Game/PostApocalypticPack/Models/GatesWallsBarriers/SM_concrete-barrier3.SM_concrete-barrier3"),
+		TEXT("/Game/PostApocalypticPack/Models/GatesWallsBarriers/SM_metal0barrier.SM_metal0barrier") };
+	FRandomStream Rand(FMath::Rand());
+	TArray<FVector> Placed;
+	int32 NumCars = 0, NumBarriers = 0;
+	auto Place = [&](const TCHAR* Path, bool bCar) -> bool
+	{
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		FVector Spot, WallDir;
+		if (!Mesh || !FindStreetSpot(Rand, bCar ? 0.25f : 0.6f, Spot, WallDir) || FVector::Dist2D(Spot, LZ) < 3000.f
+			|| Placed.ContainsByPredicate([&Spot](const FVector& O) { return FVector::Dist2D(O, Spot) < 900.f; }))
+		{
+			return false;
+		}
+		// Clear of the exfil building, its ramps and the approach to them (the way back up to the hold).
+		if ((Tower && FVector::Dist2D(Spot, Tower->GetActorLocation()) < 3500.f)
+			|| (ExfilPoint && FVector::Dist2D(Spot, ExfilPoint->GetActorLocation()) < 2500.f))
+		{
+			return false;
+		}
+		// Cars pulled over by the kerb (parallel to the wall, a little askew); barriers across the street.
+		const float WallYaw = WallDir.IsZero() ? Rand.FRandRange(0.f, 360.f) : WallDir.Rotation().Yaw;
+		const FBox MB = Mesh->GetBoundingBox();
+		const float HalfW = FMath::Min(MB.GetExtent().X, MB.GetExtent().Y);
+		const FVector At = Spot - (WallDir.IsZero() ? FVector::ZeroVector : WallDir * (bCar ? HalfW + 15.f : 200.f));
+		const FRotator Rot(0.f, WallYaw + (bCar ? 90.f : 0.f) + Rand.FRandRange(-18.f, 18.f) + (Rand.FRand() < 0.5f ? 180.f : 0.f), 0.f);
+		// Clear of the buildings: the mesh's box, a little shrunk, must not overlap anything static.
+		const FVector Center = At + Rot.RotateVector(FVector(MB.GetCenter().X, MB.GetCenter().Y, 0.f)) + FVector(0.f, 0.f, MB.GetExtent().Z + 20.f);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSWreck), false);
+		if (World->OverlapAnyTestByChannel(Center, Rot.Quaternion(), ECC_WorldStatic, FCollisionShape::MakeBox(MB.GetExtent() * FVector(0.9f, 0.9f, 0.7f)), Params))
+		{
+			return false;
+		}
+		// Flat where it actually stands (it was moved off the measured spot): the ground under its middle and both
+		// ends within 15 cm of the spot, or it would float or sink on a kerb or a step.
+		const bool bLongX = MB.GetExtent().X >= MB.GetExtent().Y;
+		const FVector LongDir = Rot.RotateVector(bLongX ? FVector::ForwardVector : FVector::RightVector);
+		const float LongExt = bLongX ? MB.GetExtent().X : MB.GetExtent().Y;
+		const FVector Mid(Center.X, Center.Y, Spot.Z);
+		for (const float F : { 0.f, 0.8f, -0.8f })
+		{
+			const FVector P = Mid + LongDir * LongExt * F;
+			FHitResult G;
+			if (!World->LineTraceSingleByChannel(G, P + FVector(0.f, 0.f, 150.f), P - FVector(0.f, 0.f, 150.f), ECC_Visibility, Params)
+				|| FMath::Abs(G.ImpactPoint.Z - Spot.Z) > 15.f)
+			{
+				return false;
+			}
+		}
+		// A way past: across a street it must leave at least 1.5 m clear at one end, or it could close an alley.
+		bool bWayPast = false;
+		for (const float Sign : { 1.f, -1.f })
+		{
+			const FVector End = Mid + FVector(0.f, 0.f, 90.f) + LongDir * Sign * (LongExt + 10.f);
+			if (!World->LineTraceTestByChannel(End, End + LongDir * Sign * 150.f, ECC_Pawn, Params))
+			{
+				bWayPast = true;
+				break;
+			}
+		}
+		if (!bWayPast)
+		{
+			return false;
+		}
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(Rot, At - FVector(0.f, 0.f, MB.Min.Z + 3.f)), SP);
+		if (!A) { return false; }
+		A->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		A->GetStaticMeshComponent()->SetStaticMesh(Mesh);
+		A->GetStaticMeshComponent()->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+		A->GetStaticMeshComponent()->SetCanEverAffectNavigation(true);
+		Placed.Add(Spot);
+		return true;
+	};
+	for (int32 Try = 0; Try < WreckCount * 12 && NumCars < WreckCount; ++Try)
+	{
+		NumCars += Place(Cars[Rand.RandRange(0, UE_ARRAY_COUNT(Cars) - 1)], true);
+	}
+	for (int32 Try = 0; Try < BarrierCount * 12 && NumBarriers < BarrierCount; ++Try)
+	{
+		NumBarriers += Place(Barriers[Rand.RandRange(0, UE_ARRAY_COUNT(Barriers) - 1)], false);
+	}
+	UE_LOG(LogZS, Log, TEXT("Expedition: %d wrecked cars and %d barriers put in the streets"), NumCars, NumBarriers);
+}
+
 void AZSGameMode_Expedition::SpawnFires()
 {
 	UWorld* World = GetWorld();
@@ -491,6 +660,7 @@ void AZSGameMode_Expedition::SpawnValuables()
 	const double StartSeconds = FPlatformTime::Seconds();
 	TArray<FVector> Placed;
 	int32 Tiers[3] = {};
+	int32 Regional = 0;
 	int64 Total = 0;
 	for (int32 Try = 0; Try < ValuableCount * 60 && Placed.Num() < ValuableCount; ++Try)
 	{
@@ -504,7 +674,8 @@ void AZSGameMode_Expedition::SpawnValuables()
 		const float Deep = FMath::Clamp(FVector::Dist2D(Spot, LZ) / 50000.f, 0.f, 1.f);
 		const float Roll = Rand.FRand();
 		const uint8 Tier = Roll < 0.02f + 0.10f * Deep ? 2 : (Roll < 0.30f + 0.10f * Deep ? 1 : 0);
-		const FZSValuable V = ZSValuableCatalog::Roll(ZSValuableCatalog::Pick(Tier, Rand), Rand);
+		const AZSGameState_Survival* LootGS = GetGameState<AZSGameState_Survival>();
+		const FZSValuable V = ZSValuableCatalog::Roll(ZSValuableCatalog::Pick(Tier, Rand, LootGS ? LootGS->LootRegion : NAME_None), Rand, LootGS ? LootGS->LootScale : 1.f);
 		FActorSpawnParameters SP;
 		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (AZSLootItem* A = World->SpawnActor<AZSLootItem>(AZSLootItem::StaticClass(), Spot + FVector(0.f, 0.f, 21.f), FRotator::ZeroRotator, SP))
@@ -513,9 +684,10 @@ void AZSGameMode_Expedition::SpawnValuables()
 			Placed.Add(Spot);
 			++Tiers[Tier];
 			Total += V.Value;
+			if (const ZSValuableCatalog::FEntry* VE = ZSValuableCatalog::Find(V.Id); VE && VE->Region) { ++Regional; }
 		}
 	}
-	UE_LOG(LogZS, Log, TEXT("Expedition: %d valuables in the city (%d scrap, %d valuable, %d rare), $%lld in all, placed in %.0f ms"), Placed.Num(), Tiers[0], Tiers[1], Tiers[2], Total, (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
+	UE_LOG(LogZS, Log, TEXT("Expedition: %d valuables in the city (%d scrap, %d valuable, %d rare; %d of the district's own), $%lld in all, placed in %.0f ms"), Placed.Num(), Tiers[0], Tiers[1], Tiers[2], Regional, Total, (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
 }
 
 void AZSGameMode_Expedition::BuildTower(const FVector& Start, const FRotator& StartRotation)
@@ -593,7 +765,9 @@ void AZSGameMode_Expedition::OnRoundStarted(int32 Round)
 	// Round = threat level. No run tasks here (the operation is the task); a grenade top-up each time it rises.
 	// Reaching a threat level counts as reaching that round for the story's "reach round N" chapters.
 	if (UZSMissionSubsystem* Missions = UZSMissionSubsystem::Get(this)) { Missions->Record(EZSMissionStat::ReachRound, Round); }
-	if (Round > 1)
+	// A harder operation opens at its own threat: that first level is the starting line, not a rise.
+	const AZSGameState_Survival* RoundGS = GetGameState<AZSGameState_Survival>();
+	if (Round > FMath::Max(1, RoundGS ? RoundGS->StartThreat : 1))
 	{
 		if (AZSPlayerCharacter* PC = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0))) { PC->AddGrenades(1); }
 		Announce(TEXT("ThreatRising"), FText::Format(NSLOCTEXT("ZS", "ThreatUp", "THREAT LEVEL {0}"), FText::AsNumber(Round)), 2,
@@ -650,6 +824,14 @@ void AZSGameMode_Expedition::AddValuable(const FZSValuable& Valuable, const FVec
 		DarkGS->AddWorldPopup(At + FVector(0.f, 0.f, 60.f), NSLOCTEXT("ZS", "DarkDouble", "x2 BLACKOUT"), FLinearColor(0.55f, 0.75f, 1.f), 1.2f);
 	}
 	Haul.Add(V);
+	if (Haul.Num() == 1)
+	{
+		// The core rule, once, the moment it starts to matter.
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		{
+			if (const APlayerController* PC = It->Get()) { AZSHUD::Toast(PC->GetPawn(), NSLOCTEXT("ZS", "FirstLoot", "Exfil to keep your loot - die and it's lost.")); }
+		}
+	}
 	if (AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>())
 	{
 		GS->HaulValue += V.Value;

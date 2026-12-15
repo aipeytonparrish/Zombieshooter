@@ -38,6 +38,9 @@ void AZSWeapon_TacticalAR::ApplyRifleRig(FZSWeaponAnimSet& A)
 	A.Equip = Soft<UAnimSequence>(FP + TEXT("Transitions/A_TFA_FP_AR_Equip_Quick"));
 	A.Holster = Soft<UAnimSequence>(FP + TEXT("Transitions/A_TFA_FP_AR_Holster"));
 	A.Melee = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Melee_Bash_F"));
+	A.Inspect = Soft<UAnimSequence>(FP + TEXT("Interactions/A_TFA_FP_AR_Inspect"));
+	A.WeaponInspect = Soft<UAnimSequence>(WEP + TEXT("FP/A_TFA_FP_WEP_AR_Inspect"));
+	A.InspectSoundMontage = Soft<UAnimMontage>(WEP + TEXT("FP/AM_TFA_FP_WEP_AR_Inspect"));
 
 	A.WeaponIdle = Soft<UAnimSequence>(WEP + TEXT("Common/A_TFA_WEP_AR_Reference"));
 	A.WeaponFire = Soft<UAnimSequence>(WEP + TEXT("FP/A_TFA_FP_WEP_AR_Fire"));
@@ -45,6 +48,8 @@ void AZSWeapon_TacticalAR::ApplyRifleRig(FZSWeaponAnimSet& A)
 	A.WeaponReloadEmpty = Soft<UAnimSequence>(WEP + TEXT("FP/A_TFA_FP_WEP_AR_Reload_Empty"));
 	A.ReloadSoundMontage = Soft<UAnimMontage>(WEP + TEXT("FP/AM_TFA_FP_WEP_AR_Reload"));
 	A.ReloadEmptySoundMontage = Soft<UAnimMontage>(WEP + TEXT("FP/AM_TFA_FP_WEP_AR_Reload_Empty"));
+	A.ReserveMagMesh = Soft<UStaticMesh>(TFA + TEXT("/Weapons/AssaultRifle/Meshes/SM_TFA_AR_Magazine_Full"));
+	A.DropMagMesh = Soft<UStaticMesh>(TFA + TEXT("/Weapons/AssaultRifle/Meshes/SM_TFA_AR_Magazine_Empty"));
 
 	A.FireSounds = { Soft<USoundBase>(AUD + TEXT("Firing/A_TFA_AR_Fire_Single_Cue")) };
 	A.FireTail = Soft<USoundBase>(AUD + TEXT("Firing/A_TFA_AR_Fire_Tail_Short_Cue"));

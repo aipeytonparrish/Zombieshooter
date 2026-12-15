@@ -69,6 +69,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ZS|Weapons")
 	EZSWeaponState GetWeaponState() const { return State; }
 
+	/** Turn the gun over to look at it (the pack's inspect clip). Only when idle at the hip; aiming, firing,
+	 *  sprinting, reloading or switching cuts it short. Returns false if this gun has no inspect. */
+	bool Inspect();
+	bool IsInspecting() const { return bInspecting; }
+
 	/** 0..1 progress of the current reload (0 when not reloading). */
 	UFUNCTION(BlueprintPure, Category = "ZS|Weapons")
 	float GetReloadProgress() const;
@@ -215,6 +220,9 @@ private:
 	void AwardWeaponKill(AZSWeaponBase* W, bool bHead);
 	bool bMeleeHitDone = false;
 	float MeleeAlpha = 0.f;
+	bool bInspecting = false;
+	double InspectEndTime = 0.0;
+	void StopInspect();
 	bool bMeleeAnimated = false;
 	double LastConfirmSoundTime = -1.0;
 	UPROPERTY(Transient) TObjectPtr<class USoundBase> HitConfirmSound;
@@ -249,6 +257,7 @@ private:
 	bool bReloadCommitted = false;
 	/** The staged first-person reload's one-shot beats (mag out, dropped, seated, bolt). */
 	bool bReloadMagOut = false;
+	int32 ReloadMagDrops = 0;   // the gun anim's drop-cue count when the reload began
 	bool bReloadMagDropped = false;
 	bool bReloadMagIn = false;
 	bool bReloadRacked = false;

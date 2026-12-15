@@ -58,6 +58,11 @@ public:
 	// Weapon progression (per gun type, kept even when a gun is lost): total XP and the camo picked for it.
 	UPROPERTY(SaveGame) TMap<FName, int32> WeaponXP;
 	UPROPERTY(SaveGame) TMap<FName, FName> WeaponCamo;
+	/** Premium camos bought with cash (worn on any gun). Never lost. */
+	UPROPERTY(SaveGame) TArray<FName> OwnedCamos;
+	/** Charms: the one hung on each gun type, and the ones bought (hung on any gun). Never lost. */
+	UPROPERTY(SaveGame) TMap<FName, FName> WeaponCharm;
+	UPROPERTY(SaveGame) TArray<FName> OwnedCharms;
 	/** Valuables brought home from expeditions and not yet sold to the camp. */
 	UPROPERTY(SaveGame) TArray<FZSValuable> Stash;
 };

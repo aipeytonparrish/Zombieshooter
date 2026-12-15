@@ -187,10 +187,83 @@ namespace ZSWeaponCatalog
 			Add(TEXT("CRIMSON"), NSLOCTEXT("ZS", "CamoCrimson", "Crimson"), 18, FLinearColor(0.03f, 0.0f, 0.0f), FLinearColor(0.2f, 0.01f, 0.01f), FLinearColor(0.45f, 0.03f, 0.02f), 0.9f);
 			Add(TEXT("BLOODSOAKED"), NSLOCTEXT("ZS", "CamoBlood", "Blood-Soaked"), 21, FLinearColor(0.015f, 0.0f, 0.0f), FLinearColor(0.09f, 0.004f, 0.002f), FLinearColor(0.05f, 0.05f, 0.05f), 1.6f);
 			Add(TEXT("GOLD"), NSLOCTEXT("ZS", "CamoGold", "Gold"), 25, FLinearColor(0.6f, 0.4f, 0.1f), FLinearColor(0.85f, 0.62f, 0.22f), FLinearColor(1.f, 0.8f, 0.4f), 2.f, 1.f);
-			Add(TEXT("DARKMATTER"), NSLOCTEXT("ZS", "CamoDark", "Dark Matter"), 30, FLinearColor(0.01f, 0.0f, 0.02f), FLinearColor(0.08f, 0.0f, 0.15f), FLinearColor(0.3f, 0.05f, 0.6f), 0.7f, 0.3f, 2.f);
+			Add(TEXT("DARKMATTER"), NSLOCTEXT("ZS", "CamoDark", "Abyss"), 30, FLinearColor(0.01f, 0.0f, 0.02f), FLinearColor(0.08f, 0.0f, 0.15f), FLinearColor(0.3f, 0.05f, 0.6f), 0.7f, 0.3f, 2.f);
+			// Our own patterns (Tools/Art/gen_camos.py): four more earned by levelling the gun, four premium ones bought once.
+			auto AddOwn = [&C](const TCHAR* Id, FText Name, int32 Level, int32 Price, const TCHAR* Tex, FLinearColor A, FLinearColor B, FLinearColor Cc, float TexScale = 0.03f)
+			{
+				FCamo X{ FName(Id), Name, Level, A, B, Cc, 1.f };
+				X.Texture = Tex;
+				X.TexScale = TexScale;
+				X.Price = Price;
+				X.bOwnTexture = true;
+				C.Add(X);
+			};
+			AddOwn(TEXT("SPLINTER"), NSLOCTEXT("ZS", "CamoSplinter", "Splinter"), 6, 0, TEXT("T_ZS_Camo_Splinter"), FLinearColor(0.1f, 0.11f, 0.09f), FLinearColor(0.3f, 0.33f, 0.25f), FLinearColor(0.49f, 0.5f, 0.42f));
+			AddOwn(TEXT("RUST"), NSLOCTEXT("ZS", "CamoRust", "Rust"), 10, 0, TEXT("T_ZS_Camo_Rust"), FLinearColor(0.23f, 0.12f, 0.07f), FLinearColor(0.64f, 0.32f, 0.12f), FLinearColor(0.84f, 0.54f, 0.24f), 0.025f);
+			AddOwn(TEXT("BONEYARD"), NSLOCTEXT("ZS", "CamoBoneyard", "Boneyard"), 14, 0, TEXT("T_ZS_Camo_Boneyard"), FLinearColor(0.16f, 0.15f, 0.14f), FLinearColor(0.56f, 0.53f, 0.46f), FLinearColor(0.85f, 0.82f, 0.73f), 0.025f);
+			AddOwn(TEXT("CARBON"), NSLOCTEXT("ZS", "CamoCarbon", "Carbon Weave"), 17, 0, TEXT("T_ZS_Camo_Carbon"), FLinearColor(0.05f, 0.05f, 0.05f), FLinearColor(0.12f, 0.12f, 0.13f), FLinearColor(0.2f, 0.2f, 0.21f), 0.06f);
+			AddOwn(TEXT("HIVE"), NSLOCTEXT("ZS", "CamoHive", "Hive"), 1, 1500, TEXT("T_ZS_Camo_Hive"), FLinearColor(0.08f, 0.08f, 0.08f), FLinearColor(0.16f, 0.15f, 0.13f), FLinearColor(0.76f, 0.33f, 0.1f));
+			AddOwn(TEXT("TOXIC"), NSLOCTEXT("ZS", "CamoToxic", "Toxic"), 1, 2500, TEXT("T_ZS_Camo_Toxic"), FLinearColor(0.04f, 0.05f, 0.04f), FLinearColor(0.11f, 0.14f, 0.08f), FLinearColor(0.55f, 1.f, 0.18f));
+			AddOwn(TEXT("EMBER"), NSLOCTEXT("ZS", "CamoEmber", "Ember"), 1, 3500, TEXT("T_ZS_Camo_Ember"), FLinearColor(0.05f, 0.04f, 0.04f), FLinearColor(0.72f, 0.22f, 0.05f), FLinearColor(1.f, 0.76f, 0.35f));
+			AddOwn(TEXT("DAMASCUS"), NSLOCTEXT("ZS", "CamoDamascus", "Foldsteel"), 1, 5000, TEXT("T_ZS_Camo_Damascus"), FLinearColor(0.18f, 0.19f, 0.2f), FLinearColor(0.42f, 0.44f, 0.46f), FLinearColor(0.66f, 0.68f, 0.69f), 0.02f);
+			// The late mastery camos and the premium ones colour the gun's tracers too: the finish shows in a fight.
+			auto Tracer = [&C](const TCHAR* Id, FLinearColor Colour, FText Name)
+			{
+				if (FCamo* X = C.FindByPredicate([Id](const FCamo& K) { return K.Id == FName(Id); })) { X->Tracer = Colour; X->TracerName = Name; }
+			};
+			Tracer(TEXT("CRIMSON"), FLinearColor(1.f, 0.1f, 0.06f), NSLOCTEXT("ZS", "TrRed", "red"));
+			Tracer(TEXT("BLOODSOAKED"), FLinearColor(0.85f, 0.02f, 0.02f), NSLOCTEXT("ZS", "TrBlood", "blood-red"));
+			Tracer(TEXT("GOLD"), FLinearColor(1.f, 0.85f, 0.35f), NSLOCTEXT("ZS", "TrGold", "gold"));
+			Tracer(TEXT("DARKMATTER"), FLinearColor(1.f, 0.15f, 0.8f), NSLOCTEXT("ZS", "TrAbyss", "magenta"));
+			Tracer(TEXT("TOXIC"), FLinearColor(0.45f, 1.f, 0.12f), NSLOCTEXT("ZS", "TrToxic", "acid-green"));
+			Tracer(TEXT("EMBER"), FLinearColor(1.f, 0.3f, 0.04f), NSLOCTEXT("ZS", "TrEmber", "ember-orange"));
+			Tracer(TEXT("DAMASCUS"), FLinearColor(0.55f, 0.8f, 1.f), NSLOCTEXT("ZS", "TrSteel", "white-blue"));
+			Tracer(TEXT("HIVE"), FLinearColor(1.f, 0.7f, 0.05f), NSLOCTEXT("ZS", "TrHive", "amber"));
 			return C;
 		}();
 		return List;
+	}
+
+	const TArray<FCharm>& Charms()
+	{
+		static const TArray<FCharm> List = []()
+		{
+			TArray<FCharm> L;
+			auto Add = [&L](const TCHAR* Id, FText Name, int32 Price, const TCHAR* Mesh, FVector Scale, FRotator Rot, FText Blurb, const TCHAR* MatFrom = nullptr)
+			{
+				FCharm C;
+				C.Id = FName(Id); C.DisplayName = Name; C.Price = Price; C.Mesh = Mesh; C.Scale = Scale; C.Rotation = Rot; C.Blurb = Blurb; C.MaterialFrom = MatFrom;
+				L.Add(C);
+			};
+			Add(TEXT("NONE"), NSLOCTEXT("ZS", "CharmNone", "No Charm"), 0, nullptr, FVector::OneVector, FRotator::ZeroRotator, NSLOCTEXT("ZS", "CharmNoneB", "A clean gun."));
+			Add(TEXT("LUCKY_ROUND"), NSLOCTEXT("ZS", "CharmLucky", "Lucky Round"), 300,
+				TEXT("/Game/InfimaGames/TacticalFPSAnimations/Weapons/AssaultRifle/Meshes/SM_TFA_AR_Bullet.SM_TFA_AR_Bullet"), FVector(1.8f), FRotator::ZeroRotator,
+				NSLOCTEXT("ZS", "CharmLuckyB", "The round that didn't go off. Kept it ever since."));
+			Add(TEXT("BUCKSHOT"), NSLOCTEXT("ZS", "CharmBuck", "Buckshot"), 300,
+				TEXT("/Game/ProFPSAnimationBundleV2/SawedOffShotgun/Meshes/Shell/SM_Shell.SM_Shell"), FVector(1.45f), FRotator::ZeroRotator,
+				NSLOCTEXT("ZS", "CharmBuckB", "A red shell on a ball chain."));
+			Add(TEXT("FIFTY"), NSLOCTEXT("ZS", "CharmFifty", "Fifty"), 500,
+				TEXT("/Game/ProFPSAnimationBundleV2/SniperWeaponAnimation/Meshes/Bullet/SM_Bullet.SM_Bullet"), FVector(1.3f), FRotator::ZeroRotator,
+				NSLOCTEXT("ZS", "CharmFiftyB", "One big round. For the big ones."));
+			Add(TEXT("BRASS_TAG"), NSLOCTEXT("ZS", "CharmTag", "Brass Tag"), 750,
+				TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(0.004f, 0.022f, 0.032f), FRotator::ZeroRotator,
+				NSLOCTEXT("ZS", "CharmTagB", "A stamped brass tag. Whose, nobody says."),
+				TEXT("/Game/InfimaGames/TacticalFPSAnimations/Weapons/AssaultRifle/Meshes/SM_TFA_AR_Bullet_Casing.SM_TFA_AR_Bullet_Casing"));
+			return L;
+		}();
+		return List;
+	}
+
+	const FCharm* FindCharm(FName Id)
+	{
+		return Charms().FindByPredicate([Id](const FCharm& C) { return C.Id == Id; });
+	}
+
+	FString CamoTexturePath(const FCamo& C)
+	{
+		if (!C.Texture) { return FString(); }
+		return C.bOwnTexture ? FString::Printf(TEXT("/Game/ZS/Textures/Camo/%s.%s"), C.Texture, C.Texture)
+			: FString::Printf(TEXT("/Game/ZS_Imported/Camo/%s.%s"), C.Texture, C.Texture);
 	}
 
 	const FCamo* FindCamo(FName Id)

@@ -25,6 +25,9 @@ struct FZSLoadedAnimSet
 	UAnimSequence* Equip = nullptr;
 	UAnimSequence* Holster = nullptr;
 	UAnimSequence* Melee = nullptr;
+	UAnimSequence* Inspect = nullptr;
+	UAnimSequence* WeaponInspect = nullptr;
+	const class UAnimMontage* InspectSoundMontage = nullptr;
 	UAnimSequence* WeaponFire = nullptr;
 	UAnimSequence* WeaponReload = nullptr;
 	UAnimSequence* WeaponReloadEmpty = nullptr;
@@ -82,6 +85,8 @@ public:
 
 	/** Upgraded at the Forge (AZSUpgradeStation): harder hitting, bigger mags, glowing finish. Once per gun. */
 	bool IsForged() const { return bForged; }
+	/** The tracer colour its camo gives (alpha 0 = standard). */
+	FLinearColor GetTracerTint() const { return TracerTint; }
 	void Forge();
 
 	/** The special round the Forge gave this gun (Cinder or Arc), rolled once when forged. */
@@ -98,6 +103,8 @@ public:
 
 	/** Pattern overlay from ZSWeaponCatalog::Camos() on the gun's meshes (not the arms); NONE / None clears it. */
 	void ApplyCamo(FName CamoId);
+	/** Hangs a charm from ZSWeaponCatalog::Charms() off the gun's left side (NONE / None takes it off). It swings. */
+	void ApplyCharm(FName CharmId);
 	USkeletalMeshComponent* GetWeaponMesh() const { return WeaponMesh; }
 	UZSFPAnimInstance* GetArmsAnim() const;
 	UZSFPAnimInstance* GetWeaponAnim() const;
@@ -190,6 +197,14 @@ public:
 	void SetMagazineHidden(bool bHide);
 	/** Throws a copy of the magazine out of the gun into the world, from where the player sees it, with Velocity. */
 	void DropMagazineCopy(const FVector& Velocity);
+	/** Animated rigs, from the pack's reload cues: the gun's own magazine hidden, a fresh one in the hand (on the rig's
+	 *  reserve-magazine bone). Both off = the normal gun. */
+	void SetRigMagCues(bool bHideMain, bool bShowReserve);
+	/** Animated rigs: the old magazine falls out of the gun (the pack's drop cue). */
+	void DropRigMagazine(const FVector& Velocity);
+	/** The rig's magazine bones (for the log). */
+	FString DescribeRigMags() const;
+
 	/** Dev: set the rounds in the magazine (the reload test). */
 	void SetAmmoInMagForTest(int32 Rounds) { AmmoInMag = FMath::Clamp(Rounds, 0, Stats.MagSize); }
 
@@ -244,6 +259,7 @@ private:
 	TArray<TPair<TObjectPtr<UStaticMeshComponent>, uint8>> ScopedParts;   // parts that swap when fully scoped in
 	bool bScopedView = false;
 	bool bForged = false;
+	FLinearColor TracerTint = FLinearColor::Transparent;
 	EZSForgedRound ForgedRound = EZSForgedRound::None;
 	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> ForgeMID;
 	struct FFlatPart { TWeakObjectPtr<UStaticMeshComponent> Comp; FTransform Base; float PivotX = 0.f; };
@@ -258,6 +274,29 @@ private:
 	void TickLaser();
 	FVector MagazineCenter = FVector::ZeroVector;
 	bool bMagazineHidden = false;
+
+	/** The charm: a pivot on the gun (aimed by the swing), a chain hanging from it and the trinket at its end. */
+	UPROPERTY(Transient) TObjectPtr<USceneComponent> CharmPivot;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> CharmChain;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> CharmMesh;
+	FName CharmId;
+	FVector CharmHang = FVector(0.f, 0.f, -1.f);   // the chain's direction (world), swung by the gun's motion
+	FVector CharmHangVel = FVector::ZeroVector;
+	FVector CharmLastPos = FVector::ZeroVector;
+	FVector CharmLastVel = FVector::ZeroVector;
+	bool bCharmFresh = true;
+	void TickCharm(float DeltaSeconds);
+
+	/** Rig magazines: the main bone (the magazine in the gun) and the reserve bone (the fresh one the hand brings). */
+	void SetupRigMags(const TArray<UStaticMeshComponent*>& MainMags);
+	FName RigMainMagBone;
+	FName RigReserveMagBone;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> RigMainMags;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> RigReserveMags;
+	UPROPERTY(Transient) TObjectPtr<UStaticMesh> RigDropMesh;   // the empty magazine dropped by a pack gun
+	bool bRigMagInMesh = false;   // the pack gun's own magazine is skinned in (hidden by bone)
+	bool bRigMainHidden = false;
+	bool bRigReserveShown = false;
 
 	int32 AmmoInMag = 0;
 	int32 ReserveAmmo = 0;

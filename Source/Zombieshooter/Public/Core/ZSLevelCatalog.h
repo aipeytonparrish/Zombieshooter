@@ -18,10 +18,18 @@ namespace ZSLevelCatalog
 		int32 RequiredLevel = 1;
 		/** Map-table thumbnail (texture object path; empty = a "classified" card). */
 		FString Thumbnail;
+		/** Operation tuning: valuables are worth this much more, and the infected start at this threat level. */
+		float LootScale = 1.f;
+		int32 StartThreat = 1;
+		FName LootRegion;          // its own valuables (ZSValuableCatalog entries with this Region) join the loot pool
 	};
 
 	ZOMBIESHOOTER_API const TArray<FEntry>& All();
 	ZOMBIESHOOTER_API const FEntry* Find(FName Id);
+	/** The entry whose map is this package (e.g. "/Game/ZS/Maps/L_Harbor"), or null. */
+	ZOMBIESHOOTER_API const FEntry* FindByMap(const FString& MapPackage);
+	/** An operation's value goal: the base goal times its loot scale, to the nearest $500. */
+	inline int32 ScaledValueTarget(int32 Base, float LootScale) { return FMath::Max(500, FMath::RoundToInt(Base * LootScale / 500.f) * 500); }
 
 	/** The bunker (home base) map. */
 	ZOMBIESHOOTER_API const TCHAR* BunkerURL();

@@ -15,6 +15,14 @@ namespace ZSLevelCatalog
 					FText::AsNumber(GetDefault<AZSGameMode_Expedition>()->KillTarget), FText::AsNumber(GetDefault<AZSGameMode_Expedition>()->ValueTarget),
 					FText::AsNumber(FMath::RoundToInt(GetDefault<AZSGameMode_Expedition>()->ExfilHold))),
 				TEXT("/Game/ZS/Maps/L_Expedition?game=Expedition"), 1, TEXT("/Game/ZS/UI/Thumbs/T_Map_DeadCity.T_Map_DeadCity") });
+			E.Add({ TEXT("LastLight"), NSLOCTEXT("ZS", "Lvl_LastLight", "Operation Last Light - Harbor"),
+				FText::Format(NSLOCTEXT("ZS", "Lvl_LastLightDesc2", "Night in the harbor district: neon still burning over streets the dead have taken. Kill {0} infected or recover ${1} in valuables, then call the exfil at the LZ and hold it for {2} seconds.\n\nHARDER: the infected start at threat {3}.\nRICHER: everything you find is worth {4}% more, and the night market has goods of its own - silk, porcelain, jade."),
+					FText::AsNumber(GetDefault<AZSGameMode_Expedition>()->KillTarget), FText::AsNumber(ScaledValueTarget(GetDefault<AZSGameMode_Expedition>()->ValueTarget, 1.35f)),
+					FText::AsNumber(FMath::RoundToInt(GetDefault<AZSGameMode_Expedition>()->ExfilHold)), FText::AsNumber(2), FText::AsNumber(35)),
+				TEXT("/Game/ZS/Maps/L_Harbor?game=Expedition"), 1, TEXT("/Game/ZS/UI/Thumbs/T_Map_Harbor.T_Map_Harbor") });
+			E.Last().LootScale = 1.35f;   // keep in step with the description above
+			E.Last().StartThreat = 2;
+			E.Last().LootRegion = TEXT("Harbor");
 			E.Add({ TEXT("TestCourse"), NSLOCTEXT("ZS", "Lvl_Test", "Training Yard"),
 				NSLOCTEXT("ZS", "Lvl_TestDesc", "The graybox movement course outside the bunker. 18 spawn points, 3 ammo crates. Survive 20 rounds."),
 				TEXT("/Game/ZS/Maps/Test/L_ZSTest?game=Survival"), 1, TEXT("/Game/ZS/UI/Thumbs/T_Map_TestCourse.T_Map_TestCourse") });
@@ -26,6 +34,16 @@ namespace ZSLevelCatalog
 	const FEntry* Find(FName Id)
 	{
 		return All().FindByPredicate([Id](const FEntry& E) { return E.Id == Id; });
+	}
+
+	const FEntry* FindByMap(const FString& MapPackage)
+	{
+		return All().FindByPredicate([&MapPackage](const FEntry& E)
+		{
+			FString Map = E.MapURL;
+			Map.Split(TEXT("?"), &Map, nullptr);
+			return !Map.IsEmpty() && Map.Equals(MapPackage, ESearchCase::IgnoreCase);
+		});
 	}
 
 	const TCHAR* BunkerURL()

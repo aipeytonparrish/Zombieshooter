@@ -234,6 +234,15 @@ public:
 	/** Menu testing: ZSMenuPick 3 -> highlight row 3 of the open page and select it (ZSMenuPick 3 0: highlight only). */
 	UFUNCTION(Exec)
 	void ZSMenuPick(int32 Index, int32 bSelect = 1);
+	/** Dev: back out of the open menu page (as B / Esc). */
+	UFUNCTION(Exec)
+	void ZSMenuBack();
+	/** Dev: turn the gun on the bench (as the right stick does in the gunsmith). */
+	UFUNCTION(Exec)
+	void ZSBenchSpin(float Yaw, float Roll);
+	/** Dev: inspect the gun in hand (X / D-pad right in play). */
+	UFUNCTION(Exec)
+	void ZSInspect();
 	/** Menu testing: open the pause menu as Start/Esc does. */
 	UFUNCTION(Exec)
 	void ZSPause();
@@ -267,6 +276,14 @@ public:
 	FTimerHandle GunSheetTimer;
 	int32 GunSheetIndex = 0;
 
+	/** Dev: ZSReloadSheet all|ID,ID [Shots] - each gun in turn, empty, reloaded, with Shots screenshots across the reload. */
+	UFUNCTION(Exec)
+	void ZSReloadSheet(const FString& Ids, int32 Shots = 6);
+	void ReloadSheetNext();
+	TArray<FName> ReloadSheetIds;
+	int32 ReloadSheetIndex = 0;
+	int32 ReloadSheetShots = 6;
+
 	/** Logs distances to walls in 16 directions and the floor height around the player (level layout work). */
 	UFUNCTION(Exec)
 	void ZSProbe();
@@ -289,10 +306,19 @@ public:
 	/** Debug: put a catalog gun in your hands for this run only (never touches the profile), e.g. "ZSGun AR_SCARL MUZ_SUPPRESSOR". */
 	UFUNCTION(Exec)
 	void ZSGun(FName ItemId, FName Attachment1 = NAME_None, FName Attachment2 = NAME_None);
+	/** Dev: show the gun in hand as a loot rarity (0 Common .. 4 Exotic) - display only, for HUD checks. */
+	UFUNCTION(Exec)
+	void ZSRarity(int32 Rarity);
+	/** Dev: lay valuables (comma-separated catalog ids) in a row 2 m in front, to look at them. Not counted anywhere until taken. */
+	UFUNCTION(Exec)
+	void ZSDropValuables(const FString& Ids);
 
 	/** Dev: paint the gun in hand with a camo id from ZSWeaponCatalog::Camos() (this run only; the save is not touched). */
 	UFUNCTION(Exec)
 	void ZSCamo(FName CamoId);
+	/** Dev: hang a charm on the held gun. */
+	UFUNCTION(Exec)
+	void ZSCharm(FName CharmId);
 
 	/** Dev: flashlight on / off (as L does). */
 	UFUNCTION(Exec)
@@ -356,6 +382,10 @@ private:
 	void Input_MenuBack(const FInputActionValue& Value);
 	void Input_MenuUp(const FInputActionValue& Value);
 	void Input_MenuDown(const FInputActionValue& Value);
+	/** In the gunsmith / armory: the look input turns the gun on the bench (the pawn's own look is off in menus). */
+	void Input_MenuLookMouse(const FInputActionValue& Value);
+	void Input_MenuLookGamepad(const FInputActionValue& Value);
+	void SpinBenchGun(float Yaw, float Roll);
 	void ApplyMenuInputMode();
 
 	TArray<FZSMenuPage> MenuStack;

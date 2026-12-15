@@ -138,6 +138,13 @@ public:
 	TArray<FText> AddWeaponXP(FName ItemId, int32 Amount);
 	FName GetWeaponCamo(FName ItemId) const;
 	bool SetWeaponCamo(FName ItemId, FName CamoId, FText& OutMessage);
+	/** Premium camos: owned (bought once), and buying one (it then goes on ItemId). */
+	bool OwnsCamo(FName CamoId) const;
+	bool BuyCamo(FName ItemId, FName CamoId, FText& OutMessage);
+	/** Charms: the one on a gun type; owning; hanging one (buys it first when it isn't owned yet). */
+	FName GetWeaponCharm(FName ItemId) const;
+	bool OwnsCharm(FName CharmId) const;
+	bool SetWeaponCharm(FName ItemId, FName CharmId, FText& OutMessage);
 	bool BuyAttachment(const FGuid& WeaponId, FName AttachmentId, FText& OutMessage);
 	/** Removing scraps the attachment (no refund). */
 	bool RemoveAttachment(const FGuid& WeaponId, FName AttachmentId);

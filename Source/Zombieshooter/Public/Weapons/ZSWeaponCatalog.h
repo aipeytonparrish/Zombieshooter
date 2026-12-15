@@ -70,9 +70,33 @@ namespace ZSWeaponCatalog
 		const TCHAR* Texture = nullptr;
 		float TexScale = 0.035f;    // pattern tiles per cm
 		FLinearColor Tint = FLinearColor::White;
+		/** > 0: a premium camo, bought once with cash and then worn on any gun (no level needed). */
+		int32 Price = 0;
+		/** Our own patterns live under /Game/ZS/Textures/Camo; the pack's under /Game/ZS_Imported/Camo. */
+		bool bOwnTexture = false;
+		/** The top camos also colour the gun's tracers (alpha 0 = the standard warm tracer). TracerName names it in the menu. */
+		FLinearColor Tracer = FLinearColor::Transparent;
+		FText TracerName;
 	};
+	/** The camo's pattern texture, as an object path (empty for the procedural ones). */
+	ZOMBIESHOOTER_API FString CamoTexturePath(const FCamo& C);
 	ZOMBIESHOOTER_API const TArray<FCamo>& Camos();
 	ZOMBIESHOOTER_API const FCamo* FindCamo(FName Id);
+
+	/** Charms: a trinket on a short chain, hung off the gun's left side. Bought once with cash, hung on any gun. */
+	struct FCharm
+	{
+		FName Id;
+		FText DisplayName;
+		int32 Price = 0;
+		const TCHAR* Mesh = nullptr;        // static mesh object path (null = nothing: the NONE entry)
+		FVector Scale = FVector::OneVector;
+		FRotator Rotation = FRotator::ZeroRotator;   // how the trinket hangs from the chain's end
+		const TCHAR* MaterialFrom = nullptr;  // optional: take material 0 of this mesh instead
+		FText Blurb;
+	};
+	ZOMBIESHOOTER_API const TArray<FCharm>& Charms();
+	ZOMBIESHOOTER_API const FCharm* FindCharm(FName Id);
 
 	/** Max attachments on one gun. */
 	constexpr int32 MaxAttachments = 7;

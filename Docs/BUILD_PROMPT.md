@@ -235,6 +235,24 @@ plus pickups found on the map.
   dark. The gunsmith shows a part on the gun before you pay for it.
 - The hub always shows a next goal: the next gun unlock, the next market unlock, the nearest contract.
 
+### 14d. Cosmetics and a clean screen (2026-12-15)
+- Reloads read as reloads: the magazine leaves the gun, a fresh one comes from the vest, the old one hits the floor.
+- Customization worth spending on: earned and premium camos (original procedural patterns), weapon charms that swing,
+  attachments shown on the gun, outfit pieces tried on before buying. Every purchase is confirmed.
+- The screen says only what matters: kills and loot against the goal, cash, XP, level, loot value. The results are
+  the same four numbers. The main menu shows the survivor, not panels.
+- Front-end pages keep the survivor clear: the detail card sits in the right column under the survivor card, row
+  labels shrink or cut short before they touch their values, duplicate guns show rarity and gear score.
+- A second operation, Last Light: the harbor district at night (neon, wet streets, blue haze), the same extraction
+  loop. Its blackout is the power failing: the street lamps go out and torches come on. It is harder and richer:
+  the infected start at threat 2 and everything found there is worth 35% more (its value goal rises with it, to
+  $13,500), said on the map card and at insertion. The night market has its own finds alongside the usual ones
+  (market lamps, tea sets, lychee crates, bolts of silk, and a rare jade seal).
+- Cosmetics show in the fight: the late mastery and premium camos colour the gun's tracers (red, gold, magenta,
+  acid-green...). Any rifle can be inspected (X / D-pad right) to look the finish over; in the gunsmith the bench gun
+  turns with the right stick or mouse, and the camera closes in on the part being changed (optic, muzzle, grip,
+  magazine, stock, rail). On the survivor and gear pages the stick turns the survivor (see the back of a pack).
+
 ### 15. Tone
 - Tense, a little scary, not a horror game: dark streets, fog, flickering lights, distant groans, music that
   ramps with round intensity, distinct audio tells for each special. No jump-scare spam.

@@ -1,4 +1,5 @@
 #include "Player/ZSPlayerController.h"
+#include "Core/ZSValuableCatalog.h"
 #include "GameFramework/HUD.h"
 #include "Player/ZSCoverComponent.h"
 #include "Misc/FileHelper.h"
@@ -101,6 +102,8 @@ void AZSPlayerController::SetupInputComponent()
 		EIC->BindAction(Set->MenuBack, ETriggerEvent::Started, this, &ThisClass::Input_MenuBack);
 		EIC->BindAction(Set->MenuUp, ETriggerEvent::Started, this, &ThisClass::Input_MenuUp);
 		EIC->BindAction(Set->MenuDown, ETriggerEvent::Started, this, &ThisClass::Input_MenuDown);
+		EIC->BindAction(Set->LookMouse, ETriggerEvent::Triggered, this, &ThisClass::Input_MenuLookMouse);
+		EIC->BindAction(Set->LookGamepad, ETriggerEvent::Triggered, this, &ThisClass::Input_MenuLookGamepad);
 	}
 	else
 	{
@@ -423,6 +426,27 @@ void AZSPlayerController::StartAutoShotIfRequested()
 			Exec2Str.ParseIntoArray(Lines, TEXT("|"));
 			for (const FString& L : Lines) { ConsoleCommand(L.Replace(TEXT("+"), TEXT(" ")).TrimStartAndEnd()); }
 		}), FMath::Max(0.1f, Exec2At), false);
+	}
+	// -ZSAutoSteps=A|B,C|D -ZSAutoStepsAt=6 -ZSAutoStepsEvery=1.5: one step every SeqStep seconds ('|' between steps, ','
+	// between commands of a step, '+' for spaces) - e.g. walk every menu page with a screenshot of each in one launch.
+	FString SeqStr;
+	if (FParse::Value(Cmd, TEXT("ZSAutoSteps="), SeqStr, false))
+	{
+		float SeqAt = 6.f, SeqStep = 1.5f;
+		FParse::Value(Cmd, TEXT("ZSAutoStepsAt="), SeqAt);
+		FParse::Value(Cmd, TEXT("ZSAutoStepsEvery="), SeqStep);
+		TArray<FString> Steps;
+		SeqStr.ParseIntoArray(Steps, TEXT("|"));
+		for (int32 i = 0; i < Steps.Num(); ++i)
+		{
+			FTimerHandle StepTimer;
+			GetWorldTimerManager().SetTimer(StepTimer, FTimerDelegate::CreateWeakLambda(this, [this, Step = Steps[i]]()
+			{
+				TArray<FString> Lines;
+				Step.ParseIntoArray(Lines, TEXT(","));
+				for (const FString& L : Lines) { ConsoleCommand(L.Replace(TEXT("+"), TEXT(" ")).TrimStartAndEnd()); }
+			}), FMath::Max(0.1f, SeqAt + i * FMath::Max(0.2f, SeqStep)), false);
+		}
 	}
 	FString ExecStr;
 	if (FParse::Value(Cmd, TEXT("ZSAutoExec="), ExecStr, false))
@@ -1144,6 +1168,115 @@ void AZSPlayerController::ZSGun(FName ItemId, FName Attachment1, FName Attachmen
 		Cur ? *Cur->Stats.SightPoint.ToCompactString() : TEXT("-"), Cur ? *Cur->Stats.MuzzlePoint.ToCompactString() : TEXT("-"));
 }
 
+void AZSPlayerController::ZSRarity(int32 Rarity)
+{
+#if !UE_BUILD_SHIPPING
+	AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	UZSWeaponComponent* W = Char ? Char->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+	if (AZSWeaponBase* Cur = W ? W->GetCurrentWeapon() : nullptr)
+	{
+		Cur->Rarity = (EZSRarity)FMath::Clamp(Rarity, 0, (int32)EZSRarity::Exotic);
+		UE_LOG(LogZS, Warning, TEXT("Dev: %s shown as rarity %d"), *GetNameSafe(Cur), (int32)Cur->Rarity);
+	}
+#endif
+}
+
+void AZSPlayerController::ZSDropValuables(const FString& Ids)
+{
+#if !UE_BUILD_SHIPPING
+	APawn* P = GetPawn();
+	if (!P) { return; }
+	TArray<FString> List;
+	Ids.ParseIntoArray(List, TEXT(","));
+	const FRotator Yaw(0.f, GetControlRotation().Yaw, 0.f);
+	FRandomStream Rand(7);
+	for (int32 i = 0; i < List.Num(); ++i)
+	{
+		const ZSValuableCatalog::FEntry* E = ZSValuableCatalog::Find(FName(*List[i].TrimStartAndEnd()));
+		if (!E) { continue; }
+		const FVector Off = Yaw.RotateVector(FVector(220.f, (i - (List.Num() - 1) * 0.5f) * 85.f, 0.f));
+		FVector Spot = P->GetActorLocation() + Off;
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSDropValuables), false, P);
+		if (GetWorld()->LineTraceSingleByChannel(Hit, Spot + FVector(0.f, 0.f, 100.f), Spot - FVector(0.f, 0.f, 400.f), ECC_Visibility, Params))
+		{
+			Spot = Hit.ImpactPoint;
+		}
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AZSLootItem* A = GetWorld()->SpawnActor<AZSLootItem>(AZSLootItem::StaticClass(), Spot + FVector(0.f, 0.f, 21.f), FRotator::ZeroRotator, SP))
+		{
+			A->Setup(ZSValuableCatalog::Roll(*E, Rand));
+		}
+	}
+	SetControlRotation(FRotator(-28.f, Yaw.Yaw, 0.f));
+#endif
+}
+
+void AZSPlayerController::ZSReloadSheet(const FString& Ids, int32 Shots)
+{
+#if UE_BUILD_SHIPPING
+	return;
+#endif
+	ReloadSheetIds.Reset();
+	if (Ids.IsEmpty() || Ids.Equals(TEXT("all"), ESearchCase::IgnoreCase))
+	{
+		for (const ZSWeaponCatalog::FEntry& E : ZSWeaponCatalog::All()) { ReloadSheetIds.Add(E.ItemId); }
+	}
+	else
+	{
+		TArray<FString> Parts;
+		Ids.ParseIntoArray(Parts, TEXT(","));
+		for (const FString& P : Parts) { ReloadSheetIds.Add(FName(*P.TrimStartAndEnd())); }
+	}
+	ReloadSheetShots = FMath::Clamp(Shots, 1, 12);
+	ReloadSheetIndex = 0;
+	ReloadSheetNext();
+}
+
+void AZSPlayerController::ReloadSheetNext()
+{
+	AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	UZSWeaponComponent* W = Char ? Char->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+	if (!W || !ReloadSheetIds.IsValidIndex(ReloadSheetIndex))
+	{
+		UE_LOG(LogZS, Warning, TEXT("ZSReloadSheet: done"));
+		return;
+	}
+	const FName Id = ReloadSheetIds[ReloadSheetIndex++];
+	W->GiveWeapon(Id, TArray<FName>());
+	W->SetADSHeld(false);
+	FTimerHandle Start;
+	GetWorldTimerManager().SetTimer(Start, FTimerDelegate::CreateWeakLambda(this, [this, Id]()
+	{
+		AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn());
+		UZSWeaponComponent* WC = C ? C->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+		AZSWeaponBase* Gun = WC ? WC->GetCurrentWeapon() : nullptr;
+		if (!Gun)
+		{
+			ReloadSheetNext();
+			return;
+		}
+		Gun->SetAmmoInMagForTest(0);
+		WC->RequestReload();
+		const float T = FMath::Max(0.5f, Gun->Stats.EmptyReloadTime);
+		UE_LOG(LogZS, Warning, TEXT("ZSReloadSheet %s: %.2f s, mag parts %d, rig %s"), *Id.ToString(), T, Gun->HasMagazineParts() ? 1 : 0,
+			*GetNameSafe(Gun->GetClass()));
+		for (int32 i = 0; i < ReloadSheetShots; ++i)
+		{
+			const float At = T * (0.06f + 0.88f * float(i) / float(FMath::Max(1, ReloadSheetShots - 1)));
+			FTimerHandle Shot;
+			GetWorldTimerManager().SetTimer(Shot, FTimerDelegate::CreateWeakLambda(this, [this, Id, i]()
+			{
+				UE_LOG(LogZS, Warning, TEXT("ZSReloadSheet shot %s %d"), *Id.ToString(), i);
+				ConsoleCommand(TEXT("HighResShot 1"));
+			}), At, false);
+		}
+		FTimerHandle Next;
+		GetWorldTimerManager().SetTimer(Next, FTimerDelegate::CreateWeakLambda(this, [this]() { ReloadSheetNext(); }), T + 1.2f, false);
+	}), 1.6f, false);
+}
+
 void AZSPlayerController::ZSGunSheet(float Interval, int32 bAim)
 {
 #if UE_BUILD_SHIPPING
@@ -1210,6 +1343,22 @@ void AZSPlayerController::ZSCamo(FName CamoId)
 	{
 		Cur->ApplyCamo(CamoId);
 		UE_LOG(LogZS, Warning, TEXT("ZSCamo %s on %s"), *CamoId.ToString(), *GetNameSafe(Cur));
+	}
+}
+
+void AZSPlayerController::ZSCharm(FName CharmId)
+{
+	const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	const UZSWeaponComponent* W = Char ? Char->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+	if (AZSWeaponBase* Cur = W ? W->GetCurrentWeapon() : nullptr)
+	{
+		Cur->ApplyCharm(CharmId);
+		UE_LOG(LogZS, Warning, TEXT("ZSCharm %s on %s"), *CharmId.ToString(), *GetNameSafe(Cur));
+		return;
+	}
+	for (TActorIterator<AZSStation> It(GetWorld()); It; ++It)
+	{
+		if (It->HasWeaponPreview()) { It->PreviewCharm(CharmId); UE_LOG(LogZS, Warning, TEXT("ZSCharm %s on the bench"), *CharmId.ToString()); }
 	}
 }
 
@@ -1492,6 +1641,47 @@ void AZSPlayerController::Input_MenuUp(const FInputActionValue& Value)
 	}
 }
 
+void AZSPlayerController::SpinBenchGun(float Yaw, float Roll)
+{
+	if (!IsMenuOpen())
+	{
+		return;   // in play the pawn has the look input
+	}
+	// The page decides what turns: the survivor (locker and gear pages) or the gun on the bench - never the other.
+	const FZSMenuPage* Top = GetTopMenu();
+	const bool bSurvivor = Top && Top->bTurnSurvivor;
+	if (!bSurvivor && !(Top && Top->bShowcase))
+	{
+		return;
+	}
+	for (TActorIterator<AZSStation> It(GetWorld()); It; ++It)
+	{
+		if (bSurvivor && It->Type == EZSStationType::Character)
+		{
+			It->TurnSurvivor(-Yaw);   // the survivor turns the way the stick pushes
+			return;
+		}
+		if (!bSurvivor && It->HasWeaponPreview())
+		{
+			It->SpinWeaponPreview(Yaw, Roll);
+			return;
+		}
+	}
+}
+
+void AZSPlayerController::Input_MenuLookMouse(const FInputActionValue& Value)
+{
+	const FVector2D D = Value.Get<FVector2D>();
+	SpinBenchGun(D.X * 0.35f, D.Y * 0.2f);
+}
+
+void AZSPlayerController::Input_MenuLookGamepad(const FInputActionValue& Value)
+{
+	const FVector2D D = Value.Get<FVector2D>();
+	const float Dt = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.016f;
+	SpinBenchGun(D.X * 200.f * Dt, -D.Y * 90.f * Dt);
+}
+
 void AZSPlayerController::Input_MenuDown(const FInputActionValue& Value)
 {
 	if (MenuStack.Num() > 0 && MenuStack.Last().Items.Num() > 0)
@@ -1629,6 +1819,23 @@ void AZSPlayerController::ZSPause()
 	Input_Pause(FInputActionValue());
 }
 
+void AZSPlayerController::ZSInspect()
+{
+	const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	UZSWeaponComponent* Weapons = Char ? Char->GetWeaponComponent() : nullptr;
+	UE_LOG(LogZS, Log, TEXT("Dev: inspect %s"), Weapons && Weapons->Inspect() ? TEXT("started") : TEXT("refused"));
+}
+
+void AZSPlayerController::ZSBenchSpin(float Yaw, float Roll)
+{
+	SpinBenchGun(Yaw, Roll);
+}
+
+void AZSPlayerController::ZSMenuBack()
+{
+	Input_MenuBack(FInputActionValue());
+}
+
 void AZSPlayerController::ZSMenuPick(int32 Index, int32 bSelect)
 {
 	if (MenuStack.Num() == 0 || !MenuStack.Last().Items.IsValidIndex(Index))
@@ -1700,13 +1907,15 @@ void AZSPlayerController::ZSTour(float Interval)
 		}
 		for (int32 Try = 0; Try < 40; ++Try)
 		{
-			const float X = FMath::FRandRange(G->OperationMin.X + 3000.f, G->OperationMax.X - 3000.f);
-			const float Y = FMath::FRandRange(G->OperationMin.Y + 3000.f, G->OperationMax.Y - 3000.f);
+			const float In = G->AreaInset(3000.f);
+			const float X = FMath::FRandRange(G->OperationMin.X + In, G->OperationMax.X - In);
+			const float Y = FMath::FRandRange(G->OperationMin.Y + In, G->OperationMax.Y - In);
 			FHitResult Hit;
 			FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSTour), false, GetPawn());
 			// Open ground only (the landscape, low): a street or a yard, not a roof or a hilltop.
 			if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(X, Y, 30000.f), FVector(X, Y, -30000.f), ECC_Visibility, Params)
-				&& Hit.GetActor() && Hit.GetActor()->GetClass()->GetName().Contains(TEXT("Landscape")) && Hit.ImpactPoint.Z < 600.f)
+				&& Hit.GetActor() && Hit.ImpactNormal.Z > 0.9f
+				&& (Hit.GetActor()->GetClass()->GetName().Contains(TEXT("Landscape")) ? Hit.ImpactPoint.Z < 600.f : Hit.ImpactPoint.Z < 350.f))   // street level on a city without a landscape
 			{
 				ZSWarp(X, Y);
 				UE_LOG(LogZS, Log, TEXT("Tour: stop at %s"), *Hit.ImpactPoint.ToCompactString());
@@ -1813,12 +2022,15 @@ void AZSPlayerController::ZSLootWarp(int32 MinTier)
 		UE_LOG(LogZS, Log, TEXT("LootWarp: ammo cache at %s"), *Crate->GetActorLocation().ToCompactString());
 		return;
 	}
+	// 9: the nearest of the operation's own (regional) finds, any tier.
+	const bool bRegional = MinTier == 9;
 	const AZSLootItem* Best = nullptr;
 	float BestD = TNumericLimits<float>::Max();
 	for (const TWeakObjectPtr<AZSLootItem>& W : AZSLootItem::GetAll())
 	{
 		const AZSLootItem* V = W.Get();
-		if (P && V && V->GetValuable().Tier >= MinTier)
+		const ZSValuableCatalog::FEntry* VE = V ? ZSValuableCatalog::Find(V->GetValuable().Id) : nullptr;
+		if (P && V && (bRegional ? (VE && VE->Region) : V->GetValuable().Tier >= MinTier))
 		{
 			const float D = FVector::DistSquared(V->GetActorLocation(), P->GetActorLocation());
 			if (D < BestD) { BestD = D; Best = V; }
@@ -1832,7 +2044,7 @@ void AZSPlayerController::ZSLootWarp(int32 MinTier)
 	for (int32 i = 0; i < 8; ++i)
 	{
 		const FVector Dir = FRotator(0.f, i * 45.f, 0.f).Vector();
-		const FVector Stand = Best->GetActorLocation() + Dir * 300.f + FVector(0.f, 0.f, 60.f);
+		const FVector Stand = Best->GetActorLocation() + Dir * (bRegional ? 200.f : 300.f) + FVector(0.f, 0.f, 60.f);
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSLootWarp), false, P);
 		if (!GetWorld()->LineTraceTestByChannel(Best->GetActorLocation() + FVector(0.f, 0.f, 60.f), Stand, ECC_Visibility, Params))
 		{

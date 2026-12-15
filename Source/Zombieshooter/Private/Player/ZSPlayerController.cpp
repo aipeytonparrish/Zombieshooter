@@ -33,6 +33,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UI/ZSHUD.h"
 #include "World/ZSLootCrate.h"
+#include "World/ZSLootHouse.h"
 #include "World/ZSLootItem.h"
 #include "World/ZSFireSpot.h"
 #include "EngineUtils.h"
@@ -59,6 +60,7 @@
 #include "World/ZSBarricade.h"
 #include "World/ZSMachines.h"
 #include "Weapons/ZSWeaponTypes.h"
+#include "Weapons/ZSWeaponCatalog.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 
@@ -94,6 +96,7 @@ void AZSPlayerController::SetupInputComponent()
 		const UZSInputSet* Set = GetInputSet();
 		EIC->BindAction(Set->Pause, ETriggerEvent::Started, this, &ThisClass::Input_Pause);
 		EIC->BindAction(Set->MapToggle, ETriggerEvent::Started, this, &ThisClass::Input_MapToggle);
+		EIC->BindAction(Set->Flashlight, ETriggerEvent::Started, this, &ThisClass::Input_Flashlight);
 		EIC->BindAction(Set->MenuConfirm, ETriggerEvent::Started, this, &ThisClass::Input_MenuConfirm);
 		EIC->BindAction(Set->MenuBack, ETriggerEvent::Started, this, &ThisClass::Input_MenuBack);
 		EIC->BindAction(Set->MenuUp, ETriggerEvent::Started, this, &ThisClass::Input_MenuUp);
@@ -136,6 +139,12 @@ void AZSPlayerController::ZSCurve(float Exponent)
 	SaveSettings();
 }
 
+void AZSPlayerController::ZSReduceFlashes(bool bEnabled)
+{
+	UZSGameUserSettings::Get()->bReduceFlashes = bEnabled;
+	SaveSettings();
+}
+
 void AZSPlayerController::ZSHeadBob(bool bEnabled)
 {
 	UZSGameUserSettings::Get()->bHeadBob = bEnabled;
@@ -167,6 +176,56 @@ void AZSPlayerController::ZSMoveDebug()
 	ToggleMovementDebug();
 }
 
+void AZSPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	UpdateMenuFocus();   // here, not in the HUD's draw pass: a focus callback can spawn and destroy the preview actors
+}
+
+void AZSPlayerController::UpdateMenuFocus()
+{
+	if (MenuStack.Num() == 0)
+	{
+		LastFocusKey.Reset();
+		return;
+	}
+	const FZSMenuPage& P = MenuStack.Last();
+	const FString PageKey = FString::Printf(TEXT("%d|%u|%s|"), MenuStack.Num(), MenuGeneration, *P.Title.ToString());
+	const FString Key = PageKey + FString::FromInt(P.Index);
+	if (Key == LastFocusKey)
+	{
+		PendingFocusKey.Reset();
+		return;
+	}
+	// A new page previews at once; moving along a list waits until the highlight rests for 0.12 s, so holding the stick
+	// down doesn't rebuild the preview gun on every row.
+	const double Now = FPlatformTime::Seconds();
+	if (Key != PendingFocusKey)
+	{
+		PendingFocusKey = Key;
+		PendingFocusSince = Now;
+	}
+	if (LastFocusKey.StartsWith(PageKey) && Now - PendingFocusSince < 0.12)
+	{
+		return;
+	}
+	LastFocusKey = Key;
+	PendingFocusKey.Reset();
+	if (P.Items.IsValidIndex(P.Index) && P.Items[P.Index].OnFocus)
+	{
+		const TFunction<void()> Focus = P.Items[P.Index].OnFocus;   // a copy: it may rebuild the page
+		Focus();
+	}
+}
+
+void AZSPlayerController::Input_Flashlight(const FInputActionValue& Value)
+{
+	if (AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn()); Char && !IsMenuOpen())
+	{
+		Char->ToggleFlashlight();
+	}
+}
+
 void AZSPlayerController::Input_MapToggle(const FInputActionValue& Value)
 {
 	const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
@@ -188,6 +247,18 @@ void AZSPlayerController::ZSHorde()
 	{
 		GM->GetRoundManager()->ForceHorde();
 		UE_LOG(LogZS, Log, TEXT("Dev: horde forced"));
+	}
+}
+
+void AZSPlayerController::ZSBlackout()
+{
+#if UE_BUILD_SHIPPING
+	return;
+#endif
+	if (AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>(); GM && GM->GetRoundManager())
+	{
+		GM->GetRoundManager()->ForceBlackout();
+		UE_LOG(LogZS, Log, TEXT("Dev: blackout forced"));
 	}
 }
 
@@ -759,6 +830,8 @@ void AZSPlayerController::ZSZombies(int32 Count, int32 Type, float SpreadDegrees
 			Z->ZombieType = Type == 0 ? EZSZombieType::Walker : (Type == 1 ? EZSZombieType::Runner : (FMath::FRand() < 0.35f ? EZSZombieType::Runner : EZSZombieType::Walker));
 			if (Type >= 3 && Type <= 7) { Z->ZombieType = static_cast<EZSZombieType>(static_cast<int32>(EZSZombieType::Crawler) + Type - 3); }
 			if (Type == 8) { Z->ZombieType = static_cast<EZSZombieType>(static_cast<int32>(EZSZombieType::Crawler) + i % 5); }
+			if (Type == 9) { Z->ZombieType = EZSZombieType::Walker; Z->bArmored = true; }   // plated walkers
+			if (Type == 10) { Z->ZombieType = EZSZombieType::Runner; Z->bAlpha = true; }    // a surge alpha
 			Z->FinishSpawning(T);
 			++Spawned;
 		}
@@ -1069,6 +1142,75 @@ void AZSPlayerController::ZSGun(FName ItemId, FName Attachment1, FName Attachmen
 	const AZSWeaponBase* Cur = W->GetCurrentWeapon();
 	UE_LOG(LogZS, Warning, TEXT("ZSGun %s -> %s (sight %s, muzzle %s)"), *ItemId.ToString(), *GetNameSafe(Cur),
 		Cur ? *Cur->Stats.SightPoint.ToCompactString() : TEXT("-"), Cur ? *Cur->Stats.MuzzlePoint.ToCompactString() : TEXT("-"));
+}
+
+void AZSPlayerController::ZSGunSheet(float Interval, int32 bAim)
+{
+#if UE_BUILD_SHIPPING
+	return;
+#endif
+	GetWorldTimerManager().ClearTimer(GunSheetTimer);
+	GunSheetIndex = 0;
+	if (Interval <= 0.f)
+	{
+		return;
+	}
+	const bool bHoldAim = bAim != 0;
+	// Give a gun, then shoot it Interval - 0.6 s later (time to raise and settle the sights), then the next.
+	GetWorldTimerManager().SetTimer(GunSheetTimer, FTimerDelegate::CreateWeakLambda(this, [this, bHoldAim, Interval]()
+	{
+		AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+		UZSWeaponComponent* W = Char ? Char->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+		const TArray<ZSWeaponCatalog::FEntry>& All = ZSWeaponCatalog::All();
+		if (!W || !All.IsValidIndex(GunSheetIndex))
+		{
+			GetWorldTimerManager().ClearTimer(GunSheetTimer);
+			UE_LOG(LogZS, Warning, TEXT("ZSGunSheet: done"));
+			return;
+		}
+		const FName Id = All[GunSheetIndex].ItemId;
+		W->GiveWeapon(Id, TArray<FName>());
+		W->SetADSHeld(bHoldAim);
+		UE_LOG(LogZS, Warning, TEXT("ZSGunSheet %d: %s"), GunSheetIndex, *Id.ToString());
+		++GunSheetIndex;
+		FTimerHandle Shot;
+		TWeakObjectPtr<AZSPlayerController> WeakThis(this);
+		GetWorldTimerManager().SetTimer(Shot, FTimerDelegate::CreateLambda([WeakThis]()
+		{
+			if (AZSPlayerController* PC = WeakThis.Get()) { PC->ConsoleCommand(TEXT("HighResShot 1")); }
+		}), FMath::Max(0.5f, Interval - 0.6f), false);
+	}), Interval, true, 0.1f);
+}
+
+void AZSPlayerController::ZSReload(int32 Rounds)
+{
+	AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	UZSWeaponComponent* W = Char ? Char->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+	AZSWeaponBase* Gun = W ? W->GetCurrentWeapon() : nullptr;
+	if (!Gun)
+	{
+		return;
+	}
+	Gun->SetAmmoInMagForTest(Rounds);
+	W->RequestReload();
+	UE_LOG(LogZS, Warning, TEXT("ZSReload %s: %d in the mag, mag parts %d, centre %s"), *GetNameSafe(Gun), Rounds, Gun->HasMagazineParts() ? 1 : 0,
+		*Gun->GetMagazineCenter().ToCompactString());
+}
+
+void AZSPlayerController::ZSLight()
+{
+	if (AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn())) { Char->ToggleFlashlight(); }
+}
+
+void AZSPlayerController::ZSCamo(FName CamoId)
+{
+	const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	const UZSWeaponComponent* W = Char ? Char->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+	if (AZSWeaponBase* Cur = W ? W->GetCurrentWeapon() : nullptr)
+	{
+		Cur->ApplyCamo(CamoId);
+		UE_LOG(LogZS, Warning, TEXT("ZSCamo %s on %s"), *CamoId.ToString(), *GetNameSafe(Cur));
+	}
 }
 
 void AZSPlayerController::ZSGod()
@@ -1577,6 +1719,33 @@ void AZSPlayerController::ZSTour(float Interval)
 void AZSPlayerController::ZSLootWarp(int32 MinTier)
 {
 	APawn* P = GetPawn();
+	if ((MinTier == -4 || MinTier == -5) && P)
+	{
+		// -4: 4 m out from the nearest stash house's door, looking in.
+		const AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
+		const AZSLootHouse* Best = nullptr;
+		for (const TWeakObjectPtr<AZSLootHouse>& H : GM ? GM->GetHouses() : TArray<TWeakObjectPtr<AZSLootHouse>>())
+		{
+			if (H.IsValid() && (!Best || FVector::DistSquared(H->GetActorLocation(), P->GetActorLocation()) < FVector::DistSquared(Best->GetActorLocation(), P->GetActorLocation())))
+			{
+				Best = H.Get();
+			}
+		}
+		if (!Best) { return; }
+		// -5: inside, in the front room by the door, looking at the back.
+		const FVector Stand = MinTier == -5 ? Best->InteriorPoint(AZSLootHouse::HalfX - 90.f, 0.f) : Best->GetDoor() + Best->GetActorForwardVector() * 300.f;
+		if (MinTier == -5)
+		{
+			P->TeleportTo(Stand + FVector(0.f, 0.f, 100.f), P->GetActorRotation());   // under the roof (ZSWarp drops from the sky)
+		}
+		else
+		{
+			ZSWarp(Stand.X, Stand.Y);
+		}
+		SetControlRotation(FRotator(-4.f, MinTier == -5 ? (-Best->GetActorForwardVector()).Rotation().Yaw : (Best->GetDoor() - Stand).Rotation().Yaw, 0.f));
+		UE_LOG(LogZS, Log, TEXT("LootWarp: stash house at %s"), *Best->GetActorLocation().ToCompactString());
+		return;
+	}
 	if (MinTier == -3 && P)
 	{
 		// -3: 2.4 m in front of the nearest unsearched container (military crates and lockers first), looking at it.

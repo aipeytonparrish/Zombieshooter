@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Engine/Texture.h"
 #include "Weapons/ZSFPAnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -17,6 +18,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraComponent.h"
 #include "Combat/ZSBloodSubsystem.h"
+#include "Weapons/ZSDroppedMag.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
 #include "Engine/PostProcessVolume.h"
@@ -134,6 +136,16 @@ FZSWeaponPart AZSWeaponBase::MakeCylinderPart(FName Name, const FVector& Center,
 void AZSWeaponBase::BeginPlay()
 {
 	Super::BeginPlay();
+	// A swapped-in optic: the sight line moves to its reticle; the gun keeps its place at the hip.
+	for (const FName Id : Attachments)
+	{
+		if (const FVector* Sight = Stats.OpticSightPoints.Find(Id))
+		{
+			Stats.HipOffset -= *Sight - Stats.SightPoint;
+			Stats.SightPoint = *Sight;
+			break;
+		}
+	}
 	for (const FName Id : Attachments)
 	{
 		if (const ZSWeaponCatalog::FAttachment* A = ZSWeaponCatalog::FindAttachment(Id); A && A->Apply)
@@ -201,9 +213,11 @@ void AZSWeaponBase::BuildVisuals()
 	UMaterialInterface* ShapeMaterial = LoadObject<UMaterialInterface>(nullptr, ZSWeaponPaths::ShapeMaterial);
 	int32 Missing = 0;
 
+	const bool bAltOptic = Attachments.ContainsByPredicate([this](FName A) { return Stats.OpticSightPoints.Contains(A); });
 	for (const FZSWeaponPart& Part : Stats.Parts)
 	{
-		if (!Part.RequiredAttachment.IsNone() && !Attachments.Contains(Part.RequiredAttachment))
+		if ((!Part.RequiredAttachment.IsNone() && !Attachments.Contains(Part.RequiredAttachment)) || (Part.bFactoryOptic && bAltOptic)
+			|| (!Part.ExcludedAttachment.IsNone() && Attachments.Contains(Part.ExcludedAttachment)))
 		{
 			continue;
 		}
@@ -268,6 +282,48 @@ void AZSWeaponBase::BuildVisuals()
 		{
 			MagazineComponents.Add(Comp);
 			MagazineBaseTransforms.Add(Offset);
+		}
+	}
+
+	// Where the left hand takes the magazine on a reload: the centre of the mag part(s), weapon space.
+	{
+		FBox MagBox(ForceInit);
+		for (int32 i = 0; i < MagazineComponents.Num(); ++i)
+		{
+			const UStaticMesh* M = MagazineComponents[i] ? MagazineComponents[i]->GetStaticMesh() : nullptr;
+			if (M && MagazineBaseTransforms.IsValidIndex(i))
+			{
+				MagBox += M->GetBoundingBox().TransformBy(MagazineBaseTransforms[i]);
+			}
+		}
+		MagazineCenter = MagBox.IsValid ? MagBox.GetCenter() : FVector::ZeroVector;
+	}
+
+	// Laser sight: a faint red beam from the front of the device (drawn with the gun), the dot placed in the world in Tick.
+	if (Stats.bLaser)
+	{
+		for (const FName A : Attachments)
+		{
+			if (const FVector* P = Stats.DevicePoints.Find(A)) { LaserOrigin = *P; }
+		}
+		UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		UMaterialInterface* LaserMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Laser.M_ZS_Laser"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (Cyl && LaserMat && !LaserOrigin.IsZero())
+		{
+			const float Len = 260.f;
+			LaserBeam = NewObject<UStaticMeshComponent>(this, TEXT("LaserBeam"));
+			LaserBeam->SetupAttachment(PartsParent);
+			LaserBeam->SetStaticMesh(Cyl);
+			// The engine cylinder stands 100 cm along Z about its centre: lay it along the barrel, 1.2 mm thick.
+			LaserBeam->SetRelativeTransform(FTransform(FRotator(-90.f, 0.f, 0.f), LaserOrigin + FVector(Len * 0.5f, 0.f, 0.f), FVector(0.0012f, 0.0012f, Len / 100.f)));
+			LaserBeam->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			LaserBeam->SetCastShadow(false);
+			LaserBeam->SetOnlyOwnerSee(true);
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(LaserMat, LaserBeam);
+			MID->SetScalarParameterValue(TEXT("Intensity"), 1.2f);
+			LaserBeam->SetMaterial(0, MID);
+			LaserBeam->RegisterComponent();
+			NoCamoParts.Add(LaserBeam);
 		}
 	}
 
@@ -359,7 +415,17 @@ void AZSWeaponBase::ApplyCamo(FName CamoId)
 	}
 	const ZSWeaponCatalog::FCamo* C = ZSWeaponCatalog::FindCamo(CamoId);
 	UMaterialInstanceDynamic* MID = nullptr;
-	if (C && C->Id != TEXT("NONE"))
+	UTexture* Pattern = (C && C->Texture) ? LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/ZS_Imported/Camo/%s.%s"), C->Texture, C->Texture), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+	UMaterialInterface* TexBase = Pattern ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_CamoTex.M_ZS_CamoTex"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+	if (TexBase)
+	{
+		// A real pattern, box-wrapped round the gun in its own space.
+		MID = UMaterialInstanceDynamic::Create(TexBase, this);
+		MID->SetTextureParameterValue(TEXT("Pattern"), Pattern);
+		MID->SetScalarParameterValue(TEXT("Scale"), C->TexScale);
+		MID->SetVectorParameterValue(TEXT("Tint"), C->Tint);
+	}
+	else if (C && C->Id != TEXT("NONE"))
 	{
 		if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Camo.M_ZS_Camo"), nullptr, LOAD_NoWarn | LOAD_Quiet))
 		{
@@ -424,9 +490,68 @@ void AZSWeaponBase::SetWeaponVisible(bool bVisible)
 	SetActorHiddenInGame(!bVisible);
 }
 
+void AZSWeaponBase::TickLaser()
+{
+	const APawn* Holder = Cast<APawn>(GetOwner());
+	const UZSWeaponComponent* WC = Holder ? Holder->FindComponentByClass<UZSWeaponComponent>() : nullptr;
+	// The beam runs down the bore and the dot sits on the camera ray: they only agree while the gun is up and steady at
+	// the hip, so both go off while aiming, sprinting, lowered, reloading or swapping.
+	const bool bShow = WC && WC->GetCurrentWeapon() == this && !IsHidden() && WC->GetADSAlpha() < 0.35f && Holder->GetController()
+		&& !WC->IsWeaponLowered() && WC->GetWeaponState() == EZSWeaponState::Idle;
+	if (LaserBeam)
+	{
+		LaserBeam->SetVisibility(bShow);
+	}
+	if (!bShow)
+	{
+		if (LaserDot) { LaserDot->SetVisibility(false); }
+		return;
+	}
+	if (!LaserDot)
+	{
+		if (bLaserDotTried) { return; }
+		bLaserDotTried = true;
+		// In the world (not drawn with the view model's field of view): where the hip shot goes.
+		UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		UMaterialInterface* LaserMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Laser.M_ZS_Laser"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Ball || !LaserMat) { return; }
+		LaserDot = NewObject<UStaticMeshComponent>(this, TEXT("LaserDot"));
+		LaserDot->SetStaticMesh(Ball);
+		LaserDot->SetUsingAbsoluteLocation(true);
+		LaserDot->SetUsingAbsoluteRotation(true);
+		LaserDot->SetUsingAbsoluteScale(true);
+		LaserDot->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		LaserDot->SetCastShadow(false);
+		LaserDot->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::None);
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(LaserMat, LaserDot);
+		MID->SetScalarParameterValue(TEXT("Intensity"), 60.f);
+		LaserDot->SetMaterial(0, MID);
+		LaserDot->RegisterComponent();
+	}
+	FVector Eye;
+	FRotator ViewRot;
+	Holder->GetController()->GetPlayerViewPoint(Eye, ViewRot);
+	const FVector Dir = ViewRot.Vector();
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSLaser), false, Holder);
+	Q.AddIgnoredActor(this);
+	const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * 6000.f, ECC_Visibility, Q);
+	LaserDot->SetVisibility(bHit);
+	if (bHit)
+	{
+		const float Size = FMath::Clamp(Hit.Distance * 0.0013f, 1.6f, 7.f);
+		LaserDot->SetWorldLocation(Hit.ImpactPoint - Dir * 1.5f);
+		LaserDot->SetWorldScale3D(FVector(Size / 100.f));
+	}
+}
+
 void AZSWeaponBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (Stats.bLaser)
+	{
+		TickLaser();
+	}
 
 	// High-power scopes: once fully aimed, the scope body goes and a clean crosshair sits over the zoomed view (looking down
 	// a dark 3D tube made the eye adapt to the dark and blew the view through it out to white).
@@ -568,6 +693,41 @@ void AZSWeaponBase::PlayMuzzleFlash()
 			}
 			FX->SpawnMuzzleFlash(Muzzle, Fwd, Size, FMath::Pow(ZSMapLightScale(GetWorld()), 0.8f));
 		}
+	}
+}
+
+void AZSWeaponBase::SetMagazineHidden(bool bHide)
+{
+	if (bHide == bMagazineHidden)
+	{
+		return;
+	}
+	bMagazineHidden = bHide;
+	for (UStaticMeshComponent* C : MagazineComponents)
+	{
+		if (C) { C->SetVisibility(!bHide); }
+	}
+}
+
+void AZSWeaponBase::DropMagazineCopy(const FVector& Velocity)
+{
+	const AZSPlayerCharacter* Viewer = Cast<AZSPlayerCharacter>(GetOwner());
+	for (const UStaticMeshComponent* C : MagazineComponents)
+	{
+		UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
+		if (!M || !C->IsVisible())
+		{
+			continue;
+		}
+		const FBox LB = M->GetBoundingBox();
+		const FTransform T = C->GetComponentTransform();
+		const FVector Centre = T.TransformPosition(LB.GetCenter());
+		float Apparent = 1.f;
+		// The gun is drawn with its own field of view and squashed toward the lens: drop it from where it was seen.
+		const FVector Seen = Viewer ? Viewer->ViewModelVisualLocation(Centre, &Apparent) : Centre;
+		TArray<UMaterialInterface*> Mats;
+		for (int32 m = 0; m < C->GetNumMaterials(); ++m) { Mats.Add(C->GetMaterial(m)); }
+		AZSDroppedMag::Drop(GetWorld(), M, Mats, FTransform(T.GetRotation(), Seen, T.GetScale3D()), LB, Apparent, Velocity);
 	}
 }
 

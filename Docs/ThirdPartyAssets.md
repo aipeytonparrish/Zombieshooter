@@ -216,3 +216,15 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
 - **Main-menu thumbnail** `/Game/ZS/UI/Thumbs/T_Map_DeadCity` is our own screenshot of the expedition map (tracked).
 - **CityCore_HongKong** (git-ignored): 89 textures used behind the main menu had their LOD bias set to 0 on this
   machine; the list and the re-apply script are in `Docs/LocalTextureTweaks.txt` and `Docs/Tools/`.
+
+## 13. Fifteen builds (2026-12-15)
+
+- **Camo tiles** (`/Game/ZS_Imported/Camo`, git-ignored): cut from the camo textures already in the owner's weapon
+  collection by `Tools/Import/import_camos.py`. Laid on the guns by our own `M_ZS_CamoTex`.
+- **Rail devices** (weapon light, laser module, holosun LS321, MP7 40-round magazine): meshes already in the owner's
+  weapon collection, placed by code (`Tools/Import/import_gun_devices.py` writes their positions). Laser material
+  `M_ZS_Laser` is ours (`Tools/Import/create_laser_material.py`).
+- **Stash houses:** UndergroundBunker and IndustrialKit pieces and props already listed. Nothing new imported.
+- **Reload sounds** `ZS_Mag_Out`, `ZS_Mag_In`, `ZS_Mag_Drop`, `ZS_Bolt_Rack`: synthesized by our own
+  `Tools/Audio/gen_weapon_handling.py` (tracked, standard library only).
+- **The blackout, alphas, armour, ammo, contracts and menus:** code only.

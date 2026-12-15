@@ -228,6 +228,13 @@ plus pickups found on the map.
 - Wearable gear (locker): face masks / head wraps, bought once, kept for good, each adds armor in a run.
 - Feel: headshot-kill hit-stop, kill zoom punch, combo-pitched kill thud, combo milestones, last-kill slow motion.
 
+### 14c. Extraction intensity (2026-12-15)
+- The open world never sits still: surges of 10-20 every 60-90 s, a horde of 100-200 every five minutes, one blackout
+  a run. Each surge is led by an alpha; armoured walkers demand headshots or armour-piercing rounds.
+- Gear answers threats: AP for plates, incendiary for crowds, hollow points for soft targets; light and laser for the
+  dark. The gunsmith shows a part on the gun before you pay for it.
+- The hub always shows a next goal: the next gun unlock, the next market unlock, the nearest contract.
+
 ### 15. Tone
 - Tense, a little scary, not a horror game: dark streets, fog, flickering lights, distant groans, music that
   ramps with round intensity, distinct audio tells for each special. No jump-scare spam.
@@ -287,13 +294,20 @@ plus pickups found on the map.
     synthesized ambience / hub music / menu sounds, and a dead-city skyline around the hub.
 17. **Expedition (2026-12-14) - the game is now an open-world extraction shooter.** One operation, Operation Dead
     City: a helicopter drops you at the LZ of a ruined square-kilometre city (the PostApocalypticPack demo city,
-    streamed); objective = kill 1,000 infected OR recover $10,000 in valuables scattered through the city (three
+    streamed); objective = kill 1,000 (500 since 2026-12-15) infected OR recover $10,000 in valuables scattered through the city (three
     tiers, randomized each run); then call the exfil at the LZ radio and hold the LZ for 30 s against the horde.
     Extract = keep everything (haul into the stash, sold to the camp at the Market or kept); die = lose the weapons
     and bought gear you took in, the haul and the run's earnings. Endless open-world spawning with a rising threat
     level, NavMesh generated around the player, compass and operation HUD. Zombie packs lurk in the streets until
     noise or sight wakes them; ammo caches round the city; an insertion title card and a full debrief screen; bought
     gear worn in is lost on death; the city burns (fires on wrecks, smoke columns, ash) under a hazy, graded sky.
+18. **Fifteen builds (2026-12-15) - more intensity, real gear.** Kill objective down to 500; tougher, faster zombies
+    and a softer aim assist; no open-world power-ups. Enterable stash houses; open-world surges every 60-90 s;
+    plated (armoured) walkers; an alpha leading surges (buffs the pack, staggers it when it dies); a once-a-run
+    blackout (60 s of dark, runners, an alpha, loot worth double). Gear: flashlight, rail-mounted light / laser /
+    combo, optic swaps, real camo patterns, an Ammo slot (hollow-point, armour-piercing, incendiary), the gunsmith
+    previewing a part or camo before you buy it. Hub: NEXT UP goals (gun unlocks, survivor unlocks, the nearest
+    contract); open-world contracts (alphas, plates, crates, dollars extracted); a debrief timeline of the run.
     See EditorSetup.md, "Expedition builds".
 18. **Ten builds, part 2 (2026-12-14):** minimap and full map, searchable crates, a 100-200 horde every five
     minutes and three times the crowd, unlimited pistol ammo, tougher and slightly faster zombies, an exfil building

@@ -496,6 +496,43 @@ void UZSBloodSubsystem::SpawnImpact(const FHitResult& Hit, const FVector& Direct
 	}
 }
 
+void UZSBloodSubsystem::SpawnArmorHit(const FVector& Where, const FVector& Direction, bool bBreak)
+{
+	EnsureResources();
+	const FVector Back = -Direction.GetSafeNormal();
+	const int32 Sparks = bBreak ? 26 : FMath::RandRange(7, 12);
+	for (int32 i = 0; i < Sparks; ++i)
+	{
+		FParticle* P = AddParticle(EKind::Spark);
+		P->Location = Where + Back * 2.f;
+		P->Velocity = FMath::VRandCone(Back, FMath::DegreesToRadians(bBreak ? 70.f : 45.f)) * FMath::FRandRange(450.f, bBreak ? 1600.f : 1200.f);
+		P->Size = FMath::FRandRange(0.4f, 0.8f);
+		P->EndSize = P->Size * 0.5f;
+		P->MaxLife = FMath::FRandRange(0.12f, 0.35f);
+		P->Gravity = 0.8f;
+		P->Drag = 1.5f;
+		P->Stretch = 0.02f;
+		P->Color = SparkColor;
+	}
+	for (int32 i = 0; bBreak && i < 8; ++i)
+	{
+		// Bits of plate falling away.
+		FParticle* P = AddParticle(EKind::Drop);
+		P->Location = Where;
+		P->Velocity = FMath::VRandCone(Back + FVector(0.f, 0.f, 0.6f), FMath::DegreesToRadians(55.f)) * FMath::FRandRange(180.f, 420.f);
+		P->Size = FMath::FRandRange(1.4f, 2.6f);
+		P->EndSize = P->Size;
+		P->MaxLife = FMath::FRandRange(0.6f, 1.0f);
+		P->Gravity = 1.f;
+		P->Color = FLinearColor(0.16f, 0.17f, 0.18f);
+	}
+	PlayImpactSound(EZSSurface::Metal, Where);
+	if (bBreak)
+	{
+		PlayImpactSound(EZSSurface::Metal, Where + FVector(0.f, 0.f, 10.f));
+	}
+}
+
 void UZSBloodSubsystem::PlayImpactSound(EZSSurface Surface, const FVector& Location)
 {
 	const double Now = GetWorld()->GetTimeSeconds();

@@ -115,6 +115,10 @@ public:
 	/** Adds zombies to the current round (boss roars). */
 	void SpawnExtra(int32 Count);
 
+	/** Open world: one lurking infected (a walker, now and then a sprinter) at a given spot, e.g. inside a stash
+	 *  house. Counted with the rest. Null if it couldn't be placed. */
+	class AZSZombieBase* SpawnLurkerAt(const FVector& Location, float Yaw, int32 ForceType = -1);
+
 	/** True during the boss round (the round ends when the boss dies, not by count). */
 	bool IsBossRound() const { return bBossRound; }
 
@@ -174,6 +178,8 @@ public:
 	int32 HordeAliveCap = 75;
 	/** Dev: the next horde's warning starts now. */
 	void ForceHorde() { HordeClock = HordeInterval; }
+	/** Dev: the blackout starts its 8 s warning now (even if this run already had one). */
+	void ForceBlackout();
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -188,6 +194,8 @@ private:
 	bool PickSpawnLocation(FVector& OutLocation, FRotator& OutRotation, bool& bOutAllowRunners, bool bForSpawn = true, bool bAllowVisible = false) const;
 	bool IsVisibleToPlayer(const FVector& Point) const;
 	void HandleZombieKilled(AZSZombieBase* Zombie, AController* Killer, bool bHeadshot);
+	/** The next surge zombie is its alpha. */
+	bool bAlphaPending = false;
 	void MaybeDropPickup(const FVector& Location);
 	void MaybeDropLoot(const AZSZombieBase* Zombie, const FVector& At);
 	void PlayStinger(USoundBase* Sound, float Volume, float Pitch) const;
@@ -218,6 +226,15 @@ private:
 	void StartSurge();
 	// ---- Open-world hordes ----
 	void TickHorde(float DeltaTime);
+	/** Once a run, between hordes: the power fails for BlackoutDuration s. Runners pour in, an alpha leads them, the
+	 *  flashlight and laser earn their keep, and everything found in the dark is worth double. */
+	void TickBlackout(float DeltaTime);
+	float BlackoutAt = -1.f;        // run time the warning starts (rolled at the first tick)
+	float LastHordeEnd = -1000.f;   // run time the last horde ended (the blackout waits 30 s after one)
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") float BlackoutEarliest = 330.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") float BlackoutLatest = 470.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") float BlackoutDuration = 60.f;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") float BlackoutWarning = 8.f;
 	bool PickHordeLocation(FVector& OutLocation, FRotator& OutRotation) const;
 	float HordeClock = 0.f;
 	float HordeWarnLeft = 0.f;

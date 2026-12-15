@@ -5,6 +5,7 @@ UZSGameUserSettings::UZSGameUserSettings()
 {
 	FieldOfView = 90.f;
 	bHeadBob = true;
+	bReduceFlashes = false;
 	CameraEffectsScale = 1.f;
 
 	GamepadLookSensitivity = 1.f;
@@ -48,6 +49,7 @@ void UZSGameUserSettings::SetToDefaults()
 	const UZSGameUserSettings* Defaults = GetDefault<UZSGameUserSettings>();
 	FieldOfView = Defaults->FieldOfView;
 	bHeadBob = Defaults->bHeadBob;
+	bReduceFlashes = Defaults->bReduceFlashes;
 	CameraEffectsScale = Defaults->CameraEffectsScale;
 	GamepadLookSensitivity = Defaults->GamepadLookSensitivity;
 	GamepadADSSensitivity = Defaults->GamepadADSSensitivity;

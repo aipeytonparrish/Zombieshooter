@@ -30,8 +30,11 @@
 #include "World/ZSLootItem.h"
 #include "Rounds/ZSGameMode_Expedition.h"
 #include "Core/ZSValuableCatalog.h"
+#include "Core/ZSGearCatalog.h"
+#include "Weapons/ZSWeaponCatalog.h"
 #include "World/ZSFireSpot.h"
 #include "World/ZSLootCrate.h"
+#include "World/ZSLootHouse.h"
 #include "World/ZSPickup.h"
 #include "Engine/TextureRenderTarget2D.h"
 
@@ -780,24 +783,37 @@ void AZSHUD::DrawEnemyBars(float Scale)
 		{
 			continue;
 		}
-		const bool bSpecial = Z->IsSpecial();
+		const bool bSpecial = Z->IsSpecial() || Z->IsAlpha();   // the alpha is drawn like a special: bigger bar, its name
+		const bool bPlated = Z->HasArmorLeft();
 		const float SinceHit = Now - Z->GetLastHitTime();
 		const float Dist = FVector::Dist(Eye, Z->GetActorLocation());
 		const bool bRecent = SinceHit < 4.f;
-		if ((!bRecent && !(bSpecial && Dist < 2200.f)) || Dist > 3200.f || !Z->WasRecentlyRendered(0.2f))
+		const USkeletalMeshComponent* Mesh = Z->GetMesh();
+		// On screen (not just drawn into a shadow map) in the last moment.
+		if ((!bRecent && !((bSpecial || bPlated) && Dist < 2200.f)) || Dist > 3200.f || !Mesh || Now - Mesh->GetLastRenderTimeOnScreen() > 0.2f)
 		{
 			continue;
 		}
-		const USkeletalMeshComponent* Mesh = Z->GetMesh();
 		FVector Top = Z->GetActorLocation() + FVector(0.f, 0.f, 110.f);
-		if (Mesh && Mesh->DoesSocketExist(HeadBone))
+		if (Mesh->DoesSocketExist(HeadBone))
 		{
 			Top = Mesh->GetSocketLocation(HeadBone) + FVector(0.f, 0.f, 40.f);
 		}
 		const FVector S = Project(Top);
-		if (S.Z <= 0.f)
+		if (S.Z <= 0.f || S.Y < 0.f || S.Y > Canvas->ClipY || S.X < 0.f || S.X > Canvas->ClipX)
 		{
 			continue;
+		}
+		if (!bRecent)
+		{
+			// Passive bars (specials, plated) only for zombies you can actually see: not ones behind a wall or parapet.
+			FHitResult Block;
+			FCollisionQueryParams BQ(SCENE_QUERY_STAT(ZSBarSight), false, GetOwningPawn());
+			BQ.AddIgnoredActor(Z);
+			if (GetWorld()->LineTraceSingleByChannel(Block, Eye, Top - FVector(0.f, 0.f, 40.f), ECC_Visibility, BQ))
+			{
+				continue;
+			}
 		}
 		const float Alpha = bRecent ? FMath::Clamp((4.f - SinceHit) / 0.6f, 0.f, 1.f) : 0.85f;
 		const float Pct = FMath::Clamp(HC->GetHealth() / FMath::Max(1.f, HC->MaxHealth), 0.f, 1.f);
@@ -828,10 +844,18 @@ void AZSHUD::DrawEnemyBars(float Scale)
 				DrawRect(FLinearColor(0.85f, 0.9f, 1.f, 0.9f * Alpha), SX, Y - H - 3.f, SegW * Fillf, H * 0.8f);
 			}
 		}
-		if (bSpecial)
+		if (Z->IsAlpha())
+		{
+			DrawPunchText(TEXT("ALPHA"), S.X, Y - H * 2.4f - 8.f * Scale, Small, 1.3f * DistScale * Scale, FLinearColor(1.f, 0.36f, 0.1f, Alpha));
+		}
+		else if (bSpecial)
 		{
 			FLinearColor NC(1.f, 0.78f, 0.25f, Alpha);
 			DrawPunchText(AZSZombieBase::TypeName(Z->ZombieType).ToString().ToUpper(), S.X, Y - H * 2.4f - 8.f * Scale, Small, 1.15f * DistScale * Scale, NC);
+		}
+		else if (bPlated)
+		{
+			DrawPunchText(TEXT("ARMORED"), S.X, Y - H * 2.4f - 8.f * Scale, Small, 0.95f * DistScale * Scale, FLinearColor(0.78f, 0.88f, 1.f, Alpha));
 		}
 	}
 	for (auto ItC = BarChip.CreateIterator(); ItC; ++ItC)
@@ -903,6 +927,19 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 			const bool bHave = g < GChar->Grenades;
 			const float X = GX - (g + 1) * 11.f * Scale;
 			DrawRect(bHave ? FLinearColor(0.95f, 0.65f, 0.2f, 0.95f) : FLinearColor(0.f, 0.f, 0.f, 0.45f), X, CardY + 16.f * Scale, 7.f * Scale, ModeH - 2.f * Scale);
+		}
+		// The load in the gun (the ammo attachment), left of the pips.
+		const TCHAR* Load = W->Stats.bIncendiary ? TEXT("INC") : (W->Stats.ArmorDamageScale > 1.01f ? TEXT("AP") : (W->Stats.ArmorDamageScale < 0.99f ? TEXT("HP") : nullptr));
+		if (Load)
+		{
+			const FLinearColor LoadCol = W->Stats.bIncendiary ? FLinearColor(1.f, 0.55f, 0.15f, 1.f)
+				: (W->Stats.ArmorDamageScale > 1.01f ? FLinearColor(0.55f, 0.75f, 1.f, 1.f) : FLinearColor(1.f, 0.35f, 0.3f, 1.f));
+			float LW, LH;
+			GetTextSize(Load, LW, LH, Small, 0.9f * Scale);
+			const float LX = GX - AZSPlayerCharacter::MaxGrenades * 11.f * Scale - LW - 18.f * Scale;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), LX - 5.f * Scale, CardY + 14.f * Scale, LW + 10.f * Scale, ModeH + 2.f * Scale);
+			DrawRect(LoadCol, LX - 5.f * Scale, CardY + 14.f * Scale + ModeH, LW + 10.f * Scale, 2.f * Scale);
+			DrawText(Load, LoadCol, LX, CardY + 15.f * Scale, Small, 0.9f * Scale);
 		}
 	}
 
@@ -1138,16 +1175,40 @@ void AZSHUD::DrawToasts(float Scale)
 	const float In = 1.f - FMath::Pow(1.f - FMath::Clamp(Age / 0.2f, 0.f, 1.f), 3.f);
 	UFont* Font = ZSFonts::Condensed();
 	const FString Text = T.Text.ToString();
-	const float TS = 1.35f * Scale;
-	float TW, TH;
-	GetTextSize(Text, TW, TH, Font, TS);
+	// "M4 reached level 5 - unlocked X, Y, Z" reads as a headline and a smaller line under it, so a long list of
+	// unlocks stays a compact block instead of a line running out across the gun.
+	FString Head = Text, Sub;
+	if (Text.Split(TEXT(" - "), &Head, &Sub) && Sub.Len() > 0)
+	{
+		Sub[0] = FChar::ToUpper(Sub[0]);
+	}
+	else
+	{
+		Head = Text;
+		Sub.Reset();
+	}
+	const float TS = 1.35f * Scale, SS = 1.05f * Scale;
+	float HW, HH, SW = 0.f, SH = 0.f;
+	GetTextSize(Head, HW, HH, Font, TS);
+	if (!Sub.IsEmpty())
+	{
+		GetTextSize(Sub, SW, SH, Font, SS);
+	}
+	const float TW = FMath::Max(HW, SW);
+	const float TH = HH + (Sub.IsEmpty() ? 0.f : SH + 2.f * Scale);
 	const float X = Canvas->ClipX * 0.5f - TW * 0.5f + (1.f - In) * -40.f * Scale;
-	const float Y = Canvas->ClipY * 0.68f;
-	// A dark brush stroke behind it with a gold notch: the menus' look, in the match.
+	const float Y = Canvas->ClipY * 0.66f;
+	// A solid dark plate under a brush stroke with a gold notch: the menus' look, in the match.
+	DrawRect(FLinearColor(0.02f, 0.012f, 0.012f, 0.6f * A), X - 30.f * Scale, Y - 8.f * Scale, TW + 60.f * Scale, TH + 16.f * Scale);
 	DrawStroke(X - 46.f * Scale, Y - 10.f * Scale, TW + 92.f * Scale, TH + 20.f * Scale, FLinearColor(0.04f, 0.02f, 0.02f, 0.85f * A));
 	DrawRect(HeadGold * FLinearColor(1, 1, 1, A), X - 20.f * Scale, Y + 2.f * Scale, 4.f * Scale, TH - 4.f * Scale);
-	DrawText(Text, HudShadow * FLinearColor(1, 1, 1, A), X + 2.f, Y + 2.f, Font, TS);
-	DrawText(Text, HudWhite * FLinearColor(1, 1, 1, A), X, Y, Font, TS);
+	DrawText(Head, HudShadow * FLinearColor(1, 1, 1, A), X + 2.f, Y + 2.f, Font, TS);
+	DrawText(Head, HudWhite * FLinearColor(1, 1, 1, A), X, Y, Font, TS);
+	if (!Sub.IsEmpty())
+	{
+		DrawText(Sub, HudShadow * FLinearColor(1, 1, 1, A), X + 2.f, Y + HH + 2.f * Scale + 2.f, Font, SS);
+		DrawText(Sub, HeadGold * FLinearColor(1, 1, 1, A), X, Y + HH + 2.f * Scale, Font, SS);
+	}
 }
 
 void AZSHUD::DrawInteractPrompt(const AZSPlayerCharacter* Char, float Scale)
@@ -1770,6 +1831,19 @@ bool AZSHUD::DrawExpedition(const AZSGameState_Survival* GS, float Scale)
 		DrawText(Haul, HudShadow, X + 2.f, Y + 2.f, Small, 1.f * Scale);
 		DrawText(Haul, Gold, X, Y, Small, 1.f * Scale);
 		Y += 28.f * Scale;
+	}
+	// The blackout: the power failing, then how long the dark lasts (and that loot is worth double in it).
+	if (GS->BlackoutState == 1 || GS->BlackoutState == 2)
+	{
+		const float BPulse = 0.55f + 0.45f * FMath::Sin(Now * 9.f);
+		const FLinearColor Cold(0.55f, 0.75f, 1.f, GS->BlackoutState == 1 ? 0.55f + 0.45f * BPulse : 1.f);
+		const int32 S = FMath::Max(0, FMath::CeilToInt(GS->BlackoutLeft));
+		const FString BText = GS->BlackoutState == 1 ? FString::Printf(TEXT("POWER FAILING  %d s"), S)
+			: FString::Printf(TEXT("BLACKOUT  %d:%02d  -  LOOT x2"), S / 60, S % 60);
+		DrawRect(Cold, X, Y + 4.f * Scale, 5.f * Scale, 16.f * Scale);
+		DrawText(BText, HudShadow, X + 16.f * Scale, Y + 2.f, Small, 1.f * Scale);
+		DrawText(BText, Cold, X + 14.f * Scale, Y, Small, 1.f * Scale);
+		Y += 24.f * Scale;
 	}
 	// The horde: when the next one comes; inbound with a countdown and a red pulse round the screen; then how many left.
 	{
@@ -2484,6 +2558,69 @@ void AZSHUD::DrawExpeditionResults(const AZSGameState_Survival* GS, float Scale)
 	}
 	Y += ColH + 26.f * Scale;
 
+	// The run at a glance: kills every 30 s as bars growing left to right, the hordes (orange lines) and the alphas you
+	// put down (red pips) marked where they happened.
+	if (GS->KillTimeline.Num() > 0)
+	{
+		const float TLA = FMath::SmoothStep(0.85f, 1.1f, T);
+		const float TLW = RowW, TLH = 44.f * Scale, TLX = Canvas->ClipX * 0.5f - TLW * 0.5f;
+		DrawText(TEXT("THE RUN  -  KILLS EVERY 30 S"), FLinearColor(Dim.R, Dim.G, Dim.B, TLA), TLX, Y, Small, 0.95f * Scale);
+		{
+			// Legend, right-aligned.
+			const FString LH = TEXT("HORDE"), LA = TEXT("ALPHA DOWN");
+			float AW, AH, HW2, HH2;
+			GetTextSize(LA, AW, AH, Small, 0.9f * Scale);
+			GetTextSize(LH, HW2, HH2, Small, 0.9f * Scale);
+			float LX2 = TLX + TLW - AW;
+			DrawText(LA, FLinearColor(Dim.R, Dim.G, Dim.B, TLA), LX2, Y + 1.f * Scale, Small, 0.9f * Scale);
+			DrawRect(FLinearColor(Bad.R, Bad.G, Bad.B, TLA), LX2 - 12.f * Scale, Y + AH * 0.35f, 7.f * Scale, 7.f * Scale);
+			LX2 -= 30.f * Scale + HW2;
+			DrawText(LH, FLinearColor(Dim.R, Dim.G, Dim.B, TLA), LX2, Y + 1.f * Scale, Small, 0.9f * Scale);
+			DrawRect(FLinearColor(Good.R, Good.G, Good.B, TLA), LX2 - 10.f * Scale, Y + 1.f * Scale, 3.f * Scale, AH);
+		}
+		Y += 22.f * Scale;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * TLA), TLX, Y, TLW, TLH);
+		const TArray<int32>& KT = GS->KillTimeline;
+		if (GS->BlackoutFrom >= 0.f)
+		{
+			// The blackout, a cold band behind the bars.
+			const float Span0 = FMath::Max(R.RunTime, KT.Num() * 30.f);
+			const float B0 = FMath::Clamp(GS->BlackoutFrom / Span0, 0.f, 1.f);
+			const float B1 = FMath::Clamp((GS->BlackoutTo >= 0.f ? GS->BlackoutTo : R.RunTime) / Span0, B0, 1.f);
+			DrawRect(FLinearColor(0.3f, 0.45f, 0.8f, 0.28f * TLA), TLX + TLW * B0, Y, FMath::Max(2.f, TLW * (B1 - B0)), TLH);
+		}
+		const int32 N = KT.Num();
+		const float Span = FMath::Max(R.RunTime, N * 30.f);
+		int32 MaxK = 1, Peak = 0;
+		for (int32 i = 0; i < N; ++i) { if (KT[i] > MaxK) { MaxK = KT[i]; Peak = i; } }
+		const float BW = TLW * (30.f / Span);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const float Grow = FMath::SmoothStep(0.9f + 0.6f * i / N, 1.05f + 0.6f * i / N, T);
+			const float H = (TLH - 6.f * Scale) * KT[i] / MaxK * Grow;
+			const FLinearColor BC = i == Peak ? Gold : FLinearColor(Bone.R, Bone.G, Bone.B, 0.7f);
+			DrawRect(FLinearColor(BC.R, BC.G, BC.B, BC.A * TLA), TLX + i * BW + 1.f, Y + TLH - H, FMath::Max(1.f, BW - 2.f), H);
+		}
+		if (KT.IsValidIndex(Peak) && KT[Peak] > 0)
+		{
+			// The busiest 30 s, labelled with its count over the bar.
+			const FString PeakText = FString::FromInt(KT[Peak]);
+			float PW2, PH2;
+			GetTextSize(PeakText, PW2, PH2, Small, 0.85f * Scale);
+			const float PX2 = FMath::Clamp(TLX + Peak * BW + BW * 0.5f - PW2 * 0.5f, TLX, TLX + TLW - PW2);
+			DrawText(PeakText, FLinearColor(Gold.R, Gold.G, Gold.B, TLA * FMath::SmoothStep(1.4f, 1.7f, T)), PX2, Y - PH2 - 1.f * Scale, Small, 0.85f * Scale);
+		}
+		for (const float HT : GS->HordeMarks)
+		{
+			DrawRect(FLinearColor(Good.R, Good.G, Good.B, 0.9f * TLA), TLX + TLW * FMath::Clamp(HT / Span, 0.f, 1.f) - 1.f, Y, 3.f * Scale, TLH);
+		}
+		for (const float AT : GS->AlphaMarks)
+		{
+			DrawRect(FLinearColor(Bad.R, Bad.G, Bad.B, TLA), TLX + TLW * FMath::Clamp(AT / Span, 0.f, 1.f) - 3.5f * Scale, Y - 4.f * Scale, 7.f * Scale, 7.f * Scale);
+		}
+		Y += TLH + 22.f * Scale;
+	}
+
 	// Level bar.
 	const float BarW = RowW, BarH = 10.f * Scale;
 	const float BX = Canvas->ClipX * 0.5f - BarW * 0.5f;
@@ -2664,6 +2801,10 @@ UTexture2D* AZSHUD::GetMenuImage(const FString& Path)
 		return Found->Get();
 	}
 	UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (Tex)
+	{
+		Tex->SetForceMipLevelsToBeResident(3600.f);   // a menu picture: the whole thing, not the streamer's lowest mip
+	}
 	MenuImages.Add(Path, Tex);   // a missing picture is remembered too (no reload every frame)
 	return Tex;
 }
@@ -3066,6 +3207,120 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		Y2 += SmallH;
 		DrawText(FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetCash()).ToString()), WithA(Bone, In), PX + Pad, Y2, Cond, BigS);
 		DrawText(FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetStashValue()).ToString()), WithA(Gold, In), Col2, Y2, Cond, BigS);
+
+		// ---- Main menu: NEXT UP - what the next level of each gun in the loadout and of the survivor unlock, so there's
+		// always a goal in sight.
+		if (bRoot)
+		{
+			struct FGoal { FString Name; FString Level; FString Unlock; float Pct = 0.f; };
+			TArray<FGoal> Goals;
+			const FZSLoadout Loadout = Profile->GetLoadout(Profile->GetActiveLoadoutIndex());
+			for (const FGuid& Gid : { Loadout.Primary, Loadout.Secondary })
+			{
+				const FZSInventoryWeapon* Wpn = Gid.IsValid() ? Profile->FindWeapon(Gid) : nullptr;
+				if (!Wpn)
+				{
+					continue;
+				}
+				const int32 L = Profile->GetWeaponLevel(Wpn->ItemId);
+				int32 XP = 0, Need = 1;
+				Profile->GetWeaponLevelProgress(Wpn->ItemId, XP, Need);
+				// The next level at which this gun unlocks something, and what.
+				int32 NextL = MAX_int32;
+				TArray<FString> Names;
+				auto Offer = [&NextL, &Names, L](int32 Req, const FString& What)
+				{
+					if (Req <= L) { return; }
+					if (Req < NextL) { NextL = Req; Names.Reset(); }
+					if (Req == NextL) { Names.Add(What); }
+				};
+				if (const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(Wpn->ItemId))
+				{
+					for (const FName AttId : E->Attachments)
+					{
+						if (const ZSWeaponCatalog::FAttachment* A = ZSWeaponCatalog::FindAttachment(AttId)) { Offer(A->RequiredLevel, A->DisplayName.ToString()); }
+					}
+				}
+				for (const ZSWeaponCatalog::FCamo& C : ZSWeaponCatalog::Camos())
+				{
+					Offer(C.RequiredLevel, C.DisplayName.ToString() + TEXT(" camo"));
+				}
+				FGoal G;
+				G.Name = ZSWeaponCatalog::DisplayName(Wpn->ItemId).ToString().ToUpper();
+				G.Level = FString::Printf(TEXT("LV %d"), L);
+				G.Unlock = NextL == MAX_int32 ? FString(TEXT("Everything unlocked"))
+					: FString::Printf(TEXT("LV %d: %s%s"), NextL, *Names[0], Names.Num() > 1 ? *FString::Printf(TEXT(" +%d more"), Names.Num() - 1) : TEXT(""));
+				G.Pct = FMath::Clamp(static_cast<float>(XP) / FMath::Max(1, Need), 0.f, 1.f);
+				Goals.Add(G);
+			}
+			{
+				// The survivor: the next level at which the market opens up a gun, an attachment or a piece of gear.
+				const int32 SurvLv = Profile->GetLevel();
+				int32 NextL = MAX_int32;
+				TArray<FString> Names;
+				auto Offer = [&NextL, &Names, SurvLv](int32 Req, const FString& What)
+				{
+					if (Req <= SurvLv) { return; }
+					if (Req < NextL) { NextL = Req; Names.Reset(); }
+					if (Req == NextL) { Names.Add(What); }
+				};
+				for (const ZSWeaponCatalog::FEntry& E : ZSWeaponCatalog::All()) { Offer(E.RequiredLevel, E.DisplayName.ToString()); }
+				for (const ZSWeaponCatalog::FAttachment& A : ZSWeaponCatalog::Attachments()) { Offer(A.RequiredLevel, A.DisplayName.ToString()); }
+				for (const ZSGearCatalog::FGear& Gear : ZSGearCatalog::All()) { Offer(Gear.RequiredLevel, Gear.DisplayName.ToString()); }
+				FGoal G;
+				G.Name = TEXT("SURVIVOR");
+				G.Level = FString::Printf(TEXT("LV %d"), SurvLv);
+				G.Unlock = NextL == MAX_int32 ? FString(TEXT("The whole market is open"))
+					: FString::Printf(TEXT("LV %d in the market: %s%s"), NextL, *Names[0], Names.Num() > 1 ? *FString::Printf(TEXT(" +%d more"), Names.Num() - 1) : TEXT(""));
+				G.Pct = Pct;
+				Goals.Add(G);
+			}
+			if (const UZSMissionSubsystem* Missions = UZSMissionSubsystem::Get(this))
+			{
+				// The daily or weekly contract closest to done, with what it pays.
+				const TArray<FZSMissionStatus> Active = Missions->GetActive();
+				const FZSMissionStatus* Best = nullptr;
+				float BestPct = -1.f;
+				for (const FZSMissionStatus& M : Active)
+				{
+					if (M.bComplete || M.Mission.Kind == EZSMissionKind::Story) { continue; }
+					const float Pc = static_cast<float>(M.Total()) / FMath::Max(1, M.Mission.Target);
+					if (Pc > BestPct) { BestPct = Pc; Best = &M; }
+				}
+				if (Best)
+				{
+					FGoal G;
+					G.Name = Best->Mission.Kind == EZSMissionKind::Weekly ? TEXT("WEEKLY CONTRACT") : TEXT("DAILY CONTRACT");
+					G.Level = FString::Printf(TEXT("+$%s"), *FText::AsNumber(Best->Mission.RewardCash).ToString());
+					G.Unlock = FString::Printf(TEXT("%s  (%s / %s)"), *Best->Mission.Title.ToString(), *FText::AsNumber(Best->Total()).ToString(),
+						*FText::AsNumber(Best->Mission.Target).ToString());
+					G.Pct = FMath::Clamp(BestPct, 0.f, 1.f);
+					Goals.Add(G);
+				}
+			}
+			const float GoalRowS = TS(Cond, 15.f), SubS = TS(Cond, 12.f);
+			const float GoalRowH = Measure(TEXT("A"), Cond, GoalRowS).Y, SubH = Measure(TEXT("A"), Cond, SubS).Y;
+			const float GY = PY + PH + 14.f * K;
+			const float Each = GoalRowH + 3.f * K + SubH + 5.f * K + 3.f * K + 10.f * K;
+			const float GH = Pad + SmallH + 8.f * K + Goals.Num() * Each + Pad - 10.f * K;
+			DrawRect(WithA(FLinearColor(PanelC.R, PanelC.G, PanelC.B, 0.9f), In), PX, GY, PW, GH);
+			Frame(PX, GY, PW, GH, WithA(Line, In), 1.f * K);
+			DrawRect(WithA(Orange, In), PX, GY, 3.f * K, GH);   // the hot edge
+			float GYc = GY + Pad;
+			DrawText(Spaced(TEXT("NEXT UP")), WithA(Orange, In), PX + Pad, GYc, Cond, SmallS);
+			GYc += SmallH + 8.f * K;
+			for (const FGoal& G : Goals)
+			{
+				DrawText(G.Name, WithA(Bone, In), PX + Pad, GYc, Cond, GoalRowS);
+				DrawText(G.Level, WithA(Orange, In), PX + PW - Pad - Measure(G.Level, Cond, GoalRowS).X, GYc, Cond, GoalRowS);
+				GYc += GoalRowH + 3.f * K;
+				DrawText(G.Unlock, WithA(Grey, In), PX + Pad, GYc, Cond, SubS);
+				GYc += SubH + 5.f * K;
+				DrawRect(WithA(Line, In), PX + Pad, GYc, PW - Pad * 2.f, 3.f * K);
+				DrawRect(WithA(Gold, In), PX + Pad, GYc, (PW - Pad * 2.f) * G.Pct * In, 3.f * K);
+				GYc += 3.f * K + 10.f * K;
+			}
+		}
 	}
 
 	// ---- Main menu only: the field report (news from the camp, or a tip).
@@ -3169,6 +3424,7 @@ namespace ZSMapIcons
 	const FLinearColor Lurker(0.6f, 0.12f, 0.1f, 0.85f);
 	const FLinearColor Fire(1.f, 0.45f, 0.1f, 0.9f);
 	const FLinearColor Player(1.f, 0.97f, 0.9f, 1.f);
+	const FLinearColor House(0.36f, 0.86f, 0.8f, 1.f);   // stash houses (teal: apart from ammo amber and fire orange)
 	FLinearColor Tier(int32 T)
 	{
 		return T >= 2 ? FLinearColor(1.f, 0.78f, 0.3f, 1.f) : (T == 1 ? FLinearColor(0.45f, 0.68f, 0.9f, 1.f) : FLinearColor(0.7f, 0.7f, 0.7f, 0.9f));
@@ -3301,6 +3557,19 @@ void AZSHUD::DrawMinimap(const AZSGameState_Survival* GS, float Scale)
 		if (L && FVector::DistSquared2D(L->GetActorLocation(), Me->GetActorLocation()) < FMath::Square(2500.f) && Place(L->GetActorLocation(), false, At))
 		{
 			Diamond(At, (L->GetValuable().Tier >= 2 ? 4.5f : 3.2f) * Scale, ZSMapIcons::Tier(L->GetValuable().Tier));
+		}
+	}
+	for (const TWeakObjectPtr<AZSLootHouse>& Weak : GM->GetHouses())
+	{
+		const AZSLootHouse* H = Weak.Get();
+		FVector2D At;
+		if (H && Place(H->GetActorLocation(), !H->WasVisited(), At))
+		{
+			const FLinearColor Col = H->WasVisited() ? FLinearColor(0.4f, 0.4f, 0.4f, 0.7f) : ZSMapIcons::House;
+			const float HS = 6.f * Scale;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), At.X - HS - 1.5f, At.Y - HS * 0.7f - 1.5f, HS * 2.f + 3.f, HS * 1.4f + 3.f);
+			DrawRect(Col, At.X - HS, At.Y - HS * 0.7f, HS * 2.f, HS * 1.4f);
+			DrawTri(FVector2D(At.X - HS - 2.f, At.Y - HS * 0.7f), FVector2D(At.X + HS + 2.f, At.Y - HS * 0.7f), FVector2D(At.X, At.Y - HS * 1.5f), Col);
 		}
 	}
 	for (const TWeakObjectPtr<AZSLootCrate>& Weak : AZSLootCrate::GetAll())
@@ -3471,6 +3740,21 @@ void AZSHUD::DrawFullMap(const AZSGameState_Survival* GS, float Scale)
 		DrawRect(Col, At.X - H, At.Y - H, 2.f * Scale, H * 2.f);
 		DrawRect(Col, At.X + H - 2.f * Scale, At.Y - H, 2.f * Scale, H * 2.f);
 	}
+	// Stash houses on top of their own crates: a house glyph, teal until you've been inside.
+	for (const TWeakObjectPtr<AZSLootHouse>& Weak : GM->GetHouses())
+	{
+		if (const AZSLootHouse* H = Weak.Get())
+		{
+			const FVector2D At = ToScreen(H->GetActorLocation());
+			const FLinearColor Col = H->WasVisited() ? FLinearColor(0.42f, 0.42f, 0.42f, 0.9f) : ZSMapIcons::House;
+			const float HS = 9.f * Scale;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), At.X - HS - 2.f, At.Y - HS * 0.6f - 2.f, HS * 2.f + 4.f, HS * 1.6f + 4.f);
+			DrawTri(FVector2D(At.X - HS - 4.f, At.Y - HS * 0.6f), FVector2D(At.X + HS + 4.f, At.Y - HS * 0.6f), FVector2D(At.X, At.Y - HS * 1.6f - 3.f), FLinearColor(0.f, 0.f, 0.f, 0.9f));
+			DrawRect(Col, At.X - HS, At.Y - HS * 0.6f, HS * 2.f, HS * 1.6f);
+			DrawTri(FVector2D(At.X - HS - 2.f, At.Y - HS * 0.6f), FVector2D(At.X + HS + 2.f, At.Y - HS * 0.6f), FVector2D(At.X, At.Y - HS * 1.6f), Col);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), At.X - HS * 0.25f, At.Y + HS * 0.2f, HS * 0.5f, HS * 0.8f);   // the door
+		}
+	}
 	for (const TWeakObjectPtr<AActor>& Weak : GM->GetSupplyCaches())
 	{
 		if (const AActor* Cache = Weak.Get())
@@ -3506,10 +3790,11 @@ void AZSHUD::DrawFullMap(const AZSGameState_Survival* GS, float Scale)
 	float LY = Y0 + 8.f * Scale;
 	DrawText(TEXT("LEGEND"), FLinearColor(1.f, 0.42f, 0.08f, 1.f), LX, LY, Small, 1.2f * Scale);
 	LY += 34.f * Scale;
-	struct FRow { FLinearColor Col; const TCHAR* Text; bool bSquare; bool bBox = false; };
+	struct FRow { FLinearColor Col; const TCHAR* Text; bool bSquare; bool bBox = false; bool bHouse = false; };
 	const FRow Rows[] = {
 		{ ZSMapIcons::Exfil, TEXT("EXFIL RADIO (the way out)"), false },
 		{ ZSMapIcons::Ammo, TEXT("AMMO CACHE"), true },
+		{ ZSMapIcons::House, TEXT("STASH HOUSE (loot and infected inside)"), false, false, true },
 		{ CrateColor(2), TEXT("SUPPLY LOCKER (best finds)"), false, true },
 		{ CrateColor(1), TEXT("MILITARY CRATE"), false, true },
 		{ CrateColor(0), TEXT("SUPPLY BOX"), false, true },
@@ -3521,7 +3806,13 @@ void AZSHUD::DrawFullMap(const AZSGameState_Survival* GS, float Scale)
 	};
 	for (const FRow& Row : Rows)
 	{
-		if (Row.bBox)
+		if (Row.bHouse)
+		{
+			const float HS = 6.f * Scale, BX = LX + 6.f * Scale, BY = LY + 12.f * Scale;
+			DrawRect(Row.Col, BX - HS, BY - HS * 0.6f, HS * 2.f, HS * 1.6f);
+			DrawTri(FVector2D(BX - HS - 2.f, BY - HS * 0.6f), FVector2D(BX + HS + 2.f, BY - HS * 0.6f), FVector2D(BX, BY - HS * 1.6f), Row.Col);
+		}
+		else if (Row.bBox)
 		{
 			const float H = 6.f * Scale, BX = LX + 6.f * Scale, BY = LY + 10.f * Scale;
 			DrawRect(Row.Col, BX - H, BY - H, H * 2.f, 2.f * Scale);

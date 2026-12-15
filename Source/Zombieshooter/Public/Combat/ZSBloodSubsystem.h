@@ -41,6 +41,8 @@ public:
 
 	/** A bullet hit world geometry: hole decal, dust / sparks / splinters, impact sound. */
 	void SpawnImpact(const FHitResult& Hit, const FVector& Direction, bool bPlaySound = true);
+	/** A bullet off an armoured infected's plate: sparks and a ping (bBreak: the plate gives, a burst and fragments). */
+	void SpawnArmorHit(const FVector& Where, const FVector& Direction, bool bBreak);
 
 	/** A few drops falling from a point (stumps, gibs in flight). */
 	void SpawnDrip(const FVector& Location, const FVector& Velocity, int32 Count = 2);

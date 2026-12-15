@@ -16,6 +16,8 @@ struct FZSMenuItem
 	FText Detail;
 	bool bEnabled = true;
 	TFunction<void()> OnSelect;
+	/** Called when the highlight lands on this row (the gunsmith tries the attachment / camo on the gun). */
+	TFunction<void()> OnFocus;
 	/** Optional picture for the detail panel (texture object path), e.g. a map's thumbnail. */
 	FString Image;
 	/** A thin rule and a gap above this row (sets apart OPTIONS / QUIT on the main menu). */

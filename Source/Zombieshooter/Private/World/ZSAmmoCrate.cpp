@@ -11,6 +11,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
 #include "Rounds/ZSGameState_Survival.h"
+#include "Combat/ZSHealthComponent.h"
 #include "Engine/World.h"
 
 namespace
@@ -141,7 +142,7 @@ FText AZSAmmoCrate::GetInteractPrompt() const
 		return FText::Format(NSLOCTEXT("ZS", "CrateRestock", "RESTOCKING - {0}s"), FText::AsNumber(FMath::CeilToInt(ReadyAt - Now)));
 	}
 	const int32 Cost = CrateCost(this);
-	return Cost > 0 ? FText::Format(NSLOCTEXT("ZS", "RefillAmmoCost", "REFILL AMMO  ${0}"), FText::AsNumber(Cost))
+	return Cost > 0 ? FText::Format(NSLOCTEXT("ZS", "RefillAmmoArmorCost", "AMMO + ARMOR  ${0}"), FText::AsNumber(Cost))
 		: NSLOCTEXT("ZS", "RefillAmmo", "REFILL AMMO");
 }
 
@@ -157,7 +158,12 @@ void AZSAmmoCrate::Interact(AZSPlayerCharacter* Player)
 		return;
 	}
 	const int32 Cost = CrateCost(this);
-	if (Cost > 0 && Player->GetWeaponComponent() && Player->GetWeaponComponent()->AreReservesFull())
+	// Paid caches (a run) also hand out an armor plate: armor doesn't regenerate, and with no drops in the open world
+	// this is the way back to it. Tops armor up to CrateArmor.
+	constexpr float CrateArmor = 75.f;
+	UZSHealthComponent* HC = Player->GetHealthComponent();
+	const bool bArmorLow = Cost > 0 && HC && HC->GetArmor() < CrateArmor - 1.f;
+	if (Cost > 0 && !bArmorLow && Player->GetWeaponComponent() && Player->GetWeaponComponent()->AreReservesFull())
 	{
 		AZSHUD::Toast(Player, NSLOCTEXT("ZS", "CrateFull", "AMMO ALREADY FULL"));
 		return;
@@ -182,6 +188,10 @@ void AZSAmmoCrate::Interact(AZSPlayerCharacter* Player)
 	{
 		UGameplayStatics::PlaySound2D(this, RefillSound);
 	}
-	AZSHUD::Toast(Player, NSLOCTEXT("ZS", "AmmoRefilled", "AMMO REFILLED"));
+	if (bArmorLow && HC)
+	{
+		HC->AddArmor(CrateArmor - HC->GetArmor());
+	}
+	AZSHUD::Toast(Player, bArmorLow ? NSLOCTEXT("ZS", "AmmoArmorRefilled", "AMMO AND ARMOR REFILLED") : NSLOCTEXT("ZS", "AmmoRefilled", "AMMO REFILLED"));
 	if (UZSMissionSubsystem* Missions = UZSMissionSubsystem::Get(this)) { Missions->Record(EZSMissionStat::CratesUsed); }
 }

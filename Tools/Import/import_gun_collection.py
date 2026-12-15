@@ -315,18 +315,24 @@ def write_inl(all_parts):
     zs.log("Wrote " + INL)
 
 
-zs.ensure_master_material()
-results = {}
-only = [a for a in sys.argv[1:] if a in GUNS]
-for gun, prefs in GUNS.items():
-    if only and gun not in only:
-        continue
-    if os.path.isdir(os.path.join(SRC, gun)):
-        results[gun] = import_gun(gun, prefs)
-missing = [g for g in GUNS if not results.get(g)]
-if only:
-    pass
-elif missing:
-    zs.log("NOT writing the parts table - no parts for: " + ", ".join(missing))
-else:
-    write_inl(results)
+def main():
+    zs.ensure_master_material()
+    results = {}
+    only = [a for a in sys.argv[1:] if a in GUNS]
+    for gun, prefs in GUNS.items():
+        if only and gun not in only:
+            continue
+        if os.path.isdir(os.path.join(SRC, gun)):
+            results[gun] = import_gun(gun, prefs)
+    missing = [g for g in GUNS if not results.get(g)]
+    if only:
+        pass
+    elif missing:
+        zs.log("NOT writing the parts table - no parts for: " + ", ".join(missing))
+    else:
+        write_inl(results)
+
+
+# import_gun_devices.py loads this file for its helpers (ZS_GUN_LIB=1) without re-importing every gun.
+if not os.environ.get("ZS_GUN_LIB"):
+    main()

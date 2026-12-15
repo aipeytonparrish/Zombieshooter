@@ -40,6 +40,10 @@
 #include "Engine/StaticMesh.h"
 #include "Zombieshooter.h"
 
+static TAutoConsoleVariable<FString> CVarZSReloadPose(TEXT("zs.ReloadPose"), TEXT("-4 -6 7 -32 10 -8"),
+	TEXT("First-person reload pose at full tilt: X Y Z (cm) roll pitch yaw (deg) - the gun comes up and turns its magazine well to you."));
+static TAutoConsoleVariable<float> CVarZSDebugReloadT(TEXT("zs.DebugReloadT"), -1.f,
+	TEXT("Dev: pin the reload at this fraction (0..1) for a screenshot; -1 off."));
 static TAutoConsoleVariable<int32> CVarZSLogHits(TEXT("zs.LogHits"), 0, TEXT("Log what every bullet segment hits (actor, component, bone)."));
 static TAutoConsoleVariable<int32> CVarZSLogBlocked(TEXT("zs.LogBlocked"), 0,
 	TEXT("Log every bullet stopped by scenery while a live zombie stood behind it on the same line (what ate the shot)."));
@@ -771,6 +775,11 @@ void UZSWeaponComponent::UpdateStateMachine(float DeltaTime)
 	}
 
 	case EZSWeaponState::Reloading:
+		if (const float Pin = CVarZSDebugReloadT.GetValueOnGameThread(); Pin >= 0.f)
+		{
+			StateTime = FMath::Clamp(Pin, 0.f, 0.99f) * StateDuration;   // held there for a screenshot
+			break;
+		}
 		if (!bReloadCommitted && StateTime >= StateDuration * W->Stats.ReloadCommitFraction)
 		{
 			W->CommitReload(bReloadWasEmpty);
@@ -780,6 +789,7 @@ void UZSWeaponComponent::UpdateStateMachine(float DeltaTime)
 		{
 			State = EZSWeaponState::Idle;
 			W->SetMagazineOffset(FVector::ZeroVector, FRotator::ZeroRotator);
+			W->SetMagazineHidden(false);
 			if (UZSFPAnimInstance* G = W->GetWeaponAnim()) { G->StopAction(0.1f); }
 		}
 		break;
@@ -816,6 +826,15 @@ void UZSWeaponComponent::BeginReload()
 	}
 	bReloadWasEmpty = W->GetAmmoInMag() == 0;
 	bReloadCommitted = false;
+	bReloadMagOut = bReloadMagDropped = bReloadMagIn = bReloadRacked = false;
+	if (!MagOutSound)
+	{
+		MagOutSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Weapons/ZS_Mag_Out.ZS_Mag_Out"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		MagInSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Weapons/ZS_Mag_In.ZS_Mag_In"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		BoltRackSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Weapons/ZS_Bolt_Rack.ZS_Bolt_Rack"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		// Held here so the dropped magazine finds it already loaded.
+		MagDropSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Weapons/ZS_Mag_Drop.ZS_Mag_Drop"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
 	State = EZSWeaponState::Reloading;
 	StateTime = 0.f;
 	StateDuration = (bReloadWasEmpty ? W->Stats.EmptyReloadTime : W->Stats.TacticalReloadTime) *
@@ -875,6 +894,7 @@ void UZSWeaponComponent::CancelReload()
 				if (UZSFPAnimInstance* G = W->GetWeaponAnim()) { G->StopAction(0.1f); }
 			}
 			W->SetMagazineOffset(FVector::ZeroVector, FRotator::ZeroRotator);
+			W->SetMagazineHidden(false);   // a reload cut short keeps the old mag and its rounds (if it was cut after the drop, the dropped copy stays on the floor: accepted, it is a fallback path)
 		}
 	}
 }
@@ -1445,7 +1465,10 @@ FVector UZSWeaponComponent::MagnetizeShot(const FVector& Eye, const FVector& Dir
 	UWorld* World = GetWorld();
 	UZSAimAssistSubsystem* Registry = World ? World->GetSubsystem<UZSAimAssistSubsystem>() : nullptr;
 	const AZSPlayerCharacter* Char = GetCharacter();
-	if (!Registry || !Char || MagnetAngleHip <= 0.f)
+	// The aim-assist option governs the shot bend too (OFF = none, STRONG = a little more).
+	const UZSGameUserSettings* AssistSettings = UZSGameUserSettings::Get();
+	const float AssistScale = (AssistSettings && AssistSettings->bAimAssist) ? FMath::Clamp(AssistSettings->AimAssistStrength, 0.f, 1.5f) : 0.f;
+	if (!Registry || !Char || MagnetAngleHip <= 0.f || AssistScale <= 0.f)
 	{
 		return Dir;
 	}
@@ -1472,7 +1495,7 @@ FVector UZSWeaponComponent::MagnetizeShot(const FVector& Eye, const FVector& Dir
 		bHit = World->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * Range, ZS_TRACE_WEAPON, Params);
 	}
 	const float WallDist = bHit ? Hit.Distance : Range;
-	const float Allow = FMath::Lerp(MagnetAngleHip, MagnetAngleADS, ADSAlpha);
+	const float Allow = FMath::Lerp(MagnetAngleHip, MagnetAngleADS, ADSAlpha) * AssistScale;
 	float Best = TNumericLimits<float>::Max();
 	FVector BestDir = Dir;
 	for (const FZSAimTarget& T : Registry->GetTargets())
@@ -1639,6 +1662,10 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			if (bWasAlive && W->IsForged())
 			{
 				ZSForgedRounds::OnHit(W, HitActor, Hit.ImpactPoint, Final, GetPC());
+			}
+			else if (bWasAlive && S.bIncendiary)
+			{
+				ZSForgedRounds::OnIncendiaryHit(W, HitActor, Hit.ImpactPoint, GetPC());
 			}
 			if (bWasAlive)
 			{
@@ -2128,33 +2155,135 @@ void UZSWeaponComponent::UpdateViewModelFP(float DeltaTime, const FRotator& Play
 	Loc.Z -= 28.f * Hidden;
 	Rot.Pitch -= 55.f * Hidden;
 
-	// Procedural reload: tilt the gun, drop the mag out and bring a new one in.
+	// Procedural reload, in stages: the left hand takes the mag and pulls it out, lets it fall (a real one drops to the
+	// floor), goes down to the vest for a fresh one, brings it up, lines it up and slaps it home; an empty gun is racked.
 	FVector MagOffset = FVector::ZeroVector;
+	FRotator MagRot = FRotator::ZeroRotator;
 	float LeftHandToMag = 0.f;
+	FVector HandMag = FVector::ZeroVector;   // weapon space: the magazine point the left hand holds
+	bool bHideMag = false;
 	if (State == EZSWeaponState::Reloading)
 	{
 		const float T = GetReloadProgress();
-		const float Tilt = Window(T, 0.05f, 0.95f, 0.15f);
-		Rot.Roll += 22.f * Tilt;
-		Rot.Pitch += 8.f * Tilt;
-		Rot.Yaw -= 6.f * Tilt;
-		Loc += FVector(-3.f, -2.f, -4.f) * Tilt;
-
 		const float Commit = S.ReloadCommitFraction;
-		const float Out = FMath::Clamp((T - 0.12f) / 0.18f, 0.f, 1.f);          // old mag out
-		const float In = FMath::Clamp((T - (Commit - 0.22f)) / 0.2f, 0.f, 1.f);   // new mag in
-		const float MagDown = T < Commit - 0.22f ? EaseInOut(Out) : 1.f - EaseInOut(In);
-		MagOffset = FVector(0.f, 0.f, -30.f) * MagDown;
-		LeftHandToMag = Window(T, 0.1f, Commit + 0.08f, 0.1f);
+		const float Tilt = Window(T, 0.05f, 0.95f, 0.15f);
+		{
+			// Up, in and turned so the magazine well faces you: the whole swap happens in view.
+			// zs.ReloadPose is parsed only when it changes.
+			static FString PoseText;
+			static float Pose[6] = { -4.f, -6.f, 7.f, -32.f, 10.f, -8.f };
+			const FString& NowText = CVarZSReloadPose.GetValueOnGameThread();
+			if (NowText != PoseText)
+			{
+				PoseText = NowText;
+				TArray<FString> P;
+				PoseText.ParseIntoArrayWS(P);
+				const float Def[6] = { -4.f, -6.f, 7.f, -32.f, 10.f, -8.f };
+				for (int32 i = 0; i < 6; ++i) { Pose[i] = P.IsValidIndex(i) ? FCString::Atof(*P[i]) : Def[i]; }
+			}
+			Loc += FVector(Pose[0], Pose[1], Pose[2]) * Tilt;
+			Rot.Roll += Pose[3] * Tilt;
+			Rot.Pitch += Pose[4] * Tilt;
+			Rot.Yaw += Pose[5] * Tilt;
+		}
+
+		const FVector Well = W->GetMagazineCenter();
+		if (W->HasMagazineParts())
+		{
+			const float PullStart = 0.15f, Release = 0.29f;
+			const float SeatStart = Commit - 0.07f;
+			const float BringStart = FMath::Max(Release + 0.08f, Commit - 0.27f);
+			const FVector Out = FVector(0.f, 0.f, -15.f);              // clear of the well
+			const FVector Pouch = Well + FVector(-6.f, -14.f, -48.f);   // the vest, out of view below the gun
+			const FVector Entry = Well + FVector(1.5f, 0.f, -10.f);     // lined up under the well
+			if (T < Release)
+			{
+				// Reach for it, then pull it straight down out of the well.
+				const float Pull = EaseInOut(FMath::Clamp((T - PullStart) / (Release - PullStart), 0.f, 1.f));
+				MagOffset = Out * Pull;
+				MagRot.Roll = -10.f * Pull;
+				LeftHandToMag = EaseInOut(FMath::Clamp((T - 0.04f) / 0.1f, 0.f, 1.f));
+				HandMag = Well + MagOffset;
+				if (!bReloadMagOut && T >= PullStart)
+				{
+					bReloadMagOut = true;
+					if (MagOutSound) { UGameplayStatics::PlaySoundAtLocation(this, MagOutSound, W->GetActorLocation(), 0.8f); }
+				}
+			}
+			else if (T < BringStart)
+			{
+				// Let it go (the real one drops), and down to the vest.
+				bHideMag = true;
+				if (!bReloadMagDropped)
+				{
+					bReloadMagDropped = true;
+					W->SetMagazineOffset(Out, FRotator(0.f, 0.f, -10.f));
+					const AZSPlayerCharacter* Holder = GetCharacter();
+					const FVector Fwd = Holder ? Holder->GetActorForwardVector() : FVector::ZeroVector;
+					const FVector Right = Holder ? Holder->GetActorRightVector() : FVector::ZeroVector;
+					W->DropMagazineCopy((Holder ? Holder->GetVelocity() : FVector::ZeroVector) + Fwd * 40.f - Right * 25.f + FVector(0.f, 0.f, -120.f));
+				}
+				const float Down = EaseInOut(FMath::Clamp((T - Release) / FMath::Max(0.05f, (BringStart - Release) * 0.7f), 0.f, 1.f));
+				LeftHandToMag = 1.f;
+				HandMag = FMath::Lerp(Well + Out, Pouch, Down);
+			}
+			else if (T < Commit)
+			{
+				// Up with the new one, line it up, then seat it hard.
+				const float Up = EaseInOut(FMath::Clamp((T - BringStart) / FMath::Max(0.05f, SeatStart - BringStart), 0.f, 1.f));
+				const float Seat = FMath::Square(FMath::Clamp((T - SeatStart) / FMath::Max(0.02f, Commit - SeatStart), 0.f, 1.f));   // speeds up into the latch
+				const FVector MagPos = T < SeatStart ? FMath::Lerp(Pouch, Entry, Up) : FMath::Lerp(Entry, Well, Seat);
+				MagOffset = MagPos - Well;
+				MagRot = FRotator(-18.f * (1.f - Up), 0.f, -14.f * (1.f - Up));
+				LeftHandToMag = 1.f;
+				HandMag = MagPos;
+			}
+			else
+			{
+				// Seated: the slap kicks the gun, and the hand goes back to the handguard.
+				const float Since = T - Commit;
+				const float Slap = FMath::Clamp(1.f - Since / 0.07f, 0.f, 1.f);
+				Loc.Z += 1.2f * Slap;
+				Rot.Pitch += 3.f * Slap;
+				LeftHandToMag = 1.f - EaseInOut(FMath::Clamp((Since - 0.02f) / 0.12f, 0.f, 1.f));
+				HandMag = Well;
+				if (!bReloadMagIn)
+				{
+					bReloadMagIn = true;
+					if (MagInSound) { UGameplayStatics::PlaySoundAtLocation(this, MagInSound, W->GetActorLocation(), 0.9f); }
+				}
+			}
+		}
+		else
+		{
+			// No separate magazine on this gun: the old tilt-and-dip.
+			const float OutT = FMath::Clamp((T - 0.12f) / 0.18f, 0.f, 1.f);
+			const float InT = FMath::Clamp((T - (Commit - 0.22f)) / 0.2f, 0.f, 1.f);
+			const float MagDown = T < Commit - 0.22f ? EaseInOut(OutT) : 1.f - EaseInOut(InT);
+			MagOffset = FVector(0.f, 0.f, -30.f) * MagDown;
+			LeftHandToMag = Window(T, 0.1f, Commit + 0.08f, 0.1f);
+			HandMag = Well + MagOffset;
+		}
 		// An empty reload also racks the action at the end.
 		if (bReloadWasEmpty)
 		{
-			const float Rack = Window(T, 0.78f, 0.93f, 0.05f);
+			// After the magazine is seated, whatever this gun's commit point.
+			const float RackStart = FMath::Min(FMath::Max(0.78f, Commit + 0.1f), 0.9f);
+			const float Rack = Window(T, RackStart, FMath::Min(RackStart + 0.15f, 0.99f), 0.05f);
 			Loc.X -= 2.5f * Rack;
 			Rot.Roll -= 6.f * Rack;
+			if (!bReloadRacked && T >= RackStart + 0.02f)
+			{
+				bReloadRacked = true;
+				if (BoltRackSound) { UGameplayStatics::PlaySoundAtLocation(this, BoltRackSound, W->GetActorLocation(), 0.85f); }
+			}
 		}
 	}
-	W->SetMagazineOffset(MagOffset, FRotator::ZeroRotator);
+	W->SetMagazineHidden(bHideMag);
+	if (!bHideMag)
+	{
+		W->SetMagazineOffset(MagOffset, MagRot);
+	}
 
 	// Firing kick (springs).
 	SpringStep(KickBack, KickBackVel, 380.f, 24.f, DeltaTime);
@@ -2194,9 +2323,9 @@ void UZSWeaponComponent::UpdateViewModelFP(float DeltaTime, const FRotator& Play
 		FZSArmTarget Left = MakeTarget(S.LeftHand);
 		if (LeftHandToMag > 0.f)
 		{
-			// Reach down to the magazine.
+			// The hand on the magazine (or on the way to / from the vest with it).
 			FZSHandGrip MagGrip = S.LeftHand;
-			MagGrip.Location = FVector(0.f, -5.f, -2.f) + MagOffset;
+			MagGrip.Location = HandMag + FVector(-1.f, -5.f, -4.f);
 			MagGrip.FingerDirection = FVector(0.3f, 0.6f, -0.7f);
 			MagGrip.PalmNormal = FVector(0.f, 1.f, 0.f);
 			const FZSArmTarget MagTarget = MakeTarget(MagGrip);

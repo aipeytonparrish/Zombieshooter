@@ -30,4 +30,7 @@ namespace ZSForgedRounds
 
 	/** Called for every bullet a forged gun lands on a living zombie. Rolls the proc and applies it. */
 	void OnHit(AZSWeaponBase* Weapon, AActor* Victim, const FVector& Point, float Damage, AController* By);
+
+	/** Incendiary ammo (an attachment, any gun): a hit can set the zombie alight - the Cinder burn, rolled less often. */
+	void OnIncendiaryHit(AZSWeaponBase* Weapon, AActor* Victim, const FVector& Point, AController* By);
 }

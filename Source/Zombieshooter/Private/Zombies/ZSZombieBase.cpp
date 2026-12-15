@@ -1,4 +1,6 @@
 #include "Zombies/ZSZombieBase.h"
+#include "Missions/ZSMissionSubsystem.h"
+#include "Weapons/ZSWeaponBase.h"
 #include "Combat/ZSForgedRounds.h"
 #include "Movement/ZSMovementComponent.h"
 #include "Player/ZSPlayerCharacter.h"
@@ -545,6 +547,17 @@ void AZSZombieBase::ApplyTypeDefaults()
 	default:
 		break;
 	}
+	if (bAlpha)
+	{
+		bArmored = true;
+		Health->MaxHealth *= 2.2f;
+		MoveSpeed *= 1.08f;
+		AttackDamage *= 1.3f;
+		FlinchChance *= 0.3f;
+	}
+	// Plated: as much armour again as health, and all of a body shot goes into it while it lasts.
+	Health->MaxArmor = bArmored ? Health->MaxHealth : 0.f;
+	Health->ArmorAbsorption = bArmored ? 1.f : Health->ArmorAbsorption;
 	Health->Revive();   // apply the new max
 	Move->MaxWalkSpeed = MoveSpeed;
 	ApplySpecialLook();
@@ -1099,6 +1112,10 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 				GM->RewardHit(this);
 			}
 		}
+		if (GetWorld()->GetTimeSeconds() < LitUntil)
+		{
+			DamageAmount *= 1.1f;   // caught in a weapon light
+		}
 		if (const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>())
 		{
 			if (GS->IsPowerUpActive(EZSPowerUp::OneShot)) { DamageAmount = FMath::Max(DamageAmount, Health->GetHealth() + 1.f); }
@@ -1125,9 +1142,17 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 		bLastHitHead = Bone.Contains(TEXT("head")) || Bone.Contains(TEXT("neck"));
 
 		const bool bBullet = !(DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(UZSForgedDamageType::StaticClass()));
+		bPlateHit = bBullet && !bLastHitHead && HasArmorLeft();
 		if (UZSBloodSubsystem* Blood = bBullet ? GetWorld()->GetSubsystem<UZSBloodSubsystem>() : nullptr)
 		{
-			Blood->SpawnHitBlood(LastHitLocation, LastHitDirection, bLastHitHead ? 1.6f : 1.f);
+			if (bPlateHit)
+			{
+				Blood->SpawnArmorHit(LastHitLocation, LastHitDirection, false);
+			}
+			else
+			{
+				Blood->SpawnHitBlood(LastHitLocation, LastHitDirection, bLastHitHead ? 1.6f : 1.f);
+			}
 		}
 		// Every bullet moves the body (the full flinch below is only now and then).
 		if (UZSZombieAnimInstance* Anim = bBullet ? GetZombieAnim() : nullptr)
@@ -1135,7 +1160,7 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 			const float Punch = FMath::Clamp(DamageAmount / 35.f, 0.5f, 1.8f) * (bLastHitHead ? 13.f : 8.f) * (IsBoss() || ZombieType == EZSZombieType::Brute ? 0.4f : 1.f);
 			Anim->AddHitPunch(LastHitDirection, Punch, bLastHitHead);
 		}
-		if (!(DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(UZSForgedDamageType::StaticClass())))
+		if (!bPlateHit && !(DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(UZSForgedDamageType::StaticClass())))
 		{
 			AddWound(LastHitLocation, LastHitBone, bLastHitHead ? 6.5f : FMath::Clamp(6.f + DamageAmount * 0.07f, 6.f, 11.f), LastHitDirection);
 		}
@@ -1148,11 +1173,25 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 	}
 	LastHitDamage = DamageAmount;
 	LastHitTime = GetWorld()->GetTimeSeconds();
-	const bool bLethal = DamageAmount >= Health->GetHealth();
+	// Ammo: armour-piercing rounds bite a plate harder, hollow points flatten on it.
+	if (bPlateHit && !bMeleeHit)   // the knife ignores the gun's ammo
+	{
+		if (const AZSWeaponBase* Gun = Cast<AZSWeaponBase>(DamageCauser))
+		{
+			DamageAmount *= Gun->Stats.ArmorDamageScale;
+		}
+	}
+	// Armour soaks (all of) a body shot first; a headshot ignores it. Blasts and fire are split: half into the plate,
+	// half through (a grenade on a plated walker must visibly do something).
+	const float ArmorBefore = Health->GetArmor();
+	const bool bPointHit = DamageEvent.IsOfType(FPointDamageEvent::ClassID);
+	const float Absorb = bLastHitHead ? 0.f : (bArmored && !bPointHit ? 0.5f : Health->ArmorAbsorption);
+	const float Soaked = FMath::Min(ArmorBefore, DamageAmount * Absorb);
+	const bool bLethal = DamageAmount - Soaked >= Health->GetHealth();
 	WakeUp(true);   // a lurker that's hit comes for you (and so do the ones round it)
 
 	// Dismemberment: limbs come off after enough damage, or from a heavy killing shot; heads pop on big headshot kills.
-	if (!IsBoss() && UZSGoreSubsystem::DismemberEnabled() && LastHitBone != NAME_None && DamageEvent.IsOfType(FPointDamageEvent::ClassID))
+	if (!IsBoss() && !bPlateHit && UZSGoreSubsystem::DismemberEnabled() && LastHitBone != NAME_None && DamageEvent.IsOfType(FPointDamageEvent::ClassID))
 	{
 		const FName Cut = SeverBoneFor(LastHitBone);
 		if (Cut != NAME_None && !Severed.Contains(Cut))
@@ -1185,13 +1224,52 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 		}
 	}
 
+	const float SavedAbsorb = Health->ArmorAbsorption;
+	if (ArmorBefore > 0.f)
+	{
+		Health->ArmorAbsorption = Absorb;   // through the face, or half of a blast
+		if (bArmored && !bPointHit && DamageEvent.IsOfType(FRadialDamageEvent::ClassID))
+		{
+			if (UZSBloodSubsystem* Blood = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
+			{
+				Blood->SpawnArmorHit(GetActorLocation() + FVector(0.f, 0.f, 60.f), FVector::UpVector, false);
+			}
+		}
+	}
 	const float Applied = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
+	Health->ArmorAbsorption = SavedAbsorb;
+	const bool bWasPlateHit = bPlateHit;
+	bPlateHit = false;
+	if (bArmored && ArmorBefore > 0.f && Health->GetArmor() <= 0.f && State != EZSZombieState::Dead)
+	{
+		// The plate gives: a burst of sparks, the rim goes, a call-out over its head, and it reels.
+		if (UZSMissionSubsystem* Missions = UZSMissionSubsystem::Get(this)) { Missions->Record(EZSMissionStat::PlatesBroken); }
+		if (UZSBloodSubsystem* Blood = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
+		{
+			Blood->SpawnArmorHit(LastHitLocation.IsNearlyZero() ? GetActorLocation() + FVector(0.f, 0.f, 50.f) : LastHitLocation, LastHitDirection, true);
+		}
+		if (BloodMID)
+		{
+			BloodMID->SetScalarParameterValue(TEXT("GlowOpacity"), 0.f);   // wounds carry the rim: drop just the rim
+		}
+		else
+		{
+			SetOverlayOnBody(nullptr);
+		}
+		if (AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>())
+		{
+			GS->AddWorldPopup(GetActorLocation() + FVector(0.f, 0.f, 120.f), NSLOCTEXT("ZS", "ArmorBroken", "ARMOR BROKEN"), FLinearColor(0.7f, 0.85f, 1.f), 1.1f);
+		}
+		FlinchTimer = 0.f;
+		bForceFlinch = true;
+	}
 
 	// Every bullet hits hard: a physical jolt on the body part, a stutter in the stride, a shove on heavy hits.
 	if (State != EZSZombieState::Dead && !IsBoss() && DamageEvent.IsOfType(FPointDamageEvent::ClassID))
 	{
-		StartPhysicalHit(LastHitBone, LastHitDirection, DamageAmount * (bLastHitHead ? 1.4f : 1.f));
-		if ((DamageAmount >= 30.f || bLastHitHead) && !bCrawling && ZombieType != EZSZombieType::Brute && GetCharacterMovement()->IsMovingOnGround())
+		// The plate takes a bullet without the body giving way: half the jolt, no shove (the break stagger is the payoff).
+		StartPhysicalHit(LastHitBone, LastHitDirection, DamageAmount * (bLastHitHead ? 1.4f : 1.f) * (bWasPlateHit ? 0.5f : 1.f));
+		if (!bWasPlateHit && (DamageAmount >= 30.f || bLastHitHead) && !bCrawling && ZombieType != EZSZombieType::Brute && GetCharacterMovement()->IsMovingOnGround())
 		{
 			const FVector Push = FVector(LastHitDirection.X, LastHitDirection.Y, 0.f).GetSafeNormal() * FMath::Clamp(DamageAmount * 2.5f, 60.f, 200.f);
 			LaunchCharacter(Push, false, false);
@@ -1200,7 +1278,22 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 
 	// Flinch (the health component already handled death if this was lethal).
 	if (State != EZSZombieState::Dead && FlinchTimer <= 0.f && State != EZSZombieState::Attacking && SpecialTime < 0.f && !bCrawling &&
-		ZombieType != EZSZombieType::Brute && !IsBoss() && (bLastHitHead || FMath::FRand() < FlinchChance))
+		ZombieType != EZSZombieType::Brute && !IsBoss() && (bLastHitHead || bForceFlinch || FMath::FRand() < FlinchChance))
+	{
+		PlayStagger();
+	}
+	bForceFlinch = false;
+	return Applied;
+}
+
+void AZSZombieBase::PlayStagger()
+{
+	// Never over a swing, a special (an exploder's fuse), a vault, the climb out of the ground or a runner's roar.
+	if (State == EZSZombieState::Dead || State == EZSZombieState::Attacking || State == EZSZombieState::Spawning || State == EZSZombieState::Enraging
+		|| SpecialTime >= 0.f || VaultTime >= 0.f || bCrawling || IsBoss() || ZombieType == EZSZombieType::Brute || IsLurking())
+	{
+		return;
+	}
 	{
 		UZSZombieAnimInstance* Anim = GetZombieAnim();
 		UAnimSequence* Hit = RandomAnim(HitAnims);
@@ -1217,7 +1310,11 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 			FlinchTimer = FlinchCooldown;
 		}
 	}
-	return Applied;
+}
+
+bool AZSZombieBase::HasArmorLeft() const
+{
+	return bArmored && Health && Health->GetArmor() > 0.f;
 }
 
 void AZSZombieBase::HandleDeath(UZSHealthComponent* InHealth, AController* Killer, AActor* DamageCauser)
@@ -1233,6 +1330,30 @@ void AZSZombieBase::HandleDeath(UZSHealthComponent* InHealth, AController* Kille
 	}
 	State = EZSZombieState::Dead;
 	--LiveCount;
+	if (bAlpha)
+	{
+		// The leader falls: the pack round it loses its nerve for a moment (and its pace).
+		int32 Shaken = 0;
+		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+		{
+			AZSZombieBase* Z = *It;
+			if (Z != this && !Z->IsDead() && FVector::DistSquared(Z->GetActorLocation(), GetActorLocation()) < FMath::Square(1400.f))
+			{
+				if (FMath::IsNearlyEqual(Z->BuffMultiplier, 1.15f))
+				{
+					Z->BuffTime = 0.01f;   // the alpha's pace wears off next tick (a screamer's own buff is left alone)
+				}
+				Z->FlinchTimer = 0.f;
+				Z->PlayStagger();
+				++Shaken;
+			}
+		}
+		if (AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>())
+		{
+			GS->AddWorldPopup(GetActorLocation() + FVector(0.f, 0.f, 150.f), NSLOCTEXT("ZS", "AlphaDown", "ALPHA DOWN"), FLinearColor(1.f, 0.35f, 0.08f), 1.5f);
+		}
+		UE_LOG(LogZS, Log, TEXT("Alpha down: %d staggered"), Shaken);
+	}
 	PutOutEyes();
 	OnKilled.Broadcast(this, Killer, bLastHitHead);
 	if (IsBoss())
@@ -2249,6 +2370,23 @@ void AZSZombieBase::ApplySpecialLook()
 	case EZSZombieType::Screamer: Glow = FLinearColor(0.7f, 0.5f, 1.f, 0.3f); Scale = 0.95f; break;
 	default: break;
 	}
+	if (bAlpha)
+	{
+		Glow = FLinearColor(1.f, 0.18f, 0.02f, 0.14f);   // a faint ember rim: the one to find in the crowd
+		Scale = 1.16f;
+	}
+	// (Plated ones wear no rim: under a torch it turned them into see-through ghosts. Their bar and sparks tell.)
+	if (Glow.A > 0.f && GetWorld())
+	{
+		// Under a roof (a stash house) the rim, unlit, is all the eye adapts to: much fainter indoors.
+		FHitResult Roof;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRoofCheck), false, this);
+		const FVector From = GetActorLocation() + FVector(0.f, 0.f, 120.f);
+		if (GetWorld()->LineTraceSingleByChannel(Roof, From, From + FVector(0.f, 0.f, 600.f), ECC_Visibility, Q))
+		{
+			Glow.A *= 0.3f;
+		}
+	}
 	if (Scale != 1.f)
 	{
 		SetActorScale3D(FVector(Scale));
@@ -2265,9 +2403,9 @@ void AZSZombieBase::ApplySpecialLook()
 		}
 	}
 	// The dismemberment zombies come in toxic (_Skin2) and burned (_Skin3) skins: bloaters and spitters are toxic, brutes burned.
-	if (ZombieType == EZSZombieType::Exploder || ZombieType == EZSZombieType::Spitter || ZombieType == EZSZombieType::Brute)
+	if (ZombieType == EZSZombieType::Exploder || ZombieType == EZSZombieType::Spitter || ZombieType == EZSZombieType::Brute || bAlpha)
 	{
-		const TCHAR* Want = ZombieType == EZSZombieType::Brute ? TEXT("_Skin3") : TEXT("_Skin2");
+		const TCHAR* Want = (ZombieType == EZSZombieType::Brute || bAlpha) ? TEXT("_Skin3") : TEXT("_Skin2");
 		USkeletalMeshComponent* MeshComp = GetMesh();
 		for (int32 Slot = 0; Slot < MeshComp->GetNumMaterials(); ++Slot)
 		{
@@ -2378,6 +2516,23 @@ bool AZSZombieBase::HasLineOfSight(const APawn* Target) const
 void AZSZombieBase::UpdateSpecial(float DeltaSeconds)
 {
 	SpecialCooldown = FMath::Max(0.f, SpecialCooldown - DeltaSeconds);
+	if (bAlpha && !IsLurking() && State != EZSZombieState::Dead)
+	{
+		// The pack runs at the alpha's pace while it lives (renewed each second, so it lapses once it's down).
+		AlphaAuraTimer -= DeltaSeconds;
+		if (AlphaAuraTimer <= 0.f)
+		{
+			AlphaAuraTimer = 1.f;
+			for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+			{
+				AZSZombieBase* Z = *It;
+				if (Z != this && !Z->IsDead() && !Z->IsLurking() && FVector::DistSquared(Z->GetActorLocation(), GetActorLocation()) < FMath::Square(1000.f))
+				{
+					Z->ApplySpeedBuff(1.15f, 1.3f);
+				}
+			}
+		}
+	}
 	if (BuffTime > 0.f)
 	{
 		BuffTime -= DeltaSeconds;

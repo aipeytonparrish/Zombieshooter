@@ -208,6 +208,14 @@ void AZSStation::OnConstruction(const FTransform& Transform)
 	ApplyVisuals();
 }
 
+void AZSStation::PreviewCamo(FName CamoId)
+{
+	if (PreviewWeapon)
+	{
+		PreviewWeapon->ApplyCamo(CamoId);
+	}
+}
+
 void AZSStation::ShowWeaponPreview(FName ItemId, const TArray<FName>& Attachments)
 {
 	// The page refreshes after every selection: keep the same gun turning if nothing on it changed.

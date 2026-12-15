@@ -116,6 +116,19 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Survival") int32 CleanStreak = 0;
 
 	/** Combo meter: kills chained within ComboWindow of each other. Multiplies kill cash and XP. */
+	/** The run's story for the debrief: kills per 30 s of run time, and when hordes hit and alphas fell (run time, s). */
+	TArray<int32> KillTimeline;
+	TArray<float> HordeMarks;
+	TArray<float> AlphaMarks;
+	float BlackoutFrom = -1.f, BlackoutTo = -1.f;   // run time the dark began and ended
+	void NoteKill(bool bAlpha)
+	{
+		const int32 B = FMath::Clamp(FMath::FloorToInt(RunTime / 30.f), 0, 400);
+		if (KillTimeline.Num() <= B) { KillTimeline.SetNumZeroed(B + 1); }
+		++KillTimeline[B];
+		if (bAlpha) { AlphaMarks.Add(RunTime); }
+	}
+
 	/** Hit cash ticking up beside the cash readout ("+25"), reset once it has faded. */
 	int32 CashTick = 0;
 	float CashTickAt = -100.f;
@@ -198,6 +211,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 HordeLeft = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 HordeSize = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float NextHordeIn = 0.f;
+	/** The once-a-run blackout: 0 not yet, 1 power failing (BlackoutLeft = seconds to dark), 2 dark (BlackoutLeft =
+	 *  seconds of dark left; loot is worth double), 3 over. */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") uint8 BlackoutState = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float BlackoutLeft = 0.f;
 	/** 0 not called, 1 holding the LZ, 2 extracting. */
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") uint8 ExfilState = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float ExfilTimeLeft = 0.f;

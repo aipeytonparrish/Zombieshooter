@@ -5,6 +5,8 @@
 #include "Profile/ZSProfileSubsystem.h"
 #include "Core/ZSLevelCatalog.h"
 #include "Weapons/ZSWeaponCatalog.h"
+#include "Weapons/ZSWeapon_Pistol.h"
+#include "Weapons/ZSWeapon_TacticalAR.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "UI/ZSHUD.h"
 #include "Kismet/GameplayStatics.h"
@@ -287,7 +289,7 @@ namespace ZSBunkerMenus
 
 	// ---- Armory ---------------------------------------------------------------------------------
 
-	static void OpenWeaponPage(const FWeakPC& WeakPC, FGuid WeaponId);
+	static void OpenWeaponPage(const FWeakPC& WeakPC, FGuid WeaponId, bool bAmmoOnly = false);
 
 	static AZSStation* FindStation(const FWeakPC& WeakPC, EZSStationType Type)
 	{
@@ -394,9 +396,23 @@ namespace ZSBunkerMenus
 					FText Msg;
 					if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Result(WeakPC, Pr->SetWeaponCamo(ItemId, Id, Msg), Msg); }
 				}, bOn ? NSLOCTEXT("ZS", "CamoOn", "EQUIPPED") : (bLocked ? FText::Format(NSLOCTEXT("ZS", "CamoLvl", "WEAPON LV {0}"), FText::AsNumber(C.RequiredLevel)) : FText::GetEmpty()),
-					FText::GetEmpty(), !bLocked);
+					C.Texture ? NSLOCTEXT("ZS", "CamoTexD", "Painted over the whole gun: body, rails, magazine and attachments.")
+						: NSLOCTEXT("ZS", "CamoProcD", "A special finish."), !bLocked);
+				if (C.Texture)
+				{
+					P.Items.Last().Image = FString::Printf(TEXT("/Game/ZS_Imported/Camo/%s.%s"), C.Texture, C.Texture);   // the pattern itself in the card
+				}
+				// Try it on the gun on the bench as the highlight passes (locked ones too: what you're working towards).
+				P.Items.Last().OnFocus = [WeakPC, Id]()
+				{
+					if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory)) { Bench->PreviewCamo(Id); }
+				};
 			}
 			P.Items.Add(BackItem(WeakPC));
+			P.Items.Last().OnFocus = [WeakPC, Current]()
+			{
+				if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory)) { Bench->PreviewCamo(Current); }
+			};
 		};
 		WeakPC->PushMenu(Page);
 	}
@@ -433,10 +449,11 @@ namespace ZSBunkerMenus
 		WeakPC->PushMenu(Page);
 	}
 
-	static void OpenWeaponPage(const FWeakPC& WeakPC, FGuid WeaponId)
+	static void OpenWeaponPage(const FWeakPC& WeakPC, FGuid WeaponId, bool bAmmoOnly)
 	{
+		// bAmmoOnly: the gun's AMMO row opens this same page with only the three loads on it.
 		FZSMenuPage Page;
-		Page.Refresh = [WeakPC, WeaponId](FZSMenuPage& P)
+		Page.Refresh = [WeakPC, WeaponId, bAmmoOnly](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
 			const FZSInventoryWeapon* W = Profile ? Profile->FindWeapon(WeaponId) : nullptr;
@@ -451,6 +468,12 @@ namespace ZSBunkerMenus
 			P.Title = FText::FromString(Profile->DescribeWeapon(WeaponId).ToString().ToUpper());
 			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "WeaponSub2", "{0}   {1}   Attachments {2}/{3}   (removing an attachment scraps it)"),
 				CashLine(Profile), WeaponLevelLine(Profile, W->ItemId), FText::AsNumber(W->Attachments.Num()), FText::AsNumber(ZSWeaponCatalog::MaxAttachments));
+			if (bAmmoOnly)
+			{
+				P.Title = FText::Format(NSLOCTEXT("ZS", "AmmoPageTitle", "{0}  AMMO"), P.Title);
+				P.Subtitle = FText::Format(NSLOCTEXT("ZS", "AmmoPageSub", "{0}   {1}   One load per gun"), CashLine(Profile), WeaponLevelLine(Profile, W->ItemId));
+			}
+			if (!bAmmoOnly)
 			{
 				// Loot: rarity, gear score and rolled bonuses.
 				FString Lines = FString::Printf(TEXT("%s gun, gear score %d."), *ZSLoot::RarityName(W->Rarity).ToString(), ZSLoot::GearScore(*W));
@@ -463,6 +486,7 @@ namespace ZSBunkerMenus
 			{
 				const ZSWeaponCatalog::FAttachment* A = ZSWeaponCatalog::FindAttachment(AttId);
 				if (!A) { continue; }
+				if ((A->Slot == EZSAttachmentSlot::Ammo) != bAmmoOnly) { continue; }   // the loads have their own page
 				const bool bFitted = W->Attachments.Contains(AttId);
 				const FText Why = Profile->CanFitAttachment(WeaponId, AttId);
 				const FText Label = FText::Format(NSLOCTEXT("ZS", "AttLabel", "{0}: {1}"), ZSWeaponCatalog::SlotName(A->Slot), A->DisplayName);
@@ -470,6 +494,11 @@ namespace ZSBunkerMenus
 					: (Profile->GetWeaponLevel(W->ItemId) < A->RequiredLevel ? FText::Format(NSLOCTEXT("ZS", "WLvlTag", "WEAPON LV {0}"), FText::AsNumber(A->RequiredLevel)) : Money(A->Price));
 				FText Detail = Why.IsEmpty() || bFitted ? A->Description
 					: FText::Format(NSLOCTEXT("ZS", "AttWhy", "{0}\n\n{1}"), A->Description, Why);
+				if (E->Class && (E->Class->IsChildOf(AZSWeapon_Pistol::StaticClass()) || E->Class->IsChildOf(AZSWeapon_TacticalAR::StaticClass())))
+				{
+					// The animated pack guns are one fixed model: the part won't show on the bench or in hand.
+					Detail = FText::Format(NSLOCTEXT("ZS", "AttNoModel", "{0}\n\nThis gun's model doesn't show attachments - the stats still change."), Detail);
+				}
 				P.Items.Emplace(Label, [WeakPC, WeaponId, AttId, bFitted]()
 				{
 					UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
@@ -498,13 +527,33 @@ namespace ZSBunkerMenus
 				}
 				const FZSWeaponStats Now = BuiltStats(W->ItemId, W->Attachments, &W->Bonuses);
 				P.Items.Last().Stats = WeaponBars(BuiltStats(W->ItemId, After, &W->Bonuses), &Now);
+				// Highlighted: the gun on the bench shows the build with this attachment on (or off).
+				P.Items.Last().OnFocus = [WeakPC, ItemId = W->ItemId, After]()
+				{
+					if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory)) { Bench->ShowWeaponPreview(ItemId, After); }
+				};
 			}
+			if (!bAmmoOnly)
+			{
+				// One row for the three loads.
+				FText Load = NSLOCTEXT("ZS", "AmmoStandard", "Standard");
+				for (const FName AttId : W->Attachments)
+				{
+					const ZSWeaponCatalog::FAttachment* A = ZSWeaponCatalog::FindAttachment(AttId);
+					if (A && A->Slot == EZSAttachmentSlot::Ammo) { Load = A->DisplayName; }
+				}
+				P.Items.Emplace(NSLOCTEXT("ZS", "AmmoItem", "AMMO"), [WeakPC, WeaponId]() { OpenWeaponPage(WeakPC, WeaponId, true); }, Load,
+					NSLOCTEXT("ZS", "AmmoItemDetail", "Hollow-point for soft targets, armour-piercing for plated infected and alphas, incendiary to set them alight."));
+			}
+			if (!bAmmoOnly)
 			{
 				const FName ItemId = W->ItemId;
 				const ZSWeaponCatalog::FCamo* Camo = ZSWeaponCatalog::FindCamo(Profile->GetWeaponCamo(ItemId));
 				P.Items.Emplace(NSLOCTEXT("ZS", "CamoItem", "CAMO"), [WeakPC, ItemId]() { OpenCamoPage(WeakPC, ItemId); },
 					Camo ? Camo->DisplayName : NSLOCTEXT("ZS", "CamoFactory", "Factory"), NSLOCTEXT("ZS", "CamoItemDetail", "Pattern for every gun of this type."));
 			}
+			if (!bAmmoOnly)
+			{
 			const int32 SellPrice = Profile->GetSellPrice(WeaponId);
 			P.Items.Emplace(NSLOCTEXT("ZS", "SellWeapon", "SELL"), [WeakPC, WeaponId]()
 			{
@@ -519,6 +568,7 @@ namespace ZSBunkerMenus
 				Confirm.Items.Add(BackItem(WeakPC));
 				WeakPC->PushMenu(Confirm);
 			}, Money(SellPrice), NSLOCTEXT("ZS", "SellDetail", "Sells the gun and its attachments for 40% of what they cost."));
+			}
 			P.Items.Add(BackItem(WeakPC));
 			const FZSWeaponStats Built = BuiltStats(W->ItemId, W->Attachments, &W->Bonuses);
 			const FText Numbers = StatNumbers(Built);
@@ -527,6 +577,14 @@ namespace ZSBunkerMenus
 			{
 				I.Detail = I.Detail.IsEmpty() ? Numbers : FText::Format(NSLOCTEXT("ZS", "DetailWithCard", "{0}\n\n{1}"), I.Detail, Numbers);
 				if (I.Stats.Num() == 0) { I.Stats = Bars; }
+				if (!I.OnFocus)
+				{
+					// Any other row: the gun as it is built now.
+					I.OnFocus = [WeakPC, ItemId = W->ItemId, Fitted = W->Attachments]()
+					{
+						if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory)) { Bench->ShowWeaponPreview(ItemId, Fitted); }
+					};
+				}
 			}
 			// Gunsmith: the gun on the armory bench shows what is fitted right now.
 			if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory))
@@ -534,7 +592,7 @@ namespace ZSBunkerMenus
 				Bench->ShowWeaponPreview(W->ItemId, W->Attachments);
 			}
 		};
-		if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory))
+		if (AZSStation* Bench = bAmmoOnly ? nullptr : FindStation(WeakPC, EZSStationType::Armory))   // the ammo page sits on the gun's page
 		{
 			Bench->GetPreviewCamera()->SetActive(true);
 			WeakPC->SetViewTargetWithBlend(Bench, 0.35f, VTBlend_Cubic);
@@ -1023,6 +1081,10 @@ namespace ZSBunkerMenus
 			{
 				if (WeakPC.IsValid()) { WeakPC->ZSHeadBob(!UZSGameUserSettings::Get()->bHeadBob); }
 			}, OnOff(S->bHeadBob));
+			P.Items.Emplace(NSLOCTEXT("ZS", "OptFlashes", "REDUCE FLASHES"), [WeakPC]()
+			{
+				if (WeakPC.IsValid()) { WeakPC->ZSReduceFlashes(!UZSGameUserSettings::Get()->bReduceFlashes); }
+			}, OnOff(S->bReduceFlashes), NSLOCTEXT("ZS", "OptFlashesD", "On: the blackout's flickering lights become a smooth dim."));
 			P.Items.Emplace(NSLOCTEXT("ZS", "OptGore", "GORE"), [WeakPC]()
 			{
 				if (WeakPC.IsValid()) { WeakPC->ZSGore((UZSGameUserSettings::Get()->GoreLevel + 2) % 3); }

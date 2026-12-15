@@ -129,6 +129,14 @@ struct FZSWeaponPart
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
 	bool bNoCamo = false;
 
+	/** Hidden when this attachment id is fitted (the short magazine when the long one goes in). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	FName ExcludedAttachment;
+
+	/** Part of the gun's own sight: taken off when another optic (one in Stats.OpticSightPoints) is fitted. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
+	bool bFactoryOptic = false;
+
 	/** An optic housing that squashes flat against its rear face (weapon-space X = FlattenPivotX) as you aim, so its whole
 	 *  rear window is clear to look through: a deep tube left only a pinhole of the target. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Part")
@@ -418,6 +426,31 @@ struct FZSWeaponStats
 	// ---- Parts ----
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parts")
 	TArray<FZSWeaponPart> Parts;
+
+	/** Optics that swap out the gun's own sight: attachment id -> its sight point (weapon space). Fitting one hides the
+	 *  bFactoryOptic parts and moves SightPoint (the gun stays where it was at the hip). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parts")
+	TMap<FName, FVector> OpticSightPoints;
+
+	/** Rail devices: attachment id -> the front of the device (weapon space), where a laser beam starts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parts")
+	TMap<FName, FVector> DevicePoints;
+
+	/** Laser sight fitted: a red beam and dot at the hip (set by the attachment). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handling")
+	bool bLaser = false;
+
+	/** Weapon light fitted: the flashlight is brighter and marks infected in the beam (set by the attachment). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handling")
+	bool bTacLight = false;
+
+	/** Ammo: how hard a body shot bites an armour plate (2.2 armour-piercing, 0.5 hollow point; set by the attachment). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage")
+	float ArmorDamageScale = 1.f;
+
+	/** Ammo: incendiary rounds - hits can set a zombie alight (set by the attachment). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage")
+	bool bIncendiary = false;
 
 	float GetShotInterval() const { return 60.f / FMath::Max(FireRateRPM, 1.f); }
 };

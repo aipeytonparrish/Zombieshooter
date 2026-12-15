@@ -78,6 +78,7 @@ void UZSInputSet::Build()
 
 	Pause               = MakeAction(TEXT("IA_Pause"), EInputActionValueType::Boolean);
 	MapToggle           = MakeAction(TEXT("IA_MapToggle"), EInputActionValueType::Boolean);
+	Flashlight          = MakeAction(TEXT("IA_Flashlight"), EInputActionValueType::Boolean);
 	ToggleMovementDebug = MakeAction(TEXT("IA_ToggleMovementDebug"), EInputActionValueType::Boolean);
 	MenuConfirm         = MakeAction(TEXT("IA_MenuConfirm"), EInputActionValueType::Boolean);
 	MenuBack            = MakeAction(TEXT("IA_MenuBack"), EInputActionValueType::Boolean);
@@ -107,7 +108,7 @@ void UZSInputSet::Build()
 	MapKey(FireMode,            EKeys::Gamepad_DPad_Up);
 	MapKey(Pause,               EKeys::Gamepad_Special_Right);
 	MapKey(MapToggle,           EKeys::Gamepad_Special_Left);
-	MapKey(ToggleMovementDebug, EKeys::Gamepad_DPad_Down);
+	MapKey(Flashlight,          EKeys::Gamepad_DPad_Down);   // (the movement debug overlay is F3 only)
 	MapKey(ShoulderSwap,        EKeys::Gamepad_DPad_Right);
 	MapKey(MenuConfirm,         EKeys::Gamepad_FaceButton_Bottom);
 	MapKey(MenuBack,            EKeys::Gamepad_FaceButton_Right);
@@ -139,6 +140,7 @@ void UZSInputSet::Build()
 	MapKey(Pause,               EKeys::Escape);
 	MapKey(MapToggle,           EKeys::M);
 	MapKey(MapToggle,           EKeys::Tab);
+	MapKey(Flashlight,          EKeys::L);
 	MapKey(ToggleMovementDebug, EKeys::F3);
 	MapKey(Cover,               EKeys::F);
 	MapKey(ShoulderSwap,        EKeys::X);

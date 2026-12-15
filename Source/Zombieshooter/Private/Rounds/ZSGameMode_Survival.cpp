@@ -141,14 +141,24 @@ void AZSGameMode_Survival::RewardKill(AZSZombieBase* Zombie, bool bHeadshot)
 		if (bHeadshot) { Missions->Record(EZSMissionStat::Headshots); }
 		if (bRunner) { Missions->Record(EZSMissionStat::RunnerKills); }
 		if (KillStreak >= 2) { Missions->Record(EZSMissionStat::MultiKills); }
+		if (Zombie && Zombie->IsAlpha()) { Missions->Record(EZSMissionStat::AlphaKills); }
 	}
 	Tasks->OnZombieKilled();
-	const int32 SpecialBonus = bBrute ? 150 : (bSpecial ? 20 : 0);
+	if (AZSGameState_Survival* KGS = GetGameState<AZSGameState_Survival>())
+	{
+		KGS->NoteKill(Zombie && Zombie->IsAlpha());
+	}
+	const bool bAlpha = Zombie && Zombie->IsAlpha();
+	const int32 SpecialBonus = bBrute ? 150 : (bAlpha ? 120 : (bSpecial ? 20 : 0));
 	int32 XP = KillXP + (bRunner ? RunnerBonus : 0) + (bHeadshot ? HeadshotBonus : 0) + SpecialBonus;
 	const bool bKnife = Zombie && Zombie->bMeleeHit;
 	const int32 Cash = KillCash + (bRunner ? RunnerBonus : 0) + (bHeadshot ? HeadshotBonus : 0) + SpecialBonus + (bKnife ? MeleeKillBonus : 0);
 	FText Label;
-	if (bKnife && !bSpecial)
+	if (bAlpha)
+	{
+		Label = NSLOCTEXT("ZS", "AlphaKilled", "ALPHA KILLED");
+	}
+	else if (bKnife && !bSpecial)
 	{
 		Label = NSLOCTEXT("ZS", "KnifeKill", "KNIFE KILL");
 	}
@@ -368,6 +378,10 @@ void AZSGameMode_Survival::EndRun(EZSRunOutcome Outcome)
 		GS->Result = Profile->EndRun(Outcome, Stats);
 		if (UZSMissionSubsystem* Missions = UZSMissionSubsystem::Get(this))
 		{
+			if (Outcome == EZSRunOutcome::Won && GS->HaulValue > 0)
+			{
+				Missions->Record(EZSMissionStat::ValueExtracted, GS->HaulValue);   // the haul made it out
+			}
 			GS->Result.Unlocks.Append(Missions->EndRun(Outcome == EZSRunOutcome::Won));
 		}
 		GS->ProfileCash = Profile->GetCash();

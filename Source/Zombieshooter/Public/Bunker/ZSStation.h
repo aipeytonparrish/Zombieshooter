@@ -47,6 +47,8 @@ public:
 	/** Armory gunsmith: put this gun, with these attachments, on display in front of the preview camera. */
 	void ShowWeaponPreview(FName ItemId, const TArray<FName>& Attachments);
 	void HideWeaponPreview();
+	/** The gun on the bench tries a camo on (the camo page's highlight). */
+	void PreviewCamo(FName CamoId);
 	/** Dev: the gun on display, if any. */
 	bool HasWeaponPreview() const { return PreviewWeapon != nullptr; }
 

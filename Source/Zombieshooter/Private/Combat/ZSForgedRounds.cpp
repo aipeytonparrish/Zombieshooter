@@ -148,6 +148,26 @@ FText ZSForgedRounds::Name(EZSForgedRound Round)
 	}
 }
 
+void ZSForgedRounds::OnIncendiaryHit(AZSWeaponBase* W, AActor* Victim, const FVector& Point, AController* By)
+{
+	AZSZombieBase* Z = Cast<AZSZombieBase>(Victim);
+	if (!W || !Z || Z->IsDead())
+	{
+		return;
+	}
+	const double Now = Z->GetWorld()->GetTimeSeconds();
+	if (Now < W->NextForgedProcTime || Now < Z->BurningUntil)
+	{
+		return;   // already alight
+	}
+	if (FMath::FRand() >= 0.15f * (W->Stats.PelletCount > 1 ? 0.35f : 1.f))   // 15 % a hit (a third of that per pellet)
+	{
+		return;
+	}
+	W->NextForgedProcTime = Now + 0.5;
+	Cinder(W, Z, Point, By);
+}
+
 void ZSForgedRounds::OnHit(AZSWeaponBase* W, AActor* Victim, const FVector& Point, float Damage, AController* By)
 {
 	AZSZombieBase* Z = Cast<AZSZombieBase>(Victim);

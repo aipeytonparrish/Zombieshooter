@@ -60,6 +60,11 @@ namespace ZSWeaponCatalog
 				NSLOCTEXT("ZS", "Cat_G28D", "Long-range marksman rifle with a 3-20x scope."));
 			Gun(TEXT("DMR_MK18"), AZSWeapon_MK18::StaticClass(), NSLOCTEXT("ZS", "Cat_MK18", "Mk18 Mjolnir .338"), false, 5000, 20,
 				NSLOCTEXT("ZS", "Cat_MK18D", ".338 Lapua: ten rounds, each one goes through a whole line of the dead."));
+			// Every gun takes the three loads (the ammo slot).
+			for (FEntry& X : E)
+			{
+				X.Attachments.Append({ TEXT("AMMO_HP"), TEXT("AMMO_AP"), TEXT("AMMO_INC") });
+			}
 			return E;
 		}();
 		return Entries;
@@ -84,6 +89,12 @@ namespace ZSWeaponCatalog
 			A.Add({ TEXT("OPT_REDDOT"), NSLOCTEXT("ZS", "Att_RedDot", "Reflex Sight"), EZSAttachmentSlot::Optic, 450, 2,
 				NSLOCTEXT("ZS", "Att_RedDotD", "Faster aim-down-sights (-12 %) and a little more zoom."),
 				[](FZSWeaponStats& S) { S.ADSTime *= 0.88f; S.ADSFOVMultiplier = FMath::Min(S.ADSFOVMultiplier, 0.78f); } });
+			A.Add({ TEXT("OPT_MICRO"), NSLOCTEXT("ZS", "Att_Micro", "Micro Dot"), EZSAttachmentSlot::Optic, 350, 2,
+				NSLOCTEXT("ZS", "Att_MicroD", "A tiny, low dot sight. Fastest aim-down-sights (-15 %), no zoom."),
+				[](FZSWeaponStats& S) { S.ADSTime *= 0.85f; } });
+			A.Add({ TEXT("OPT_HOLO"), NSLOCTEXT("ZS", "Att_Holo", "Holographic Sight"), EZSAttachmentSlot::Optic, 550, 5,
+				NSLOCTEXT("ZS", "Att_HoloD", "Open window, big bright dot: -8 % aim-down-sights time, -10 % spread while aiming on the move."),
+				[](FZSWeaponStats& S) { S.ADSTime *= 0.92f; S.MoveSpread *= 0.9f; } });
 			A.Add({ TEXT("MUZ_SUPPRESSOR"), NSLOCTEXT("ZS", "Att_Supp", "Suppressor"), EZSAttachmentSlot::Muzzle, 700, 8,
 				NSLOCTEXT("ZS", "Att_SuppD", "-10 % recoil, quieter, but -15 % damage range."),
 				[](FZSWeaponStats& S) { for (FVector2D& R : S.RecoilPattern) { R *= 0.9f; } S.FalloffStart *= 0.85f; S.FalloffEnd *= 0.85f; S.MuzzlePoint.X += 16.f; } });
@@ -96,6 +107,25 @@ namespace ZSWeaponCatalog
 			A.Add({ TEXT("MAG_EXT"), NSLOCTEXT("ZS", "Att_ExtMag", "Extended Mag"), EZSAttachmentSlot::Magazine, 650, 10,
 				NSLOCTEXT("ZS", "Att_ExtMagD", "+50 % magazine size, reloads 10 % slower."),
 				[](FZSWeaponStats& S) { S.MagSize = FMath::RoundToInt(S.MagSize * 1.5f); S.TacticalReloadTime *= 1.1f; S.EmptyReloadTime *= 1.1f; } });
+			A.Add({ TEXT("LAS_LIGHT"), NSLOCTEXT("ZS", "Att_TacLight", "Tactical Light"), EZSAttachmentSlot::Laser, 500, 2,
+				NSLOCTEXT("ZS", "Att_TacLightD", "Gun-mounted light: your flashlight [L] gets brighter and longer, and infected caught in its beam take +10 % damage. -10 % hip-fire spread."),
+				[](FZSWeaponStats& S) { S.bTacLight = true; S.HipSpread *= 0.9f; } });
+			A.Add({ TEXT("LAS_LASER"), NSLOCTEXT("ZS", "Att_Laser", "Laser Sight"), EZSAttachmentSlot::Laser, 650, 4,
+				NSLOCTEXT("ZS", "Att_LaserD", "A red beam and dot show where your hip-fire goes. -30 % hip-fire spread."),
+				[](FZSWeaponStats& S) { S.bLaser = true; S.HipSpread *= 0.7f; } });
+			A.Add({ TEXT("LAS_COMBO"), NSLOCTEXT("ZS", "Att_Combo", "Light + Laser Module"), EZSAttachmentSlot::Laser, 950, 9,
+				NSLOCTEXT("ZS", "Att_ComboD", "Both in one housing: the laser (-20 % hip-fire spread) and the bright weapon light."),
+				[](FZSWeaponStats& S) { S.bLaser = true; S.bTacLight = true; S.HipSpread *= 0.8f; } });
+			// Ammo: the answer to armoured walkers and alphas (or a harder-hitting load for the soft ones).
+			A.Add({ TEXT("AMMO_HP"), NSLOCTEXT("ZS", "Att_AmmoHP", "Hollow-Point Rounds"), EZSAttachmentSlot::Ammo, 600, 3,
+				NSLOCTEXT("ZS", "Att_AmmoHPD", "+15 % damage to flesh, but they flatten on armour plates (half damage to plates)."),
+				[](FZSWeaponStats& S) { S.Damage *= 1.15f; S.ArmorDamageScale = 0.5f; } });
+			A.Add({ TEXT("AMMO_AP"), NSLOCTEXT("ZS", "Att_AmmoAP", "Armour-Piercing Rounds"), EZSAttachmentSlot::Ammo, 750, 6,
+				NSLOCTEXT("ZS", "Att_AmmoAPD", "Strip armour plates over twice as fast and punch through one more body. -10 % damage to flesh."),
+				[](FZSWeaponStats& S) { S.Damage *= 0.9f; S.ArmorDamageScale = 2.2f; S.MaxPenetrations += 1; } });
+			A.Add({ TEXT("AMMO_INC"), NSLOCTEXT("ZS", "Att_AmmoInc", "Incendiary Rounds"), EZSAttachmentSlot::Ammo, 950, 10,
+				NSLOCTEXT("ZS", "Att_AmmoIncD", "Hits can set a zombie alight: a 2 s burn that catches the ones pressed against it. -5 % damage."),
+				[](FZSWeaponStats& S) { S.Damage *= 0.95f; S.bIncendiary = true; } });
 			A.Add({ TEXT("STK_LIGHT"), NSLOCTEXT("ZS", "Att_Stock", "Light Stock"), EZSAttachmentSlot::Stock, 400, 12,
 				NSLOCTEXT("ZS", "Att_StockD", "-15 % aim-down-sights time, -15 % moving spread, +5 % recoil."),
 				[](FZSWeaponStats& S) { S.ADSTime *= 0.85f; S.MoveSpread *= 0.85f; for (FVector2D& R : S.RecoilPattern) { R *= 1.05f; } } });
@@ -118,6 +148,8 @@ namespace ZSWeaponCatalog
 		case EZSAttachmentSlot::Underbarrel: return NSLOCTEXT("ZS", "Slot_Under", "Underbarrel");
 		case EZSAttachmentSlot::Magazine:    return NSLOCTEXT("ZS", "Slot_Mag", "Magazine");
 		case EZSAttachmentSlot::Stock:       return NSLOCTEXT("ZS", "Slot_Stock", "Stock");
+		case EZSAttachmentSlot::Laser:       return NSLOCTEXT("ZS", "Slot_Laser", "Laser / Light");
+		case EZSAttachmentSlot::Ammo:        return NSLOCTEXT("ZS", "Slot_Ammo", "Ammo");
 		}
 		return FText::GetEmpty();
 	}
@@ -131,11 +163,26 @@ namespace ZSWeaponCatalog
 			{
 				C.Add({ FName(Id), Name, Level, A, B, Cc, Scale, Metal, Emissive });
 			};
+			// Real patterns (tileable textures, wrapped round the gun). Ids kept from the old blotch camos so saves carry over.
+			auto AddTex = [&C](const TCHAR* Id, FText Name, int32 Level, const TCHAR* Tex, FLinearColor A, FLinearColor B, FLinearColor Cc, float TexScale = 0.035f, FLinearColor Tint = FLinearColor::White)
+			{
+				FCamo X{ FName(Id), Name, Level, A, B, Cc, 1.f };
+				X.Texture = Tex;
+				X.TexScale = TexScale;
+				X.Tint = Tint;
+				C.Add(X);
+			};
 			Add(TEXT("NONE"), NSLOCTEXT("ZS", "CamoNone", "Factory"), 1, FLinearColor::Black, FLinearColor::Black, FLinearColor::Black, 1.f);
-			Add(TEXT("WOODLAND"), NSLOCTEXT("ZS", "CamoWood", "Woodland"), 3, FLinearColor(0.02f, 0.025f, 0.012f), FLinearColor(0.07f, 0.09f, 0.03f), FLinearColor(0.16f, 0.13f, 0.07f), 1.f);
-			Add(TEXT("DESERT"), NSLOCTEXT("ZS", "CamoDesert", "Desert"), 6, FLinearColor(0.2f, 0.14f, 0.07f), FLinearColor(0.36f, 0.27f, 0.15f), FLinearColor(0.52f, 0.43f, 0.28f), 1.3f);
-			Add(TEXT("URBAN"), NSLOCTEXT("ZS", "CamoUrban", "Urban"), 9, FLinearColor(0.02f, 0.02f, 0.022f), FLinearColor(0.12f, 0.12f, 0.13f), FLinearColor(0.4f, 0.4f, 0.42f), 0.8f);
-			Add(TEXT("ARCTIC"), NSLOCTEXT("ZS", "CamoArctic", "Arctic"), 12, FLinearColor(0.25f, 0.28f, 0.32f), FLinearColor(0.55f, 0.6f, 0.66f), FLinearColor(0.85f, 0.88f, 0.9f), 1.2f);
+			AddTex(TEXT("WOODLAND"), NSLOCTEXT("ZS", "CamoWood", "Woodland"), 2, TEXT("T_Camo_WoodlandA_Tile"), FLinearColor(0.03f, 0.03f, 0.02f), FLinearColor(0.12f, 0.2f, 0.08f), FLinearColor(0.35f, 0.27f, 0.15f));
+			AddTex(TEXT("FLECKTARN"), NSLOCTEXT("ZS", "CamoFleck", "Flecktarn"), 3, TEXT("T_Camo_Flecktarn_Tile"), FLinearColor(0.04f, 0.04f, 0.03f), FLinearColor(0.2f, 0.22f, 0.12f), FLinearColor(0.4f, 0.3f, 0.18f), 0.045f);
+			AddTex(TEXT("TERRAIN"), NSLOCTEXT("ZS", "CamoTerrain", "Multi-Terrain"), 4, TEXT("T_Camo_MulticamA_Tile"), FLinearColor(0.25f, 0.2f, 0.12f), FLinearColor(0.45f, 0.38f, 0.25f), FLinearColor(0.6f, 0.55f, 0.4f));
+			AddTex(TEXT("DESERT"), NSLOCTEXT("ZS", "CamoDesert", "Desert Digital"), 5, TEXT("T_Camo_PixelA_Tile"), FLinearColor(0.3f, 0.3f, 0.18f), FLinearColor(0.5f, 0.45f, 0.3f), FLinearColor(0.7f, 0.65f, 0.5f), 0.05f);
+			AddTex(TEXT("SANDSTORM"), NSLOCTEXT("ZS", "CamoSand", "Sandstorm"), 7, TEXT("T_Camo_PixelB_Tile"), FLinearColor(0.4f, 0.36f, 0.26f), FLinearColor(0.6f, 0.55f, 0.42f), FLinearColor(0.8f, 0.75f, 0.62f), 0.025f);
+			AddTex(TEXT("JUNGLE"), NSLOCTEXT("ZS", "CamoJungle", "Jungle"), 8, TEXT("T_Camo_MulticamB_Tile"), FLinearColor(0.05f, 0.08f, 0.04f), FLinearColor(0.15f, 0.25f, 0.1f), FLinearColor(0.35f, 0.4f, 0.2f));
+			AddTex(TEXT("URBAN"), NSLOCTEXT("ZS", "CamoUrban", "Urban"), 9, TEXT("T_Camo_MulticamC_Tile"), FLinearColor(0.03f, 0.03f, 0.035f), FLinearColor(0.15f, 0.15f, 0.17f), FLinearColor(0.4f, 0.4f, 0.42f));
+			AddTex(TEXT("MARSH"), NSLOCTEXT("ZS", "CamoMarsh", "Marsh Digital"), 11, TEXT("T_Camo_PixelC_Tile"), FLinearColor(0.05f, 0.04f, 0.03f), FLinearColor(0.2f, 0.25f, 0.12f), FLinearColor(0.45f, 0.3f, 0.18f), 0.05f);
+			AddTex(TEXT("ARCTIC"), NSLOCTEXT("ZS", "CamoArctic", "Arctic Digital"), 12, TEXT("T_Camo_PixelD_Tile"), FLinearColor(0.3f, 0.32f, 0.33f), FLinearColor(0.55f, 0.58f, 0.6f), FLinearColor(0.85f, 0.87f, 0.88f), 0.05f, FLinearColor(1.25f, 1.28f, 1.32f));
+			AddTex(TEXT("REDROCK"), NSLOCTEXT("ZS", "CamoRedRock", "Red Rock"), 13, TEXT("T_Camo_PixelE_Tile"), FLinearColor(0.35f, 0.18f, 0.1f), FLinearColor(0.6f, 0.42f, 0.3f), FLinearColor(0.82f, 0.7f, 0.58f), 0.05f);
 			Add(TEXT("TIGER"), NSLOCTEXT("ZS", "CamoTiger", "Tiger"), 15, FLinearColor(0.01f, 0.008f, 0.005f), FLinearColor(0.35f, 0.12f, 0.02f), FLinearColor(0.6f, 0.25f, 0.04f), 0.6f);
 			Add(TEXT("CRIMSON"), NSLOCTEXT("ZS", "CamoCrimson", "Crimson"), 18, FLinearColor(0.03f, 0.0f, 0.0f), FLinearColor(0.2f, 0.01f, 0.01f), FLinearColor(0.45f, 0.03f, 0.02f), 0.9f);
 			Add(TEXT("BLOODSOAKED"), NSLOCTEXT("ZS", "CamoBlood", "Blood-Soaked"), 21, FLinearColor(0.015f, 0.0f, 0.0f), FLinearColor(0.09f, 0.004f, 0.002f), FLinearColor(0.05f, 0.05f, 0.05f), 1.6f);

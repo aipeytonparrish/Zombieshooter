@@ -105,38 +105,38 @@ public:
 
 	// ---- Aim assist tuning (controller only) ----
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
-	float AssistAngleHip = 10.f;
+	float AssistAngleHip = 8.f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
-	float AssistAngleADS = 7.f;
+	float AssistAngleADS = 6.f;
 
 	/** Bullet magnetism: how far (degrees, on top of the size of the target) a shot may be bent onto a zombie. */
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
-	float MagnetAngleHip = 2.2f;
+	float MagnetAngleHip = 1.5f;   // 2026-12-14 (owner): the aim help was a little strong
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
-	float MagnetAngleADS = 1.4f;
+	float MagnetAngleADS = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "cm"))
 	float AssistMaxRange = 6000.f;
 
 	/** Look-speed reduction at the centre of a target (0.45 = 45 % slower). */
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist")
-	float FrictionStrength = 0.55f;
+	float FrictionStrength = 0.4f;
 
 	/** Fraction of the angular error closed per second while the player is moving / looking. */
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist")
-	float TrackingRateHip = 2.f;
+	float TrackingRateHip = 1.4f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist")
-	float TrackingRateADS = 4.f;
+	float TrackingRateADS = 2.8f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "deg"))
 	float SnapAngle = 12.f;
 
 	/** Fraction of the error removed by the ADS snap. */
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist")
-	float SnapStrength = 0.8f;
+	float SnapStrength = 0.55f;
 
 	UPROPERTY(EditAnywhere, Category = "ZS|AimAssist", meta = (ForceUnits = "s"))
 	float SnapTime = 0.14f;
@@ -247,6 +247,15 @@ private:
 	float StateDuration = 0.f;
 	bool bReloadWasEmpty = false;
 	bool bReloadCommitted = false;
+	/** The staged first-person reload's one-shot beats (mag out, dropped, seated, bolt). */
+	bool bReloadMagOut = false;
+	bool bReloadMagDropped = false;
+	bool bReloadMagIn = false;
+	bool bReloadRacked = false;
+	UPROPERTY(Transient) TObjectPtr<USoundBase> MagOutSound;
+	UPROPERTY(Transient) TObjectPtr<USoundBase> MagInSound;
+	UPROPERTY(Transient) TObjectPtr<USoundBase> BoltRackSound;
+	UPROPERTY(Transient) TObjectPtr<USoundBase> MagDropSound;
 
 	// Trigger
 	bool bTriggerHeld = false;

@@ -44,6 +44,10 @@ public:
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Camera")
 	bool bHeadBob;
 
+	/** Photosensitivity: the blackout's power flicker becomes a smooth dim. */
+	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Camera")
+	bool bReduceFlashes;
+
 	/** Scales all camera tilt / dip / FOV-kick effects (0 = off, 1 = full). */
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Camera")
 	float CameraEffectsScale;

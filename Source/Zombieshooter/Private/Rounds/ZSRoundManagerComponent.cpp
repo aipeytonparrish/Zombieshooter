@@ -1,4 +1,5 @@
 #include "Rounds/ZSRoundManagerComponent.h"
+#include "World/ZSAtmosphereSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Rounds/ZSGameState_Survival.h"
@@ -181,6 +182,7 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			}
 			ToSpawn = 1000000;
 			TickHorde(DeltaTime);
+			TickBlackout(DeltaTime);
 			LODTimer -= DeltaTime;
 			if (LODTimer <= 0.f)
 			{
@@ -204,14 +206,16 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 				bHordeFallback |= HordeFailTime >= 6.f;
 			}
 		}
-		if (GS->Round >= SurgeFromRound && !bBossRound && ReliefLeft <= 0.f && SurgeLeft <= 0)
+		// The open world surges from the very start (the owner: more intensity); round-based maps from SurgeFromRound.
+		if (GS->Round >= (bOpenWorld ? 1 : SurgeFromRound) && !bBossRound && ReliefLeft <= 0.f && SurgeLeft <= 0 && !(bOpenWorld && (bSiege || bHordeOn)))
 		{
 			// A player who is coping gets the next horde sooner; one who is struggling, later. No horde while they're
-			// already pressed (above 0.6); one is forced after 45 s of build-up.
+			// already pressed (above 0.6); one is forced after 45 s of build-up (100 s in the open world, where the
+			// 60-90 s timer is the rhythm).
 			SurgeTimer -= DeltaTime * FMath::Lerp(1.3f, 0.7f, Intensity);
-			if ((SurgeTimer <= 0.f && Intensity <= 0.6f) || BuildUpTime >= 45.f)
+			if ((SurgeTimer <= 0.f && Intensity <= 0.6f) || BuildUpTime >= (bOpenWorld ? 100.f : 45.f))
 			{
-				SurgeTimer = SurgeInterval * FMath::FRandRange(0.8f, 1.2f);
+				SurgeTimer = bOpenWorld ? FMath::FRandRange(60.f, 90.f) : SurgeInterval * FMath::FRandRange(0.8f, 1.2f);
 				if (ToSpawn >= 4)
 				{
 					StartSurge();
@@ -232,8 +236,9 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			{
 				SurgeLeft = FMath::Max(0, SurgeLeft - 1);
 				// In relief the trickle slows right down: a breather after a peak.
+				const bool bDark = bOpenWorld && GS->BlackoutState == 2;
 				SpawnTimer = bSiege ? FMath::FRandRange(0.25f, 0.45f)
-					: (bSurging ? 0.2f : Tuning.SpawnInterval * FMath::FRandRange(0.7f, 1.3f) * GetReliefSpawnScale());
+					: (bSurging ? 0.2f : Tuning.SpawnInterval * FMath::FRandRange(0.7f, 1.3f) * GetReliefSpawnScale() * (bDark ? 0.65f : 1.f));
 			}
 			else
 			{
@@ -341,7 +346,7 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 	SpawnTimer = 0.5f;
 	// First surge early, while most of the round is still to come (none in a blitz). The open world gives the player
 	// a minute to get their bearings first.
-	SurgeTimer = bBlitzRound ? 1.e6f : (bOpenWorld ? 60.f : 9.f);
+	SurgeTimer = bBlitzRound ? 1.e6f : (bOpenWorld ? 40.f : 9.f);
 	SurgeLeft = 0;
 	ReliefLeft = 0.f;
 	ReliefTime = 0.f;
@@ -367,15 +372,15 @@ void UZSRoundManagerComponent::StartRound(int32 Round)
 
 FZSRoundTuning UZSRoundManagerComponent::GetOpenTuning(int32 Threat) const
 {
-	// A denser crowd than a round (the city is big and the kill target is 1,000), shamblers only at first, sprinters
-	// from threat 2, tougher and quicker every level (threat 12: health x2.3, 34 alive).
+	// A dense, pushy crowd (the city is big): a few sprinters from the start, more every level, tougher and quicker
+	// every level (threat 12: health x3.2).
 	const float T = static_cast<float>(FMath::Clamp(Threat, 1, MaxThreat));
 	FZSRoundTuning R;
 	R.ZombieCount = 1000000;
-	// Tougher from the start (about a third more health than a round-mode walker) and a touch quicker on their feet.
-	R.HealthMultiplier = 1.35f + 0.12f * (T - 1.f);
-	R.SpeedMultiplier = FMath::Min(1.4f, 1.12f + 0.025f * (T - 1.f));
-	R.RunnerChance = T < 2.f ? 0.f : FMath::Min(0.45f, 0.04f + 0.04f * (T - 2.f));
+	// 2026-12-14 (owner): 20% more health and a little faster than the first expedition tuning, for pace and energy.
+	R.HealthMultiplier = 1.62f + 0.144f * (T - 1.f);
+	R.SpeedMultiplier = FMath::Min(1.5f, 1.22f + 0.025f * (T - 1.f));
+	R.RunnerChance = FMath::Min(0.5f, 0.08f + 0.04f * (T - 1.f));
 	// Three times the crowd of before (45 alive at threat 1, up to 90): the city should feel overrun.
 	R.SpawnInterval = FMath::Max(0.2f, 0.55f - 0.03f * (T - 1.f));
 	R.MaxAlive = FMath::Min(90, FMath::RoundToInt(45.f + 4.5f * (T - 1.f)));
@@ -412,6 +417,8 @@ void UZSRoundManagerComponent::SetSiege(bool bOn, const FVector& Center)
 	if (bOn)
 	{
 		SpawnTimer = 0.f;
+		SurgeLeft = 0;   // the siege brings its own
+		bAlphaPending = false;
 		Tuning.RunnerChance = FMath::Min(0.6f, Tuning.RunnerChance + 0.3f);
 		LurkGroupLeft = 0;
 		AZSZombieBase::AlertNoise(GetWorld(), Center, 1.0e7f);   // the rotor wakes the whole quarter
@@ -544,21 +551,96 @@ void UZSRoundManagerComponent::SkipToRound(int32 Round)
 	StartRound(FMath::Max(1, Round));
 }
 
+void UZSRoundManagerComponent::ForceBlackout()
+{
+	if (AZSGameState_Survival* GS = GetState())
+	{
+		GS->BlackoutState = 0;
+		BlackoutAt = GS->RunTime;
+	}
+}
+
+void UZSRoundManagerComponent::TickBlackout(float DeltaTime)
+{
+	AZSGameState_Survival* GS = GetState();
+	if (!GS || GS->BlackoutState == 3)
+	{
+		return;
+	}
+	if (BlackoutAt < 0.f)
+	{
+		BlackoutAt = FMath::FRandRange(BlackoutEarliest, BlackoutLatest);
+		UE_LOG(LogZS, Log, TEXT("Blackout due at %.0f s"), BlackoutAt);
+	}
+	UZSAtmosphereSubsystem* Air = GetWorld()->GetSubsystem<UZSAtmosphereSubsystem>();
+	AZSGameMode_Survival* GM = Cast<AZSGameMode_Survival>(GetOwner());
+	if (GS->BlackoutState == 0)
+	{
+		// Never on top of a horde or the exfil hold, nor straight after a horde: it waits for a quiet moment.
+		if (GS->RunTime < BlackoutAt || GS->HordeState != 0 || GS->RunTime - LastHordeEnd < 30.f || bSiege || GS->Phase != EZSRoundPhase::Active)
+		{
+			return;
+		}
+		GS->BlackoutState = 1;
+		GS->BlackoutLeft = BlackoutWarning;
+		if (Air) { Air->SetBlackout(0.f, true); }
+		if (GM) { GM->Announce(TEXT("Blackout"), NSLOCTEXT("ZS", "PowerFailing", "POWER FAILING"), 3, NSLOCTEXT("ZS", "PowerFailingSub", "FLASHLIGHT: L / D-PAD DOWN")); }
+		UE_LOG(LogZS, Log, TEXT("Blackout: warning at %.0f s"), GS->RunTime);
+		return;
+	}
+	GS->BlackoutLeft -= DeltaTime;
+	if (GS->BlackoutState == 1 && GS->BlackoutLeft <= 0.f)
+	{
+		GS->BlackoutState = 2;
+		GS->BlackoutLeft = BlackoutDuration;
+		GS->BlackoutFrom = GS->RunTime;
+		if (Air) { Air->SetBlackout(1.f, false); }
+		// The dark comes with a rush, and an alpha leads it.
+		SurgeLeft = FMath::Max(SurgeLeft, 12 + 2 * FMath::Min(GS->Round, 5));
+		bAlphaPending = true;
+		BuildUpTime = 0.f;
+		GS->DirectorPhase = 1;
+		if (RoundStartSound) { UGameplayStatics::PlaySound2D(this, RoundStartSound, 0.45f, 0.7f); }
+		if (GM) { GM->Announce(TEXT("Blackout"), NSLOCTEXT("ZS", "Blackout", "BLACKOUT"), 3, NSLOCTEXT("ZS", "BlackoutSub", "LOOT FOUND IN THE DARK IS WORTH DOUBLE")); }
+		UE_LOG(LogZS, Log, TEXT("Blackout: lights out at %.0f s (surge %d)"), GS->RunTime, SurgeLeft);
+	}
+	else if (GS->BlackoutState == 2 && GS->BlackoutLeft <= 0.f)
+	{
+		GS->BlackoutState = 3;
+		GS->BlackoutLeft = 0.f;
+		GS->BlackoutTo = GS->RunTime;
+		if (Air) { Air->SetBlackout(0.f, false); }
+		if (GM) { GM->Announce(TEXT("Blackout"), NSLOCTEXT("ZS", "PowerBack", "POWER RESTORED"), 2, FText::GetEmpty()); }
+		UE_LOG(LogZS, Log, TEXT("Blackout: power back at %.0f s"), GS->RunTime);
+	}
+}
+
 void UZSRoundManagerComponent::StartSurge()
 {
 	AZSGameState_Survival* GS = GetState();
 	const int32 Round = GS ? GS->Round : 1;
-	SurgeLeft = FMath::Min(ToSpawn, 4 + Round / 3 + FMath::RoundToInt((1.f - Intensity) * 4.f));
+	// Open world: a rush of 10-20 from one side, sprinters among them - short, sharp, then a breather.
+	SurgeLeft = bOpenWorld ? 10 + 2 * FMath::Min(Round, 5) + FMath::RoundToInt((1.f - Intensity) * 4.f)
+		: FMath::Min(ToSpawn, 4 + Round / 3 + FMath::RoundToInt((1.f - Intensity) * 4.f));
 	BuildUpTime = 0.f;
 	if (GS) { GS->DirectorPhase = 1; }
-	// A surge is a deep boom, not the round-change ritual.
-	if (USoundBase* Boom = LoadObject<USoundBase>(nullptr, TEXT("/Game/GunSoundsPackVol1/Bonus/cue/Explosion_Large_3-1_Cue.Explosion_Large_3-1_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	bAlphaPending = bOpenWorld && (Round >= 2 || FMath::FRand() < 0.5f);
+	// A surge is a deep boom, not the round-change ritual (the same cue, preloaded at begin play).
+	if (RoundStartSound)
 	{
-		UGameplayStatics::PlaySound2D(this, Boom, 0.3f, 0.85f);
+		UGameplayStatics::PlaySound2D(this, RoundStartSound, 0.3f, 0.85f);
 	}
 	if (AZSGameMode_Survival* GM = Cast<AZSGameMode_Survival>(GetOwner()))
 	{
-		GM->Announce(TEXT("Horde"), NSLOCTEXT("ZS", "HordeSurge", "HORDE INCOMING"), 3, NSLOCTEXT("ZS", "HordeSub", "HOLD THE LINE"));
+		if (bOpenWorld)
+		{
+			// (Not "horde": that is the big mob every five minutes.)
+			GM->Announce(TEXT("Horde"), NSLOCTEXT("ZS", "RushSurge", "THEY HEARD YOU"), 2, NSLOCTEXT("ZS", "RushSub", "RUNNERS INBOUND"));
+		}
+		else
+		{
+			GM->Announce(TEXT("Horde"), NSLOCTEXT("ZS", "HordeSurge", "HORDE INCOMING"), 3, NSLOCTEXT("ZS", "HordeSub", "HOLD THE LINE"));
+		}
 	}
 	UE_LOG(LogZS, Log, TEXT("Horde surge: %d zombies (intensity %.2f)"), SurgeLeft, Intensity);
 }
@@ -915,7 +997,9 @@ bool UZSRoundManagerComponent::SpawnOne()
 		UE_LOG(LogZS, Warning, TEXT("SpawnOne: spawn blocked at %s"), *Loc.ToCompactString());
 		return false;
 	}
-	const float RunnerChance = Tuning.RunnerChance + (SurgeLeft > 0 && Tuning.RunnerChance > 0.f ? 0.2f : 0.f);   // surges bring sprinters (from round 4)
+	const bool bDark = bOpenWorld && GetState() && GetState()->BlackoutState == 2;
+	const float RunnerChance = Tuning.RunnerChance + (SurgeLeft > 0 && Tuning.RunnerChance > 0.f ? (bOpenWorld ? 0.3f : 0.2f) : 0.f)   // surges bring sprinters (from round 4)
+		+ (bDark ? 0.25f : 0.f);   // the dark brings them at any threat
 	Z->ZombieType = (bAllowRunners && (bBlitzRound || FMath::FRand() < RunnerChance)) ? EZSZombieType::Runner : EZSZombieType::Walker;
 	// The middle pace: from round 3 a growing share of walkers jog (8% a round, up to 45%).
 	if (Z->ZombieType == EZSZombieType::Walker && GetState() && GetState()->Round >= 3)
@@ -946,6 +1030,18 @@ bool UZSRoundManagerComponent::SpawnOne()
 		}
 	}
 	Z->bLurker = bLurk;
+	// Each open-world surge is led by an alpha (the first of the rush).
+	if (bAlphaPending && bOpenWorld && !bLurk && !bHordeSpawning && SurgeLeft > 0)
+	{
+		bAlphaPending = false;
+		Z->ZombieType = EZSZombieType::Runner;
+		Z->bAlpha = true;
+	}
+	// Open world: a share of the walkers are plated (8% at threat 1, up to 30%).
+	if (bOpenWorld && Z->ZombieType == EZSZombieType::Walker && GetState())
+	{
+		Z->bArmored = FMath::FRand() < FMath::Min(0.3f, 0.08f + 0.025f * (GetState()->Round - 1));
+	}
 	if (bLurk && Z->ZombieType != EZSZombieType::Runner && Z->ZombieType != EZSZombieType::Walker)
 	{
 		Z->ZombieType = EZSZombieType::Walker;   // specials come hunting; packs are walkers (and the odd sprinter)
@@ -1034,6 +1130,10 @@ void UZSRoundManagerComponent::MaybeDropLoot(const AZSZombieBase* Zombie, const 
 	}
 	const bool bBoss = Zombie->ZombieType == EZSZombieType::Boss;
 	const bool bBrute = Zombie->ZombieType == EZSZombieType::Brute;
+	if (bOpenWorld && !bBoss && !bBrute && !Zombie->IsSpecial())
+	{
+		return;   // the open world: ordinary infected carry nothing; the city's crates and valuables are the loot
+	}
 	const float Chance = bBoss ? 1.f : bBrute ? 0.35f : (LootDropBase + LootDropPerRound * GS->Round) * (Zombie->IsSpecial() ? 2.f : 1.f);
 #if !UE_BUILD_SHIPPING
 	const float DevScale = CVarLootDropScale.GetValueOnGameThread();
@@ -1100,7 +1200,8 @@ void UZSRoundManagerComponent::MaybeDropPickup(const FVector& Location)
 	EZSPickupType PowerUp = EZSPickupType::Health;
 	bool bPowerUp = false;
 	const bool bPowerUpOnGround = GPickups.ContainsByPredicate([](const TWeakObjectPtr<AZSPickup>& P) { return ZSIsPowerUpPickup(P->Type); });
-	const bool bCanDrop = PowerUpsThisRound < MaxPowerUpsPerRound && !bPowerUpOnGround;
+	// The open world has no power-ups (a round-mode thing): kills there only drop the odd ammo box.
+	const bool bCanDrop = !bOpenWorld && PowerUpsThisRound < MaxPowerUpsPerRound && !bPowerUpOnGround;
 	if (bCanDrop)
 	{
 		++KillsSincePowerUp;   // the dry spell only counts kills that could have dropped one
@@ -1130,7 +1231,7 @@ void UZSRoundManagerComponent::MaybeDropPickup(const FVector& Location)
 	int32 AmmoOnGround = 0;
 	for (const TWeakObjectPtr<AZSPickup>& Weak : GPickups) { AmmoOnGround += Weak->Type == EZSPickupType::Ammo ? 1 : 0; }
 	const bool bAmmoDrop = !bPowerUp && bOpenWorld && AmmoOnGround < 4 && FMath::FRand() < OpenAmmoDropChance;
-	if (!bPowerUp && !bAmmoDrop && (GPickups.Num() - AmmoOnGround >= MaxPickupsAlive || FMath::FRand() >= PickupDropChance))
+	if (!bPowerUp && !bAmmoDrop && (bOpenWorld || GPickups.Num() - AmmoOnGround >= MaxPickupsAlive || FMath::FRand() >= PickupDropChance))
 	{
 		return;
 	}
@@ -1149,6 +1250,42 @@ void UZSRoundManagerComponent::MaybeDropPickup(const FVector& Location)
 		GPickups.Add(Pickup);
 		UE_LOG(LogZS, Log, TEXT("Dropped %s pickup"), bAmmoDrop ? TEXT("ammo") : (Pickup->Type == EZSPickupType::Armor ? TEXT("armor") : TEXT("health")));
 	}
+}
+
+AZSZombieBase* UZSRoundManagerComponent::SpawnLurkerAt(const FVector& Location, float Yaw, int32 ForceType)
+{
+	// Not past the crowd cap by much, and only where the NavMesh is (so it can walk out of wherever it stands).
+	if (bRunOver || Alive >= Tuning.MaxAlive + 12)
+	{
+		return nullptr;
+	}
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	FNavLocation OnNav;
+	if (!Nav || !Nav->ProjectPointToNavigation(Location - FVector(0.f, 0.f, 95.f), OnNav, FVector(60.f, 60.f, 150.f)))
+	{
+		return nullptr;
+	}
+	const FTransform T(FRotator(0.f, Yaw, 0.f), OnNav.Location + FVector(0.f, 0.f, 95.f));
+	AZSZombieBase* Z = GetWorld()->SpawnActorDeferred<AZSZombieBase>(AZSZombieBase::StaticClass(), T, nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+	if (!Z)
+	{
+		return nullptr;
+	}
+	Z->ZombieType = ForceType >= 0 ? static_cast<EZSZombieType>(ForceType)
+		: (FMath::FRand() < Tuning.RunnerChance ? EZSZombieType::Runner : EZSZombieType::Walker);
+	Z->bLurker = true;
+	Z->bArmored = Z->ZombieType == EZSZombieType::Walker && FMath::FRand() < 0.25f;   // stash-house guards are often plated
+	Z->HealthMultiplier = Tuning.HealthMultiplier;
+	Z->SpeedMultiplier = Tuning.SpeedMultiplier;
+	Z->FinishSpawning(T);
+	if (!IsValid(Z))
+	{
+		return nullptr;
+	}
+	Z->OnKilled.AddUObject(this, &ThisClass::HandleZombieKilled);
+	++Alive;
+	return Z;
 }
 
 void UZSRoundManagerComponent::SpawnExtra(int32 Count)
@@ -1257,16 +1394,17 @@ void UZSRoundManagerComponent::TickHorde(float DeltaTime)
 	}
 	HordeMembers.RemoveAll([](const TWeakObjectPtr<AZSZombieBase>& W) { return !W.IsValid() || W->IsDead(); });
 	AZSGameMode_Survival* GM = Cast<AZSGameMode_Survival>(GetOwner());
+	const bool bBlackout = GS->BlackoutState == 1 || GS->BlackoutState == 2;
 	switch (GS->HordeState)
 	{
 	case 0:
-		// The clock stops while the exfil is held (the siege is its own fight).
-		if (!bSiege)
+		// The clock stops while the exfil is held (the siege is its own fight) and through the blackout.
+		if (!bSiege && !bBlackout)
 		{
 			HordeClock += DeltaTime;
 		}
 		GS->NextHordeIn = FMath::Max(0.f, HordeInterval - HordeClock);
-		if (HordeClock >= HordeInterval && !bSiege)
+		if (HordeClock >= HordeInterval && !bSiege && !bBlackout)
 		{
 			// From a side with an open approach (a street that leads to the player), else anywhere.
 			UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
@@ -1311,7 +1449,12 @@ void UZSRoundManagerComponent::TickHorde(float DeltaTime)
 		if (HordeWarnLeft <= 0.f)
 		{
 			GS->HordeState = 2;
+			GS->HordeMarks.Add(GS->RunTime);
 			HordeSpawnTimer = 0.f;
+			// A surge cut off by the horde doesn't resume afterwards in what should be the breather.
+			SurgeLeft = 0;
+			bAlphaPending = false;
+			GS->DirectorPhase = 0;
 			if (GM)
 			{
 				GM->Announce(TEXT("HereTheyCome"), NSLOCTEXT("ZS", "HordeHere", "HERE THEY COME"), 4,
@@ -1355,12 +1498,14 @@ void UZSRoundManagerComponent::TickHorde(float DeltaTime)
 		{
 			GS->HordeState = 0;
 			HordeClock = 0.f;
+			LastHordeEnd = GS->RunTime;
 			UE_LOG(LogZS, Log, TEXT("Horde %d timed out"), HordeNum);
 		}
 		else if (HordeToSpawn <= 0 && HordeMembers.Num() == 0)
 		{
 			GS->HordeState = 0;
 			HordeClock = 0.f;
+			LastHordeEnd = GS->RunTime;
 			const int32 Cash = 250 + 100 * HordeNum;
 			const int32 XP = 400 + 150 * HordeNum;
 			if (GM)

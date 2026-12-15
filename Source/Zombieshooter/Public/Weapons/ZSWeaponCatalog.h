@@ -11,7 +11,9 @@ enum class EZSAttachmentSlot : uint8
 	Muzzle,
 	Underbarrel,
 	Magazine,
-	Stock
+	Stock,
+	Laser,
+	Ammo
 };
 
 /**
@@ -63,10 +65,15 @@ namespace ZSWeaponCatalog
 		float Scale = 1.f;          // pattern size
 		float Metal = 0.f;          // 1 = polished metal (gold)
 		float Emissive = 0.f;       // glow (dark matter)
+		/** A real camo pattern (texture under /Game/ZS_Imported/Camo) wrapped round the gun by M_ZS_CamoTex; null = the
+		 *  procedural 3-colour blotch of M_ZS_Camo. A/B/C still give the menu swatch. */
+		const TCHAR* Texture = nullptr;
+		float TexScale = 0.035f;    // pattern tiles per cm
+		FLinearColor Tint = FLinearColor::White;
 	};
 	ZOMBIESHOOTER_API const TArray<FCamo>& Camos();
 	ZOMBIESHOOTER_API const FCamo* FindCamo(FName Id);
 
 	/** Max attachments on one gun. */
-	constexpr int32 MaxAttachments = 5;
+	constexpr int32 MaxAttachments = 7;
 }

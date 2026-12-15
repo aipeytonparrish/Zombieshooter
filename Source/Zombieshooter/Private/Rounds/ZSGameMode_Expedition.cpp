@@ -1,4 +1,5 @@
 #include "Rounds/ZSGameMode_Expedition.h"
+#include "Missions/ZSMissionSubsystem.h"
 #include "Rounds/ZSGameState_Survival.h"
 #include "Rounds/ZSRoundManagerComponent.h"
 #include "Profile/ZSProfileSubsystem.h"
@@ -10,6 +11,7 @@
 #include "World/ZSExfilTower.h"
 #include "Engine/SceneCapture2D.h"
 #include "World/ZSLootCrate.h"
+#include "World/ZSLootHouse.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Combat/ZSBloodSubsystem.h"
@@ -90,6 +92,7 @@ void AZSGameMode_Expedition::BeginPlay()
 		GS->OperationName = NSLOCTEXT("ZS", "OpDeadCity", "OPERATION DEAD CITY");
 	}
 	UE_LOG(LogZS, Log, TEXT("Expedition: LZ at %s, kill %d or recover $%d, hold %.0f s"), *LZ.ToCompactString(), KillTarget, ValueTarget, ExfilHold);
+	SpawnHouses();   // first: the street loot then can't land inside their walls
 	SpawnValuables();
 	SpawnSupplyCaches(StartRotation);
 	SpawnLootCrates();
@@ -154,6 +157,16 @@ bool AZSGameMode_Expedition::FindStreetSpot(FRandomStream& Rand, float OpenChanc
 			|| FVector::Dist2D(Down.ImpactPoint, LZ) < 1500.f || (bGround && Rand.FRand() > 0.15f))
 		{
 			return false;
+		}
+		// Not on a stash house's roof, inside it, or on its porch (the houses are placed first).
+		for (const TWeakObjectPtr<AZSLootHouse>& H : Houses)
+		{
+			if (!H.IsValid()) { continue; }
+			const FVector L = H->GetActorTransform().InverseTransformPosition(Down.ImpactPoint);
+			if (FMath::Abs(L.Y) < AZSLootHouse::HalfY + 150.f && L.X > -AZSLootHouse::HalfX - 150.f && L.X < AZSLootHouse::HalfX + 450.f)
+			{
+				return false;
+			}
 		}
 		FVector Spot = Down.ImpactPoint;
 		// Left against a wall, a kerb or a wreck (the nearest one within 6 m), like something dropped or stashed there.
@@ -238,6 +251,51 @@ void AZSGameMode_Expedition::SpawnSupplyCaches(const FRotator& StartRotation)
 		}
 	}
 	UE_LOG(LogZS, Log, TEXT("Expedition: %d ammo caches"), SupplyCaches.Num());
+}
+
+void AZSGameMode_Expedition::SpawnHouses()
+{
+	UWorld* World = GetWorld();
+	FRandomStream Rand(FMath::Rand());
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSHouseSpot), false);
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	TArray<FVector> Placed;
+	int32 Tries = 0;
+	for (; Tries < HouseCount * 400 && Placed.Num() < HouseCount; ++Tries)
+	{
+		// A flat open lot at street level, 40 m or more from the LZ and 45 m from the next house.
+		const FVector2D XY(Rand.FRandRange(OperationMin.X + 2500.f, OperationMax.X - 2500.f), Rand.FRandRange(OperationMin.Y + 2500.f, OperationMax.Y - 2500.f));
+		FHitResult Down;
+		if (!World->LineTraceSingleByChannel(Down, FVector(XY, 30000.f), FVector(XY, -30000.f), ECC_Visibility, Params)
+			|| Down.ImpactNormal.Z < 0.95f || Down.ImpactPoint.Z > 600.f || FVector::Dist2D(Down.ImpactPoint, LZ) < 4000.f
+			|| Placed.ContainsByPredicate([&Down](const FVector& O) { return FVector::Dist2D(O, Down.ImpactPoint) < 4500.f; }))
+		{
+			continue;
+		}
+		const float BaseYaw = Rand.RandRange(0, 3) * 90.f + Rand.FRandRange(-15.f, 15.f);
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const float Yaw = BaseYaw + k * 90.f;
+			if (!AZSLootHouse::SiteIsClear(World, Down.ImpactPoint, Yaw))
+			{
+				continue;
+			}
+			AZSLootHouse* House = World->SpawnActor<AZSLootHouse>(AZSLootHouse::StaticClass(), Down.ImpactPoint, FRotator(0.f, Yaw, 0.f), SP);
+			const float Deep = FMath::Clamp(FVector::Dist2D(Down.ImpactPoint, LZ) / 50000.f, 0.f, 1.f);
+			if (House && House->Build(Rand, Deep))
+			{
+				Houses.Add(House);
+				Placed.Add(Down.ImpactPoint);
+			}
+			else if (House)
+			{
+				House->Destroy();
+			}
+			break;
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("Expedition: %d stash houses (%d tries)"), Placed.Num(), Tries);
 }
 
 void AZSGameMode_Expedition::SpawnLootCrates()
@@ -533,6 +591,8 @@ void AZSGameMode_Expedition::BeginInsertion()
 void AZSGameMode_Expedition::OnRoundStarted(int32 Round)
 {
 	// Round = threat level. No run tasks here (the operation is the task); a grenade top-up each time it rises.
+	// Reaching a threat level counts as reaching that round for the story's "reach round N" chapters.
+	if (UZSMissionSubsystem* Missions = UZSMissionSubsystem::Get(this)) { Missions->Record(EZSMissionStat::ReachRound, Round); }
 	if (Round > 1)
 	{
 		if (AZSPlayerCharacter* PC = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0))) { PC->AddGrenades(1); }
@@ -583,12 +643,18 @@ void AZSGameMode_Expedition::AddValuable(const FZSValuable& Valuable, const FVec
 	{
 		return;   // the run is over: nothing more goes in the bag
 	}
-	Haul.Add(Valuable);
+	FZSValuable V = Valuable;
+	if (AZSGameState_Survival* DarkGS = GetGameState<AZSGameState_Survival>(); DarkGS && DarkGS->BlackoutState == 2)
+	{
+		V.Value *= 2;   // found in the blackout
+		DarkGS->AddWorldPopup(At + FVector(0.f, 0.f, 60.f), NSLOCTEXT("ZS", "DarkDouble", "x2 BLACKOUT"), FLinearColor(0.55f, 0.75f, 1.f), 1.2f);
+	}
+	Haul.Add(V);
 	if (AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>())
 	{
-		GS->HaulValue += Valuable.Value;
+		GS->HaulValue += V.Value;
 		GS->HaulItems = Haul.Num();
-		UE_LOG(LogZS, Log, TEXT("Expedition: took %s ($%d), haul %d items $%d"), *Valuable.Name, Valuable.Value, GS->HaulItems, GS->HaulValue);
+		UE_LOG(LogZS, Log, TEXT("Expedition: took %s ($%d), haul %d items $%d"), *V.Name, V.Value, GS->HaulItems, GS->HaulValue);
 	}
 	CheckObjective();
 }

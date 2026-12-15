@@ -41,6 +41,7 @@
 #include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
 #include "NavigationInvokerComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Rounds/ZSGameMode_Expedition.h"
 
 #if !UE_BUILD_SHIPPING
@@ -107,6 +108,22 @@ AZSPlayerCharacter::AZSPlayerCharacter(const FObjectInitializer& ObjectInitializ
 
 	FirstPersonCamera = CreateDefaultSubobject<UZSCameraComponent>(TEXT("FirstPersonCamera"));
 	FirstPersonCamera->SetupAttachment(ShoulderBoom, USpringArmComponent::SocketName);
+
+	// The weapon light: a tight warm beam from just below and right of the eye (shadowless, like every local light).
+	Flashlight = CreateDefaultSubobject<USpotLightComponent>(TEXT("Flashlight"));
+	Flashlight->SetupAttachment(FirstPersonCamera);
+	Flashlight->SetRelativeLocation(FVector(70.f, 8.f, -10.f));   // past the gun, so the gun itself is not blown out
+	// No inverse-square falloff: a wall at arm's length is not blown white, a room 6 m deep still reads.
+	Flashlight->SetUseInverseSquaredFalloff(false);
+	Flashlight->SetLightFalloffExponent(2.f);
+	Flashlight->SetIntensity(3.f);
+	Flashlight->SetLightColor(FLinearColor(1.f, 0.93f, 0.82f));
+	Flashlight->SetAttenuationRadius(2400.f);
+	Flashlight->SetInnerConeAngle(13.f);
+	Flashlight->SetOuterConeAngle(30.f);
+	Flashlight->SetCastShadows(false);
+	Flashlight->SetVolumetricScatteringIntensity(0.35f);
+	Flashlight->SetVisibility(false);
 	// Movement feel tuned down for a camera behind the body: a little roadie-run bounce, no strafe lean.
 	FirstPersonCamera->BobVerticalAmplitude = 0.9f;
 	FirstPersonCamera->BobHorizontalAmplitude = 0.5f;
@@ -734,9 +751,75 @@ void AZSPlayerCharacter::ReturnToSafeSpot(bool bOutOfBounds)
 		bOutOfBounds ? TEXT("off the zombies' ground") : TEXT("fell through the map"));
 }
 
+void AZSPlayerCharacter::ToggleFlashlight()
+{
+	if (!Flashlight) { return; }
+	Flashlight->SetVisibility(!Flashlight->IsVisible());
+	if (USoundBase* Click = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/UI/ZS_UI_Move.ZS_UI_Move"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		UGameplayStatics::PlaySound2D(this, Click, 0.7f, Flashlight->IsVisible() ? 1.15f : 0.9f);
+	}
+}
+
+bool AZSPlayerCharacter::IsFlashlightOn() const
+{
+	return Flashlight && Flashlight->IsVisible();
+}
+
 void AZSPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	// Lurkers caught in the beam close by turn on you; with a weapon light fitted the beam is brighter and longer, and
+	// everything in it is marked (+10 % damage).
+	FlashlightCheck -= DeltaSeconds;
+	if (IsFlashlightOn() && FlashlightCheck <= 0.f)
+	{
+		FlashlightCheck = 0.3f;
+		const AZSWeaponBase* Gun = WeaponComponent ? WeaponComponent->GetCurrentWeapon() : nullptr;
+		const bool bTac = Gun && Gun->Stats.bTacLight;
+		if (bTac != bTacLightOn)
+		{
+			bTacLightOn = bTac;
+			Flashlight->SetIntensity(bTac ? 4.5f : 3.f);
+			Flashlight->SetAttenuationRadius(bTac ? 3800.f : 2400.f);
+			Flashlight->SetInnerConeAngle(bTac ? 10.f : 13.f);
+			Flashlight->SetOuterConeAngle(bTac ? 24.f : 30.f);
+		}
+		const FVector Eye = Flashlight->GetComponentLocation();
+		const FVector Dir = Flashlight->GetForwardVector();
+		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+		{
+			AZSZombieBase* Z = *It;
+			if (Z->IsDead()) { continue; }
+			if (bTac && !Z->IsLurking())
+			{
+				const FVector To = Z->GetActorLocation() + FVector(0.f, 0.f, 40.f) - Eye;
+				const float D = To.Size();
+				if (D < 2500.f && FVector::DotProduct(To / FMath::Max(D, 1.f), Dir) > 0.93f)
+				{
+					FHitResult Block;
+					FCollisionQueryParams LQ(SCENE_QUERY_STAT(ZSTacLight), false, this);
+					LQ.AddIgnoredActor(Z);
+					if (!GetWorld()->LineTraceSingleByChannel(Block, Eye, Eye + To, ECC_Visibility, LQ))
+					{
+						Z->LitUntil = GetWorld()->GetTimeSeconds() + 0.45f;
+					}
+				}
+				continue;
+			}
+			if (!Z->IsLurking()) { continue; }
+			const FVector To = Z->GetActorLocation() + FVector(0.f, 0.f, 40.f) - Eye;
+			const float D = To.Size();
+			if (D > 1500.f || FVector::DotProduct(To / FMath::Max(D, 1.f), Dir) < 0.9f) { continue; }
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSFlashlight), false, this);
+			Q.AddIgnoredActor(Z);
+			if (!GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + To, ECC_Visibility, Q))
+			{
+				Z->WakeUp(true);
+			}
+		}
+	}
 	if (!bFirstPerson)
 	{
 		UpdateFacing(DeltaSeconds);

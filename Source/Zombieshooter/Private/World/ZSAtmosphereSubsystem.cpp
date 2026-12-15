@@ -1,6 +1,7 @@
 // Copyright Zombieshooter project.
 
 #include "World/ZSAtmosphereSubsystem.h"
+#include "Core/ZSGameUserSettings.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -69,6 +70,132 @@ void UZSAtmosphereSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		if (UWorld* W = GetWorld()) { ApplyLights(*W, Mood); }
 	}));
+}
+
+static TAutoConsoleVariable<float> CVarZSBlackoutSun(TEXT("zs.BlackoutSun"), 0.05f, TEXT("Sun intensity scale in the blackout."));
+static TAutoConsoleVariable<float> CVarZSBlackoutSky(TEXT("zs.BlackoutSky"), 0.12f, TEXT("Sky light intensity scale in the blackout."));
+static TAutoConsoleVariable<float> CVarZSBlackoutBias(TEXT("zs.BlackoutBias"), -1.2f, TEXT("Exposure bias in the blackout."));
+
+void UZSAtmosphereSubsystem::SetBlackout(float Target, bool bFlicker)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	if (BlackoutSuns.Num() == 0 && BlackoutSkies.Num() == 0)
+	{
+		// Remember the lights as the map set them up (the first call is always from full daylight).
+		for (TObjectIterator<UDirectionalLightComponent> It; It; ++It)
+		{
+			if (*It && It->GetWorld() == World && It->Mobility != EComponentMobility::Static) { BlackoutSuns.Add({ *It, It->Intensity }); }
+		}
+		for (TObjectIterator<USkyLightComponent> It; It; ++It)
+		{
+			if (*It && It->GetWorld() == World && It->Mobility != EComponentMobility::Static) { BlackoutSkies.Add({ *It, It->Intensity }); }
+		}
+		for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
+		{
+			BlackoutFog = It->GetComponent();
+			if (BlackoutFog.IsValid())
+			{
+				FogBase = BlackoutFog->FogInscatteringLuminance;
+				FogDirBase = BlackoutFog->DirectionalInscatteringLuminance;
+			}
+			break;
+		}
+		UE_LOG(LogZS, Log, TEXT("Blackout: %d sun(s), %d sky light(s), fog %s"), BlackoutSuns.Num(), BlackoutSkies.Num(), BlackoutFog.IsValid() ? TEXT("yes") : TEXT("no"));
+	}
+	if (!BlackoutPPV)
+	{
+		FActorSpawnParameters P;
+		P.ObjectFlags |= RF_Transient;
+		BlackoutPPV = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator, P);
+		if (BlackoutPPV)
+		{
+			BlackoutPPV->bUnbound = true;
+			BlackoutPPV->Priority = 60.f;   // over the mood grade, faded in by its weight
+			BlackoutPPV->BlendWeight = 0.f;
+			FPostProcessSettings& S = BlackoutPPV->Settings;
+			S.bOverride_AutoExposureBias = true; S.AutoExposureBias = CVarZSBlackoutBias.GetValueOnGameThread();
+			S.bOverride_AutoExposureSpeedUp = true; S.AutoExposureSpeedUp = 0.12f;   // eyes adjust, slowly
+			S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(0.62, 0.66, 0.78, 1.0);
+			S.bOverride_ColorGain = true; S.ColorGain = FVector4(0.82, 0.9, 1.12, 1.0);
+			S.bOverride_ColorContrast = true; S.ColorContrast = FVector4(1.2, 1.2, 1.2, 1.0);
+			S.bOverride_VignetteIntensity = true; S.VignetteIntensity = 0.95f;
+			S.bOverride_FilmGrainIntensity = true; S.FilmGrainIntensity = 0.22f;
+		}
+	}
+	BlackoutTarget = FMath::Clamp(Target, 0.f, 1.f);
+	bBlackoutFlicker = bFlicker;
+	if (!World->GetTimerManager().IsTimerActive(BlackoutTimer))
+	{
+		World->GetTimerManager().SetTimer(BlackoutTimer, FTimerDelegate::CreateUObject(this, &UZSAtmosphereSubsystem::TickBlackout), 0.05f, true);
+	}
+}
+
+void UZSAtmosphereSubsystem::TickBlackout()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const float Now = World->GetTimeSeconds();
+	// Eases to the target over ~2.5 s; while the power fails it stutters - dips that come and go.
+	BlackoutAlpha = FMath::FInterpConstantTo(BlackoutAlpha, BlackoutTarget, 0.05f, 0.4f);
+	float Shown = BlackoutAlpha;
+	if (bBlackoutFlicker)
+	{
+		const UZSGameUserSettings* Settings = UZSGameUserSettings::Get();
+		if (Settings && Settings->bReduceFlashes)
+		{
+			// No flicker: the light just sags a little while the power fails.
+			FlickerLevel = FMath::FInterpConstantTo(FlickerLevel, 0.35f, 0.05f, 0.15f);
+			Shown = FlickerLevel;
+		}
+		else
+		{
+			// The power stutters: soft dips, at most two or three a second (never a strobe), each eased in and out.
+			if (Now >= FlickerUntil + 0.25f && FMath::FRand() < 0.15f)
+			{
+				FlickerStart = Now;
+				FlickerUntil = Now + FMath::FRandRange(0.18f, 0.32f);
+				FlickerDepth = FMath::FRandRange(0.3f, 0.55f);
+			}
+			const float Span = FMath::Max(0.01f, FlickerUntil - FlickerStart);
+			const float T = (Now - FlickerStart) / Span;
+			Shown = Now < FlickerUntil ? FlickerDepth * FMath::Sin(PI * FMath::Clamp(T, 0.f, 1.f)) : 0.f;
+		}
+	}
+	else
+	{
+		FlickerLevel = 0.f;
+	}
+	const float SunScale = FMath::Lerp(1.f, CVarZSBlackoutSun.GetValueOnGameThread(), Shown);
+	const float SkyScale = FMath::Lerp(1.f, CVarZSBlackoutSky.GetValueOnGameThread(), Shown);
+	for (const FSunBase& S : BlackoutSuns)
+	{
+		if (S.Light.IsValid()) { S.Light->SetIntensity(S.Intensity * SunScale); }
+	}
+	for (const FSkyBase& S : BlackoutSkies)
+	{
+		if (S.Light.IsValid()) { S.Light->SetIntensity(S.Intensity * SkyScale); }
+	}
+	if (BlackoutFog.IsValid())
+	{
+		BlackoutFog->SetFogInscatteringColor(FogBase * FMath::Lerp(1.f, 0.1f, Shown));
+		BlackoutFog->SetDirectionalInscatteringColor(FogDirBase * FMath::Lerp(1.f, 0.05f, Shown));
+	}
+	if (BlackoutPPV)
+	{
+		BlackoutPPV->Settings.AutoExposureBias = CVarZSBlackoutBias.GetValueOnGameThread();
+		BlackoutPPV->BlendWeight = Shown;
+	}
+	if (!bBlackoutFlicker && FMath::IsNearlyEqual(BlackoutAlpha, BlackoutTarget))
+	{
+		World->GetTimerManager().ClearTimer(BlackoutTimer);   // settled: nothing to ease
+	}
 }
 
 void UZSAtmosphereSubsystem::ApplyFog(UWorld& World, EMood Mood)

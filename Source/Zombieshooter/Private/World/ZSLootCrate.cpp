@@ -1,4 +1,5 @@
 #include "World/ZSLootCrate.h"
+#include "Missions/ZSMissionSubsystem.h"
 #include "Core/ZSValuableCatalog.h"
 #include "Rounds/ZSGameMode_Expedition.h"
 #include "Player/ZSPlayerCharacter.h"
@@ -226,6 +227,7 @@ void AZSLootCrate::Open(AZSPlayerCharacter* Player)
 	CancelSearch();
 	bOpened = true;
 	Glow->SetVisibility(false);
+	if (UZSMissionSubsystem* Missions = UZSMissionSubsystem::Get(this)) { Missions->Record(EZSMissionStat::CratesSearched); }
 	AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
 	if (!GM)
 	{

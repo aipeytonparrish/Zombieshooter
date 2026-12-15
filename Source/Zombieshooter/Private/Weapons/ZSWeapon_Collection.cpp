@@ -63,6 +63,61 @@ namespace
 	FVector Centre(const FGunPart& P) { return (P.Min + P.Max) * 0.5f; }
 }
 
+namespace
+{
+	/** Sights that swap onto any red-dot gun of the collection: taken from the gun that came with it. */
+	struct FOpticAlt
+	{
+		const TCHAR* Id;
+		const TCHAR* SourceGun;
+		const FGunPart* Parts;
+		int32 NumParts;
+	};
+	const FOpticAlt OpticAlts[] = {
+		{ TEXT("OPT_MICRO"), TEXT("MP7A2"), MP7A2_Parts, UE_ARRAY_COUNT(MP7A2_Parts) },    // Romeo5 micro dot
+		{ TEXT("OPT_REDDOT"), TEXT("M4A1"), M4A1_Parts, UE_ARRAY_COUNT(M4A1_Parts) },     // Aimpoint Micro reflex
+		{ TEXT("OPT_HOLO"), TEXT("MP9"), MP9_Parts, UE_ARRAY_COUNT(MP9_Parts) },          // Holosun open-window holographic
+	};
+
+	/** Rail devices and long magazines (Tools/Import/import_gun_devices.py): bounds in their own gun's weapon space. */
+	struct FGunDevice { const TCHAR* Gun; const TCHAR* Name; FVector Min, Max; };
+#define ZS_GUN_DEVICE(G, N, Mn, Mx) { G, N, Mn, Mx },
+	const FGunDevice GunDevices[] = {
+#include "ZSGunCollectionDevices.inl"
+		{ nullptr, nullptr, FVector::ZeroVector, FVector::ZeroVector }
+	};
+#undef ZS_GUN_DEVICE
+
+	const FGunDevice* FindDevice(const TCHAR* Gun, const TCHAR* Name)
+	{
+		for (const FGunDevice& D : GunDevices)
+		{
+			if (D.Gun && FCString::Strcmp(D.Gun, Gun) == 0 && FCString::Strcmp(D.Name, Name) == 0) { return &D; }
+		}
+		return nullptr;
+	}
+
+	/** The rail devices as attachments for every gun of the collection, each taken from the gun it came with. */
+	struct FDeviceAtt { const TCHAR* Id; const TCHAR* Gun; const TCHAR* Part; };
+	const FDeviceAtt DeviceAtts[] = {
+		{ TEXT("LAS_LIGHT"), TEXT("MP9"), TEXT("weapon_light_baldrPRO") },
+		{ TEXT("LAS_LASER"), TEXT("MPX"), TEXT("tactical_device_holosun_LS321") },
+		{ TEXT("LAS_COMBO"), TEXT("M4A1"), TEXT("weaponlight_Surefire_X400") },
+	};
+
+	/** The gun whose sight this gun already wears (the MPX carries the MP9's). */
+	const TCHAR* OwnSightGun(const TCHAR* Gun) { return FCString::Strcmp(Gun, TEXT("MPX")) == 0 ? TEXT("MP9") : Gun; }
+
+	/** A red-dot gun that can take the swap-in sights (not the scoped marksman rifles or the Mk47's HAMR). */
+	bool TakesOptics(const FGunSpec& S)
+	{
+		if (S.ScopeFOV < 0.7f) { return false; }
+		if (FCString::Strcmp(S.Gun, TEXT("MPX")) == 0) { return true; }
+		for (int32 i = 0; i < S.NumParts; ++i) { if (S.Parts[i].Role == EZSGunPartRole::Optic) { return true; } }
+		return false;
+	}
+}
+
 TArray<FName> AZSWeapon_Collection::AttachmentsFor(const TCHAR* Gun)
 {
 	TArray<FName> Out;
@@ -82,9 +137,20 @@ TArray<FName> AZSWeapon_Collection::AttachmentsFor(const TCHAR* Gun)
 		if (bSupp) { Out.Add(TEXT("MUZ_SUPPRESSOR")); }
 		if (bBrake) { Out.Add(TEXT("MUZ_BRAKE")); }
 		if (bGrip) { Out.Add(TEXT("UB_VGRIP")); }
+		if (TakesOptics(S))
+		{
+			for (const FOpticAlt& A : OpticAlts)
+			{
+				if (FCString::Strcmp(A.SourceGun, OwnSightGun(Gun)) != 0) { Out.Add(A.Id); }
+			}
+		}
 	}
 	Out.Add(TEXT("MAG_EXT"));
 	Out.Add(TEXT("STK_LIGHT"));
+	for (const FDeviceAtt& D : DeviceAtts)
+	{
+		if (FindDevice(D.Gun, D.Part)) { Out.Add(D.Id); }   // only once the device has been imported
+	}
 	return Out;
 }
 
@@ -224,6 +290,7 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 		Part.Offset = ToWeaponSpace * FTransform(Use[i].Shift);
 		Part.RequiredAttachment = Requires;
 		Part.bNoCamo = P.Role == EZSGunPartRole::Reticle;
+		Part.bFactoryOptic = TakesOptics(*Spec) && (P.Role == EZSGunPartRole::Optic || P.Role == EZSGunPartRole::Reticle || P.Role == EZSGunPartRole::Mount);
 		if (P.Role == EZSGunPartRole::Optic)
 		{
 			Part.bFlattenWhenAiming = true;   // a clear window through the whole rear of the sight once aimed
@@ -240,6 +307,93 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 			Part.Offset = FTransform(FRotator::ZeroRotator, FVector(Centre(P).X, 0.f, Centre(P).Z), FVector(0.002f));
 			Part.MaterialOverride = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/ZS_Imported/Materials/M_ZS_Reticle.M_ZS_Reticle")));
 		}
+		S.Parts.Add(Part);
+	}
+
+	// Swap-in sights from the other guns of the pack, sat on this gun's rail: rear face where its own sight's rear is,
+	// bottom on the rail, dot on the bore's centre line.
+	if (TakesOptics(*Spec) && Optic)
+	{
+		for (const FOpticAlt& A : OpticAlts)
+		{
+			if (FCString::Strcmp(A.SourceGun, OwnSightGun(Gun)) == 0) { continue; }
+			const FGunPart *SrcOptic = nullptr, *SrcRet = nullptr;
+			for (int32 i = 0; i < A.NumParts; ++i)
+			{
+				if (A.Parts[i].Role == EZSGunPartRole::Optic) { SrcOptic = &A.Parts[i]; }
+				if (A.Parts[i].Role == EZSGunPartRole::Reticle) { SrcRet = &A.Parts[i]; }
+			}
+			if (!SrcOptic || !SrcRet) { continue; }
+			const FVector Shift(Optic->Min.X - SrcOptic->Min.X, -Centre(*SrcRet).Y, Optic->Min.Z - SrcOptic->Min.Z);
+			FZSWeaponPart Body = MakeBoxPart(FName(FString::Printf(TEXT("%s_%s"), A.Id, SrcOptic->Name)), SrcOptic->Min + Shift, SrcOptic->Max + Shift, FLinearColor(0.05f, 0.05f, 0.055f), false);
+			Body.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_%s.SM_%s_%s"),
+				A.SourceGun, A.SourceGun, SrcOptic->Name, A.SourceGun, SrcOptic->Name)));
+			Body.Offset = ToWeaponSpace * FTransform(Shift);
+			Body.RequiredAttachment = A.Id;
+			Body.bFlattenWhenAiming = true;
+			Body.FlattenPivotX = SrcOptic->Min.X + Shift.X;
+			S.Parts.Add(Body);
+			const FVector Dot(Centre(*SrcRet).X + Shift.X, 0.f, Centre(*SrcRet).Z + Shift.Z);
+			FZSWeaponPart Ret;
+			Ret.Name = FName(FString::Printf(TEXT("%s_Dot"), A.Id));
+			Ret.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+			Ret.Offset = FTransform(FRotator::ZeroRotator, Dot, FVector(0.002f));
+			Ret.MaterialOverride = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/ZS_Imported/Materials/M_ZS_Reticle.M_ZS_Reticle")));
+			Ret.bNoCamo = true;
+			Ret.RequiredAttachment = A.Id;
+			S.Parts.Add(Ret);
+			S.OpticSightPoints.Add(FName(A.Id), Dot);
+		}
+	}
+
+	// Rail devices from other guns of the pack, on this gun's handguard - on the left side, where the player sees it (a
+	// device that came under its own gun's rail is turned onto the side, clear of a vertical grip), front kept the same
+	// way back from the handguard's front as on the gun it came with.
+	const FGunPart* Rail = Handguard ? Handguard : (Receiver ? Receiver : Front);
+	for (const FDeviceAtt& A : DeviceAtts)
+	{
+		const FGunDevice* Dev = FindDevice(A.Gun, A.Part);
+		const FGunSpec* Src = nullptr;
+		for (const FGunSpec& G : GunSpecs) { if (FCString::Strcmp(G.Gun, A.Gun) == 0) { Src = &G; break; } }
+		const FGunPart* SrcRail = nullptr;
+		for (int32 i = 0; Src && i < Src->NumParts; ++i)
+		{
+			const FGunPart& Q = Src->Parts[i];
+			if (Q.Role == EZSGunPartRole::Handguard && (!SrcRail || Q.Max.X - Q.Min.X > SrcRail->Max.X - SrcRail->Min.X)) { SrcRail = &Q; }
+		}
+		if (!Dev || !SrcRail || !Rail)
+		{
+			continue;
+		}
+		const FVector D = Centre(FGunPart{ nullptr, EZSGunPartRole::Rail, Dev->Min, Dev->Max });
+		const FVector SC = Centre(*SrcRail), TC = Centre(*Rail);
+		const float DY = D.Y - SC.Y, DZ = D.Z - SC.Z;
+		const bool bSide = FMath::Abs(DY) > FMath::Abs(DZ);
+		const float SrcR = bSide ? (SrcRail->Max.Y - SrcRail->Min.Y) * 0.5f : (SrcRail->Max.Z - SrcRail->Min.Z) * 0.5f;
+		const float TgtR = (Rail->Max.Y - Rail->Min.Y) * 0.5f;
+		const FQuat Turn(FVector::ForwardVector, PI - FMath::Atan2(DZ, DY));   // its mounting side -> the left (-Y)
+		const FVector Ps(D.X, SC.Y, SC.Z);
+		const FVector Pt(D.X + (Rail->Max.X - SrcRail->Max.X), TC.Y - (TgtR - SrcR), TC.Z);
+		FZSWeaponPart Part = MakeBoxPart(FName(FString::Printf(TEXT("%s_%s"), A.Id, A.Part)), Dev->Min, Dev->Max, FLinearColor(0.05f, 0.05f, 0.055f), false);
+		Part.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_%s.SM_%s_%s"),
+			A.Gun, A.Gun, A.Part, A.Gun, A.Part)));
+		Part.Offset = ToWeaponSpace * FTransform(-Ps) * FTransform(Turn) * FTransform(Pt);
+		Part.RequiredAttachment = A.Id;
+		S.Parts.Add(Part);
+		S.DevicePoints.Add(FName(A.Id), Turn.RotateVector(FVector(Dev->Max.X, D.Y, D.Z) - Ps) + Pt);
+	}
+	// The MP7's long (40-round) magazine replaces the short one with an extended mag fitted.
+	if (const FGunDevice* LongMag = FindDevice(Gun, TEXT("MP7A2_magazine_40round")))
+	{
+		for (FZSWeaponPart& P : S.Parts)
+		{
+			if (P.bIsMagazine) { P.ExcludedAttachment = TEXT("MAG_EXT"); }
+		}
+		FZSWeaponPart Part = MakeBoxPart(TEXT("MP7A2_magazine_40round"), LongMag->Min, LongMag->Max, FLinearColor(0.05f, 0.05f, 0.055f), true);
+		Part.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_MP7A2_magazine_40round.SM_%s_MP7A2_magazine_40round"),
+			Gun, Gun, Gun)));
+		Part.Offset = ToWeaponSpace;
+		Part.RequiredAttachment = TEXT("MAG_EXT");
 		S.Parts.Add(Part);
 	}
 

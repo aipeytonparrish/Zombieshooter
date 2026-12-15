@@ -30,12 +30,14 @@ namespace
 			M(TEXT("D_KILL300"), K::Daily, TEXT("Kill 300 zombies"), S::Kills, 300, 1000, 500),
 			M(TEXT("D_HEAD40"), K::Daily, TEXT("Land 40 headshot kills"), S::Headshots, 40, 700, 350),
 			M(TEXT("D_RUNNER25"), K::Daily, TEXT("Kill 25 runners"), S::RunnerKills, 25, 600, 300),
-			M(TEXT("D_ROUNDS15"), K::Daily, TEXT("Survive 15 rounds"), S::RoundsSurvived, 15, 700, 350),
-			M(TEXT("D_REACH10"), K::Daily, TEXT("Reach round 10 in one run"), S::ReachRound, 10, 800, 400),
-			M(TEXT("D_CRATES8"), K::Daily, TEXT("Refill at ammo crates 8 times"), S::CratesUsed, 8, 400, 250),
-			M(TEXT("D_TASKS3"), K::Daily, TEXT("Complete 3 timed tasks"), S::TasksCompleted, 3, 800, 400),
+			// The open world's jobs (the round-based ones - survive rounds, power-ups, timed tasks - can't be done out
+			// there, so they left the pool).
+			M(TEXT("D_ALPHA2"), K::Daily, TEXT("Put down 2 alphas"), S::AlphaKills, 2, 800, 400),
+			M(TEXT("D_PLATES15"), K::Daily, TEXT("Break 15 armour plates"), S::PlatesBroken, 15, 700, 350),
+			M(TEXT("D_SEARCH10"), K::Daily, TEXT("Search 10 crates or lockers"), S::CratesSearched, 10, 600, 300),
+			M(TEXT("D_VALUE5K"), K::Daily, TEXT("Extract with $5,000 of valuables"), S::ValueExtracted, 5000, 900, 450),
+			M(TEXT("D_CRATES8"), K::Daily, TEXT("Refill at ammo caches 8 times"), S::CratesUsed, 8, 400, 250),
 			M(TEXT("D_MULTI30"), K::Daily, TEXT("Chain 30 multi-kills"), S::MultiKills, 30, 600, 300),
-			M(TEXT("D_PICKUP6"), K::Daily, TEXT("Collect 6 power-ups or armor plates"), S::PickupsCollected, 6, 500, 300),
 		};
 		return P;
 	}
@@ -46,8 +48,8 @@ namespace
 			M(TEXT("W_KILL2000"), K::Weekly, TEXT("Kill 2,000 zombies"), S::Kills, 2000, 4000, 2000),
 			M(TEXT("W_HEAD400"), K::Weekly, TEXT("Land 400 headshot kills"), S::Headshots, 400, 4000, 2000),
 			M(TEXT("W_WIN2"), K::Weekly, TEXT("Win 2 runs"), S::RunsWon, 2, 5000, 2500),
-			M(TEXT("W_TASKS15"), K::Weekly, TEXT("Complete 15 timed tasks"), S::TasksCompleted, 15, 4000, 2000),
-			M(TEXT("W_ROUNDS80"), K::Weekly, TEXT("Survive 80 rounds"), S::RoundsSurvived, 80, 4000, 2000),
+			M(TEXT("W_ALPHA10"), K::Weekly, TEXT("Put down 10 alphas"), S::AlphaKills, 10, 4000, 2000),
+			M(TEXT("W_VALUE30K"), K::Weekly, TEXT("Extract $30,000 of valuables"), S::ValueExtracted, 30000, 5000, 2500),
 			M(TEXT("W_RUNNER200"), K::Weekly, TEXT("Kill 200 runners"), S::RunnerKills, 200, 3500, 1800),
 		};
 		return P;
@@ -56,12 +58,12 @@ namespace
 	const TArray<FZSMission>& StoryChain()
 	{
 		static const TArray<FZSMission> P = {
-			M(TEXT("S01"), K::Story, TEXT("Chapter 1 - First Night: reach round 5"), S::ReachRound, 5, 500, 300),
-			M(TEXT("S02"), K::Story, TEXT("Chapter 2 - Scavenger: refill at 5 ammo crates"), S::CratesUsed, 5, 600, 400),
-			M(TEXT("S03"), K::Story, TEXT("Chapter 3 - Holding the Line: reach round 10"), S::ReachRound, 10, 1000, 600),
-			M(TEXT("S04"), K::Story, TEXT("Chapter 4 - Field Work: complete 3 timed tasks"), S::TasksCompleted, 3, 1200, 700),
+			M(TEXT("S01"), K::Story, TEXT("Chapter 1 - First Night: reach threat 5 (or round 5)"), S::ReachRound, 5, 500, 300),
+			M(TEXT("S02"), K::Story, TEXT("Chapter 2 - Scavenger: refill at 5 ammo caches"), S::CratesUsed, 5, 600, 400),
+			M(TEXT("S03X"), K::Story, TEXT("Chapter 3 - Holding the Line: put down 3 alphas"), S::AlphaKills, 3, 1000, 600),
+			M(TEXT("S04X"), K::Story, TEXT("Chapter 4 - Field Work: search 12 loot crates"), S::CratesSearched, 12, 1200, 700),
 			M(TEXT("S05"), K::Story, TEXT("Chapter 5 - Marksman: 150 headshot kills"), S::Headshots, 150, 1500, 800),
-			M(TEXT("S06"), K::Story, TEXT("Chapter 6 - Deep Night: reach round 15"), S::ReachRound, 15, 2000, 1000),
+			M(TEXT("S06X"), K::Story, TEXT("Chapter 6 - Deep Night: extract $15,000 of valuables"), S::ValueExtracted, 15000, 2000, 1000),
 			M(TEXT("S07"), K::Story, TEXT("Chapter 7 - The Mutant: win a run"), S::RunsWon, 1, 4000, 2500),
 		};
 		return P;
@@ -244,6 +246,22 @@ TArray<FText> UZSMissionSubsystem::EndRun(bool bWon)
 			Cash += St.Mission.RewardCash;
 			Lines.Add(FText::Format(NSLOCTEXT("ZS", "MissionDone", "Mission complete: {0}  (+{1} XP, ${2})"),
 				St.Mission.Title, FText::AsNumber(St.Mission.RewardXP), FText::AsNumber(St.Mission.RewardCash)));
+		}
+	}
+	// Past days' and weeks' progress is never read again: drop it so the save doesn't grow forever.
+	{
+		const int32 Today = DayIndex();
+		const int32 ThisWeek = WeekIndex();
+		for (auto It = Save->MissionProgress.CreateIterator(); It; ++It)
+		{
+			const FString K = It.Key().ToString();
+			const TCHAR Kind = K.Len() > 2 ? FChar::ToUpper(K[0]) : TCHAR(0);
+			int32 Under = INDEX_NONE;
+			if ((Kind != TEXT('D') && Kind != TEXT('W')) || !K.FindChar(TEXT('_'), Under) || Under < 2) { continue; }
+			const FString Num = K.Mid(1, Under - 1);
+			if (!Num.IsNumeric()) { continue; }
+			const int32 N = FCString::Atoi(*Num);
+			if ((Kind == TEXT('D') && N < Today) || (Kind == TEXT('W') && N < ThisWeek)) { It.RemoveCurrent(); }
 		}
 	}
 	RunStats.Reset();

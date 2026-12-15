@@ -45,6 +45,10 @@ public:
 	/** Gloved arms that copy the pose of an animated weapon rig (leader pose). */
 	USkeletalMeshComponent* GetAnimatedArms() const { return AnimatedArms; }
 
+	/** The weapon light: on / off (L, D-pad down). Infected caught in the beam close by notice you. */
+	void ToggleFlashlight();
+	bool IsFlashlightOn() const;
+
 	/** Scene component the held weapon is attached to (moved by the weapon component every frame). */
 	USceneComponent* GetViewModelRoot() const { return ViewModelRoot; }
 
@@ -109,6 +113,11 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Player")
 	TObjectPtr<UZSCameraComponent> FirstPersonCamera;
+
+	UPROPERTY(VisibleAnywhere, Category = "ZS|Player")
+	TObjectPtr<class USpotLightComponent> Flashlight;
+	float FlashlightCheck = 0.f;
+	bool bTacLightOn = false;
 
 	/** Builds the NavMesh around the player on the open map (UZSOpenWorldNavigationSystem); ignored elsewhere. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Player")

@@ -6,6 +6,11 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "ZSAtmosphereSubsystem.generated.h"
 
+class UDirectionalLightComponent;
+class USkyLightComponent;
+class UExponentialHeightFogComponent;
+class APostProcessVolume;
+
 /**
  * Per-map mood, applied when a level begins play: volumetric fog the lamps cut beams through, deeper contrast and a
  * colour grade. Runtime only, so the map assets stay as the build scripts made them; zs.Mood 0 turns it off.
@@ -23,7 +28,31 @@ public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 
+	/** The open world's blackout: Target 1 puts the sun and sky almost out under a cold, dark grade (the eye adapts
+	 *  only slowly), 0 brings them back; it eases over a couple of seconds. bFlicker: the power stutters (the warning). */
+	void SetBlackout(float Target, bool bFlicker);
+	float GetBlackout() const { return BlackoutAlpha; }
+
 private:
+	void TickBlackout();
+	float BlackoutAlpha = 0.f;
+	float BlackoutTarget = 0.f;
+	bool bBlackoutFlicker = false;
+	float FlickerUntil = 0.f;
+	float FlickerStart = 0.f;
+	float FlickerDepth = 0.f;
+	float FlickerLevel = 0.f;
+	FTimerHandle BlackoutTimer;
+	struct FSunBase { TWeakObjectPtr<class UDirectionalLightComponent> Light; float Intensity = 0.f; };
+	struct FSkyBase { TWeakObjectPtr<class USkyLightComponent> Light; float Intensity = 0.f; };
+	TArray<FSunBase> BlackoutSuns;
+	TArray<FSkyBase> BlackoutSkies;
+	TWeakObjectPtr<class UExponentialHeightFogComponent> BlackoutFog;
+	FLinearColor FogBase = FLinearColor::Black;
+	FLinearColor FogDirBase = FLinearColor::Black;
+	UPROPERTY(Transient)
+	TObjectPtr<class APostProcessVolume> BlackoutPPV;
+
 	enum class EMood : uint8 { None, Bunker, Streets, Hub, DeadCity };
 	EMood MoodFor(const UWorld& World) const;
 	void ApplyFog(UWorld& World, EMood Mood);

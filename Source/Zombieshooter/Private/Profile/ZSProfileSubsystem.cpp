@@ -655,7 +655,7 @@ FText UZSProfileSubsystem::CanFitAttachment(const FGuid& WeaponId, FName Attachm
 	}
 	if (W->Attachments.Num() >= ZSWeaponCatalog::MaxAttachments)
 	{
-		return NSLOCTEXT("ZS", "AttMax", "This gun already has 5 attachments.");
+		return FText::Format(NSLOCTEXT("ZS", "AttMaxN", "This gun already has {0} attachments."), FText::AsNumber(ZSWeaponCatalog::MaxAttachments));
 	}
 	if (GetWeaponLevel(W->ItemId) < A->RequiredLevel)
 	{

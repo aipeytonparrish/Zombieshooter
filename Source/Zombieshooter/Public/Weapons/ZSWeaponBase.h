@@ -182,6 +182,16 @@ public:
 
 	/** Offsets the magazine part(s) (weapon space) - used by the procedural reload. */
 	void SetMagazineOffset(const FVector& Offset, const FRotator& Rotation);
+	/** The gun has separate magazine part(s) the reload can pull out, drop and put back. */
+	bool HasMagazineParts() const { return MagazineComponents.Num() > 0; }
+	/** Centre of the magazine (weapon space): where the left hand takes hold of it. */
+	FVector GetMagazineCenter() const { return MagazineCenter; }
+	/** Hides the magazine while the hand is away fetching a new one. */
+	void SetMagazineHidden(bool bHide);
+	/** Throws a copy of the magazine out of the gun into the world, from where the player sees it, with Velocity. */
+	void DropMagazineCopy(const FVector& Velocity);
+	/** Dev: set the rounds in the magazine (the reload test). */
+	void SetAmmoInMagForTest(int32 Rounds) { AmmoInMag = FMath::Clamp(Rounds, 0, Stats.MagSize); }
 
 	/** Shows or hides all first-person visuals. */
 	void SetWeaponVisible(bool bVisible);
@@ -240,6 +250,14 @@ private:
 	TArray<FFlatPart> FlatParts;   // optic housings squashed flat while aiming
 	float FlatAlpha = 0.f;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> NoCamoParts;
+	/** Laser sight: a short beam on the view model and a dot in the world where the hip shot goes. */
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> LaserBeam;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> LaserDot;
+	bool bLaserDotTried = false;   // the dot's assets are looked up once, not every frame
+	FVector LaserOrigin = FVector::ZeroVector;
+	void TickLaser();
+	FVector MagazineCenter = FVector::ZeroVector;
+	bool bMagazineHidden = false;
 
 	int32 AmmoInMag = 0;
 	int32 ReserveAmmo = 0;

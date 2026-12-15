@@ -43,6 +43,8 @@ public:
 	TWeakObjectPtr<AActor> FrontEndCamera;
 	/** Bumped every time a page is pushed or popped or the menus close, so the HUD replays the slide-in exactly then. */
 	uint32 GetMenuGeneration() const { return MenuGeneration; }
+	/** Fires the highlighted row's OnFocus when the highlight (or the page) changes. Called by the HUD every frame. */
+	void UpdateMenuFocus();
 	const FZSMenuPage* GetTopMenu() const { return MenuStack.Num() > 0 ? &MenuStack.Last() : nullptr; }
 	void OpenPauseMenu();
 	/** Kept for the HUD / harness. */
@@ -87,6 +89,9 @@ public:
 	/** ZSHeadBob 0/1 */
 	UFUNCTION(Exec)
 	void ZSHeadBob(bool bEnabled);
+	/** ZSReduceFlashes 0/1: the blackout flicker becomes a smooth dim. */
+	UFUNCTION(Exec)
+	void ZSReduceFlashes(bool bEnabled);
 
 	/** ZSInvertY 0/1 -> inverts both gamepad and mouse Y. */
 	UFUNCTION(Exec)
@@ -123,6 +128,9 @@ public:
 	/** Dev: the next open-world horde's warning starts now. */
 	UFUNCTION(Exec)
 	void ZSHorde();
+	/** Test: the blackout's warning starts now. */
+	UFUNCTION(Exec)
+	void ZSBlackout();
 
 	/** ZSAimAssist 1 -> controller aim-assist strength (0 = off, 1 = default, 1.5 = strong). */
 	UFUNCTION(Exec)
@@ -253,6 +261,11 @@ public:
 	UFUNCTION(Exec)
 	void ZSFaceLurker();
 	FTimerHandle TourTimer;
+	/** Test: hold aim-down-sights and give each catalog gun in turn, a screenshot of each (ADS audit). Logs the order. */
+	UFUNCTION(Exec)
+	void ZSGunSheet(float Interval = 3.f, int32 bAim = 1);
+	FTimerHandle GunSheetTimer;
+	int32 GunSheetIndex = 0;
 
 	/** Logs distances to walls in 16 directions and the floor height around the player (level layout work). */
 	UFUNCTION(Exec)
@@ -276,6 +289,18 @@ public:
 	/** Debug: put a catalog gun in your hands for this run only (never touches the profile), e.g. "ZSGun AR_SCARL MUZ_SUPPRESSOR". */
 	UFUNCTION(Exec)
 	void ZSGun(FName ItemId, FName Attachment1 = NAME_None, FName Attachment2 = NAME_None);
+
+	/** Dev: paint the gun in hand with a camo id from ZSWeaponCatalog::Camos() (this run only; the save is not touched). */
+	UFUNCTION(Exec)
+	void ZSCamo(FName CamoId);
+
+	/** Dev: flashlight on / off (as L does). */
+	UFUNCTION(Exec)
+	void ZSLight();
+
+	/** Dev: empty (Rounds = 0) or part-empty the gun in hand and start a reload (pair with zs.DebugReloadT to hold a pose). */
+	UFUNCTION(Exec)
+	void ZSReload(int32 Rounds = 0);
 
 	/** Gore: 0 off, 1 reduced (blood only), 2 full (dismemberment, gibs, screen blood). Saved. */
 	UFUNCTION(Exec)
@@ -326,6 +351,7 @@ private:
 
 	void Input_Pause(const struct FInputActionValue& Value);
 	void Input_MapToggle(const struct FInputActionValue& Value);
+	void Input_Flashlight(const struct FInputActionValue& Value);
 	void Input_MenuConfirm(const FInputActionValue& Value);
 	void Input_MenuBack(const FInputActionValue& Value);
 	void Input_MenuUp(const FInputActionValue& Value);
@@ -335,6 +361,10 @@ private:
 	TArray<FZSMenuPage> MenuStack;
 	bool bConfirmAbandon = false;
 	uint32 MenuGeneration = 0;
+	FString LastFocusKey;
+	FString PendingFocusKey;
+	double PendingFocusSince = 0.0;
+	virtual void PlayerTick(float DeltaTime) override;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class USoundBase>> MenuSounds;

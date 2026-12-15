@@ -17,6 +17,11 @@ enum class EZSMissionStat : uint8
 	PickupsCollected,
 	TasksCompleted,   // in-run timed tasks
 	RunsWon,
+	// The open world (appended: saves key progress by mission id, not by stat).
+	AlphaKills,
+	PlatesBroken,
+	CratesSearched,   // supply crates, lockers and stash-house finds
+	ValueExtracted,   // dollars of valuables brought out (counted on a clean extract)
 };
 
 enum class EZSMissionKind : uint8

@@ -26,7 +26,7 @@ class ZOMBIESHOOTER_API AZSGameMode_Expedition : public AZSGameMode_Survival
 public:
 	AZSGameMode_Expedition();
 
-	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 KillTarget = 1000;
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 KillTarget = 500;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 ValueTarget = 10000;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition", meta = (ForceUnits = "s")) float ExfilHold = 30.f;
 	/** The hold counts down only while the player is this close to the LZ. */
@@ -71,6 +71,8 @@ private:
 	/** Ammo crates: one at the LZ and SupplyCount against walls round the city (paid, like a round map's crates). */
 	void SpawnSupplyCaches(const FRotator& StartRotation);
 	void SpawnLootCrates();
+	/** Stash houses: enterable two-room blocks with a crate, a locker, good finds and lurkers inside. */
+	void SpawnHouses();
 	/** Burning wrecks (the city's own destroyed cars set alight, or debris fires) and big smoke columns on the skyline. */
 	void SpawnFires();
 	/** A flat street-level spot, snapped against the nearest wall within 6 m (OutWallDir points at it; zero = in the
@@ -83,6 +85,10 @@ public:
 	/** Fires burning round the city (each a flickering light and a smoke column). */
 	UPROPERTY(EditAnywhere, Category = "ZS|Expedition")
 	int32 FireCount = 10;
+	/** Stash houses round the city (enterable, loot and lurkers inside). */
+	UPROPERTY(EditAnywhere, Category = "ZS|Expedition")
+	int32 HouseCount = 8;
+	const TArray<TWeakObjectPtr<class AZSLootHouse>>& GetHouses() const { return Houses; }
 	/** The ammo caches (the HUD marks them on the compass and nearby). */
 	const TArray<TWeakObjectPtr<AActor>>& GetSupplyCaches() const { return SupplyCaches; }
 	/** The top-down map of the operation area (captured at run start; null until then). */
@@ -113,6 +119,7 @@ protected:
 	int32 MapCaptures = 0;
 	FTimerHandle MapTimer;
 	TArray<TWeakObjectPtr<AActor>> SupplyCaches;
+	TArray<TWeakObjectPtr<class AZSLootHouse>> Houses;
 	/** Per cache: -1 = reachable, else failed checks so far. */
 	TMap<TWeakObjectPtr<AActor>, int32> CacheReach;
 	void CheckObjective();

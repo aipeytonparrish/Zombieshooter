@@ -146,6 +146,18 @@ public:
 	/** Open world: starts out lurking (idle, shuffling about) until it sees or hears the player, or is hurt. Set
 	 *  before FinishSpawning. */
 	bool bLurker = false;
+	/** Open world: plated (a Division-style armour bar). Body shots spend the armour first and only spark; headshots go
+	 *  straight through. Set before FinishSpawning. */
+	bool bArmored = false;
+	bool HasArmorLeft() const;
+	/** A surge's leader: a big, plated sprinter in burned skin. While it lives the infected round it run faster; killing
+	 *  it staggers them. Set before FinishSpawning (it forces plates and a runner). */
+	bool bAlpha = false;
+	bool IsAlpha() const { return bAlpha; }
+	/** Plays a stagger (stops it in its tracks for a moment), as a heavy hit does. */
+	void PlayStagger();
+	/** In the beam of a weapon light: takes +10 % damage until then (game time). */
+	float LitUntil = -1.f;
 	bool IsLurking() const { return State == EZSZombieState::Lurking; }
 	/** Lurking -> hunting (a snarl, sprinters scream first). bAlertPack wakes the lurkers standing round it. */
 	void WakeUp(bool bAlertPack = true);
@@ -278,6 +290,7 @@ private:
 	bool bCrawling = false;
 	float BuffTime = 0.f;
 	float BuffMultiplier = 1.f;
+	float AlphaAuraTimer = 0.f;
 	float ChargeTime = 0.f;
 	TWeakObjectPtr<AController> LastInstigator;
 
@@ -343,6 +356,10 @@ private:
 	float AttackHitFraction = 0.45f;
 	bool bAttackLanded = false;
 	float FlinchTimer = 0.f;
+	/** The hit being applied struck plate (sparks, no blood, no wound, no limb damage). */
+	bool bPlateHit = false;
+	/** The plate just broke: this hit always staggers. */
+	bool bForceFlinch = false;
 	/** Left by a leg shot: the zombie's stride stalls until it runs out. */
 	float LegBuckleTime = 0.f;
 	float MoveSpeed = 120.f;

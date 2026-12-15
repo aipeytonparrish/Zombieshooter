@@ -1,4 +1,5 @@
 #include "Rounds/ZSGameMode_Expedition.h"
+#include "World/ZSKitInstances.h"
 #include "Missions/ZSMissionSubsystem.h"
 #include "Rounds/ZSGameState_Survival.h"
 #include "Rounds/ZSRoundManagerComponent.h"
@@ -35,6 +36,11 @@
 #include "NavigationSystem.h"
 #include "Movement/ZSMovementComponent.h"
 #include "TimerManager.h"
+#include "Components/PointLightComponent.h"
+#include "Engine/PointLight.h"
+#include "Engine/DecalActor.h"
+#include "Components/DecalComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Zombieshooter.h"
 
 AZSGameMode_Expedition::AZSGameMode_Expedition()
@@ -154,8 +160,19 @@ void AZSGameMode_Expedition::BeginPlay()
 	}
 	UE_LOG(LogZS, Log, TEXT("Expedition: LZ at %s, kill %d or recover $%d, hold %.0f s, loot x%.2f, threat from %d"), *LZ.ToCompactString(), KillTarget, ValueTarget, ExfilHold,
 		GS ? GS->LootScale : 1.f, GS ? GS->StartThreat : 1);
+	// The map's own added streets (AZSKitInstances, e.g. Dead City's city fill) must stand before anything is placed by
+	// traces, whichever actor begins play first.
+	for (TActorIterator<AZSKitInstances> It(GetWorld()); It; ++It)
+	{
+		It->EnsureBuilt();
+	}
+	SpawnEdgeFence();
 	SpawnHouses();   // first: the street loot then can't land inside their walls
 	SpawnWrecks();   // then the wrecks: loot is left against them, fires burn in them
+	SpawnStreetClutter();
+	SpawnCheckpoints();
+	SpawnTraffic();
+	SpawnStreetLitter();
 	SpawnValuables();
 	SpawnSupplyCaches(StartRotation);
 	SpawnLootCrates();
@@ -218,7 +235,8 @@ bool AZSGameMode_Expedition::FindStreetSpot(FRandomStream& Rand, float OpenChanc
 		// Mostly on hard ground (roads, pavements, rubble, floors): the open ground is grassy and hides small things.
 		const bool bGround = Down.GetActor() && Down.GetActor()->GetClass()->GetName().Contains(TEXT("Landscape"));
 		if (Down.ImpactNormal.Z < 0.85f || Down.ImpactPoint.Z > 900.f || (!bGround && Down.ImpactPoint.Z > 260.f)
-			|| FVector::Dist2D(Down.ImpactPoint, LZ) < 1500.f || (bGround && Rand.FRand() > 0.15f))
+			|| FVector::Dist2D(Down.ImpactPoint, LZ) < 1500.f || (bGround && Rand.FRand() > 0.15f)
+			|| (Down.GetActor() && (Down.GetActor()->ActorHasTag(TEXT("ZSTraffic")) || Down.GetActor()->ActorHasTag(TEXT("ZSStreetHeaps")))))   // not on a car or a heap
 		{
 			return false;
 		}
@@ -466,6 +484,662 @@ void AZSGameMode_Expedition::CaptureMap()
 	}
 }
 
+void AZSGameMode_Expedition::SpawnEdgeFence()
+{
+	UWorld* World = GetWorld();
+	for (TActorIterator<AZSKitInstances> It(World); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("ZSCityFill")))
+		{
+			return;   // the map's own fill fences it (expedition_city_fill.py)
+		}
+	}
+	UStaticMesh* Fence = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/PostApocalypticPack/Models/Fence/SM_chainlink-fence-with-wire.SM_chainlink-fence-with-wire"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UStaticMesh* Block = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/PostApocalypticPack/Models/GatesWallsBarriers/SM_concrete-barrier1.SM_concrete-barrier1"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Fence)
+	{
+		return;
+	}
+	const FBox FB = Fence->GetBoundingBox();
+	const float Seg = FB.GetSize().X - 3.f;
+	const float PivotX = FB.GetCenter().X;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSEdgeFence), false);
+	auto Street = [&](const FVector2D& P, FHitResult& H)
+	{
+		// Street level, walkable: where a building stands on the line it is the wall there (and no fence on its roof).
+		if (!World->LineTraceSingleByChannel(H, FVector(P, 30000.f), FVector(P, -30000.f), ECC_Visibility, Params) || H.ImpactNormal.Z < 0.8f)
+		{
+			return false;
+		}
+		const bool bLand = H.GetActor() && H.GetActor()->GetClass()->GetName().Contains(TEXT("Landscape"));
+		return H.ImpactPoint.Z <= (bLand ? 900.f : 260.f);
+	};
+	TArray<FTransform> Panels, Blocks;
+	const float In = 350.f;
+	const FVector2D Mn(OperationMin.X + In, OperationMin.Y + In), Mx(OperationMax.X - In, OperationMax.Y - In);
+	const FVector2D Corners[4] = { FVector2D(Mn.X, Mn.Y), FVector2D(Mx.X, Mn.Y), FVector2D(Mx.X, Mx.Y), FVector2D(Mn.X, Mx.Y) };
+	const FVector2D Center = (Mn + Mx) * 0.5f;
+	for (int32 E = 0; E < 4; ++E)
+	{
+		const FVector2D A = Corners[E], B = Corners[(E + 1) % 4];
+		const float Len = FVector2D::Distance(A, B);
+		const FVector2D U = (B - A) / Len;
+		const FVector2D Inward = ((Center - A) - U * FVector2D::DotProduct(Center - A, U)).GetSafeNormal();
+		const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(U.Y, U.X));
+		int32 Run = 0;
+		for (float S = 0.f; S + Seg <= Len; S += Seg)
+		{
+			FHitResult H0, H1, HC;
+			const FVector2D P0 = A + U * S, P1 = A + U * (S + Seg), PC = A + U * (S + Seg * 0.5f);
+			if (!Street(P0, H0) || !Street(P1, H1) || !Street(PC, HC))
+			{
+				Run = 0;
+				continue;
+			}
+			const float Z0 = H0.ImpactPoint.Z, Z1 = H1.ImpactPoint.Z, ZC = HC.ImpactPoint.Z;
+			if (FMath::Max3(Z0, Z1, ZC) - FMath::Min3(Z0, Z1, ZC) > 140.f)
+			{
+				Run = 0;
+				continue;
+			}
+			// Not through a wall, a car or a lamp post standing on the line.
+			const FVector Mid(PC, FMath::Max3(Z0, Z1, ZC) + 190.f);
+			if (World->OverlapAnyTestByChannel(Mid, FRotator(0.f, Yaw, 0.f).Quaternion(), ECC_WorldStatic, FCollisionShape::MakeBox(FVector(Seg * 0.45f, 12.f, 120.f)), Params))
+			{
+				Run = 0;
+				continue;
+			}
+			// Clear of the LZ, its exfil building and their ramps, whatever the map's play area hugs.
+			if (FVector::Dist2D(Mid, LZ) < 1500.f || (Tower && FVector::Dist2D(Mid, Tower->GetActorLocation()) < 2500.f))
+			{
+				Run = 0;
+				continue;
+			}
+			const float Pitch = FMath::RadiansToDegrees(FMath::Atan2(Z1 - Z0, Seg));
+			const FVector At(PC - U * PivotX, (Z0 + Z1) * 0.5f - FB.Min.Z - 12.f);
+			Panels.Add(FTransform(FRotator(Pitch, Yaw, 0.f), At));
+			// Concrete blocks along the inside where a street meets it (every third panel of a run).
+			if (Block && (++Run % 3) == 2)
+			{
+				const FVector2D BP = PC + Inward * 110.f;
+				FHitResult HB;
+				if (Street(BP, HB) && FMath::Abs(HB.ImpactPoint.Z - ZC) < 40.f)
+				{
+					Blocks.Add(FTransform(FRotator(0.f, Yaw + FMath::FRandRange(-6.f, 6.f), 0.f), HB.ImpactPoint - FVector(0.f, 0.f, Block->GetBoundingBox().Min.Z + 3.f)));
+				}
+			}
+		}
+	}
+	if (Panels.Num() == 0)
+	{
+		return;
+	}
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AZSKitInstances* Kit = World->SpawnActor<AZSKitInstances>(AZSKitInstances::StaticClass(), FTransform::Identity, SP))
+	{
+		FZSKitBatch FenceBatch;
+		FenceBatch.Mesh = Fence;
+		FenceBatch.Instances = MoveTemp(Panels);
+		Kit->Batches.Add(FenceBatch);
+		if (Blocks.Num() > 0)
+		{
+			FZSKitBatch BlockBatch;
+			BlockBatch.Mesh = Block;
+			BlockBatch.Instances = MoveTemp(Blocks);
+			Kit->Batches.Add(BlockBatch);
+		}
+		Kit->Tags.Add(TEXT("ZSEdgeFence"));
+		Kit->EnsureBuilt();
+		UE_LOG(LogZS, Log, TEXT("Expedition: edge fenced - %d panels, %d concrete blocks"), Kit->Batches[0].Instances.Num(), Kit->Batches.Num() > 1 ? Kit->Batches[1].Instances.Num() : 0);
+	}
+}
+
+void AZSGameMode_Expedition::SpawnStreetClutter()
+{
+	UWorld* World = GetWorld();
+	bool bFilled = false;   // the map's own fill dresses its kerbs (the litter and the heaps still come)
+	for (TActorIterator<AZSKitInstances> It(World); It; ++It)
+	{
+		bFilled |= It->ActorHasTag(TEXT("ZSCityFill"));
+	}
+	struct FKind { const TCHAR* Path; bool bCollide; float Weight; };
+	static const FKind Kinds[] = {
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_TrashCan01.SM_TrashCan01"), true, 1.f },
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_TrashCan02.SM_TrashCan02"), true, 1.f },
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_TrashCan04.SM_TrashCan04"), true, 0.6f },
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_TrashCan05.SM_TrashCan05"), true, 0.8f },
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash01.SM_Trash01"), true, 1.6f },
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash02.SM_Trash02"), true, 1.6f },
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash03.SM_Trash03"), true, 1.4f },
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash04.SM_Trash04"), false, 1.2f },
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash05.SM_Trash05"), false, 1.2f },
+		{ TEXT("/Game/PostApocalypticPack/Models/Props/SM_tire_pile.SM_tire_pile"), true, 0.5f },
+		{ TEXT("/Game/PostApocalypticPack/Models/Props/SM_barrels.SM_barrels"), true, 0.4f },
+		{ TEXT("/Game/PostApocalypticPack/Models/Props/SM_tire.SM_tire"), false, 0.5f },
+		{ TEXT("/Game/PostApocalypticPack/Models/Props/SM_barrel1.SM_barrel1"), true, 0.5f },
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_TrashCan03.SM_TrashCan03"), true, 0.7f },
+		{ TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_TrashCan06.SM_TrashCan06"), true, 0.7f },
+	};
+	TArray<UStaticMesh*> Meshes;
+	float Total = 0.f;
+	for (const FKind& K : Kinds)
+	{
+		Meshes.Add(LoadObject<UStaticMesh>(nullptr, K.Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+		Total += Meshes.Last() ? K.Weight : 0.f;
+	}
+	if (Total <= 0.f)
+	{
+		return;
+	}
+	TArray<TArray<FTransform>> Out;
+	Out.SetNum(UE_ARRAY_COUNT(Kinds));
+	FRandomStream Rand(FMath::Rand());
+	TArray<FVector> Placed;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSClutter), false);
+	int32 Count = 0;
+	// More on a big city: about one piece per 25 m of kerb.
+	const float Area = (OperationMax.X - OperationMin.X) * (OperationMax.Y - OperationMin.Y);
+	const int32 Want = bFilled ? 0 : FMath::Max(ClutterCount, FMath::RoundToInt(Area / 6.e6f));
+	for (int32 Try = 0; Try < Want * 20 && Count < Want; ++Try)
+	{
+		FVector Spot, WallDir;
+		if (!FindStreetSpot(Rand, 0.05f, Spot, WallDir) || WallDir.IsNearlyZero() || FVector::Dist2D(Spot, LZ) < 2000.f
+			|| (Tower && FVector::Dist2D(Spot, Tower->GetActorLocation()) < 3000.f)
+			|| Placed.ContainsByPredicate([&Spot](const FVector& O) { return FVector::Dist2D(O, Spot) < 350.f; }))
+		{
+			continue;
+		}
+		float Pick = Rand.FRandRange(0.f, Total);
+		int32 K = 0;
+		for (; K < UE_ARRAY_COUNT(Kinds) - 1; ++K)
+		{
+			if (!Meshes[K]) { continue; }
+			Pick -= Kinds[K].Weight;
+			if (Pick <= 0.f) { break; }
+		}
+		// Room to walk past: 2 m clear out from the wall at chest height. A doorway (its jamb taken for the wall) or a
+		// narrow alley fails that, and gets a flat bag you walk over, or nothing.
+		{
+			FHitResult Room;
+			const FVector Chest = Spot + FVector(0.f, 0.f, 110.f);
+			if (World->LineTraceSingleByChannel(Room, Chest, Chest - WallDir * 200.f, ECC_Visibility, Params) && Kinds[K].bCollide)
+			{
+				K = Rand.FRand() < 0.5f ? 7 : 8;   // SM_Trash04 / 05: no collision
+				if (Rand.FRand() < 0.5f) { continue; }
+			}
+		}
+		UStaticMesh* Mesh = Meshes[K];
+		if (!Mesh) { continue; }
+		const FBox MB = Mesh->GetBoundingBox();
+		// Back to the wall, a little askew; clear of anything standing there.
+		// Long side along the wall, so its shallow side is what sticks out.
+		const float Yaw = WallDir.Rotation().Yaw + 180.f + (MB.GetExtent().X > MB.GetExtent().Y ? 90.f : 0.f) + Rand.FRandRange(-20.f, 20.f);
+		// FindStreetSpot leaves the spot 55 cm off the wall: back the piece up against it.
+		const FVector At = Spot + WallDir * FMath::Max(0.f, 55.f - FMath::Min(MB.GetExtent().X, MB.GetExtent().Y) - 8.f);
+		const FQuat Rot = FRotator(0.f, Yaw, 0.f).Quaternion();
+		const FVector Center = At + Rot.RotateVector(FVector(MB.GetCenter().X, MB.GetCenter().Y, 0.f)) + FVector(0.f, 0.f, MB.GetExtent().Z + 6.f);
+		if (World->OverlapAnyTestByChannel(Center, Rot, ECC_WorldStatic, FCollisionShape::MakeBox(MB.GetExtent() * 0.85f), Params))
+		{
+			continue;
+		}
+		Out[K].Add(FTransform(Rot, At - FVector(0.f, 0.f, MB.Min.Z + 2.f)));
+		Placed.Add(Spot);
+		++Count;
+	}
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AZSKitInstances* Kit = World->SpawnActor<AZSKitInstances>(AZSKitInstances::StaticClass(), FTransform::Identity, SP))
+	{
+		for (int32 K = 0; K < Out.Num(); ++K)
+		{
+			if (Out[K].Num() == 0) { continue; }
+			FZSKitBatch B;
+			B.Mesh = Meshes[K];
+			B.Instances = MoveTemp(Out[K]);
+			B.bCollide = Kinds[K].bCollide;
+			B.bCastShadow = Kinds[K].bCollide;
+			Kit->Batches.Add(B);
+		}
+		Kit->Tags.Add(TEXT("ZSStreetClutter"));
+		Kit->EnsureBuilt();
+	}
+
+	// A few heaps of fallen masonry against the buildings, where a street is wide enough to keep a lane past them.
+	static const TCHAR* HeapPaths[] = {
+		TEXT("/Game/PostApocalypticPack/Models/Rubble/SM_rubble4.SM_rubble4"),
+		TEXT("/Game/PostApocalypticPack/Models/Rubble/SM_rubble5.SM_rubble5"),
+	};
+	TArray<UStaticMesh*> Heaps;
+	for (const TCHAR* P : HeapPaths) { Heaps.Add(LoadObject<UStaticMesh>(nullptr, P, nullptr, LOAD_NoWarn | LOAD_Quiet)); }
+	TArray<TArray<FTransform>> HeapXf;
+	HeapXf.SetNum(Heaps.Num());
+	int32 HeapCount = 0;
+	const int32 WantHeaps = FMath::Clamp(FMath::RoundToInt(Area / 1.e8f), 4, 14);
+	for (int32 Try = 0; Try < WantHeaps * 30 && HeapCount < WantHeaps; ++Try)
+	{
+		FVector Spot, WallDir;
+		if (!FindStreetSpot(Rand, 0.f, Spot, WallDir) || WallDir.IsNearlyZero() || FVector::Dist2D(Spot, LZ) < 3000.f
+			|| (Tower && FVector::Dist2D(Spot, Tower->GetActorLocation()) < 3000.f)
+			|| (ExfilPoint && FVector::Dist2D(Spot, ExfilPoint->GetActorLocation()) < 3000.f)
+			|| Placed.ContainsByPredicate([&Spot](const FVector& O) { return FVector::Dist2D(O, Spot) < 500.f; }))
+		{
+			continue;
+		}
+		// The street must stay open: 9 m clear out from the wall at waist height (the heap takes about 3).
+		FHitResult Across;
+		const FVector Waist = Spot + FVector(0.f, 0.f, 90.f);
+		if (World->LineTraceSingleByChannel(Across, Waist, Waist - WallDir.GetSafeNormal2D() * 900.f, ECC_Visibility, Params))
+		{
+			continue;
+		}
+		const int32 K = Rand.RandRange(0, Heaps.Num() - 1);
+		UStaticMesh* Mesh = Heaps[K];
+		if (!Mesh) { continue; }
+		const FBox MB = Mesh->GetBoundingBox();
+		const float Yaw = WallDir.Rotation().Yaw + 180.f + (MB.GetExtent().X > MB.GetExtent().Y ? 90.f : 0.f) + Rand.FRandRange(-15.f, 15.f);
+		const FQuat Rot = FRotator(0.f, Yaw, 0.f).Quaternion();
+		// Back into the wall a little (rubble spills from it), sunk a few cm so its base meets the pavement.
+		const FVector At = Spot + WallDir.GetSafeNormal2D() * 40.f;
+		const FVector Center = At + Rot.RotateVector(FVector(MB.GetCenter().X, MB.GetCenter().Y, 0.f)) + FVector(0.f, 0.f, MB.GetExtent().Z + 20.f);
+		if (World->OverlapAnyTestByChannel(Center, Rot, ECC_Pawn, FCollisionShape::MakeBox(MB.GetExtent() * FVector(0.7f, 0.7f, 0.6f)), Params))
+		{
+			continue;
+		}
+		HeapXf[K].Add(FTransform(Rot, At - FVector(0.f, 0.f, MB.Min.Z + 8.f)));
+		Placed.Add(Spot);
+		HeapSpots.Add(Spot);
+		HeapOut.Add(-WallDir.GetSafeNormal2D());
+		++HeapCount;
+	}
+	if (AZSKitInstances* Kit = World->SpawnActor<AZSKitInstances>(AZSKitInstances::StaticClass(), FTransform::Identity, SP))
+	{
+		for (int32 K = 0; K < Heaps.Num(); ++K)
+		{
+			if (!Heaps[K] || HeapXf[K].Num() == 0) { continue; }
+			FZSKitBatch B;
+			B.Mesh = Heaps[K];
+			B.Instances = MoveTemp(HeapXf[K]);
+			B.bCollide = true;
+			B.bCastShadow = true;
+			Kit->Batches.Add(B);
+		}
+		Kit->Tags.Add(TEXT("ZSStreetHeaps"));
+		Kit->EnsureBuilt();
+	}
+	UE_LOG(LogZS, Log, TEXT("Expedition: %d pieces of street clutter against the walls, %d rubble heaps"), Count, HeapCount);
+}
+
+void AZSGameMode_Expedition::SpawnStreetLitter()
+{
+	// After the checkpoints and the traffic, so nothing sits on top of it.
+	UWorld* World = GetWorld();
+	FRandomStream Rand(FMath::Rand());
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSLitter), false);
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const float Area = (OperationMax.X - OperationMin.X) * (OperationMax.Y - OperationMin.Y);
+	// Litter blown across the streets: flattened boxes, newspaper, cups and cans, anywhere on hard ground. No
+	// collision, no shadows: thousands cost almost nothing as instances.
+	static const TCHAR* LitterPaths[] = {
+		TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash06.SM_Trash06"),
+		TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash15.SM_Trash15"),
+		TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash07.SM_Trash07"),
+		TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash08.SM_Trash08"),
+		TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash09.SM_Trash09"),
+		TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash16.SM_Trash16"),
+		TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash17.SM_Trash17"),
+		TEXT("/Game/MS_NewYorkCityKitbash_Assets/Meshes-Assets/SM_Trash19.SM_Trash19"),
+	};
+	TArray<UStaticMesh*> Litter;
+	for (const TCHAR* P : LitterPaths) { Litter.Add(LoadObject<UStaticMesh>(nullptr, P, nullptr, LOAD_NoWarn | LOAD_Quiet)); }
+	TArray<TArray<FTransform>> LitterOut;
+	LitterOut.SetNum(Litter.Num());
+	int32 Bits = 0;
+	const int32 WantLitter = FMath::RoundToInt(Area / 1.2e6f);
+	for (int32 Try = 0; Try < WantLitter * 3 && Bits < WantLitter; ++Try)
+	{
+		const float In = AreaInset(1500.f);
+		const FVector2D XY(Rand.FRandRange(OperationMin.X + In, OperationMax.X - In), Rand.FRandRange(OperationMin.Y + In, OperationMax.Y - In));
+		FHitResult Down;
+		const AActor* On = Down.GetActor();
+		if (!World->LineTraceSingleByChannel(Down, FVector(XY, 30000.f), FVector(XY, -30000.f), ECC_Visibility, Params)
+			|| Down.ImpactNormal.Z < 0.9f || Down.ImpactPoint.Z > 260.f || FVector::Dist2D(Down.ImpactPoint, LZ) < 1500.f
+			|| ((On = Down.GetActor()) != nullptr && (On->GetClass()->GetName().Contains(TEXT("Landscape")) || On->ActorHasTag(TEXT("ZSTraffic"))
+				|| On->ActorHasTag(TEXT("ZSCheckpoint")) || On->ActorHasTag(TEXT("ZSStreetHeaps")) || On->ActorHasTag(TEXT("ZSStreetClutter")))))
+		{
+			continue;
+		}
+		// Mostly paper and boxes (the first two), the small bits in a little cluster around them.
+		const int32 K = Rand.FRand() < 0.55f ? Rand.RandRange(0, 1) : Rand.RandRange(2, Litter.Num() - 1);
+		if (!Litter[K]) { continue; }
+		const float S = K < 2 ? Rand.FRandRange(0.9f, 1.5f) : Rand.FRandRange(1.f, 1.6f);
+		LitterOut[K].Add(FTransform(FRotator(0.f, Rand.FRandRange(0.f, 360.f), 0.f), Down.ImpactPoint + FVector(0.f, 0.f, 0.5f), FVector(S)));
+		++Bits;
+	}
+	if (AZSKitInstances* Kit = World->SpawnActor<AZSKitInstances>(AZSKitInstances::StaticClass(), FTransform::Identity, SP))
+	{
+		for (int32 K = 0; K < Litter.Num(); ++K)
+		{
+			if (!Litter[K] || LitterOut[K].Num() == 0) { continue; }
+			FZSKitBatch B;
+			B.Mesh = Litter[K];
+			B.Instances = MoveTemp(LitterOut[K]);
+			B.bCollide = false;
+			B.bCastShadow = false;
+			B.CullDistance = 7000.f;   // paper scraps aren't seen from further off
+			Kit->Batches.Add(B);
+		}
+		Kit->Tags.Add(TEXT("ZSStreetLitter"));
+		Kit->EnsureBuilt();
+	}
+	UE_LOG(LogZS, Log, TEXT("Expedition: %d bits of litter"), Bits);
+
+}
+
+void AZSGameMode_Expedition::SpawnCheckpoints()
+{
+	UWorld* World = GetWorld();
+	auto Load = [](const FString& P) { return LoadObject<UStaticMesh>(nullptr, *P, nullptr, LOAD_NoWarn | LOAD_Quiet); };
+	// Single bags that lie flat (about a metre long, a hand high): the lines are laid from these, three courses high.
+	TArray<UStaticMesh*> Bags;
+	for (int32 i = 1; i <= 12; ++i)
+	{
+		UStaticMesh* M = Load(FString::Printf(TEXT("/Game/ZS_Imported/Props/Sandbags/SM_Sandbag_%02d.SM_Sandbag_%02d"), i, i));
+		if (!M) { continue; }
+		const FVector S = M->GetBoundingBox().GetSize();
+		if (S.Z > 20.f && S.Z < 45.f && FMath::Max(S.X, S.Y) > 70.f && FMath::Max(S.X, S.Y) < 130.f)
+		{
+			Bags.Add(M);
+		}
+	}
+	// A built-up sandbag nest (one of the pack's emplacements, 3 m across, man-high).
+	UStaticMesh* Nest = Load(TEXT("/Game/ZS_Imported/Props/Sandbags/SM_Sandbags_09.SM_Sandbags_09"));
+	UStaticMesh* Barrier = Load(TEXT("/Game/PostApocalypticPack/Models/GatesWallsBarriers/SM_concrete-barrier1.SM_concrete-barrier1"));
+	UStaticMesh* Spikes[2] = { Load(TEXT("/Game/PostApocalypticPack/Models/Props/SM_metal-spikes1.SM_metal-spikes1")),
+		Load(TEXT("/Game/PostApocalypticPack/Models/Props/SM_metal-spikes2.SM_metal-spikes2")) };
+	UStaticMesh* Ammo[3] = { Load(TEXT("/Game/ZS_Imported/Props/AmmoBoxes/SM_Ammobox_556_NATO_Closed.SM_Ammobox_556_NATO_Closed")),
+		Load(TEXT("/Game/ZS_Imported/Props/AmmoBoxes/SM_Ammobox_762_NATO_Closed.SM_Ammobox_762_NATO_Closed")),
+		Load(TEXT("/Game/ZS_Imported/Props/AmmoBoxes/SM_Ammobox_50_Closed.SM_Ammobox_50_Closed")) };
+	UStaticMesh* Barrels = Load(TEXT("/Game/PostApocalypticPack/Models/Props/SM_barrels.SM_barrels"));
+	UStaticMesh* Lamp = Load(TEXT("/Game/PostApocalypticPack/Models/Props/SM_light2.SM_light2"));
+	if (Bags.Num() == 0)
+	{
+		UE_LOG(LogZS, Warning, TEXT("Expedition: no flat sandbags - no checkpoints"));
+		return;
+	}
+	const bool bNight = World->GetMapName().Contains(TEXT("L_Harbor"));
+	const float Area = (OperationMax.X - OperationMin.X) * (OperationMax.Y - OperationMin.Y);
+	const int32 Want = FMath::Clamp(FMath::RoundToInt(Area / 3.0e8f), 3, 7);
+	FRandomStream Rand(FMath::Rand());
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSCheckpoint), false);
+	TMap<UStaticMesh*, TArray<FTransform>> Out;
+	TArray<FVector> Lamps;
+	int32 Pieces = 0, Tries = 0;
+	auto Ground = [&](const FVector& P, float Near, FVector& Hit) -> bool
+	{
+		FHitResult H;
+		if (!World->LineTraceSingleByChannel(H, P + FVector(0.f, 0.f, 250.f), P - FVector(0.f, 0.f, 400.f), ECC_Visibility, Params)
+			|| H.ImpactNormal.Z < 0.9f || FMath::Abs(H.ImpactPoint.Z - Near) > 45.f)
+		{
+			return false;
+		}
+		Hit = H.ImpactPoint;
+		return true;
+	};
+	// One piece: its footprint centred on At (pivots vary), standing on the street, clear of whatever is already there.
+	TArray<FVector> Gaps;   // this checkpoint's ways through: nothing else is set down in them
+	auto Put = [&](UStaticMesh* M, const FVector& At, float Yaw, float GroundZ, float Scale = 1.f) -> bool
+	{
+		if (!M) { return false; }
+		for (const FVector& Gap : Gaps)
+		{
+			if (FVector::Dist2D(Gap, At) < 220.f) { return false; }
+		}
+		const FBox MB = M->GetBoundingBox();
+		const FQuat Rot = FRotator(0.f, Yaw, 0.f).Quaternion();
+		const FVector Ext = MB.GetExtent() * Scale;
+		FVector G;
+		if (!Ground(At, GroundZ, G)) { return false; }
+		// Both ends on the street too (no stack hanging over a kerb drop or into rubble).
+		for (const float Sx : { -1.f, 1.f })
+		{
+			FVector E;
+			if (!Ground(At + Rot.RotateVector(FVector(Ext.X * Sx * 0.9f, Ext.Y * Sx * 0.9f, 0.f)), G.Z, E)) { return false; }
+		}
+		const FVector Centre(At.X, At.Y, G.Z + Ext.Z + 8.f);
+		if (World->OverlapAnyTestByChannel(Centre, Rot, ECC_WorldStatic, FCollisionShape::MakeBox(Ext * 0.8f), Params)
+			|| World->OverlapAnyTestByChannel(Centre, Rot, ECC_Pawn, FCollisionShape::MakeBox(Ext * 0.9f), Params))
+		{
+			return false;
+		}
+		const FVector Pivot = At - Rot.RotateVector(FVector(MB.GetCenter().X, MB.GetCenter().Y, 0.f) * Scale);
+		Out.FindOrAdd(M).Add(FTransform(Rot, FVector(Pivot.X, Pivot.Y, G.Z - MB.Min.Z * Scale - 3.f), FVector(Scale)));
+		++Pieces;
+		return true;
+	};
+	// A sandbag line: bags end to end along Dir from Start for Length, three courses, each course set half a bag over
+	// (a bond, like they're laid), the top course a little ragged. The line is tested for room once, as a whole.
+	auto Wall = [&](const FVector& Start, const FVector& Dir, float Length, float GroundZ) -> int32
+	{
+		const FQuat Rot = Dir.Rotation().Quaternion();
+		const FVector Mid = Start + Dir * Length * 0.5f;
+		// Street under the middle and both ends; each bag of the bottom course then sits on the ground under it (a line
+		// across a camber or an uneven lot follows it instead of floating off one end).
+		FVector G, G0, G1;
+		if (!Ground(Mid, GroundZ, G) || !Ground(Start, G.Z, G0) || !Ground(Start + Dir * Length, G.Z, G1))
+		{
+			return 0;
+		}
+		const float High = FMath::Max3(G.Z, G0.Z, G1.Z);
+		if (World->OverlapAnyTestByChannel(FVector(Mid.X, Mid.Y, High + 60.f), Rot, ECC_WorldStatic, FCollisionShape::MakeBox(FVector(Length * 0.5f, 35.f, 45.f)), Params))
+		{
+			return 0;
+		}
+		auto GroundUnder = [&](const FVector& P, float Frac)
+		{
+			FVector Gb;
+			return Ground(P, G.Z, Gb) ? Gb.Z : FMath::Lerp(G0.Z, G1.Z, Frac);
+		};
+		int32 Laid = 0;
+		float Z = -4.f;   // the course's height above the ground under each bag
+		for (int32 Course = 0; Course < 3; ++Course)
+		{
+			float Cursor = Course % 2 ? 45.f : 0.f;
+			float CourseH = 0.f;
+			while (Cursor < Length - 40.f)
+			{
+				UStaticMesh* M = Bags[Rand.RandRange(0, Bags.Num() - 1)];
+				const FBox MB = M->GetBoundingBox();
+				const FVector Ext = MB.GetExtent();
+				const bool bLongX = Ext.X >= Ext.Y;
+				const float Len = 2.f * FMath::Max(Ext.X, Ext.Y);
+				if (Course == 2 && Rand.FRand() < 0.18f) { Cursor += Len * 0.9f; continue; }   // a gap in the top course
+				const float Yaw = Dir.Rotation().Yaw + (bLongX ? 0.f : 90.f) + Rand.FRandRange(-6.f, 6.f);
+				const FQuat BR = FRotator(Rand.FRandRange(-2.f, 2.f), Yaw, Rand.FRandRange(-3.f, 3.f)).Quaternion();
+				const float Dist = FMath::Min(Cursor + Len * 0.5f, Length - Len * 0.4f);
+				FVector At = FVector(Start.X, Start.Y, 0.f) + Dir.GetSafeNormal2D() * Dist;
+				At.Z = GroundUnder(FVector(At.X, At.Y, G.Z), Dist / FMath::Max(1.f, Length)) + Z;
+				const FVector Pivot = At - BR.RotateVector(FVector(MB.GetCenter().X, MB.GetCenter().Y, MB.Min.Z));
+				Out.FindOrAdd(M).Add(FTransform(BR, Pivot, FVector(Rand.FRandRange(0.95f, 1.06f))));
+				++Laid;
+				CourseH = FMath::Max(CourseH, 2.f * Ext.Z);
+				Cursor += Len * 0.92f;   // bags squash against each other
+			}
+			Z += CourseH * 0.8f;
+		}
+		Pieces += Laid;
+		return Laid;
+	};
+	while (Checkpoints.Num() < Want && Tries++ < 600)
+	{
+		const float In = AreaInset(2500.f);
+		const FVector2D XY(Rand.FRandRange(OperationMin.X + In, OperationMax.X - In), Rand.FRandRange(OperationMin.Y + In, OperationMax.Y - In));
+		FHitResult Down;
+		if (!World->LineTraceSingleByChannel(Down, FVector(XY, 30000.f), FVector(XY, -30000.f), ECC_Visibility, Params))
+		{
+			continue;
+		}
+		const bool bLand = Down.GetActor() && Down.GetActor()->GetClass()->GetName().Contains(TEXT("Landscape"));
+		const FVector C = Down.ImpactPoint;
+		if (Down.ImpactNormal.Z < 0.93f || C.Z > 900.f || (!bLand && C.Z > 260.f) || FVector::Dist2D(C, LZ) < 5000.f
+			|| (Tower && FVector::Dist2D(C, Tower->GetActorLocation()) < 5000.f)
+			|| Checkpoints.ContainsByPredicate([&C](const FVector& O) { return FVector::Dist2D(O, C) < 9000.f; }))
+		{
+			continue;
+		}
+		bool bHouse = false;
+		for (const TWeakObjectPtr<AZSLootHouse>& H : Houses)
+		{
+			if (H.IsValid() && FVector::Dist2D(H->GetActorLocation(), C) < 2000.f) { bHouse = true; break; }
+		}
+		if (bHouse) { continue; }
+		// A street: a long clear run one way and back (its axis), walls a few metres off either side.
+		const FVector Eye = C + FVector(0.f, 0.f, 100.f);
+		auto Clear = [&](const FVector& Dir, float Max)
+		{
+			FHitResult H;
+			return World->LineTraceSingleByChannel(H, Eye, Eye + Dir * Max, ECC_Visibility, Params) ? H.Distance : Max;
+		};
+		float BestRun = 0.f, Axis = 0.f;
+		for (int32 D = 0; D < 8; ++D)
+		{
+			const float Yaw = D * 22.5f;
+			const FVector Dir = FRotator(0.f, Yaw, 0.f).Vector();
+			const float Run = FMath::Min(Clear(Dir, 3000.f), Clear(-Dir, 3000.f));
+			if (Run > BestRun) { BestRun = Run; Axis = Yaw; }
+		}
+		const FVector Along = FRotator(0.f, Axis, 0.f).Vector(), Across = FRotator(0.f, Axis + 90.f, 0.f).Vector();
+		const float WL = Clear(-Across, 1600.f), WR = Clear(Across, 1600.f);
+		if (BestRun < 1400.f || WL < 350.f || WR < 350.f || WL + WR < 800.f || WL + WR > 2600.f)
+		{
+			continue;   // not a street (an alley, a plaza, a dead end)
+		}
+		// Centred across the street.
+		const FVector Mid = C + Across * (WR - WL) * 0.5f;
+		const float Half = (WL + WR) * 0.5f;
+		const int32 Before = Pieces;
+		TMap<UStaticMesh*, TArray<FTransform>> Saved = Out;
+		// Two sandbag lines across the street, each from the opposite wall with a 2.6 m gap at its far end: a chicane
+		// you walk through. Long lines are laid in two runs (a slight bend where they meet).
+		int32 Lines = 0;
+		// Each line leaves a 2.6 m way through: at its far wall if that's clear (the two lines then make a chicane), else
+		// at its near wall, else in the middle. A wreck, a bin or a post standing in the way would make it a dead end.
+		auto GapOpen = [&](const FVector& P)
+		{
+			FHitResult GapDown;
+			return World->LineTraceSingleByChannel(GapDown, FVector(P.X, P.Y, C.Z + 250.f), FVector(P.X, P.Y, C.Z - 400.f), ECC_Visibility, Params)
+				&& GapDown.ImpactPoint.Z <= C.Z + 60.f   // not the top of something standing there
+				&& !World->OverlapAnyTestByChannel(FVector(P.X, P.Y, GapDown.ImpactPoint.Z + 110.f), FRotator(0.f, Axis, 0.f).Quaternion(), ECC_WorldStatic,
+					FCollisionShape::MakeBox(FVector(100.f, 110.f, 80.f)), Params);
+		};
+		Gaps.Reset();
+		for (const float Side : { -1.f, 1.f })
+		{
+			const FVector LineC = Mid + Along * Side * 380.f;
+			bool bFound = false;
+			float GapAt = 0.f;
+			for (const float Try : { Side * (Half - 130.f), -Side * (Half - 130.f), 0.f })
+			{
+				if (GapOpen(LineC + Across * Try)) { GapAt = Try; bFound = true; break; }
+			}
+			if (!bFound) { continue; }
+			Gaps.Add(LineC + Across * GapAt);
+			int32 Laid = 0;
+			// A run of bags across the street between two points (Across coordinates); long runs bend a little midway.
+			auto Run = [&](float A, float B)
+			{
+				const float L = B - A;
+				if (L < 150.f) { return; }
+				const FVector S = LineC + Across * A;
+				if (L > 700.f)
+				{
+					Laid += Wall(S, Across, L * 0.5f, C.Z);
+					Laid += Wall(S + Across * L * 0.5f, (Across + Along * -Side * 0.12f).GetSafeNormal(), L * 0.5f, C.Z);
+				}
+				else
+				{
+					Laid += Wall(S, Across, L, C.Z);
+				}
+			};
+			Run(-Half + 40.f, GapAt - 130.f);
+			Run(GapAt + 130.f, Half - 40.f);
+			Lines += Laid > 6;
+		}
+		if (Lines < 2)
+		{
+			Out = MoveTemp(Saved);
+			Pieces = Before;
+			continue;   // a line wouldn't fit (a wreck, a lamp post, rubble in the way)
+		}
+		// Concrete barriers set along the kerbs between the lines; hedgehogs out in front either way.
+		Put(Barrier, Mid - Across * (Half - 120.f), Axis + Rand.FRandRange(-6.f, 6.f), C.Z);
+		Put(Barrier, Mid + Across * (Half - 120.f), Axis + 180.f + Rand.FRandRange(-6.f, 6.f), C.Z);
+		for (const float Side : { -1.f, 1.f })
+		{
+			Put(Spikes[Rand.RandRange(0, 1)], Mid + Along * Side * Rand.FRandRange(900.f, 1300.f) + Across * Rand.FRandRange(-Half * 0.5f, Half * 0.5f), Rand.FRandRange(0.f, 360.f), C.Z);
+		}
+		// The supplies they left: ammo boxes in the lee of one line, barrels by the other, both on the covered side (the
+		// way through runs corner to corner, from the near line's gap to the far one's).
+		const FVector Stash = Mid + Along * 230.f - Across * (Half - 200.f);
+		for (int32 k = 0; k < 4; ++k)
+		{
+			// The pack's cans are small: shown at twice size, about ammo-crate size.
+			Put(Ammo[Rand.RandRange(0, 2)], Stash + Along * ((k % 2) - 0.5f) * 40.f + Across * ((k / 2) - 0.5f) * 34.f, Axis + Rand.FRandRange(-12.f, 12.f), C.Z, 2.2f);
+		}
+		// The nest they built at the far kerb (outside the chicane, on the side its exit isn't).
+		Put(Nest, Mid - Along * 800.f + Across * (Half - 200.f), Axis + 90.f + Rand.FRandRange(-10.f, 10.f), C.Z);
+		Put(Barrels, Mid - Along * 260.f + Across * (Half - 190.f), Rand.FRandRange(0.f, 360.f), C.Z);   // in the lee of the far line (its gap is at the other wall)
+		// The work lamp stands outside, by the wall the near line covers (clear of the way in).
+		const FVector LampAt = Mid + Along * 620.f - Across * (Half - 130.f);
+		if (bNight && Put(Lamp, LampAt, Axis + 160.f, C.Z))
+		{
+			Lamps.Add(LampAt + FVector(0.f, 0.f, 200.f));
+		}
+		Checkpoints.Add(Mid);
+		CheckpointAxes.Add(Axis);
+	}
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (Pieces > 0)
+	{
+		if (AZSKitInstances* Kit = World->SpawnActor<AZSKitInstances>(AZSKitInstances::StaticClass(), FTransform::Identity, SP))
+		{
+			for (TPair<UStaticMesh*, TArray<FTransform>>& P : Out)
+			{
+				FZSKitBatch B;
+				B.Mesh = P.Key;
+				B.Instances = MoveTemp(P.Value);
+				B.bCollide = true;
+				B.bCastShadow = true;
+				Kit->Batches.Add(B);
+			}
+			Kit->Tags.Add(TEXT("ZSCheckpoint"));
+			Kit->EnsureBuilt();
+		}
+	}
+	// Night: each one's work lamp still burns (warm, shadowless, like the fires).
+	for (const FVector& L : Lamps)
+	{
+		if (APointLight* PL = World->SpawnActor<APointLight>(APointLight::StaticClass(), FTransform(L), SP))
+		{
+			UPointLightComponent* LC = Cast<UPointLightComponent>(PL->GetLightComponent());
+			PL->Tags.Add(TEXT("ZSCityLamp"));   // the blackout puts it out with the street lamps
+			PL->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+			if (LC)
+			{
+				LC->SetIntensityUnits(ELightUnits::Candelas);
+				LC->SetIntensity(90.f);
+				LC->SetAttenuationRadius(1400.f);
+				LC->SetLightColor(FLinearColor(1.f, 0.72f, 0.42f));
+				LC->SetCastShadows(false);
+			}
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("Expedition: %d checkpoints (%d pieces, %d kinds of sandbag, %d tries)%s"), Checkpoints.Num(), Pieces, Bags.Num(), Tries,
+		bNight ? *FString::Printf(TEXT(", %d work lamps"), Lamps.Num()) : TEXT(""));
+}
+
 void AZSGameMode_Expedition::SpawnWrecks()
 {
 	UWorld* World = GetWorld();
@@ -570,6 +1244,257 @@ void AZSGameMode_Expedition::SpawnWrecks()
 	UE_LOG(LogZS, Log, TEXT("Expedition: %d wrecked cars and %d barriers put in the streets"), NumCars, NumBarriers);
 }
 
+void AZSGameMode_Expedition::SpawnTraffic()
+{
+	UWorld* World = GetWorld();
+	// The Abandoned Cars pack (import_abandoned_cars.py: complex collision, about 1.3x real size, the length along Y).
+	static const TCHAR* const Names[] = {
+		TEXT("SM_CAR_CompactSedan"), TEXT("SM_CAR_CompactSedan_Rust"), TEXT("SM_CAR_Crossover"), TEXT("SM_CAR_Crossover_Rust"),
+		TEXT("SM_Car_Hatchback"), TEXT("SM_Car_Hatchback_Rust"), TEXT("SM_Car_Minivan"), TEXT("SM_Car_Minivan_Rust"), TEXT("SM_Car_Minivan_Taxi"),
+		TEXT("SM_Car_Pickup"), TEXT("SM_Car_Pickup_Rust"), TEXT("SM_Car_Pickup_Util"), TEXT("SM_Car_Sedan"), TEXT("SM_Car_Sedan_Rust"),
+		TEXT("SM_Car_Sedan_Taxi"), TEXT("SM_CAR_Van"), TEXT("SM_CAR_Van_Cargo"), TEXT("SM_CAR_Van_Rust") };
+	static const TCHAR* const PoliceNames[] = { TEXT("SM_Car_Sedan_Police"), TEXT("SM_CAR_CompactSedan_Police"), TEXT("SM_CAR_Crossover_Police"), TEXT("SM_CAR_Van_Cargo_Police") };
+	auto Load = [](const TCHAR* Name) { return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/ZS_Imported/Props/Cars/%s.%s"), Name, Name), nullptr, LOAD_NoWarn | LOAD_Quiet); };
+	TArray<UStaticMesh*> Civil, Police, Blood;
+	for (const TCHAR* N : Names) { if (UStaticMesh* M = Load(N)) { Civil.Add(M); } }
+	for (const TCHAR* N : PoliceNames) { if (UStaticMesh* M = Load(N)) { Police.Add(M); } }
+	// The game's own blood (the hit splats' atlas and the bleed-out pool): soft-edged, and dark on wet asphalt.
+	UMaterialInterface* SplatMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/MI_ZS_BloodSplat.MI_ZS_BloodSplat"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UMaterialInterface* PoolMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/MI_ZS_BloodPool.MI_ZS_BloodPool"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (Civil.Num() == 0)
+	{
+		UE_LOG(LogZS, Log, TEXT("Expedition: no abandoned cars (the pack isn't imported)"));
+		return;
+	}
+	constexpr float Scale = 0.78f;   // the pack's cars at real size
+	const float Area = (OperationMax.X - OperationMin.X) * (OperationMax.Y - OperationMin.Y);
+	const int32 Want = FMath::Clamp(FMath::RoundToInt(Area / 1.6e8f), 5, 12);
+	FRandomStream Rand(FMath::Rand());
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSTraffic), false);
+	int32 Cars = 0, Stained = 0, Tries = 0;
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	auto Stain = [&](const FVector& At, float Size, float Yaw, float Stretch, bool bPool)
+	{
+		UMaterialInterface* Mat = bPool && PoolMat ? PoolMat : SplatMat;
+		if (!Mat) { return; }
+		FHitResult G;
+		if (!World->LineTraceSingleByChannel(G, At + FVector(0.f, 0.f, 120.f), At - FVector(0.f, 0.f, 200.f), ECC_Visibility, Params) || G.ImpactNormal.Z < 0.85f)
+		{
+			return;
+		}
+		// Decals project along X (down here); Roll turns the stain about it, Y/Z are its size on the ground.
+		if (ADecalActor* D = World->SpawnActor<ADecalActor>(ADecalActor::StaticClass(), FTransform(G.ImpactPoint), SP))
+		{
+			// Set after spawning: the decal component's own -90 pitch is folded into a spawn rotation, which would
+			// project the stain sideways (a striped red bar).
+			D->SetActorRotation(FRotator(-90.f, 0.f, Yaw));
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Mat, D);
+			MID->SetScalarParameterValue(TEXT("Frame"), bPool ? 0.f : float(Rand.RandRange(0, 3)));
+			D->SetDecalMaterial(MID);
+			D->GetDecal()->DecalSize = FVector(14.f, Size * Stretch, Size);   // shallow: the street, not legs or loot standing in it
+			D->GetDecal()->SetFadeScreenSize(0.002f);
+			D->GetDecal()->MarkRenderStateDirty();
+			++Stained;
+		}
+	};
+	while (Jams.Num() < Want && Tries++ < 500)
+	{
+		const float In = AreaInset(2500.f);
+		const FVector2D XY(Rand.FRandRange(OperationMin.X + In, OperationMax.X - In), Rand.FRandRange(OperationMin.Y + In, OperationMax.Y - In));
+		FHitResult Down;
+		if (!World->LineTraceSingleByChannel(Down, FVector(XY, 30000.f), FVector(XY, -30000.f), ECC_Visibility, Params))
+		{
+			continue;
+		}
+		const bool bLand = Down.GetActor() && Down.GetActor()->GetClass()->GetName().Contains(TEXT("Landscape"));
+		const FVector C = Down.ImpactPoint;
+		if (Down.ImpactNormal.Z < 0.95f || C.Z > 900.f || (!bLand && C.Z > 260.f) || FVector::Dist2D(C, LZ) < 4000.f
+			|| (Tower && FVector::Dist2D(C, Tower->GetActorLocation()) < 4000.f)
+			|| (ExfilPoint && FVector::Dist2D(C, ExfilPoint->GetActorLocation()) < 3000.f)
+			|| Jams.ContainsByPredicate([&C](const FVector& O) { return FVector::Dist2D(O, C) < 6000.f; })
+			|| Checkpoints.ContainsByPredicate([&C](const FVector& O) { return FVector::Dist2D(O, C) < 3000.f; }))
+		{
+			continue;
+		}
+		bool bHouse = false;
+		for (const TWeakObjectPtr<AZSLootHouse>& H : Houses)
+		{
+			if (H.IsValid() && FVector::Dist2D(H->GetActorLocation(), C) < 1800.f) { bHouse = true; break; }
+		}
+		if (bHouse) { continue; }
+		// A street with room for a queue: a long clear run both ways, two lanes wide.
+		const FVector Eye = C + FVector(0.f, 0.f, 100.f);
+		auto Clear = [&](const FVector& Dir, float Max)
+		{
+			FHitResult H;
+			return World->LineTraceSingleByChannel(H, Eye, Eye + Dir * Max, ECC_Visibility, Params) ? H.Distance : Max;
+		};
+		float BestRun = 0.f, Axis = 0.f;
+		for (int32 D = 0; D < 8; ++D)
+		{
+			const FVector Dir = FRotator(0.f, D * 22.5f, 0.f).Vector();
+			const float Run = FMath::Min(Clear(Dir, 3000.f), Clear(-Dir, 3000.f));
+			if (Run > BestRun) { BestRun = Run; Axis = D * 22.5f; }
+		}
+		const FVector Along = FRotator(0.f, Axis, 0.f).Vector(), Across = FRotator(0.f, Axis + 90.f, 0.f).Vector();
+		const float WL = Clear(-Across, 1600.f), WR = Clear(Across, 1600.f);
+		if (BestRun < 1800.f || WL < 400.f || WR < 400.f || WL + WR < 1000.f || WL + WR > 3000.f)
+		{
+			continue;
+		}
+		const FVector Mid = C + Across * (WR - WL) * 0.5f;
+		const float Half = (WL + WR) * 0.5f;
+		// One lane: a queue facing one way, the odd one slewed (it tried to get round), the other lane left open.
+		const float Lane = Rand.FRand() < 0.5f ? -1.f : 1.f;
+		const float LaneOff = Half * 0.48f;
+		const float Heading = Axis + (Lane > 0.f ? 0.f : 180.f);
+		const int32 Count = Rand.RandRange(3, 6);
+		const bool bPoliceFront = Police.Num() > 0 && Rand.FRand() < 0.35f;
+		int32 Here = 0;
+		float Cursor = -0.5f * (Count - 1) * 720.f;
+		for (int32 k = 0; k < Count; ++k, Cursor += Rand.FRandRange(640.f, 820.f))
+		{
+			const bool bCop = bPoliceFront && k == Count - 1;
+			UStaticMesh* M = bCop ? Police[Rand.RandRange(0, Police.Num() - 1)] : Civil[Rand.RandRange(0, Civil.Num() - 1)];
+			const FBox MB = M->GetBoundingBox();
+			const FVector Ext = MB.GetExtent() * Scale;   // X width, Y length
+			const bool bSlew = bCop || Rand.FRand() < 0.22f;
+			const float Slew = bSlew ? Rand.FRandRange(18.f, bCop ? 70.f : 40.f) * (Rand.FRand() < 0.5f ? -1.f : 1.f) : Rand.FRandRange(-5.f, 5.f);
+			const float Yaw = Heading - 90.f + Slew;   // the mesh's length (Y) along the street
+			// Its footprint across the street must stay in its lane's half (the other lane stays open).
+			const float S = FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Slew))), Co = FMath::Abs(FMath::Cos(FMath::DegreesToRadians(Slew)));
+			const float AcrossExt = S * Ext.Y + Co * Ext.X;
+			const float Off = FMath::Min(LaneOff, Half - 60.f - AcrossExt);
+			if (Off - AcrossExt < -Half * 0.08f) { continue; }
+			const FVector At2 = Mid + Along * Cursor + Across * Lane * Off;
+			const FQuat Rot = FRotator(0.f, Yaw, 0.f).Quaternion();
+			// Flat street under it (middle and both ends), nothing in the way.
+			bool bFlat = true;
+			float GZ = C.Z;
+			for (const float F : { 0.f, 0.85f, -0.85f })
+			{
+				const FVector P = At2 + Rot.RotateVector(FVector(0.f, Ext.Y * F, 0.f));
+				FHitResult G;
+				if (!World->LineTraceSingleByChannel(G, FVector(P.X, P.Y, C.Z + 200.f), FVector(P.X, P.Y, C.Z - 300.f), ECC_Visibility, Params)
+					|| FMath::Abs(G.ImpactPoint.Z - C.Z) > 12.f || G.ImpactNormal.Z < 0.9f)
+				{
+					bFlat = false;
+					break;
+				}
+				if (F == 0.f) { GZ = G.ImpactPoint.Z; }
+			}
+			const FVector Centre = FVector(At2.X, At2.Y, GZ + Ext.Z + 15.f) + Rot.RotateVector(FVector(MB.GetCenter().X, MB.GetCenter().Y, 0.f) * Scale);
+			// The open lane beside it must be open here too (the street was measured only at the jam's centre): 2 m clear
+			// across from its open side, the car's length along.
+			const FVector OpenC = At2 - Across * Lane * (AcrossExt + 110.f);
+			if (!bFlat || World->OverlapAnyTestByChannel(FVector(OpenC.X, OpenC.Y, GZ + 110.f), FRotator(0.f, Axis, 0.f).Quaternion(), ECC_WorldStatic,
+					FCollisionShape::MakeBox(FVector(Ext.Y * 0.8f, 100.f, 80.f)), Params)
+				|| World->OverlapAnyTestByChannel(Centre, Rot, ECC_WorldStatic, FCollisionShape::MakeBox(Ext * FVector(0.95f, 0.95f, 0.8f)), Params)
+				|| World->OverlapAnyTestByChannel(Centre, Rot, ECC_Pawn, FCollisionShape::MakeBox(Ext), Params))
+			{
+				continue;
+			}
+			const FVector Pivot = FVector(At2.X, At2.Y, GZ - MB.Min.Z * Scale - 2.f) - Rot.RotateVector(FVector(MB.GetCenter().X, MB.GetCenter().Y, 0.f) * Scale);
+			AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(Rot, Pivot, FVector(Scale)), SP);
+			if (!A) { continue; }
+			A->Tags.Add(TEXT("ZSTraffic"));
+			UStaticMeshComponent* SMC = A->GetStaticMeshComponent();
+			SMC->SetMobility(EComponentMobility::Movable);
+			SMC->SetStaticMesh(M);
+			SMC->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+			SMC->SetCanEverAffectNavigation(true);
+			++Here;
+			// Some didn't get out clean: blood at the door on the open side, dragged off up the street.
+			if (bCop || Rand.FRand() < 0.4f)
+			{
+				const FVector Door = At2 - Across * Lane * (AcrossExt + 70.f);
+				Stain(Door, Rand.FRandRange(55.f, 85.f), Rand.FRandRange(0.f, 360.f), 1.f, true);
+				const FVector Drag = (Along * (Rand.FRand() < 0.5f ? 1.f : -1.f) - Across * Lane * 0.4f).GetSafeNormal();
+				for (int32 t = 1; t <= 4; ++t)
+				{
+					Stain(Door + Drag * 95.f * t, Rand.FRandRange(35.f, 50.f) * (1.f - 0.12f * t), Rand.FRandRange(0.f, 360.f), 1.f, false);
+				}
+			}
+		}
+		if (Here == 0)
+		{
+			continue;
+		}
+		Jams.Add(Mid);
+		JamAxes.Add(Axis);
+		Cars += Here;
+		// Where they wait: out in the open lane beside the queue, and at its tail.
+		for (const FVector& AmbushWant : { Mid - Across * Lane * Half * 0.45f + Along * Rand.FRandRange(-500.f, 500.f),
+			Mid + Along * (Cursor + 600.f) * (Rand.FRand() < 0.5f ? 1.f : -1.f) + Across * Lane * LaneOff })
+		{
+			// On the street (flat, near the jam's height), not on a car or in the air past a kerb drop.
+			FHitResult G;
+			if (World->LineTraceSingleByChannel(G, FVector(AmbushWant.X, AmbushWant.Y, C.Z + 200.f), FVector(AmbushWant.X, AmbushWant.Y, C.Z - 300.f), ECC_Visibility, Params)
+				&& FMath::Abs(G.ImpactPoint.Z - C.Z) < 60.f && G.ImpactNormal.Z > 0.85f && !(G.GetActor() && G.GetActor()->ActorHasTag(TEXT("ZSTraffic"))))
+			{
+				AmbushSpots.Add(G.ImpactPoint);
+			}
+		}
+	}
+	for (int32 i = AmbushSpots.Num() - 1; i > 0; --i)
+	{
+		AmbushSpots.Swap(i, Rand.RandRange(0, i));
+	}
+	// What happened here: blood on the streets away from the cars too - a pool against a wall with a hand smeared down
+	// it, or a drag trail into a doorway. About one every 60 m of street, on hard ground.
+	int32 Scenes = 0;
+	const int32 WantScenes = FMath::Clamp(FMath::RoundToInt(Area / 3.6e7), 12, 40);
+	for (int32 Try = 0; Try < WantScenes * 10 && Scenes < WantScenes; ++Try)
+	{
+		FVector Spot, WallDir;
+		if (!FindStreetSpot(Rand, 0.f, Spot, WallDir) || WallDir.IsNearlyZero()
+			|| FVector::Dist2D(Spot, LZ) < 3000.f || (ExfilPoint && FVector::Dist2D(Spot, ExfilPoint->GetActorLocation()) < 2500.f))
+		{
+			continue;
+		}
+		++Scenes;
+		const FVector Out = -WallDir.GetSafeNormal2D();
+		BloodScenes.Add(Spot);
+		BloodSceneOut.Add(Out);
+		Stain(Spot - Out * 20.f, Rand.FRandRange(50.f, 80.f), Rand.FRandRange(0.f, 360.f), 1.f, true);
+		if (Rand.FRand() < 0.6f)
+		{
+			// A trail away from the wall, thinning out.
+			const FVector Drag = (Out + FVector::CrossProduct(Out, FVector::UpVector) * Rand.FRandRange(-0.6f, 0.6f)).GetSafeNormal2D();
+			const int32 N = Rand.RandRange(2, 5);
+			for (int32 t = 1; t <= N; ++t)
+			{
+				Stain(Spot + Drag * 90.f * t, Rand.FRandRange(30.f, 45.f) * (1.f - 0.1f * t), Rand.FRandRange(0.f, 360.f), 1.f, false);
+			}
+		}
+		if (SplatMat && Rand.FRand() < 0.55f)
+		{
+			// A smear on the wall, about hand height: the decal projects into the wall.
+			FHitResult W;
+			const FVector From = Spot + FVector(0.f, 0.f, Rand.FRandRange(70.f, 140.f));
+			if (World->LineTraceSingleByChannel(W, From, From + WallDir.GetSafeNormal2D() * 700.f, ECC_Visibility, Params) && FMath::Abs(W.ImpactNormal.Z) < 0.3f)
+			{
+				FRotator R = (-W.ImpactNormal).Rotation();
+				R.Roll = Rand.FRandRange(0.f, 360.f);
+				if (ADecalActor* D = World->SpawnActor<ADecalActor>(ADecalActor::StaticClass(), FTransform(W.ImpactPoint), SP))
+				{
+					D->SetActorRotation(R);
+					UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(SplatMat, D);
+					MID->SetScalarParameterValue(TEXT("Frame"), float(Rand.RandRange(0, 3)));
+					D->SetDecalMaterial(MID);
+					const float S = Rand.FRandRange(35.f, 60.f);
+					D->GetDecal()->DecalSize = FVector(12.f, S, S * Rand.FRandRange(1.f, 1.6f));
+					D->GetDecal()->SetFadeScreenSize(0.002f);
+					D->GetDecal()->MarkRenderStateDirty();
+					++Stained;
+				}
+			}
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("Expedition: abandoned traffic - %d cars in %d jams, %d blood stains (%d street scenes), %d ambush spots (%d tries)"), Cars, Jams.Num(), Stained, Scenes, AmbushSpots.Num(), Tries);
+}
+
 void AZSGameMode_Expedition::SpawnFires()
 {
 	UWorld* World = GetWorld();
@@ -586,7 +1511,9 @@ void AZSGameMode_Expedition::SpawnFires()
 			continue;
 		}
 		const FBox B = C->Bounds.GetBox();
-		if (IsInOperationArea(B.GetCenter()) && FVector::Dist2D(B.GetCenter(), LZ) > 3500.f && B.Max.Z < 900.f)
+		const FVector BC = B.GetCenter();
+		const bool bInside = IsInOperationArea(BC + FVector(600.f, 600.f, 0.f)) && IsInOperationArea(BC - FVector(600.f, 600.f, 0.f));   // not out past the edge fence
+		if (bInside && FVector::Dist2D(BC, LZ) > 3500.f && B.Max.Z < 900.f)
 		{
 			Wrecks.Add(FVector(B.GetCenter().X, B.GetCenter().Y, B.Min.Z + B.GetSize().Z * 0.55f));
 		}
@@ -777,14 +1704,19 @@ void AZSGameMode_Expedition::OnRoundStarted(int32 Round)
 
 bool AZSGameMode_Expedition::CanCallExfil() const
 {
+	// 2026-12-15 (owner): no leaving early - the exfil opens once the operation is done (the kills or the haul).
 	const AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>();
-	return GS && GS->ExfilState == 0 && GS->Phase == EZSRoundPhase::Active && !IsRunOver() && GetWorld()->GetTimeSeconds() >= ExfilReadyTime;
+	return GS && GS->ExfilState == 0 && GS->Phase == EZSRoundPhase::Active && !IsRunOver() && GetWorld()->GetTimeSeconds() >= ExfilReadyTime
+		&& (bObjectiveDone || bDevForceExfil);
 }
 
-void AZSGameMode_Expedition::CallExfil()
+void AZSGameMode_Expedition::CallExfil(bool bForce)
 {
 	AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>();
-	if (!GS || !CanCallExfil())
+	bDevForceExfil = bForce;
+	const bool bCan = GS && CanCallExfil();
+	bDevForceExfil = false;
+	if (!bCan)
 	{
 		return;
 	}

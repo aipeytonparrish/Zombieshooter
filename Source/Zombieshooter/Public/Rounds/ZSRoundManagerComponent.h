@@ -149,14 +149,21 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld")
 	int32 MaxThreat = 12;
 	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld", meta = (ForceUnits = "cm"))
-	float OpenSpawnMin = 2600.f;
+	float OpenSpawnMin = 3800.f;   // 2026-12-15 (owner): hunters no longer appear close by
 	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld", meta = (ForceUnits = "cm"))
-	float OpenSpawnMax = 5200.f;
+	float OpenSpawnMax = 6800.f;
 
 	/** Open world: share of spawns that are lurking packs (2-4 standing about further out, 32-58 m) rather than
 	 *  hunters. Lurkers wake when they see or hear the player. */
 	UPROPERTY(EditAnywhere, Category = "ZS|Rounds|Open world")
 	float LurkerShare = 0.3f;
+	/** Open world: the field - this many zombies scattered over the whole operation area as the run starts (standing
+	 *  about in packs of 1-5, in streets, yards and buildings). Asleep beyond FieldSleepDistance, so a city of them
+	 *  costs little; the hunters still come on top. zs.Field.Count overrides (dev). */
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld")
+	int32 FieldCount = 500;
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld", meta = (ForceUnits = "cm"))
+	float FieldSleepDistance = 4500.f;   // asleep beyond 45 m, awake inside 35 m (they notice you at 16 m at most)
 	/** Zombies left this far behind (and out of view) are quietly removed; the population refills near the player. */
 	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld", meta = (ForceUnits = "cm"))
 	float RecycleDistance = 8000.f;
@@ -247,6 +254,17 @@ private:
 	float HordeTime = 0.f;
 	bool bHordeSpawning = false;
 	TArray<TWeakObjectPtr<AZSZombieBase>> HordeMembers;
+	/** The field (see FieldCount): placed a few a frame (a time budget) until done. */
+	void TickField();
+	bool PlaceFieldPack();
+	AZSZombieBase* SpawnFieldZombie(const FVector& Location, float Yaw, const FZSRoundTuning& FieldTuning);
+	TArray<TWeakObjectPtr<AZSZombieBase>> FieldZombies;
+	int32 FieldWanted = -1;     // -1: not started
+	int32 FieldPlaced = 0;
+	int32 FieldAttempts = 0;
+	int32 FieldAmbush = 0;      // the next of the game mode's ambush spots (by the abandoned traffic) to fill
+	double FieldStartTime = 0.0;
+	FRandomStream FieldRand;
 	/** Distance-based detail for the crowd (movement tick rate, shadows), every half second. */
 	void TickZombieLOD();
 	float LODTimer = 0.f;

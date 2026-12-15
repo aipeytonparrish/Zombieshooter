@@ -78,6 +78,9 @@ public:
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "ZS|Input") TObjectPtr<UInputAction> MenuBack;
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "ZS|Input") TObjectPtr<UInputAction> MenuUp;
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "ZS|Input") TObjectPtr<UInputAction> MenuDown;
+	/** Along a row of picture tiles (grid pages). */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "ZS|Input") TObjectPtr<UInputAction> MenuLeft;
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "ZS|Input") TObjectPtr<UInputAction> MenuRight;
 
 private:
 	UInputAction* MakeAction(const TCHAR* Name, EInputActionValueType ValueType);

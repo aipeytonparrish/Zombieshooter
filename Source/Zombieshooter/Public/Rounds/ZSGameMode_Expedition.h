@@ -38,6 +38,8 @@ public:
 	float AreaInset(float Want) const;
 	/** Wrecked cars and barriers in the streets, for a city that came without (Dead City has its own). */
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 WreckCount = 26;
+	/** Bins, bags, barrels against the walls (maps without their own city fill). */
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 ClutterCount = 140;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 BarrierCount = 12;
 	/** Valuables scattered through the city at the start of each run (random spots and items every time). */
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 ValuableCount = 170;
@@ -50,7 +52,7 @@ public:
 	bool IsInOperationArea(const FVector& Location) const;
 	bool CanCallExfil() const;
 	/** The LZ radio: start the hold. */
-	void CallExfil();
+	void CallExfil(bool bForce = false);
 	/** A valuable picked up: added to the carried haul (lost on death). */
 	void AddValuable(const struct FZSValuable& Valuable, const FVector& At);
 	const TArray<struct FZSValuable>& GetHaul() const { return Haul; }
@@ -80,11 +82,45 @@ private:
 	void SpawnHouses();
 	/** Burning wrecks (the city's own destroyed cars set alight, or debris fires) and big smoke columns on the skyline. */
 	void SpawnWrecks();
-	void SpawnFires();
-	/** A flat street-level spot, snapped against the nearest wall within 6 m (OutWallDir points at it; zero = in the
-	 *  open, allowed for OpenChance of the tries). */
-	bool FindStreetSpot(FRandomStream& Rand, float OpenChance, FVector& OutSpot, FVector& OutWallDir) const;
+	/** The way out shut: chain-link with wire (and concrete blocks) along the operation area's edge wherever a street
+	 *  crosses it. Skipped on a map whose own city fill already fences it (an AZSKitInstances tagged ZSCityFill). */
+	void SpawnEdgeFence();
+	/** Street clutter against the walls (bins, bags, barrels, tyres) on a map without its own city fill. */
+	void SpawnStreetClutter();
+	/** The quarantine's fallen checkpoints: sandbag chicanes, barriers, hedgehogs and ammo boxes across a few streets
+	 *  (both maps; a work lamp at night). */
+	void SpawnCheckpoints();
+	TArray<FVector> Checkpoints;
+	TArray<float> CheckpointAxes;
+	/** Abandoned traffic: queues of cars (plain, rusted, taxis, police) left in one lane of a few streets, the other
+	 *  lane open, blood by some of the doors. Lurkers wait by them (AmbushSpots, used by the zombie field). */
+	void SpawnTraffic();
+	void SpawnStreetLitter();
+	TArray<FVector> Jams;
+	TArray<float> JamAxes;
+	TArray<FVector> AmbushSpots;
+	/** Street blood scenes (dev: ZSGoBlood): the spot, and the way out from its wall. */
+	TArray<FVector> BloodScenes, BloodSceneOut;
+	/** Rubble heaps against the buildings (dev: ZSGoBlood with a negative index, -1 = the first heap). */
+	TArray<FVector> HeapSpots, HeapOut;
 public:
+	/** Dev: the checkpoints' centres and street directions (yaw). */
+	const TArray<FVector>& GetCheckpoints() const { return Checkpoints; }
+	const TArray<float>& GetCheckpointAxes() const { return CheckpointAxes; }
+	/** Dev: the traffic jams' centres. The field puts some of its packs at the ambush spots beside them. */
+	const TArray<FVector>& GetJams() const { return Jams; }
+	const TArray<float>& GetJamAxes() const { return JamAxes; }
+	const TArray<FVector>& GetAmbushSpots() const { return AmbushSpots; }
+	const TArray<FVector>& GetBloodScenes() const { return BloodScenes; }
+	const TArray<FVector>& GetBloodSceneOut() const { return BloodSceneOut; }
+	const TArray<FVector>& GetHeapSpots() const { return HeapSpots; }
+	const TArray<FVector>& GetHeapOut() const { return HeapOut; }
+protected:
+	void SpawnFires();
+public:
+	/** A flat street-level spot, snapped against the nearest wall within 6 m (OutWallDir points at it; zero = in the
+	 *  open, allowed for OpenChance of the tries). Also where the field's zombies stand. */
+	bool FindStreetSpot(FRandomStream& Rand, float OpenChance, FVector& OutSpot, FVector& OutWallDir) const;
 	/** Number of street ammo caches (plus one at the LZ). */
 	UPROPERTY(EditAnywhere, Category = "ZS|Expedition")
 	int32 SupplyCount = 24;
@@ -147,6 +183,8 @@ protected:
 	UPROPERTY(Transient) TArray<struct FZSValuable> Haul;
 	FVector LZ = FVector::ZeroVector;
 	bool bObjectiveDone = false;
+	/** Dev (ZSExfil): call the exfil before the objective is done. */
+	bool bDevForceExfil = false;
 	void AbortExfil();
 	void StopRotor(float FadeTime);
 	bool bRotorReleased = false;

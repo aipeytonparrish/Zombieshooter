@@ -146,6 +146,14 @@ public:
 	/** Open world: starts out lurking (idle, shuffling about) until it sees or hears the player, or is hurt. Set
 	 *  before FinishSpawning. */
 	bool bLurker = false;
+	/** Open world: one of the field - the zombies scattered over the whole city when the run starts (not counted in the
+	 *  hunters' cap, never recycled; far from the player they sleep). Set before FinishSpawning. */
+	bool bField = false;
+	/** Asleep: no actor, movement, AI or health ticking (a lurker far from the player). Waking or any hit undoes it. */
+	void SetDormant(bool bSleep);
+	bool IsDormant() const { return bDormant; }
+	/** A chaser left far behind goes back to standing about where it is (the field keeps its numbers). */
+	void ReturnToLurk();
 	/** Open world: plated (a Division-style armour bar). Body shots spend the armour first and only spark; headshots go
 	 *  straight through. Set before FinishSpawning. */
 	bool bArmored = false;
@@ -172,6 +180,9 @@ public:
 
 	static FText TypeName(EZSZombieType Type);
 	bool IsSpecial() const { return ZombieType >= EZSZombieType::Crawler; }
+
+	/** A bullet into the body once it's down: the part it hits jerks (a small push, not a throw) and bleeds where it went in. */
+	void OnCorpseShot(const FHitResult& Hit, const FVector& ShotDir, float Damage);
 
 	/** Legs gone: drop to the ground and crawl (uses the mannequin crawl clips through a compatible skeleton). */
 	void BecomeCrawler(bool bHideLegs);
@@ -347,6 +358,8 @@ private:
 	bool CanReachTarget(const AActor* Target, bool bForce = false);
 	float LastReachCheck = -10.f;
 	float DeathTime = 0.f;
+	float LastCorpseShot = -1.f;
+	int32 CorpseShots = 0;
 	bool bReachClear = true;
 	float WallBlockedTime = 0.f;   // close to the player but on the wrong side of a wall
 	float ProgressStartDist = 1.e9f;
@@ -426,4 +439,5 @@ private:
 	FRotator JoltVel = FRotator::ZeroRotator;
 
 	static int32 LiveCount;
+	bool bDormant = false;
 };

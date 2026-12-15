@@ -24,6 +24,10 @@ struct FZSKitBatch
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kit")
 	bool bCastShadow = true;
+
+	/** Past this many cm the batch isn't drawn (0 = always): small stuff like litter. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kit")
+	float CullDistance = 0.f;
 };
 
 /**
@@ -41,6 +45,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ZS|Kit")
 	TArray<FZSKitBatch> Batches;
+
+	/** Build the instances now if they aren't yet (a game mode placing things by traces before this actor's BeginPlay). */
+	void EnsureBuilt() { if (Components.Num() == 0) { Rebuild(); } }
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;

@@ -1,4 +1,5 @@
 #include "UI/ZSHUD.h"
+#include "UI/ZSIcons.h"
 #include "Profile/ZSLoot.h"
 #include "Weapons/ZSWeaponComponent.h"
 #include "Weapons/ZSWeaponBase.h"
@@ -1245,10 +1246,25 @@ void AZSHUD::DrawInteractPrompt(const AZSPlayerCharacter* Char, float Scale)
 	GetTextSize(Text, TW, TH, Font, TS);
 	const float ChipW = FMath::Max(KW + 18.f * Scale, TH + 2.f * Scale);
 	const float Gap = 12.f * Scale;
-	const float Total = ChipW + Gap + TW;
-	const float X = Canvas->ClipX * 0.5f - Total * 0.5f;
+	// A valuable shows what it is: its picture on the plate's left, in its tier's frame.
+	const AZSLootItem* Loot = Cast<AZSLootItem>(Interaction->GetFocused());
+	UTexture2D* Pic = Loot ? GetMenuImage(ZSIcons::Valuable(Loot->GetValuable().Id)) : nullptr;
+	const float PicS = Pic ? TH + 30.f * Scale : 0.f;
+	const float PicW = Pic ? PicS + Gap : 0.f;
+	const float Total = PicW + ChipW + Gap + TW;
+	const float X0 = Canvas->ClipX * 0.5f - Total * 0.5f;
 	const float Y = Canvas->ClipY * 0.5f + 104.f * Scale;
-	DrawRect(FLinearColor(0.02f, 0.015f, 0.015f, 0.6f), X - 10.f * Scale, Y - 6.f * Scale, Total + 20.f * Scale, TH + 12.f * Scale);
+	if (Pic)
+	{
+		const FLinearColor TC = ZSValuableCatalog::TierColor(Loot->GetValuable().Tier);
+		const float PY0 = Y + TH * 0.5f - PicS * 0.5f;
+		DrawRect(FLinearColor(0.02f, 0.015f, 0.015f, 0.6f), X0 - 10.f * Scale, PY0 - 4.f * Scale, PicS + 8.f * Scale, PicS + 8.f * Scale);
+		DrawRect(FLinearColor(TC.R, TC.G, TC.B, 0.9f), X0 - 10.f * Scale, PY0 - 4.f * Scale, 3.f * Scale, PicS + 8.f * Scale);
+		DrawRect(FLinearColor(0.08f, 0.08f, 0.085f, 0.9f), X0 - 4.f * Scale, PY0, PicS, PicS);
+		DrawTexture(Pic, X0 - 4.f * Scale, PY0, PicS, PicS, 0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Translucent);
+	}
+	const float X = X0 + PicW;
+	DrawRect(FLinearColor(0.02f, 0.015f, 0.015f, 0.6f), X - 10.f * Scale, Y - 6.f * Scale, ChipW + Gap + TW + 20.f * Scale, TH + 12.f * Scale);
 	DrawRect(FLinearColor(0.88f, 0.84f, 0.76f, 0.95f), X, Y - 1.f * Scale, ChipW, TH + 2.f * Scale);
 	DrawText(Key, FLinearColor(0.06f, 0.05f, 0.05f, 1.f), X + (ChipW - KW) * 0.5f, Y, Font, TS);
 	DrawText(Text, HudShadow, X + ChipW + Gap + 2.f, Y + 2.f, Font, TS);
@@ -1952,19 +1968,26 @@ bool AZSHUD::DrawExpedition(const AZSGameState_Survival* GS, float Scale)
 	{
 		// Far off: the LZ. Close (35 m): the radio itself, always on screen, so there's no hunting for it.
 		const bool bNear = LZDist < 3500.f;
+		// Locked (grey) until the operation is done: the kills or the haul.
 		DrawWorldMarker((bNear ? GS->ExfilRadio + FVector(0.f, 0.f, 190.f) : GS->LZ + FVector(0.f, 0.f, 350.f)),
-			bNear ? TEXT("EXFIL RADIO") : TEXT("LZ"), Green, Scale, bNear);
+			bNear ? (GS->bObjectiveDone ? TEXT("EXFIL RADIO") : TEXT("EXFIL - LOCKED")) : TEXT("LZ"), GS->bObjectiveDone ? Green : FLinearColor(0.62f, 0.64f, 0.66f, 0.9f), Scale, bNear);
 		const AZSPlayerCharacter* PChar = Cast<AZSPlayerCharacter>(Me);
 		const bool bPromptShown = PChar && PChar->GetInteraction() && !PChar->GetInteraction()->GetPrompt().IsEmpty();
 		const AZSGameMode_Expedition* XGM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
 		if (bNear && !bPromptShown && Me && XGM && !XGM->CanCallExfil() && FVector::Dist2D(Me->GetActorLocation(), GS->ExfilRadio) <= 600.f)
 		{
-			// At the radio but it can't be used yet (cooling down after an abort, or the insertion isn't over): say why.
+			// At the radio but it can't be used yet: the operation isn't done (say what's left), or it's cooling down after
+			// an abort.
 			const float In = XGM->GetExfilReadyIn();
-			DrawCentered(In > 0.f ? FString::Printf(TEXT("EXFIL RADIO READY IN %d s"), FMath::CeilToInt(In)) : FString(TEXT("EXFIL RADIO - STAND BY")),
-				Canvas->ClipY * 0.66f, Small, 1.1f * Scale, FLinearColor(1.f, 0.78f, 0.3f, 0.95f));
+			FString Why = In > 0.f ? FString::Printf(TEXT("EXFIL RADIO READY IN %d s"), FMath::CeilToInt(In)) : FString(TEXT("EXFIL RADIO - STAND BY"));
+			if (!GS->bObjectiveDone)
+			{
+				Why = FString::Printf(TEXT("EXFIL LOCKED  -  %s MORE KILLS  OR  $%s MORE LOOT"), *FText::AsNumber(FMath::Max(0, GS->KillTarget - GS->Kills)).ToString(),
+					*FText::AsNumber(FMath::Max(0, GS->ValueTarget - GS->HaulValue)).ToString());
+			}
+			DrawCentered(Why, Canvas->ClipY * 0.66f, Small, 1.1f * Scale, FLinearColor(1.f, 0.78f, 0.3f, 0.95f));
 		}
-		else if (bNear && !bPromptShown && Me && (GS->bObjectiveDone || GS->RunTime > 90.f) && FVector::Dist2D(Me->GetActorLocation(), GS->ExfilRadio) > 600.f)
+		else if (bNear && !bPromptShown && Me && GS->bObjectiveDone && FVector::Dist2D(Me->GetActorLocation(), GS->ExfilRadio) > 600.f)
 		{
 			DrawCentered(TEXT("USE THE RADIO TO EXFIL"), Canvas->ClipY * 0.66f, Small, 1.05f * Scale, FLinearColor(0.75f, 1.f, 0.78f, 0.85f));
 		}
@@ -2471,13 +2494,22 @@ void AZSHUD::DrawExpeditionResults(const AZSGameState_Survival* GS, float Scale)
 		{
 			const FZSValuable& V = Sorted[i];
 			const FLinearColor TC = ZSValuableCatalog::TierColor(V.Tier);
-			DrawRect(FLinearColor(TC.R, TC.G, TC.B, 0.9f * ListA), LX, Y + 7.f * Scale, 6.f * Scale, 6.f * Scale);
-			DrawText(V.Name.ToUpper(), FLinearColor(1.f, 1.f, 1.f, (bWon ? 0.9f : 0.5f) * ListA), LX + 16.f * Scale, Y, Small, 1.05f * Scale);
+			// Its picture (greyed when it was lost), a tier stripe, the name and what it's worth.
+			const float PicS = 30.f * Scale;
+			DrawRect(FLinearColor(TC.R, TC.G, TC.B, 0.9f * ListA), LX, Y, 3.f * Scale, PicS);
+			DrawRect(FLinearColor(0.08f, 0.08f, 0.085f, 0.85f * ListA), LX + 6.f * Scale, Y, PicS, PicS);
+			if (UTexture2D* Pic = GetMenuImage(ZSIcons::Valuable(V.Id)))
+			{
+				const float Lum = bWon ? 1.f : 0.45f;
+				DrawTexture(Pic, LX + 6.f * Scale, Y, PicS, PicS, 0.f, 0.f, 1.f, 1.f, FLinearColor(Lum, Lum, Lum, ListA), BLEND_Translucent);
+			}
+			const float TY = Y + (PicS - 20.f * Scale) * 0.5f;
+			DrawText(V.Name.ToUpper(), FLinearColor(1.f, 1.f, 1.f, (bWon ? 0.9f : 0.5f) * ListA), LX + PicS + 16.f * Scale, TY, Small, 1.05f * Scale);
 			const FString Val = FString::Printf(TEXT("$%s"), *FText::AsNumber(V.Value).ToString());
 			float TW, TH;
 			GetTextSize(Val, TW, TH, Small, 1.05f * Scale);
-			DrawText(Val, bWon ? FLinearColor(TC.R, TC.G, TC.B, ListA) : FLinearColor(Dim.R, Dim.G, Dim.B, ListA), LX + LW - TW, Y, Small, 1.05f * Scale);
-			Y += 26.f * Scale;
+			DrawText(Val, bWon ? FLinearColor(TC.R, TC.G, TC.B, ListA) : FLinearColor(Dim.R, Dim.G, Dim.B, ListA), LX + LW - TW, TY, Small, 1.05f * Scale);
+			Y += PicS + 5.f * Scale;
 		}
 		if (Sorted.Num() > Shown)
 		{
@@ -2680,6 +2712,19 @@ UTexture2D* AZSHUD::GetMenuImage(const FString& Path)
 	{
 		return Found->Get();
 	}
+	if (Path.Contains(TEXT("|")))
+	{
+		// Fallbacks: the first that loads.
+		TArray<FString> Paths;
+		Path.ParseIntoArray(Paths, TEXT("|"));
+		UTexture2D* First = nullptr;
+		for (const FString& P : Paths)
+		{
+			if ((First = GetMenuImage(P)) != nullptr) { break; }
+		}
+		MenuImages.Add(Path, First);
+		return First;
+	}
 	UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (Tex)
 	{
@@ -2841,6 +2886,10 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		}
 	}
 
+	if (Page->GridCols > 0 && !Page->bShowcase && !Page->bTurnSurvivor)
+	{
+		DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, 0.55f * In), 0.f, 0.f, W, H);   // a collection page fills the screen: the scene behind steps back
+	}
 	// ---- Header: a letter-spaced kicker (where you are), the title, an orange rule and the subtitle.
 	const float X0 = 64.f * K;
 	float Y = 48.f * K;
@@ -2881,207 +2930,463 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		Y += 14.f * K;
 	}
 
-	// ---- The list.
-	const float ListX = X0;
-	const float ListW = (bRoot ? 300.f : 450.f) * K;
-	const float RowH = (bRoot ? 35.f : 34.f) * K;
-	const float ListTop = FMath::Max(bRoot ? 196.f * K : 176.f * K, Y);
-	const float LabelS = TS(Cond, bRoot ? 22.f : 19.f);
-	const float ValueS = TS(Cond, bRoot ? 15.f : 15.f);
-	const float LabelH = Measure(TEXT("A"), Cond, LabelS).Y;
-	const float ValueH = Measure(TEXT("A"), Cond, ValueS).Y;
-	const int32 MaxRows = FMath::Max(4, FMath::FloorToInt((H - 120.f * K - ListTop) / RowH));
-	const int32 First = FMath::Clamp(Page->Index - MaxRows / 2, 0, FMath::Max(0, Page->Items.Num() - MaxRows));
-	const int32 Last = FMath::Min(Page->Items.Num(), First + MaxRows);
-	// Row tops (gaps make them uneven).
-	TArray<float> RowY;
+	if (Page->GridCols <= 0)
 	{
-		float RY = ListTop;
+		// ---- The list.
+		const float ListX = X0;
+		const float ListW = (bRoot ? 300.f : 450.f) * K;
+		const float RowH = (bRoot ? 35.f : 34.f) * K;
+		const float ListTop = FMath::Max(bRoot ? 196.f * K : 176.f * K, Y);
+		const float LabelS = TS(Cond, bRoot ? 22.f : 19.f);
+		const float ValueS = TS(Cond, bRoot ? 15.f : 15.f);
+		const float LabelH = Measure(TEXT("A"), Cond, LabelS).Y;
+		const float ValueH = Measure(TEXT("A"), Cond, ValueS).Y;
+		const int32 MaxRows = FMath::Max(4, FMath::FloorToInt((H - 120.f * K - ListTop) / RowH));
+		const int32 First = FMath::Clamp(Page->Index - MaxRows / 2, 0, FMath::Max(0, Page->Items.Num() - MaxRows));
+		const int32 Last = FMath::Min(Page->Items.Num(), First + MaxRows);
+		// Row tops (gaps make them uneven).
+		TArray<float> RowY;
+		{
+			float RY = ListTop;
+			for (int32 i = First; i < Last; ++i)
+			{
+				if (Page->Items[i].bGapBefore && i > First) { RY += 13.f * K; }
+				RowY.Add(RY);
+				RY += RowH;
+			}
+		}
+		if (Page->Items.IsValidIndex(Page->Index) && Page->Index >= First && Page->Index < Last)
+		{
+			const float TargetY = RowY[Page->Index - First];
+			MenuSelY = MenuSelY < 0.f ? TargetY : MenuSelY + (TargetY - MenuSelY) * FMath::Min(1.f, MenuDt * 22.f);
+			const float SelIn = EaseOut((Age - 0.05f) / 0.22f);
+			DrawRect(WithA(Orange, SelIn), ListX, MenuSelY, ListW * SelIn, RowH - 2.f * K);
+			// A notch on the right end: "select to go in".
+			const float NX = ListX + ListW * SelIn - 16.f * K, NY = MenuSelY + RowH * 0.5f - 1.f * K;
+			DrawTri(FVector2D(NX, NY - 5.f * K), FVector2D(NX + 6.f * K, NY), FVector2D(NX, NY + 5.f * K), WithA(Ink, SelIn));
+		}
 		for (int32 i = First; i < Last; ++i)
 		{
-			if (Page->Items[i].bGapBefore && i > First) { RY += 13.f * K; }
-			RowY.Add(RY);
-			RY += RowH;
-		}
-	}
-	if (Page->Items.IsValidIndex(Page->Index) && Page->Index >= First && Page->Index < Last)
-	{
-		const float TargetY = RowY[Page->Index - First];
-		MenuSelY = MenuSelY < 0.f ? TargetY : MenuSelY + (TargetY - MenuSelY) * FMath::Min(1.f, MenuDt * 22.f);
-		const float SelIn = EaseOut((Age - 0.05f) / 0.22f);
-		DrawRect(WithA(Orange, SelIn), ListX, MenuSelY, ListW * SelIn, RowH - 2.f * K);
-		// A notch on the right end: "select to go in".
-		const float NX = ListX + ListW * SelIn - 16.f * K, NY = MenuSelY + RowH * 0.5f - 1.f * K;
-		DrawTri(FVector2D(NX, NY - 5.f * K), FVector2D(NX + 6.f * K, NY), FVector2D(NX, NY + 5.f * K), WithA(Ink, SelIn));
-	}
-	for (int32 i = First; i < Last; ++i)
-	{
-		const FZSMenuItem& Item = Page->Items[i];
-		const bool bSel = i == Page->Index;
-		const float Top = RowY[i - First];
-		if (Item.bGapBefore && i > First)
-		{
-			DrawRect(Line, ListX + 14.f * K, Top - 7.f * K, ListW - 28.f * K, 1.f * K);
-		}
-		const float RowIn = EaseOut((Age - 0.03f - (i - First) * 0.03f) / 0.2f);
-		const float RX = ListX + 14.f * K - (1.f - RowIn) * 36.f * K;
-		// On the orange bar: dark text (faded when the row can't be chosen). Elsewhere: bone, grey for the
-		// main menu's OPTIONS / QUIT, dim grey when it can't be chosen.
-		FLinearColor C = bSel ? (Item.bEnabled ? Ink : FLinearColor(Ink.R, Ink.G, Ink.B, 0.5f))
-			: (!Item.bEnabled ? DimGrey : ((bRoot && i >= Page->Items.Num() - 2) ? Grey : Bone));
-		const FString V = Item.Value.ToString().ToUpper();
-		const float VW = V.IsEmpty() ? 0.f : Measure(V, Cond, ValueS).X;
-		// The label never runs into the value: it shrinks (to 3/4 size), then is cut short with "...".
-		FString L = Item.Label.ToString().ToUpper();
-		float LS = LabelS;
-		{
-			const float Avail = ListW - 14.f * K - (V.IsEmpty() ? (bSel ? 34.f : 14.f) * K : VW + (bSel ? 28.f : 14.f) * K + 14.f * K);
-			const float LW = Measure(L, Cond, LabelS).X;
-			if (LW > Avail && Avail > 40.f * K)
+			const FZSMenuItem& Item = Page->Items[i];
+			const bool bSel = i == Page->Index;
+			const float Top = RowY[i - First];
+			if (Item.bGapBefore && i > First)
 			{
-				LS = TS(Cond, (bRoot ? 22.f : 19.f) * FMath::Max(0.75f, Avail / LW));
-				if (Measure(L, Cond, LS).X > Avail)
+				DrawRect(Line, ListX + 14.f * K, Top - 7.f * K, ListW - 28.f * K, 1.f * K);
+			}
+			const float RowIn = EaseOut((Age - 0.03f - (i - First) * 0.03f) / 0.2f);
+			const float RX = ListX + 14.f * K - (1.f - RowIn) * 36.f * K;
+			// On the orange bar: dark text (faded when the row can't be chosen). Elsewhere: bone, grey for the
+			// main menu's OPTIONS / QUIT, dim grey when it can't be chosen.
+			FLinearColor C = bSel ? (Item.bEnabled ? Ink : FLinearColor(Ink.R, Ink.G, Ink.B, 0.5f))
+				: (!Item.bEnabled ? DimGrey : ((bRoot && i >= Page->Items.Num() - 2) ? Grey : Bone));
+			const FString V = Item.Value.ToString().ToUpper();
+			const float VW = V.IsEmpty() ? 0.f : Measure(V, Cond, ValueS).X;
+			// The label never runs into the value: it shrinks (to 3/4 size), then is cut short with "...".
+			FString L = Item.Label.ToString().ToUpper();
+			float LS = LabelS;
+			{
+				const float Avail = ListW - 14.f * K - (V.IsEmpty() ? (bSel ? 34.f : 14.f) * K : VW + (bSel ? 28.f : 14.f) * K + 14.f * K);
+				const float LW = Measure(L, Cond, LabelS).X;
+				if (LW > Avail && Avail > 40.f * K)
 				{
-					FString Cut = L;
-					while (Cut.Len() > 3 && Measure(Cut + TEXT("..."), Cond, LS).X > Avail) { Cut.LeftChopInline(1); }
-					L = Cut.TrimEnd() + TEXT("...");
+					LS = TS(Cond, (bRoot ? 22.f : 19.f) * FMath::Max(0.75f, Avail / LW));
+					if (Measure(L, Cond, LS).X > Avail)
+					{
+						FString Cut = L;
+						while (Cut.Len() > 3 && Measure(Cut + TEXT("..."), Cond, LS).X > Avail) { Cut.LeftChopInline(1); }
+						L = Cut.TrimEnd() + TEXT("...");
+					}
 				}
 			}
+			const float LH3 = Measure(TEXT("A"), Cond, LS).Y;
+			DrawText(L, WithA(C, RowIn), RX, Top + (RowH - 2.f * K - LH3) * 0.5f, Cond, LS);
+			if (Item.Accent.A > 0.f && !bSel)
+			{
+				DrawRect(WithA(Item.Accent, RowIn), ListX + 2.f * K, Top + 7.f * K, 3.f * K, RowH - 16.f * K);
+			}
+			if (!V.IsEmpty())
+			{
+				const FLinearColor VC = bSel ? (Item.bEnabled ? Ink : FLinearColor(Ink.R, Ink.G, Ink.B, 0.5f))
+					: (!Item.bEnabled ? DimGrey : (Item.Accent.A > 0.f ? Item.Accent : Grey));
+				DrawText(V, WithA(VC, RowIn), ListX + ListW - VW - (bSel ? 28.f : 14.f) * K, Top + (RowH - 2.f * K - ValueH) * 0.5f, Cond, ValueS);
+			}
 		}
-		const float LH3 = Measure(TEXT("A"), Cond, LS).Y;
-		DrawText(L, WithA(C, RowIn), RX, Top + (RowH - 2.f * K - LH3) * 0.5f, Cond, LS);
-		if (Item.Accent.A > 0.f && !bSel)
+		if (Page->Items.Num() > MaxRows && RowY.Num() > 0)
 		{
-			DrawRect(WithA(Item.Accent, RowIn), ListX + 2.f * K, Top + 7.f * K, 3.f * K, RowH - 16.f * K);
+			DrawText(FString::Printf(TEXT("%d / %d"), Page->Index + 1, Page->Items.Num()), Grey, ListX + 14.f * K, RowY.Last() + RowH + 4.f * K, Cond, TS(Cond, 12.f));
 		}
-		if (!V.IsEmpty())
-		{
-			const FLinearColor VC = bSel ? (Item.bEnabled ? Ink : FLinearColor(Ink.R, Ink.G, Ink.B, 0.5f))
-				: (!Item.bEnabled ? DimGrey : (Item.Accent.A > 0.f ? Item.Accent : Grey));
-			DrawText(V, WithA(VC, RowIn), ListX + ListW - VW - (bSel ? 28.f : 14.f) * K, Top + (RowH - 2.f * K - ValueH) * 0.5f, Cond, ValueS);
-		}
-	}
-	if (Page->Items.Num() > MaxRows && RowY.Num() > 0)
-	{
-		DrawText(FString::Printf(TEXT("%d / %d"), Page->Index + 1, Page->Items.Num()), Grey, ListX + 14.f * K, RowY.Last() + RowH + 4.f * K, Cond, TS(Cond, 12.f));
-	}
 
-	// ---- Detail card beside the list: a heading, the picture (maps), the text.
-	if (!Page->bHideDetail && Page->Items.IsValidIndex(Page->Index))
-	{
-		const FZSMenuItem& Item = Page->Items[Page->Index];
-		UTexture2D* Img = GetMenuImage(Item.Image);
-		FString Heading = Item.Label.ToString().ToUpper();
-		FString Text = Item.Detail.ToString();
-		// A detail whose first line is a short all-caps line uses it as the heading.
+		// ---- Detail card beside the list: a heading, the picture (maps), the text.
+		if (!Page->bHideDetail && Page->Items.IsValidIndex(Page->Index))
 		{
-			FString FirstLine, Rest;
-			auto IsHeading = [](const FString& L)
+			const FZSMenuItem& Item = Page->Items[Page->Index];
+			UTexture2D* Img = GetMenuImage(Item.Image);
+			FString Heading = Item.Label.ToString().ToUpper();
+			FString Text = Item.Detail.ToString();
+			// A detail whose first line is a short all-caps line uses it as the heading.
 			{
-				int32 Letters = 0;
-				for (const TCHAR C : L)
+				FString FirstLine, Rest;
+				auto IsHeading = [](const FString& L)
 				{
-					if (FChar::IsDigit(C) || FChar::IsLower(C)) { return false; }
-					Letters += FChar::IsAlpha(C) ? 1 : 0;
+					int32 Letters = 0;
+					for (const TCHAR C : L)
+					{
+						if (FChar::IsDigit(C) || FChar::IsLower(C)) { return false; }
+						Letters += FChar::IsAlpha(C) ? 1 : 0;
+					}
+					return Letters >= 3;
+				};
+				if (Text.Split(TEXT("\n"), &FirstLine, &Rest) && FirstLine.Len() <= 40 && IsHeading(FirstLine))
+				{
+					Heading = FirstLine;
+					Text = Rest;
 				}
-				return Letters >= 3;
-			};
-			if (Text.Split(TEXT("\n"), &FirstLine, &Rest) && FirstLine.Len() <= 40 && IsHeading(FirstLine))
+			}
+			if (Img || !Text.IsEmpty() || Item.Stats.Num() > 0)
 			{
-				Heading = FirstLine;
-				Text = Rest;
+				// Front end: the right column, under the survivor card (the middle of the frame is the survivor's). In a
+				// match: beside the list.
+				float RootCardY = 0.f;
+				const bool bRightCol = bRoot || Page->bShowcase || bFront;
+				if (bRightCol)
+				{
+					const UZSProfileSubsystem* Pr = UZSProfileSubsystem::Get(this);
+					const float NmH = Measure(TEXT("A"), Cond, TS(Cond, 22.f)).Y, SmH = Measure(TEXT("A"), Cond, TS(Cond, 11.f)).Y, BgH = Measure(TEXT("A"), Cond, TS(Cond, 24.f)).Y;
+					const float SurvH = 16.f * K + NmH + (Pr && Pr->GetPrestige() > 0 ? SmH + 4.f * K : 0.f) + 10.f * K + 4.f * K + 6.f * K + SmH + 14.f * K + SmH + BgH + 16.f * K;
+					RootCardY = 44.f * K + SurvH + 14.f * K;
+				}
+				const float CX = bRightCol ? W - 48.f * K - 330.f * K + (1.f - In) * 40.f * K : ListX + ListW + 32.f * K + (1.f - In) * 40.f * K;
+				const float CW = bRightCol ? 330.f * K : FMath::Min(380.f * K, W - CX - 48.f * K);
+				const float CY = bRightCol ? RootCardY : FMath::Max(ListTop, 214.f * K);
+				const float Pad = 16.f * K;
+				const float HS = TS(Cond, 12.f), BS = TS(Body, 14.f);
+				const float HH = Measure(TEXT("A"), Cond, HS).Y;
+				const float BL = Measure(TEXT("A"), Body, BS).Y * 1.15f;
+				const TArray<FString> Lines = Text.IsEmpty() ? TArray<FString>() : Wrap(Text, CW - Pad * 2.f, Body, BS);
+				const float BarRow = 21.f * K;
+				const float BarsH = Item.Stats.Num() > 0 ? Item.Stats.Num() * BarRow + 10.f * K : 0.f;
+				const int32 MaxLines = FMath::Max(1, FMath::FloorToInt((H - 140.f * K - CY - BarsH) / BL) - (Img ? 9 : 2));
+				const int32 Shown = FMath::Min(Lines.Num(), MaxLines);
+				// Pictures keep their own shape (a gun is 2:1), no taller than 16:9.
+				const float IH = Img ? (CW - Pad * 2.f) / FMath::Max(16.f / 9.f, static_cast<float>(Img->GetSizeX()) / FMath::Max(1, Img->GetSizeY())) : 0.f;
+				const bool bCutout = Img && Item.Image.Contains(TEXT("/UI/Icons/"));   // an item picture with a see-through background
+				const float CH = Pad + HH + 8.f * K + (Img ? IH + 12.f * K : 0.f) + BarsH + Shown * BL + Pad;
+				DrawRect(WithA(PanelC, In), CX, CY, CW, CH);
+				Frame(CX, CY, CW, CH, WithA(Line, In), 1.f * K);
+				DrawRect(Orange, CX - 1.f * K, CY - 1.f * K, 28.f * K, 2.f * K);
+				float TY = CY + Pad;
+				{
+					// Letter-spaced when it fits the card; plain, then smaller, when it doesn't.
+					FString Hd = Spaced(Heading);
+					float HdS = HS;
+					if (Measure(Hd, Cond, HdS).X > CW - Pad * 2.f) { Hd = Heading; }
+					const float HdW = Measure(Hd, Cond, HdS).X;
+					if (HdW > CW - Pad * 2.f) { HdS = TS(Cond, 12.f * FMath::Max(0.7f, (CW - Pad * 2.f) / HdW)); }
+					DrawText(Hd, WithA(Orange, In), CX + Pad, TY, Cond, HdS);
+				}
+				TY += HH + 8.f * K;
+				if (Img)
+				{
+					// Opaque: some pictures (the pack's camo tiles) keep a mask in alpha and would draw see-through. The card's
+					// fade-in is a fade up from black instead.
+					const float Lum = (Item.bEnabled ? 1.f : 0.35f) * FMath::Clamp(In, 0.f, 1.f);
+					if (bCutout)
+					{
+						DrawRect(FLinearColor(0.02f, 0.021f, 0.024f, In), CX + Pad, TY, CW - Pad * 2.f, IH);
+						DrawTexture(Img, CX + Pad, TY, CW - Pad * 2.f, IH, 0.f, 0.f, 1.f, 1.f, FLinearColor(Lum, Lum, Lum, In), BLEND_Translucent);
+					}
+					else
+					{
+						DrawTexture(Img, CX + Pad, TY, CW - Pad * 2.f, IH, 0.f, 0.f, 1.f, 1.f, FLinearColor(Lum, Lum, Lum, 1.f), BLEND_Opaque);
+					}
+					Frame(CX + Pad, TY, CW - Pad * 2.f, IH, WithA(Line, In), 1.f * K);
+					TY += IH + 12.f * K;
+				}
+				if (Item.Stats.Num() > 0)
+				{
+					// Gunsmith bars: label, track, fill; an attachment's gain in green, its cost in red.
+					const FLinearColor Gain(FColor(111, 191, 74)), Loss(FColor(217, 70, 43));
+					const float LS = TS(Cond, 12.f);
+					const float LabelW = 92.f * K;
+					const float TrackX = CX + Pad + LabelW, TrackW = CW - Pad * 2.f - LabelW, TrackH = 6.f * K;
+					const float Grow = EaseOut((Age - 0.08f) / 0.35f);
+					for (const FZSMenuItem::FStat& St : Item.Stats)
+					{
+						const float LH2 = Measure(TEXT("A"), Cond, LS).Y;
+						DrawText(St.Label, WithA(Grey, In), CX + Pad, TY + (BarRow - LH2) * 0.5f - 2.f * K, Cond, LS);
+						const float BY = TY + (BarRow - TrackH) * 0.5f - 1.f * K;
+						DrawRect(WithA(Line, In), TrackX, BY, TrackW, TrackH);
+						const float V = FMath::Clamp(St.Value, 0.f, 1.f) * Grow;
+						if (St.Base >= 0.f && FMath::Abs(St.Value - St.Base) > 0.005f)
+						{
+							const float B = FMath::Clamp(St.Base, 0.f, 1.f) * Grow;
+							const float Lo = FMath::Min(V, B), Hi = FMath::Max(V, B);
+							DrawRect(WithA(Bone, In), TrackX, BY, TrackW * Lo, TrackH);
+							DrawRect(WithA(St.Value > St.Base ? Gain : Loss, In), TrackX + TrackW * Lo, BY, TrackW * (Hi - Lo), TrackH);
+						}
+						else
+						{
+							DrawRect(WithA(Bone, In), TrackX, BY, TrackW * V, TrackH);
+						}
+						// Ticks every fifth of the bar, gunsmith style.
+						for (int32 t = 1; t < 5; ++t)
+						{
+							DrawRect(WithA(PanelC, In), TrackX + TrackW * t / 5.f - 0.5f * K, BY, 1.f * K, TrackH);
+						}
+						TY += BarRow;
+					}
+					TY += 10.f * K;
+				}
+				for (int32 i = 0; i < Shown; ++i)
+				{
+					const bool bLastNote = bRoot && i == Shown - 1 && Shown > 1;
+					DrawText(Lines[i], WithA(bLastNote ? Grey : Bone, In), CX + Pad, TY, Body, BS);
+					TY += BL;
+				}
 			}
 		}
-		if (Img || !Text.IsEmpty() || Item.Stats.Num() > 0)
+	}
+	else
+	{
+		// ---- A collection page: picture tiles on the right (or in the right column when a gun or the survivor stands in
+		// the middle), and everything about the highlighted one on the left.
+		const int32 Cols = FMath::Max(1, Page->GridCols);
+		const int32 N = Page->Items.Num();
+		const bool bSide = Page->bShowcase || Page->bTurnSurvivor;
+		const float InfoX = X0, InfoW = (bSide ? 330.f : 400.f) * K;
+		const float Top = FMath::Max(176.f * K, Y);
+		const float Bottom = H - 64.f * K;
+		// The tiles start under the survivor card (top right).
+		float CardBottom = 0.f;
 		{
-			// Front end: the right column, under the survivor card (the middle of the frame is the survivor's). In a
-			// match: beside the list.
-			float RootCardY = 0.f;
-			const bool bRightCol = bRoot || Page->bShowcase || bFront;
-			if (bRightCol)
+			const UZSProfileSubsystem* Pr = UZSProfileSubsystem::Get(this);
+			const float NmH = Measure(TEXT("A"), Cond, TS(Cond, 22.f)).Y, SmH = Measure(TEXT("A"), Cond, TS(Cond, 11.f)).Y, BgH = Measure(TEXT("A"), Cond, TS(Cond, 24.f)).Y;
+			CardBottom = 44.f * K + 16.f * K + NmH + (Pr && Pr->GetPrestige() > 0 ? SmH + 4.f * K : 0.f) + 10.f * K + 4.f * K + 6.f * K + SmH + 14.f * K + SmH + BgH + 16.f * K;
+		}
+		const float GX1 = W - 56.f * K;
+		const float GX0 = bSide ? GX1 - 380.f * K : InfoX + InfoW + 40.f * K;
+		const float GY0 = FMath::Max(Top, CardBottom + 16.f * K);
+		const float Gap = 10.f * K;
+		const float TileW = (GX1 - GX0 - Gap * (Cols - 1)) / Cols;
+		const float ImgH = TileW / FMath::Max(0.5f, Page->TileAspect);
+		// Narrow tiles (beside a gun or the survivor): the name and the price on two lines, so neither is cut short.
+		const bool bTwoLine = TileW < 190.f * K;
+		const float StripH = (bTwoLine ? 44.f : 28.f) * K;
+		const float TileH = ImgH + StripH;
+		const int32 Rows = (N + Cols - 1) / Cols;
+		const int32 VisRows = FMath::Max(1, FMath::FloorToInt((Bottom - GY0 + Gap) / (TileH + Gap)));
+		const int32 SelRow = Page->Index / Cols;
+		if (MenuGridKey != MenuPageKey) { MenuGridKey = MenuPageKey; GridFirstRow = 0; }
+		if (SelRow < GridFirstRow) { GridFirstRow = SelRow; }
+		if (SelRow >= GridFirstRow + VisRows) { GridFirstRow = SelRow - VisRows + 1; }
+		GridFirstRow = FMath::Clamp(GridFirstRow, 0, FMath::Max(0, Rows - VisRows));
+		const float NameS = TS(Cond, bTwoLine ? 14.f : 15.f), ValS = TS(Cond, bTwoLine ? 12.f : 13.f), TagS = TS(Cond, 11.f);
+		const float NameH = Measure(TEXT("A"), Cond, NameS).Y, ValH = Measure(TEXT("A"), Cond, ValS).Y, TagH = Measure(TEXT("A"), Cond, TagS).Y;
+		// A lighter plate under the picture, brightest at its foot (a floor light), so dark guns read against it.
+		auto Pool = [this, &WithA](float PX, float PY, float PW, float PH, float A)
+		{
+			constexpr int32 Bands = 24;
+			for (int32 b = 0; b < Bands; ++b)
 			{
-				const UZSProfileSubsystem* Pr = UZSProfileSubsystem::Get(this);
-				const float NmH = Measure(TEXT("A"), Cond, TS(Cond, 22.f)).Y, SmH = Measure(TEXT("A"), Cond, TS(Cond, 11.f)).Y, BgH = Measure(TEXT("A"), Cond, TS(Cond, 24.f)).Y;
-				const float SurvH = 16.f * K + NmH + (Pr && Pr->GetPrestige() > 0 ? SmH + 4.f * K : 0.f) + 10.f * K + 4.f * K + 6.f * K + SmH + 14.f * K + SmH + BgH + 16.f * K;
-				RootCardY = 44.f * K + SurvH + 14.f * K;
+				const float T = static_cast<float>(b) / (Bands - 1);
+				DrawRect(FLinearColor(0.6f, 0.62f, 0.66f, A * (0.35f + 0.65f * T * T)), PX, PY + PH * b / Bands, PW, PH / Bands + 0.5f);
 			}
-			const float CX = bRightCol ? W - 48.f * K - 330.f * K + (1.f - In) * 40.f * K : ListX + ListW + 32.f * K + (1.f - In) * 40.f * K;
-			const float CW = bRightCol ? 330.f * K : FMath::Min(380.f * K, W - CX - 48.f * K);
-			const float CY = bRightCol ? RootCardY : FMath::Max(ListTop, 214.f * K);
-			const float Pad = 16.f * K;
-			const float HS = TS(Cond, 12.f), BS = TS(Body, 14.f);
-			const float HH = Measure(TEXT("A"), Cond, HS).Y;
-			const float BL = Measure(TEXT("A"), Body, BS).Y * 1.15f;
-			const TArray<FString> Lines = Text.IsEmpty() ? TArray<FString>() : Wrap(Text, CW - Pad * 2.f, Body, BS);
-			const float BarRow = 21.f * K;
-			const float BarsH = Item.Stats.Num() > 0 ? Item.Stats.Num() * BarRow + 10.f * K : 0.f;
-			const int32 MaxLines = FMath::Max(1, FMath::FloorToInt((H - 140.f * K - CY - BarsH) / BL) - (Img ? 9 : 2));
-			const int32 Shown = FMath::Min(Lines.Num(), MaxLines);
-			const float IH = Img ? (CW - Pad * 2.f) * 9.f / 16.f : 0.f;
-			const float CH = Pad + HH + 8.f * K + (Img ? IH + 12.f * K : 0.f) + BarsH + Shown * BL + Pad;
-			DrawRect(WithA(PanelC, In), CX, CY, CW, CH);
-			Frame(CX, CY, CW, CH, WithA(Line, In), 1.f * K);
-			DrawRect(Orange, CX - 1.f * K, CY - 1.f * K, 28.f * K, 2.f * K);
-			float TY = CY + Pad;
-			{
-				// Letter-spaced when it fits the card; plain, then smaller, when it doesn't.
-				FString Hd = Spaced(Heading);
-				float HdS = HS;
-				if (Measure(Hd, Cond, HdS).X > CW - Pad * 2.f) { Hd = Heading; }
-				const float HdW = Measure(Hd, Cond, HdS).X;
-				if (HdW > CW - Pad * 2.f) { HdS = TS(Cond, 12.f * FMath::Max(0.7f, (CW - Pad * 2.f) / HdW)); }
-				DrawText(Hd, WithA(Orange, In), CX + Pad, TY, Cond, HdS);
-			}
-			TY += HH + 8.f * K;
+		};
+		for (int32 i = GridFirstRow * Cols; i < N && i < (GridFirstRow + VisRows) * Cols; ++i)
+		{
+			const FZSMenuItem& It = Page->Items[i];
+			const bool bSel = i == Page->Index;
+			const int32 R = i / Cols - GridFirstRow, Cc = i % Cols;
+			const float TileIn = EaseOut((Age - 0.03f - (R * Cols + Cc) * 0.02f) / 0.22f);
+			const float TX = GX0 + Cc * (TileW + Gap) + (1.f - TileIn) * 30.f * K;
+			const float TY = GY0 + R * (TileH + Gap);
+			DrawRect(WithA(FLinearColor(0.012f, 0.013f, 0.015f, bSel ? 0.97f : 0.9f), TileIn), TX, TY, TileW, TileH);
+			Pool(TX, TY, TileW, ImgH, (bSel ? 0.075f : 0.045f) * TileIn);
+			UTexture2D* Img = GetMenuImage(It.Image);
+			const float Lum = It.bEnabled ? 1.f : 0.3f;
 			if (Img)
 			{
-				// Opaque: some pictures (the pack's camo tiles) keep a mask in alpha and would draw see-through. The card's
-				// fade-in is a fade up from black instead.
-				const float Lum = (Item.bEnabled ? 1.f : 0.35f) * FMath::Clamp(In, 0.f, 1.f);
-				DrawTexture(Img, CX + Pad, TY, CW - Pad * 2.f, IH, 0.f, 0.f, 1.f, 1.f, FLinearColor(Lum, Lum, Lum, 1.f), BLEND_Opaque);
-				Frame(CX + Pad, TY, CW - Pad * 2.f, IH, WithA(Line, In), 1.f * K);
-				TY += IH + 12.f * K;
+				const float IA = static_cast<float>(Img->GetSizeX()) / FMath::Max(1, Img->GetSizeY());
+				const float PadI = 8.f * K;
+				float DW = TileW - PadI * 2.f, DH = DW / IA;
+				if (DH > ImgH - PadI * 2.f) { DH = ImgH - PadI * 2.f; DW = DH * IA; }
+				DrawTexture(Img, TX + (TileW - DW) * 0.5f, TY + (ImgH - DH) * 0.5f, DW, DH, 0.f, 0.f, 1.f, 1.f, FLinearColor(Lum, Lum, Lum, TileIn), BLEND_Translucent);
 			}
-			if (Item.Stats.Num() > 0)
+			else if (It.Swatch.A > 0.f)
 			{
-				// Gunsmith bars: label, track, fill; an attachment's gain in green, its cost in red.
+				// A colour chip: the colour, lit from above (lighter at the top, a soft sheen across), framed.
+				const float PadS = 14.f * K;
+				const float SX = TX + PadS, SY = TY + PadS, SW = TileW - PadS * 2.f, SH = ImgH - PadS * 2.f;
+				constexpr int32 Bands = 16;
+				for (int32 b = 0; b < Bands; ++b)
+				{
+					const float T = static_cast<float>(b) / (Bands - 1);
+					const float Lift = 1.25f - 0.45f * T;
+					const FLinearColor C(FMath::Min(1.f, It.Swatch.R * Lift * Lum + 0.015f), FMath::Min(1.f, It.Swatch.G * Lift * Lum + 0.015f), FMath::Min(1.f, It.Swatch.B * Lift * Lum + 0.015f), TileIn);
+					DrawRect(C, SX, SY + SH * b / Bands, SW, SH / Bands + 0.5f);
+				}
+				DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.07f * TileIn), SX, SY, SW, SH * 0.18f);
+				Frame(SX, SY, SW, SH, FLinearColor(1.f, 1.f, 1.f, 0.12f * TileIn), 1.f * K);
+			}
+			else
+			{
+				// No picture: the name, big, in its place.
+				const float BS2 = TS(Cond, 20.f);
+				const TArray<FString> BL = Wrap(It.Label.ToString().ToUpper(), TileW - 24.f * K, Cond, BS2);
+				const float LH = Measure(TEXT("A"), Cond, BS2).Y;
+				float BY = TY + (ImgH - LH * FMath::Min(2, BL.Num())) * 0.5f;
+				for (int32 l = 0; l < BL.Num() && l < 2; ++l)
+				{
+					DrawText(BL[l], WithA(It.bEnabled ? Bone : DimGrey, TileIn), TX + (TileW - Measure(BL[l], Cond, BS2).X) * 0.5f, BY, Cond, BS2);
+					BY += LH;
+				}
+			}
+			if (It.Accent.A > 0.f)
+			{
+				DrawRect(WithA(It.Accent, TileIn), TX, TY + ImgH - 3.f * K, TileW, 3.f * K);   // rarity along the picture's foot
+			}
+			// Name strip: the name on the left, the price or state on the right (no picture: the name is already big above).
+			DrawRect(WithA(bSel ? Orange : FLinearColor(0.03f, 0.032f, 0.036f, 0.96f), TileIn), TX, TY + ImgH, TileW, StripH);
+			const FString V = It.Value.ToString().ToUpper();
+			const float VW = V.IsEmpty() ? 0.f : Measure(V, Cond, ValS).X;
+			FString L = (Img || It.Swatch.A > 0.f) ? It.Label.ToString().ToUpper() : FString();
+			const bool bStack = bTwoLine && !L.IsEmpty();   // one line each; a tile without a picture has its name above
+			const float Avail = TileW - 16.f * K - (VW > 0.f && !bStack ? VW + 10.f * K : 0.f);
+			// A long name shrinks to fit first (down to 4/5 size), and only then is cut short with "...".
+			float LabelS = NameS;
+			const float FullW = L.IsEmpty() ? 0.f : Measure(L, Cond, NameS).X;
+			if (!L.IsEmpty() && FullW > Avail)
+			{
+				LabelS = NameS * FMath::Max(0.8f, Avail / FullW);
+				if (Measure(L, Cond, LabelS).X > Avail)
+				{
+					while (L.Len() > 3 && Measure(L + TEXT("..."), Cond, LabelS).X > Avail) { L.LeftChopInline(1); }
+					L = L.TrimEnd() + TEXT("...");
+				}
+			}
+			const float LabelH = NameH * LabelS / NameS;
+			const float NameY = bStack ? TY + ImgH + 4.f * K + (NameH - LabelH) * 0.5f : TY + ImgH + (StripH - LabelH) * 0.5f;
+			DrawText(L, WithA(bSel ? Ink : (It.bEnabled ? Bone : DimGrey), TileIn), TX + 8.f * K, NameY, Cond, LabelS);
+			if (!V.IsEmpty())
+			{
+				const FLinearColor VC = bSel ? Ink : (!It.bEnabled ? DimGrey : (It.Accent.A > 0.f ? It.Accent : Gold));
+				const float ValY = bStack ? TY + ImgH + 4.f * K + NameH - 1.f * K : TY + ImgH + (StripH - ValH) * 0.5f;
+				DrawText(V, WithA(VC, TileIn), bStack ? TX + 8.f * K : TX + TileW - 8.f * K - VW, ValY, Cond, ValS);
+			}
+			const FString Tg = It.Tag.ToString().ToUpper();
+			if (!Tg.IsEmpty())
+			{
+				const bool bHot = Tg.Contains(TEXT("EQUIP")) || Tg.Contains(TEXT("WORN")) || Tg.Contains(TEXT("ACTIVE")) || Tg.Contains(TEXT("FITTED"));
+				const float TW2 = Measure(Tg, Cond, TagS).X + 10.f * K;
+				DrawRect(WithA(bHot ? Orange : FLinearColor(0.86f, 0.84f, 0.8f, 1.f), TileIn), TX + 6.f * K, TY + 6.f * K, TW2, TagH + 4.f * K);
+				DrawText(Tg, WithA(Ink, TileIn), TX + 11.f * K, TY + 8.f * K, Cond, TagS);
+			}
+			Frame(TX, TY, TileW, TileH, WithA(bSel ? Orange : Line, TileIn), (bSel ? 2.f : 1.f) * K);
+		}
+		if (Rows > VisRows)
+		{
+			// More rows: a scroll bar beside the tiles and a count.
+			const float TrackX = GX1 + 12.f * K, TrackH = VisRows * (TileH + Gap) - Gap;
+			DrawRect(Line, TrackX, GY0, 3.f * K, TrackH);
+			DrawRect(Orange, TrackX, GY0 + TrackH * GridFirstRow / Rows, 3.f * K, TrackH * VisRows / Rows);
+			const FString More = FString::Printf(TEXT("%d / %d"), Page->Index + 1, N);
+			DrawText(More, Grey, GX1 - Measure(More, Cond, TS(Cond, 12.f)).X, GY0 + TrackH + 6.f * K, Cond, TS(Cond, 12.f));
+		}
+
+		// ---- The highlighted item, on the left: its picture (when nothing stands in the middle), name, price, bars, text.
+		if (Page->Items.IsValidIndex(Page->Index))
+		{
+			const FZSMenuItem& It = Page->Items[Page->Index];
+			const float Pad = 16.f * K;
+			const float CW2 = InfoW - Pad * 2.f;
+			// Beside the survivor (no picture, no bars): a card the height of its words, not an empty column.
+			const float PanelH = (Page->bTurnSurvivor && It.Stats.Num() == 0) ? FMath::Min(Bottom - Top, 340.f * K) : Bottom - Top;
+			DrawRect(WithA(PanelC, In), InfoX, Top, InfoW, PanelH);
+			Frame(InfoX, Top, InfoW, PanelH, WithA(Line, In), 1.f * K);
+			DrawRect(Orange, InfoX - 1.f * K, Top - 1.f * K, 28.f * K, 2.f * K);
+			float IY = Top + Pad;
+			if (UTexture2D* Img = !bSide ? GetMenuImage(It.Image) : nullptr)
+			{
+				const float IA = static_cast<float>(Img->GetSizeX()) / FMath::Max(1, Img->GetSizeY());
+				const float BoxH = CW2 / FMath::Max(1.6f, IA);
+				Pool(InfoX + Pad, IY, CW2, BoxH, 0.05f * In);
+				float DW = CW2, DH = DW / IA;
+				if (DH > BoxH) { DH = BoxH; DW = DH * IA; }
+				const float Lum2 = It.bEnabled ? 1.f : 0.4f;
+				DrawTexture(Img, InfoX + Pad + (CW2 - DW) * 0.5f, IY + (BoxH - DH) * 0.5f, DW, DH, 0.f, 0.f, 1.f, 1.f, FLinearColor(Lum2, Lum2, Lum2, In), BLEND_Translucent);
+				IY += BoxH + 10.f * K;
+			}
+			const float HS2 = TS(Cond, 30.f);
+			const TArray<FString> NL = Wrap(It.Label.ToString().ToUpper(), CW2, Cond, HS2);
+			const float NLH = Measure(TEXT("A"), Cond, HS2).Y;
+			for (int32 l = 0; l < NL.Num() && l < 2; ++l)
+			{
+				DrawText(NL[l], WithA(Bone, In), InfoX + Pad, IY, Cond, HS2);
+				IY += NLH;
+			}
+			const FString V = It.Value.ToString().ToUpper(), Tg = It.Tag.ToString().ToUpper();
+			if (!V.IsEmpty() || !Tg.IsEmpty())
+			{
+				const float VS2 = TS(Cond, 17.f);
+				const FString VL = Tg.IsEmpty() ? V : (V.IsEmpty() ? Tg : Tg + TEXT("     ") + V);
+				DrawText(VL, WithA(It.bEnabled ? (It.Accent.A > 0.f ? It.Accent : Orange) : DimGrey, In), InfoX + Pad, IY + 2.f * K, Cond, VS2);
+				IY += Measure(TEXT("A"), Cond, VS2).Y + 6.f * K;
+			}
+			DrawRect(WithA(Line, In), InfoX + Pad, IY + 4.f * K, CW2, 1.f * K);
+			IY += 14.f * K;
+			if (It.Stats.Num() > 0)
+			{
 				const FLinearColor Gain(FColor(111, 191, 74)), Loss(FColor(217, 70, 43));
-				const float LS = TS(Cond, 12.f);
-				const float LabelW = 92.f * K;
-				const float TrackX = CX + Pad + LabelW, TrackW = CW - Pad * 2.f - LabelW, TrackH = 6.f * K;
+				const float LS = TS(Cond, 12.f), BarRow = 21.f * K, LabelW = 92.f * K;
+				const float TrackX = InfoX + Pad + LabelW, TrackW = CW2 - LabelW, TrackH = 6.f * K;
 				const float Grow = EaseOut((Age - 0.08f) / 0.35f);
-				for (const FZSMenuItem::FStat& St : Item.Stats)
+				for (const FZSMenuItem::FStat& St : It.Stats)
 				{
 					const float LH2 = Measure(TEXT("A"), Cond, LS).Y;
-					DrawText(St.Label, WithA(Grey, In), CX + Pad, TY + (BarRow - LH2) * 0.5f - 2.f * K, Cond, LS);
-					const float BY = TY + (BarRow - TrackH) * 0.5f - 1.f * K;
+					DrawText(St.Label, WithA(Grey, In), InfoX + Pad, IY + (BarRow - LH2) * 0.5f - 2.f * K, Cond, LS);
+					const float BY = IY + (BarRow - TrackH) * 0.5f - 1.f * K;
 					DrawRect(WithA(Line, In), TrackX, BY, TrackW, TrackH);
-					const float V = FMath::Clamp(St.Value, 0.f, 1.f) * Grow;
+					const float Vv = FMath::Clamp(St.Value, 0.f, 1.f) * Grow;
 					if (St.Base >= 0.f && FMath::Abs(St.Value - St.Base) > 0.005f)
 					{
 						const float B = FMath::Clamp(St.Base, 0.f, 1.f) * Grow;
-						const float Lo = FMath::Min(V, B), Hi = FMath::Max(V, B);
+						const float Lo = FMath::Min(Vv, B), Hi = FMath::Max(Vv, B);
 						DrawRect(WithA(Bone, In), TrackX, BY, TrackW * Lo, TrackH);
 						DrawRect(WithA(St.Value > St.Base ? Gain : Loss, In), TrackX + TrackW * Lo, BY, TrackW * (Hi - Lo), TrackH);
 					}
 					else
 					{
-						DrawRect(WithA(Bone, In), TrackX, BY, TrackW * V, TrackH);
+						DrawRect(WithA(Bone, In), TrackX, BY, TrackW * Vv, TrackH);
 					}
-					// Ticks every fifth of the bar, gunsmith style.
 					for (int32 t = 1; t < 5; ++t)
 					{
 						DrawRect(WithA(PanelC, In), TrackX + TrackW * t / 5.f - 0.5f * K, BY, 1.f * K, TrackH);
 					}
-					TY += BarRow;
+					IY += BarRow;
 				}
-				TY += 10.f * K;
+				IY += 10.f * K;
 			}
-			for (int32 i = 0; i < Shown; ++i)
+			// The words: what it is, what it does, why it can't be had yet. A short all-caps first line is dropped (the
+			// name above says it).
+			FString Text = It.Detail.ToString();
 			{
-				const bool bLastNote = bRoot && i == Shown - 1 && Shown > 1;
-				DrawText(Lines[i], WithA(bLastNote ? Grey : Bone, In), CX + Pad, TY, Body, BS);
-				TY += BL;
+				FString First, Rest;
+				if (Text.Split(TEXT("\n"), &First, &Rest) && First.Len() <= 40 && First.ToUpper() == First && First.Len() >= 3)
+				{
+					Text = Rest.TrimStart();
+				}
+			}
+			if (!Text.IsEmpty())
+			{
+				const float BS = TS(Body, 14.f);
+				const float BL = Measure(TEXT("A"), Body, BS).Y * 1.15f;
+				const TArray<FString> Lines = Wrap(Text, CW2, Body, BS);
+				for (int32 l = 0; l < Lines.Num() && IY + BL < Top + PanelH - Pad; ++l)
+				{
+					DrawText(Lines[l], WithA(Lines[l].IsEmpty() ? Grey : Bone, In), InfoX + Pad, IY, Body, BS);
+					IY += BL;
+				}
 			}
 		}
 	}
@@ -3272,7 +3577,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				{ TEXT("Hordes come every few minutes"), TEXT("A warning sounds before they hit and the compass shows their side. Find a corridor and make them come to you.") },
 				{ TEXT("The pistol never runs dry"), TEXT("Your sidearm has endless reserve ammo. Rifles don't: ammo caches are amber on the minimap.") },
 				{ TEXT("Search everything"), TEXT("Supply boxes are quick, military crates hold better finds, and lockers take longest but pay the most.") },
-				{ TEXT("Leave whenever you like"), TEXT("Call the exfil from the LZ roof at any time. Hold the roof until the bird lands and you keep everything you found.") },
+				{ TEXT("Earn the way out"), TEXT("The exfil opens once you've killed 500 or found the haul. Then hold the LZ roof until the bird lands and you keep everything you found.") },
 				{ TEXT("Hold the ramps"), TEXT("The LZ building has two ramps up. Everything that wants you on the roof has to come up one of them.") },
 			};
 			const int32 Day = FDateTime::Now().GetDayOfYear();
@@ -3788,8 +4093,45 @@ void AZSHUD::ShowLootReveal(const APawn* Player, const FText& Title, const TArra
 			HUD->LootReveal.Title = Title;
 			HUD->LootReveal.Items = Items;
 			HUD->LootReveal.Start = HUD->GetWorld()->GetTimeSeconds();
+			HUD->LootReveal.bPickup = false;
+			HUD->LootReveal.bAppended = false;
+			HUD->LootReveal.Total = 0;
+			for (const FZSValuable& V : Items) { HUD->LootReveal.Total += V.Value; }
 		}
 	}
+}
+
+void AZSHUD::ShowPickup(const APawn* Player, const FZSValuable& Item)
+{
+	const APlayerController* PC = Player ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	AZSHUD* HUD = PC ? Cast<AZSHUD>(PC->GetHUD()) : nullptr;
+	if (!HUD)
+	{
+		return;
+	}
+	FLootReveal& R = HUD->LootReveal;
+	const float Now = HUD->GetWorld()->GetTimeSeconds();
+	const bool bShowing = Now - R.Start < 4.5f + 0.25f * R.Items.Num();
+	if (bShowing && R.Items.Num() > 0)
+	{
+		// Still up (a running list, or a crate just searched): this one joins it - the newest slides in, the older
+		// ones stay put, and the oldest drops off past six. The total keeps everything the card has added.
+		if (R.Items.Num() >= 6)
+		{
+			R.Items.RemoveAt(0);
+		}
+		R.Items.Add(Item);
+		R.Total += Item.Value;
+		R.bAppended = true;
+		R.Start = Now - 0.18f * (R.Items.Num() - 1) + 0.02f;
+		return;
+	}
+	R.Title = NSLOCTEXT("ZS", "PickedUpTitle", "PICKED UP");
+	R.Items = { Item };
+	R.Start = Now;
+	R.bPickup = true;
+	R.bAppended = false;
+	R.Total = Item.Value;
 }
 
 void AZSHUD::DrawCrates(const AZSGameState_Survival* GS, float Scale)
@@ -3881,17 +4223,24 @@ void AZSHUD::DrawLootReveal(float Scale)
 	UFont* Big = ZSFonts::Display();
 	UFont* Small = ZSFonts::Condensed();
 	const float Out = FMath::Clamp((Life - T) / 0.5f, 0.f, 1.f);
-	const float W = 400.f * Scale;
-	const float RowH = 36.f * Scale;
+	const float W = 430.f * Scale;
+	const float RowH = 50.f * Scale;   // room for each item's picture
 	const float X = Canvas->ClipX - W - 40.f * Scale;
 	const float Y0 = Canvas->ClipY * 0.36f;
-	const float H = 58.f * Scale + RowH * LootReveal.Items.Num() + 44.f * Scale;
+	// A big crate shows five rows and "+ N more" (a running list never holds more than six).
+	const int32 Shown = LootReveal.Items.Num() <= 6 ? LootReveal.Items.Num() : 5;
+	const int32 More = LootReveal.Items.Num() - Shown;
+	const float H = 58.f * Scale + RowH * Shown + (More > 0 ? 28.f * Scale : 0.f) + 44.f * Scale;
 	DrawRect(FLinearColor(0.02f, 0.02f, 0.022f, 0.82f * Out), X, Y0, W, H);
 	DrawRect(FLinearColor(1.f, 0.42f, 0.08f, Out), X, Y0, 4.f * Scale, H);
 	DrawText(LootReveal.Title.ToString(), FLinearColor(0.95f, 0.92f, 0.86f, Out), X + 20.f * Scale, Y0 + 10.f * Scale, Big, 0.95f * Scale);
-	DrawText(TEXT("SEARCHED"), FLinearColor(1.f, 0.42f, 0.08f, Out), X + W - 96.f * Scale, Y0 + 18.f * Scale, Small, 0.95f * Scale);
-	int32 Sum = 0;
-	for (int32 i = 0; i < LootReveal.Items.Num(); ++i)
+	{
+		const FString Tag = LootReveal.bPickup ? TEXT("IN THE BAG") : TEXT("SEARCHED");
+		float GW, GH;
+		GetTextSize(Tag, GW, GH, Small, 0.95f * Scale);
+		DrawText(Tag, FLinearColor(1.f, 0.42f, 0.08f, Out), X + W - 20.f * Scale - GW, Y0 + 18.f * Scale, Small, 0.95f * Scale);
+	}
+	for (int32 i = 0; i < Shown; ++i)
 	{
 		// One at a time, sliding in from the right.
 		const float Ti = T - 0.18f * i;
@@ -3901,24 +4250,37 @@ void AZSHUD::DrawLootReveal(float Scale)
 		}
 		const float In = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(Ti / 0.22f, 0.f, 1.f), 2.f);
 		const FZSValuable& V = LootReveal.Items[i];
-		Sum += V.Value;
 		const FLinearColor C = ZSValuableCatalog::TierColor(V.Tier);
 		const float RY = Y0 + 58.f * Scale + RowH * i;
 		const float RX = X + 20.f * Scale + (1.f - In) * 60.f * Scale;
 		const float A = In * Out;
-		DrawRect(FLinearColor(C.R, C.G, C.B, 0.9f * A), RX, RY + 6.f * Scale, 4.f * Scale, RowH - 14.f * Scale);
-		DrawText(V.Name.ToUpper(), FLinearColor(0.92f, 0.9f, 0.84f, A), RX + 14.f * Scale, RY + 2.f * Scale, Small, 1.15f * Scale);
+		DrawRect(FLinearColor(C.R, C.G, C.B, 0.9f * A), RX, RY + 4.f * Scale, 4.f * Scale, RowH - 8.f * Scale);
+		// The thing itself, on a dark tile.
+		const float PicS = RowH - 8.f * Scale, PicX = RX + 10.f * Scale, PicY = RY + 4.f * Scale;
+		DrawRect(FLinearColor(0.08f, 0.08f, 0.085f, 0.9f * A), PicX, PicY, PicS, PicS);
+		if (UTexture2D* Pic = GetMenuImage(ZSIcons::Valuable(V.Id)))
+		{
+			DrawTexture(Pic, PicX, PicY, PicS, PicS, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, A), BLEND_Translucent);
+		}
+		const float TX0 = PicX + PicS + 12.f * Scale;
+		DrawText(V.Name.ToUpper(), FLinearColor(0.92f, 0.9f, 0.84f, A), TX0, RY + 5.f * Scale, Small, 1.15f * Scale);
 		const FString Tier = ZSValuableCatalog::TierName(V.Tier).ToString().ToUpper();
 		float TW, TH;
 		GetTextSize(Tier, TW, TH, Small, 0.8f * Scale);
-		DrawText(Tier, FLinearColor(C.R, C.G, C.B, A), RX + 14.f * Scale, RY + 22.f * Scale, Small, 0.75f * Scale);
+		DrawText(Tier, FLinearColor(C.R, C.G, C.B, A), TX0, RY + 26.f * Scale, Small, 0.75f * Scale);
 		const FString Val = FString::Printf(TEXT("$%s"), *FText::AsNumber(V.Value).ToString());
 		GetTextSize(Val, TW, TH, Small, 1.15f * Scale);
-		DrawText(Val, FLinearColor(C.R, C.G, C.B, A), X + W - 20.f * Scale - TW, RY + 6.f * Scale, Small, 1.15f * Scale);
+		DrawText(Val, FLinearColor(C.R, C.G, C.B, A), X + W - 20.f * Scale - TW, RY + 12.f * Scale, Small, 1.15f * Scale);
 	}
-	if (T > 0.18f * LootReveal.Items.Num() + 0.2f)
+	if (More > 0 && T > 0.18f * Shown)
 	{
-		const FString Total = FString::Printf(TEXT("+$%s TO YOUR HAUL"), *FText::AsNumber(Sum).ToString());
+		const FString M = FString::Printf(TEXT("+ %d MORE"), More);
+		DrawText(M, FLinearColor(0.7f, 0.68f, 0.62f, Out), X + 44.f * Scale, Y0 + 58.f * Scale + RowH * Shown + 2.f * Scale, Small, 1.0f * Scale);
+	}
+	// The total: once the rows are in, and from then on while things keep joining the card (no flicker as they do).
+	if (LootReveal.bAppended || T > 0.18f * Shown + 0.2f)
+	{
+		const FString Total = FString::Printf(TEXT("+$%s TO YOUR HAUL"), *FText::AsNumber(LootReveal.Total).ToString());
 		float TW, TH;
 		GetTextSize(Total, TW, TH, Small, 1.1f * Scale);
 		DrawText(Total, FLinearColor(1.f, 0.78f, 0.3f, Out), X + W - 20.f * Scale - TW, Y0 + H - 34.f * Scale, Small, 1.1f * Scale);

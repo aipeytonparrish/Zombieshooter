@@ -32,6 +32,7 @@ public class Zombieshooter : ModuleRules
 			"OnlineSubsystem",
 			"OnlineSubsystemUtils",
 			"RenderCore",
+			"ImageCore", "RHI",
 			"Landscape"
 		});
 

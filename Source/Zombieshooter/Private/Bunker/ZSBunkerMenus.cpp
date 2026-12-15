@@ -1,4 +1,5 @@
 #include "Bunker/ZSBunkerMenus.h"
+#include "UI/ZSIcons.h"
 #include "Profile/ZSLoot.h"
 #include "Core/ZSGearCatalog.h"
 #include "Player/ZSPlayerController.h"
@@ -268,7 +269,7 @@ namespace ZSBunkerMenus
 						}
 						C.Subtitle = FText::Format(NSLOCTEXT("ZS", "AtRiskLine", "AT RISK: {0}"), AtRisk);
 						const FText Detail = Id == TEXT("DeadCity")
-							? NSLOCTEXT("ZS", "DeployDetailExp", "If you die or abandon the operation you lose the weapons you take (with their attachments), the bought gear you wear, every valuable you find and everything you earn. Call the exfil at the LZ and hold it for 30 seconds to bring it all home. Meet the objective first for the completion bonus.")
+							? NSLOCTEXT("ZS", "DeployDetailExp2", "If you die or abandon the operation you lose the weapons you take (with their attachments), the bought gear you wear, every valuable you find and everything you earn. The exfil opens once the objective is met: call it at the LZ and hold it for 30 seconds to bring it all home.")
 							: NSLOCTEXT("ZS", "DeployDetail", "If you die or abandon the run you lose the weapons you take (with their attachments) and everything you earn during the run. Kill the round-20 boss to bring it all home, plus a win bonus.");
 						C.Items.Reset();
 						const bool bArmed = Pr->GetWeapons().Num() > 0;
@@ -306,6 +307,7 @@ namespace ZSBunkerMenus
 	{
 		FZSMenuPage Page;
 		Page.Title = FText::Format(bPrimary ? NSLOCTEXT("ZS", "PickPrimary", "LOADOUT {0}: PRIMARY") : NSLOCTEXT("ZS", "PickSidearm", "LOADOUT {0}: SIDEARM"), FText::AsNumber(Loadout + 1));
+		Page.GridCols = 4;
 		Page.Refresh = [WeakPC, Loadout, bPrimary](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
@@ -322,15 +324,17 @@ namespace ZSBunkerMenus
 				{
 					if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->AssignToLoadout(Loadout, Id); }
 					if (WeakPC.IsValid()) { WeakPC->PopMenu(); }
-				}, Id == Current ? NSLOCTEXT("ZS", "Equipped", "EQUIPPED") : FText::GetEmpty(), StatNumbers(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses)));
+				}, FText::Format(NSLOCTEXT("ZS", "PickGS", "GS {0}"), FText::AsNumber(ZSLoot::GearScore(W))), StatNumbers(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses)));
 				P.Items.Last().Stats = WeaponBars(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses));
+				P.Items.Last().Image = ZSIcons::Weapon(W.ItemId);
+				P.Items.Last().Accent = W.Rarity != EZSRarity::Common ? ZSLoot::RarityColor(W.Rarity) : FLinearColor::Transparent;
+				if (Id == Current) { P.Items.Last().Tag = NSLOCTEXT("ZS", "Equipped", "EQUIPPED"); }
 			}
 			P.Items.Emplace(NSLOCTEXT("ZS", "EmptyTheSlot", "(EMPTY SLOT)"), [WeakPC, Loadout, bPrimary]()
 			{
 				if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->ClearLoadoutSlot(Loadout, bPrimary); }
 				if (WeakPC.IsValid()) { WeakPC->PopMenu(); }
 			});
-			P.Items.Add(BackItem(WeakPC));
 		};
 		WeakPC->PushMenu(Page);
 	}
@@ -339,27 +343,39 @@ namespace ZSBunkerMenus
 	{
 		FZSMenuPage Page;
 		Page.Title = FText::Format(NSLOCTEXT("ZS", "LoadoutN", "LOADOUT {0}"), FText::AsNumber(Loadout + 1));
+		// The two guns as pictures (select one to swap it), and the button that makes this the loadout you deploy with.
+		Page.GridCols = 2;
+		Page.TileAspect = 2.f;
 		Page.Refresh = [WeakPC, Loadout](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
 			if (!Profile) { return; }
 			const FZSLoadout L = Profile->GetLoadout(Loadout);
 			const bool bActive = Profile->GetActiveLoadoutIndex() == Loadout;
-			P.Subtitle = bActive ? NSLOCTEXT("ZS", "LoadoutActive", "This is the loadout you deploy with.") : NSLOCTEXT("ZS", "LoadoutInactive", "Not active.");
+			P.Subtitle = bActive ? NSLOCTEXT("ZS", "LoadoutActive", "This is the loadout you deploy with.") : NSLOCTEXT("ZS", "LoadoutInactive2", "Not the one you deploy with yet.");
 			P.Items.Reset();
-			P.Items.Emplace(NSLOCTEXT("ZS", "SetActive", "DEPLOY WITH THIS LOADOUT"), [WeakPC, Loadout]()
-			{
-				if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->SetActiveLoadout(Loadout); }
-			}, bActive ? NSLOCTEXT("ZS", "Active", "ACTIVE") : FText::GetEmpty(), FText::GetEmpty(), !bActive);
 			const FZSInventoryWeapon* Pri = Profile->FindWeapon(L.Primary);
 			const FZSInventoryWeapon* Sec = Profile->FindWeapon(L.Secondary);
-			P.Items.Emplace(NSLOCTEXT("ZS", "PrimarySlot", "PRIMARY"), [WeakPC, Loadout]() { OpenSlotPicker(WeakPC, Loadout, true); },
-				Profile->DescribeWeapon(L.Primary), Pri ? StatNumbers(BuiltStats(Pri->ItemId, Pri->Attachments, &Pri->Bonuses)) : FText::GetEmpty());
-			if (Pri) { P.Items.Last().Stats = WeaponBars(BuiltStats(Pri->ItemId, Pri->Attachments, &Pri->Bonuses)); }
-			P.Items.Emplace(NSLOCTEXT("ZS", "SidearmSlot", "SIDEARM"), [WeakPC, Loadout]() { OpenSlotPicker(WeakPC, Loadout, false); },
-				Profile->DescribeWeapon(L.Secondary), Sec ? StatNumbers(BuiltStats(Sec->ItemId, Sec->Attachments, &Sec->Bonuses)) : FText::GetEmpty());
-			if (Sec) { P.Items.Last().Stats = WeaponBars(BuiltStats(Sec->ItemId, Sec->Attachments, &Sec->Bonuses)); }
-			P.Items.Add(BackItem(WeakPC));
+			auto Slot = [&P, &Profile, &WeakPC, Loadout](const FZSInventoryWeapon* W, const FGuid& Id, bool bPrimary)
+			{
+				P.Items.Emplace(W ? Profile->DescribeWeapon(Id) : NSLOCTEXT("ZS", "EmptySlotTile", "EMPTY"), [WeakPC, Loadout, bPrimary]() { OpenSlotPicker(WeakPC, Loadout, bPrimary); },
+					W ? FText::Format(NSLOCTEXT("ZS", "PickGS", "GS {0}"), FText::AsNumber(ZSLoot::GearScore(*W))) : NSLOCTEXT("ZS", "PickOne", "CHOOSE"),
+					W ? StatNumbers(BuiltStats(W->ItemId, W->Attachments, &W->Bonuses)) : NSLOCTEXT("ZS", "EmptySlotD", "Select to choose a gun for this slot."));
+				FZSMenuItem& It = P.Items.Last();
+				It.Tag = bPrimary ? NSLOCTEXT("ZS", "PrimarySlot", "PRIMARY") : NSLOCTEXT("ZS", "SidearmSlot", "SIDEARM");
+				if (W)
+				{
+					It.Stats = WeaponBars(BuiltStats(W->ItemId, W->Attachments, &W->Bonuses));
+					It.Image = ZSIcons::Weapon(W->ItemId);
+					It.Accent = W->Rarity != EZSRarity::Common ? ZSLoot::RarityColor(W->Rarity) : FLinearColor::Transparent;
+				}
+			};
+			Slot(Pri, L.Primary, true);
+			Slot(Sec, L.Secondary, false);
+			P.Items.Emplace(bActive ? NSLOCTEXT("ZS", "LoadoutIsActive", "DEPLOYING WITH THIS") : NSLOCTEXT("ZS", "SetActive", "DEPLOY WITH THIS LOADOUT"), [WeakPC, Loadout]()
+			{
+				if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->SetActiveLoadout(Loadout); }
+			}, bActive ? NSLOCTEXT("ZS", "Active", "ACTIVE") : FText::GetEmpty(), NSLOCTEXT("ZS", "SetActiveD", "The loadout you take into the next operation."), !bActive);
 		};
 		WeakPC->PushMenu(Page);
 	}
@@ -394,6 +410,7 @@ namespace ZSBunkerMenus
 	{
 		FZSMenuPage Page;
 		Page.bShowcase = true;
+		Page.GridCols = 3;
 		Page.Refresh = [WeakPC, ItemId](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
@@ -434,7 +451,7 @@ namespace ZSBunkerMenus
 					}
 					FText Msg;
 					Result(WeakPC, Pr->SetWeaponCamo(ItemId, Id, Msg), Msg);
-				}, bOn ? NSLOCTEXT("ZS", "CamoOn", "EQUIPPED")
+				}, bOn ? FText::GetEmpty()
 					: (bPremium ? (bOwned ? NSLOCTEXT("ZS", "CamoOwned", "OWNED") : FText::Format(NSLOCTEXT("ZS", "CamoPrice", "${0}"), FText::AsNumber(C.Price)))
 						: (bLocked ? FText::Format(NSLOCTEXT("ZS", "CamoLvl", "WEAPON LV {0}"), FText::AsNumber(C.RequiredLevel)) : FText::GetEmpty())),
 					bPremium ? (bOwned ? NSLOCTEXT("ZS", "CamoPremOwned", "PREMIUM. Yours: wear it on any gun.")
@@ -444,10 +461,9 @@ namespace ZSBunkerMenus
 							FText::AsNumber(C.RequiredLevel),
 							C.Metal > 0.5f ? NSLOCTEXT("ZS", "CamoGoldD", "\n\nA mastery camo: polished gold.")
 							: (C.Emissive > 0.5f ? NSLOCTEXT("ZS", "CamoAbyssD", "\n\nThe top mastery camo: it glows in the dark.") : FText::GetEmpty()))), !bLocked);
-				if (C.Texture)
-				{
-					P.Items.Last().Image = ZSWeaponCatalog::CamoTexturePath(C);   // the pattern itself in the card
-				}
+				// The camo on a rifle (the icon studio's picture); the bare pattern if that picture is missing.
+				P.Items.Last().Image = C.Texture ? ZSIcons::Camo(C.Id) + TEXT("|") + ZSWeaponCatalog::CamoTexturePath(C) : ZSIcons::Camo(C.Id);
+				if (bOn) { P.Items.Last().Tag = NSLOCTEXT("ZS", "CamoOn", "EQUIPPED"); }
 				if (C.Tracer.A > 0.f)
 				{
 					P.Items.Last().Detail = FText::Format(NSLOCTEXT("ZS", "CamoTracerD", "{0}\n\nTRACERS: this camo fires {1} tracers."), P.Items.Last().Detail, C.TracerName);
@@ -459,11 +475,6 @@ namespace ZSBunkerMenus
 					if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory)) { Bench->PreviewCamo(Id); }
 				};
 			}
-			P.Items.Add(BackItem(WeakPC));
-			P.Items.Last().OnFocus = [WeakPC, Current]()
-			{
-				if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory)) { Bench->PreviewCamo(Current); }
-			};
 		};
 		WeakPC->PushMenu(Page);
 	}
@@ -472,6 +483,8 @@ namespace ZSBunkerMenus
 	{
 		FZSMenuPage Page;
 		Page.bShowcase = true;
+		Page.GridCols = 3;
+		Page.TileAspect = 1.f;
 		Page.Refresh = [WeakPC, ItemId](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
@@ -502,19 +515,16 @@ namespace ZSBunkerMenus
 					}
 					FText Msg;
 					Result(WeakPC, Pr->SetWeaponCharm(ItemId, Id, Msg), Msg);
-				}, bOn ? NSLOCTEXT("ZS", "CharmOn", "EQUIPPED") : (bOwned ? (C.Price > 0 ? NSLOCTEXT("ZS", "CharmOwned", "OWNED") : FText::GetEmpty())
+				}, bOn ? FText::GetEmpty() : (bOwned ? (C.Price > 0 ? NSLOCTEXT("ZS", "CharmOwned", "OWNED") : FText::GetEmpty())
 					: FText::Format(NSLOCTEXT("ZS", "CharmPrice", "${0}"), FText::AsNumber(C.Price))),
 					C.Blurb, bOwned || Profile->GetCash() >= C.Price);
+				if (C.Mesh) { P.Items.Last().Image = ZSIcons::Charm(C.Id); }
+				if (bOn) { P.Items.Last().Tag = NSLOCTEXT("ZS", "CharmOn", "EQUIPPED"); }
 				P.Items.Last().OnFocus = [WeakPC, Id]()
 				{
 					if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory)) { Bench->PreviewCharm(Id); }
 				};
 			}
-			P.Items.Add(BackItem(WeakPC));
-			P.Items.Last().OnFocus = [WeakPC, Current]()
-			{
-				if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory)) { Bench->PreviewCharm(Current); }
-			};
 		};
 		WeakPC->PushMenu(Page);
 	}
@@ -523,6 +533,7 @@ namespace ZSBunkerMenus
 	{
 		FZSMenuPage Page;
 		Page.Title = NSLOCTEXT("ZS", "LevelsTitle", "WEAPON LEVELS");
+		Page.GridCols = 4;
 		Page.Refresh = [WeakPC](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
@@ -543,19 +554,21 @@ namespace ZSBunkerMenus
 				{
 					if (C.Price <= 0 && C.RequiredLevel > Level) { Next += FString::Printf(TEXT("LV %d  %s camo\n"), C.RequiredLevel, *C.DisplayName.ToString()); }
 				}
-				P.Items.Emplace(E.DisplayName, [WeakPC, Id]() { OpenCamoPage(WeakPC, Id); }, WeaponLevelLine(Profile, Id),
-					FText::Format(NSLOCTEXT("ZS", "LevelsDetail", "Coming up:\n{0}\nSelect to pick a camo."), FText::FromString(Next.IsEmpty() ? TEXT("Everything unlocked.") : Next)));
+				P.Items.Emplace(E.DisplayName, [WeakPC, Id]() { OpenCamoPage(WeakPC, Id); }, FText::Format(NSLOCTEXT("ZS", "LvShort", "LV {0}"), FText::AsNumber(Level)),
+					FText::Format(NSLOCTEXT("ZS", "LevelsDetail2", "{0}\n\nComing up:\n{1}\nSelect to pick a camo."), WeaponLevelLine(Profile, Id), FText::FromString(Next.IsEmpty() ? TEXT("Everything unlocked.") : Next)));
+				P.Items.Last().Image = ZSIcons::Weapon(Id);
 			}
-			P.Items.Add(BackItem(WeakPC));
 		};
 		WeakPC->PushMenu(Page);
 	}
 
 	static void OpenWeaponPage(const FWeakPC& WeakPC, FGuid WeaponId, bool bAmmoOnly)
 	{
-		// bAmmoOnly: the gun's AMMO row opens this same page with only the three loads on it.
+		// bAmmoOnly: the gun's AMMO tile opens this same page with only the three loads on it.
 		FZSMenuPage Page;
 		Page.bShowcase = true;
+		Page.GridCols = 3;
+		Page.TileAspect = 1.f;   // each part on its own tile, beside the gun
 		Page.Refresh = [WeakPC, WeaponId, bAmmoOnly](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
@@ -582,8 +595,10 @@ namespace ZSBunkerMenus
 				FString Lines = FString::Printf(TEXT("%s gun, gear score %d."), *ZSLoot::RarityName(W->Rarity).ToString(), ZSLoot::GearScore(*W));
 				for (const FZSRolledStat& B : W->Bonuses) { Lines += TEXT("\n") + ZSLoot::BonusText(B).ToString(); }
 				if (W->Bonuses.Num() == 0) { Lines += TEXT("\nNo bonus stats. Rarer guns drop from zombies in a run - survive it to keep them."); }
-				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "GearScoreItem", "{0}  GEAR SCORE"), ZSLoot::RarityName(W->Rarity)), []() {},
-					FText::AsNumber(ZSLoot::GearScore(*W)), FText::FromString(Lines), false);
+				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "GearScoreItem3", "GS {0}"), FText::AsNumber(ZSLoot::GearScore(*W))), []() {},
+					FText::GetEmpty(), FText::FromString(Lines), false);
+				P.Items.Last().Tag = ZSLoot::RarityName(W->Rarity);
+				P.Items.Last().Accent = W->Rarity != EZSRarity::Common ? ZSLoot::RarityColor(W->Rarity) : FLinearColor::Transparent;
 			}
 			for (const FName AttId : E->Attachments)
 			{
@@ -592,11 +607,18 @@ namespace ZSBunkerMenus
 				if ((A->Slot == EZSAttachmentSlot::Ammo) != bAmmoOnly) { continue; }   // the loads have their own page
 				const bool bFitted = W->Attachments.Contains(AttId);
 				const FText Why = Profile->CanFitAttachment(WeaponId, AttId);
-				const FText Label = FText::Format(NSLOCTEXT("ZS", "AttLabel", "{0}: {1}"), ZSWeaponCatalog::SlotName(A->Slot), A->DisplayName);
-				FText Value = bFitted ? NSLOCTEXT("ZS", "FittedTag", "FITTED - REMOVE")
+				const FText Label = A->DisplayName;
+				FText Value = bFitted ? NSLOCTEXT("ZS", "RemoveTag", "REMOVE")
 					: (Profile->GetWeaponLevel(W->ItemId) < A->RequiredLevel ? FText::Format(NSLOCTEXT("ZS", "WLvlTag", "WEAPON LV {0}"), FText::AsNumber(A->RequiredLevel)) : Money(A->Price));
-				FText Detail = Why.IsEmpty() || bFitted ? A->Description
-					: FText::Format(NSLOCTEXT("ZS", "AttWhy", "{0}\n\n{1}"), A->Description, Why);
+				FText Detail = FText::Format(NSLOCTEXT("ZS", "AttSlotLine", "{0}.  {1}"), ZSWeaponCatalog::SlotName(A->Slot), A->Description);
+				if (bFitted)
+				{
+					Detail = FText::Format(NSLOCTEXT("ZS", "AttFittedLine", "{0}\n\nFitted. Select to remove it (removing scraps it)."), Detail);
+				}
+				else if (!Why.IsEmpty())
+				{
+					Detail = FText::Format(NSLOCTEXT("ZS", "AttWhy", "{0}\n\n{1}"), Detail, Why);
+				}
 				if (E->Class && (E->Class->IsChildOf(AZSWeapon_Pistol::StaticClass()) || E->Class->IsChildOf(AZSWeapon_TacticalAR::StaticClass())))
 				{
 					// The animated pack guns are one fixed model: the part won't show on the bench or in hand.
@@ -617,6 +639,8 @@ namespace ZSBunkerMenus
 						Result(WeakPC, Pr->BuyAttachment(WeaponId, AttId, Msg), Msg);
 					}
 				}, Value, Detail, bFitted || Why.IsEmpty());
+				P.Items.Last().Image = ZSIcons::Attachment(AttId);
+				P.Items.Last().Tag = bFitted ? NSLOCTEXT("ZS", "FittedBadge", "FITTED") : FText::FromString(ZSWeaponCatalog::SlotName(A->Slot).ToString().ToUpper());
 				// The bars show what this attachment does to the gun as it is built now (green gains, red costs).
 				TArray<FName> After = W->Attachments;
 				if (bFitted)
@@ -644,13 +668,15 @@ namespace ZSBunkerMenus
 			{
 				// One row for the three loads.
 				FText Load = NSLOCTEXT("ZS", "AmmoStandard", "Standard");
+				FName LoadId = TEXT("AMMO_HP");
 				for (const FName AttId : W->Attachments)
 				{
 					const ZSWeaponCatalog::FAttachment* A = ZSWeaponCatalog::FindAttachment(AttId);
-					if (A && A->Slot == EZSAttachmentSlot::Ammo) { Load = A->DisplayName; }
+					if (A && A->Slot == EZSAttachmentSlot::Ammo) { Load = A->DisplayName; LoadId = AttId; }
 				}
 				P.Items.Emplace(NSLOCTEXT("ZS", "AmmoItem", "AMMO"), [WeakPC, WeaponId]() { OpenWeaponPage(WeakPC, WeaponId, true); }, Load,
 					NSLOCTEXT("ZS", "AmmoItemDetail", "Hollow-point for soft targets, armour-piercing for plated infected and alphas, incendiary to set them alight."));
+				P.Items.Last().Image = ZSIcons::Attachment(LoadId);
 			}
 			if (!bAmmoOnly)
 			{
@@ -658,9 +684,11 @@ namespace ZSBunkerMenus
 				const ZSWeaponCatalog::FCamo* Camo = ZSWeaponCatalog::FindCamo(Profile->GetWeaponCamo(ItemId));
 				P.Items.Emplace(NSLOCTEXT("ZS", "CamoItem", "CAMO"), [WeakPC, ItemId]() { OpenCamoPage(WeakPC, ItemId); },
 					Camo ? Camo->DisplayName : NSLOCTEXT("ZS", "CamoFactory", "Factory"), NSLOCTEXT("ZS", "CamoItemDetail", "Pattern for every gun of this type."));
+				if (Camo) { P.Items.Last().Image = Camo->Texture ? ZSIcons::Camo(Camo->Id) + TEXT("|") + ZSWeaponCatalog::CamoTexturePath(*Camo) : ZSIcons::Camo(Camo->Id); }
 				const ZSWeaponCatalog::FCharm* Charm = ZSWeaponCatalog::FindCharm(Profile->GetWeaponCharm(ItemId));
 				P.Items.Emplace(NSLOCTEXT("ZS", "CharmItem", "CHARM"), [WeakPC, ItemId]() { OpenCharmPage(WeakPC, ItemId); },
 					Charm ? Charm->DisplayName : NSLOCTEXT("ZS", "CharmNoneShort", "None"), NSLOCTEXT("ZS", "CharmItemDetail", "A trinket on a chain, hung off the gun. It swings as you move."));
+				if (Charm && Charm->Mesh) { P.Items.Last().Image = ZSIcons::Charm(Charm->Id); }
 			}
 			if (!bAmmoOnly)
 			{
@@ -679,7 +707,6 @@ namespace ZSBunkerMenus
 				WeakPC->PushMenu(Confirm);
 			}, Money(SellPrice), NSLOCTEXT("ZS", "SellDetail", "Sells the gun and its attachments for 40% of what they cost."));
 			}
-			P.Items.Add(BackItem(WeakPC));
 			const FZSWeaponStats Built = BuiltStats(W->ItemId, W->Attachments, &W->Bonuses);
 			const FText Numbers = StatNumbers(Built);
 			const TArray<FZSMenuItem::FStat> Bars = WeaponBars(Built);
@@ -726,6 +753,8 @@ namespace ZSBunkerMenus
 		FWeakPC WeakPC(PC);
 		FZSMenuPage Page;
 		Page.Title = NSLOCTEXT("ZS", "ArmoryTitle", "LOADOUT");
+		Page.GridCols = 3;
+		Page.TileAspect = 2.f;
 		Page.Refresh = [WeakPC](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
@@ -733,19 +762,27 @@ namespace ZSBunkerMenus
 			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "ArmorySub", "{0}   Weapons {1}/{2}"), CashLine(Profile),
 				FText::AsNumber(Profile->GetWeapons().Num()), FText::AsNumber(UZSProfileSubsystem::MaxWeapons));
 			P.Items.Reset();
+			// Each loadout as a picture of its main gun (the sidearm when it has none).
 			for (int32 i = 0; i < UZSProfileSubsystem::NumLoadouts; ++i)
 			{
 				const bool bActive = Profile->GetActiveLoadoutIndex() == i;
+				const FZSLoadout L = Profile->GetLoadout(i);
+				const FZSInventoryWeapon* Pri = Profile->FindWeapon(L.Primary);
+				const FZSInventoryWeapon* Sec = Profile->FindWeapon(L.Secondary);
 				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "LoadoutN", "LOADOUT {0}"), FText::AsNumber(i + 1)),
 					[WeakPC, i]() { OpenLoadoutPage(WeakPC, i); },
-					bActive ? NSLOCTEXT("ZS", "Active", "ACTIVE") : FText::GetEmpty(), LoadoutSummary(Profile, i));
+					Pri ? Profile->DescribeWeapon(L.Primary) : (Sec ? Profile->DescribeWeapon(L.Secondary) : NSLOCTEXT("ZS", "EmptyLoadout", "EMPTY")), LoadoutSummary(Profile, i));
+				FZSMenuItem& It = P.Items.Last();
+				if (const FZSInventoryWeapon* Main = Pri ? Pri : Sec) { It.Image = ZSIcons::Weapon(Main->ItemId); }
+				if (bActive) { It.Tag = NSLOCTEXT("ZS", "Active", "ACTIVE"); }
 			}
 			P.Items.Emplace(NSLOCTEXT("ZS", "WeaponLevels", "WEAPON LEVELS & CAMOS"), [WeakPC]() { OpenLevelsPage(WeakPC); },
 				FText::GetEmpty(), NSLOCTEXT("ZS", "WeaponLevelsDetail", "Every gun type's level, what it unlocks next, and its camo."));
+			P.Items.Last().Image = ZSIcons::Camo(TEXT("FLECKTARN"));
 			P.Items.Emplace(NSLOCTEXT("ZS", "LoadoutGunsmith", "GUNSMITH"), [WeakPC]() { if (AZSPlayerController* C = WeakPC.Get()) { OpenGunsmith(C); } },
 				FText::Format(NSLOCTEXT("ZS", "GunCountTag", "{0} GUNS"), FText::AsNumber(Profile->GetWeapons().Num())),
 				NSLOCTEXT("ZS", "LoadoutGunsmithDetail", "Attachments, camos and charms for the guns you own. A gun goes into the run as you built it."));
-			P.Items.Add(BackItem(WeakPC));
+			P.Items.Last().Image = ZSIcons::Attachment(TEXT("OPT_HOLO"));
 		};
 		PC->PushMenu(Page);
 	}
@@ -757,6 +794,8 @@ namespace ZSBunkerMenus
 	{
 		FZSMenuPage Page;
 		Page.Title = NSLOCTEXT("ZS", "StashTitle", "SELL VALUABLES");
+		Page.GridCols = 4;   // each kind of valuable as a picture
+		Page.TileAspect = 1.f;
 		Page.Refresh = [WeakPC](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
@@ -775,17 +814,10 @@ namespace ZSBunkerMenus
 			}
 			Groups.Sort([](const FGroup& A, const FGroup& B) { return A.Value > B.Value; });
 			const int32 Total = Profile->GetStashValue();
-			P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "SellAll2", "SELL EVERYTHING ({0} {0}|plural(one=ITEM,other=ITEMS))"), Profile->GetStash().Num()), [WeakPC]()
-			{
-				FText Msg;
-				UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
-				const bool bOk = Pr && Pr->SellStash(NAME_None, Msg) > 0;
-				Result(WeakPC, bOk, Msg);
-			}, Money(Total), NSLOCTEXT("ZS", "SellAllDetail", "Sell the whole stash to the camp at full value."), Total > 0);
 			for (const FGroup& G : Groups)
 			{
 				const FName Id = G.Id;
-				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "StashGroup", "{0}  x{1}"), FText::FromString(G.Name), FText::AsNumber(G.Count)), [WeakPC, Id]()
+				P.Items.Emplace(FText::FromString(G.Name), [WeakPC, Id]()
 				{
 					FText Msg;
 					UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
@@ -793,8 +825,36 @@ namespace ZSBunkerMenus
 					Result(WeakPC, bOk, Msg);
 				}, Money(G.Value), FText::Format(NSLOCTEXT("ZS", "StashGroupDetail", "{0}. Sell all {1} to the camp for {2}."),
 					ZSValuableCatalog::TierName(G.Tier), FText::AsNumber(G.Count), Money(G.Value)));
+				FZSMenuItem& It = P.Items.Last();
+				It.Image = ZSIcons::Valuable(G.Id);
+				It.Tag = FText::Format(NSLOCTEXT("ZS", "StashCount", "x{0}"), FText::AsNumber(G.Count));
+				It.Accent = G.Tier > 0 ? ZSValuableCatalog::TierColor(G.Tier) : FLinearColor::Transparent;
 			}
-			P.Items.Add(BackItem(WeakPC));
+			// Sell everything: last, and only after a YES (the camp would take the lot on one stray press).
+			const int32 Count = Profile->GetStash().Num();
+			P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "SellAll2", "SELL EVERYTHING ({0} {0}|plural(one=ITEM,other=ITEMS))"), Count), [WeakPC, Count, Total]()
+			{
+				if (!WeakPC.IsValid()) { return; }
+				FZSMenuPage Confirm;
+				Confirm.Title = NSLOCTEXT("ZS", "SellAllConfirmTitle", "SELL EVERYTHING?");
+				Confirm.Subtitle = FText::Format(NSLOCTEXT("ZS", "SellAllConfirmSub", "All {0} {0}|plural(one=item,other=items) in your stash go to the camp for {1}."), Count, Money(Total));
+				Confirm.Items.Emplace(NSLOCTEXT("ZS", "SellAllYes", "YES, SELL IT ALL"), [WeakPC]()
+				{
+					FText Msg;
+					UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
+					const bool bOk = Pr && Pr->SellStash(NAME_None, Msg) > 0;
+					if (WeakPC.IsValid()) { WeakPC->PopMenu(); }
+					Result(WeakPC, bOk, Msg);
+				}, Money(Total));
+				Confirm.Items.Add(BackItem(WeakPC));
+				WeakPC->PushMenu(Confirm);
+			}, Money(Total), NSLOCTEXT("ZS", "SellAllDetail", "Sell the whole stash to the camp at full value. You'll be asked to confirm."), Total > 0);
+			P.Items.Last().Image = Groups.Num() ? ZSIcons::Valuable(Groups[0].Id) : ZSIcons::Misc(TEXT("Valuables"));   // the most valuable thing stands for the lot
+			P.Items.Last().Tag = NSLOCTEXT("ZS", "SellAllTag", "ALL");
+			if (Groups.Num() == 0)
+			{
+				P.Items.Last().Detail = NSLOCTEXT("ZS", "StashEmpty", "Nothing in your stash yet. Valuables you bring out of an operation wait here.");
+			}
 		};
 		WeakPC->PushMenu(Page);
 	}
@@ -807,6 +867,7 @@ namespace ZSBunkerMenus
 		FWeakPC WeakPC(PC);
 		FZSMenuPage Page;
 		Page.Title = NSLOCTEXT("ZS", "MarketTitle", "MARKET");
+		Page.GridCols = 4;
 		Page.Refresh = [WeakPC](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
@@ -821,21 +882,23 @@ namespace ZSBunkerMenus
 				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "SellValuables", "SELL VALUABLES ({0})"), FText::AsNumber(N)),
 					[WeakPC]() { OpenStashPage(WeakPC); }, N > 0 ? Money(Profile->GetStashValue()) : NSLOCTEXT("ZS", "StashNone", "STASH EMPTY"),
 					NSLOCTEXT("ZS", "SellValuablesDetail", "Valuables you extracted from the city. The camp buys them at full value, or keep them in your stash."), N > 0);
+				P.Items.Last().Image = ZSIcons::Misc(TEXT("Valuables"));
 			}
 			// The other counters: outfits and gear (the locker), attachments and camos (the armory).
 			P.Items.Emplace(NSLOCTEXT("ZS", "MarketGear", "OUTFITS & GEAR"), [WeakPC]() { if (AZSPlayerController* C = WeakPC.Get()) { OpenCharacter(C); } },
 				NSLOCTEXT("ZS", "MarketGearTag", "SURVIVOR"),
 				NSLOCTEXT("ZS", "MarketGearDetail", "Masks, head gear, tops, trousers, packs, belts and kit. Each piece adds armor in a run.\n\nBought gear you wear on an expedition is lost if you die out there."), true);
+			P.Items.Last().Image = ZSIcons::Misc(TEXT("Gear"));
 			P.Items.Emplace(NSLOCTEXT("ZS", "MarketMods", "ATTACHMENTS & CAMOS"), [WeakPC]() { if (AZSPlayerController* C = WeakPC.Get()) { OpenGunsmith(C); } },
 				NSLOCTEXT("ZS", "MarketModsTag", "GUNSMITH"),
 				NSLOCTEXT("ZS", "MarketModsDetail", "Fit optics, grips, muzzles and magazines to the guns you own, and paint them. The gun goes into the run as you built it."), true);
+			P.Items.Last().Image = ZSIcons::Attachment(TEXT("OPT_HOLO"));
 			for (const FZSMarketOffer& O : Profile->GetMarketOffers())
 			{
 				const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(O.ItemId);
 				if (!E) { continue; }
 				const bool bLocked = Profile->GetUnlockLevel() < E->RequiredLevel;
-				FText Value = bLocked ? FText::Format(NSLOCTEXT("ZS", "LvlTag", "LEVEL {0}"), FText::AsNumber(E->RequiredLevel))
-					: (O.bDeal ? FText::Format(NSLOCTEXT("ZS", "DealTag", "DEAL {0}"), Money(O.Price)) : Money(O.Price));
+				FText Value = bLocked ? FText::Format(NSLOCTEXT("ZS", "LvlTag", "LEVEL {0}"), FText::AsNumber(E->RequiredLevel)) : Money(O.Price);
 				FText Label = E->DisplayName;
 				FString Note;
 				if (O.bDeal) { Note += FText::Format(NSLOCTEXT("ZS", "DealNote", "Today's deal: {0} (usually {1}).\n"), Money(O.Price), Money(O.FullPrice)).ToString(); }
@@ -850,8 +913,9 @@ namespace ZSBunkerMenus
 					Result(WeakPC, bOk, Msg);
 				}, Value, Detail, !bLocked && Profile->GetCash() >= O.Price);
 				P.Items.Last().Stats = WeaponBars(BuiltStats(Id, {}, nullptr));
+				P.Items.Last().Image = ZSIcons::Weapon(Id);
+				if (O.bDeal && !bLocked) { P.Items.Last().Tag = NSLOCTEXT("ZS", "DealBadge", "DEAL"); }
 			}
-			P.Items.Add(BackItem(WeakPC));
 		};
 		PC->PushMenu(Page);
 	}
@@ -875,6 +939,8 @@ namespace ZSBunkerMenus
 		FZSMenuPage Page;
 		Page.Title = FText::Format(NSLOCTEXT("ZS", "GearTitle", "{0} GEAR"), ZSGearCatalog::SlotName(Slot));
 		Page.bShowcase = true;   // the description goes to the right column, off the survivor
+		Page.GridCols = 3;
+		Page.TileAspect = 1.f;
 		// Highlight a piece and the survivor wears it (before you pay); leaving the page puts their own gear back.
 		TWeakObjectPtr<AZSStation> WeakLocker(FindStation(WeakPC, EZSStationType::Character));
 		Page.bTurnSurvivor = WeakLocker.IsValid();   // see the back of a pack or vest before buying it
@@ -899,20 +965,21 @@ namespace ZSBunkerMenus
 			P.Items.Emplace(NSLOCTEXT("ZS", "GearNone", "NOTHING"), [WeakPC, Slot]()
 			{
 				if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->ClearGear((int32)Slot); }
-			}, Worn.IsNone() ? NSLOCTEXT("ZS", "GearWorn", "WORN") : FText::GetEmpty(),
+			}, FText::GetEmpty(),
 				Slot == ZSGearCatalog::ESlot::Top || Slot == ZSGearCatalog::ESlot::Legs ? NSLOCTEXT("ZS", "GearIssue", "Standard issue colours.") : FText::GetEmpty(), !Worn.IsNone());
 			P.Items.Last().OnFocus = [TryOn]() { TryOn(NAME_None); };
+			if (Worn.IsNone()) { P.Items.Last().Tag = NSLOCTEXT("ZS", "GearWorn", "WORN"); }
 			for (const ZSGearCatalog::FGear& G : ZSGearCatalog::All())
 			{
 				if (G.Slot != Slot || (G.bModularOnly && !bModularLook)) { continue; }
 				const bool bOwned = Profile->OwnsGear(G.Id);
 				const bool bLocked = Profile->GetUnlockLevel() < G.RequiredLevel;
-				const FText Value = G.Id == Worn ? NSLOCTEXT("ZS", "GearWorn", "WORN")
+				const FText Value = G.Id == Worn ? FText::GetEmpty()
 					: bOwned ? NSLOCTEXT("ZS", "GearWear", "WEAR")
 					: bLocked ? FText::Format(NSLOCTEXT("ZS", "LvlTag", "LEVEL {0}"), FText::AsNumber(G.RequiredLevel))
 					: Money(G.Price);
 				const FName Id = G.Id;
-				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "GearLabel", "{0}  (+{1} armor)"), G.DisplayName, FText::AsNumber(FMath::RoundToInt(G.Armor))), [WeakPC, Id]()
+				P.Items.Emplace(G.DisplayName, [WeakPC, Id]()
 				{
 					UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
 					const ZSGearCatalog::FGear* Gear = ZSGearCatalog::Find(Id);
@@ -930,11 +997,113 @@ namespace ZSBunkerMenus
 						return;
 					}
 					Buy();
-				}, Value, G.Description, G.Id != Worn && (bOwned || (!bLocked && Profile->GetCash() >= G.Price)));
+				}, Value, FText::Format(NSLOCTEXT("ZS", "GearDetail2", "+{0} max armor in a run.\n\n{1}"), FText::AsNumber(FMath::RoundToInt(G.Armor)), G.Description),
+					G.Id != Worn && (bOwned || (!bLocked && Profile->GetCash() >= G.Price)));
 				P.Items.Last().OnFocus = [TryOn, Id]() { TryOn(Id); };
+				P.Items.Last().Image = ZSIcons::Gear(G.Id);
+				if (G.Id == Worn) { P.Items.Last().Tag = NSLOCTEXT("ZS", "GearWorn", "WORN"); }
+				else if (bOwned) { P.Items.Last().Tag = NSLOCTEXT("ZS", "GearOwnedTag", "OWNED"); }
 			}
-			P.Items.Add(BackItem(WeakPC));
-			P.Items.Last().OnFocus = [TryOn, Worn]() { TryOn(Worn); };
+		};
+		if (WeakPC.IsValid()) { WeakPC->PushMenu(Page); }
+	}
+
+	// ---- The survivor's collections: bodies, glove sets and glove tints, as pictures ----------------------------------
+
+	/** One of the three: Kind 0 bodies, 1 glove sets, 2 glove tints. Highlight one and the survivor at the locker
+	 *  shows it; choosing a glove set or a tint turns "match gloves" off. */
+	static void OpenLookPage(const FWeakPC& WeakPC, int32 Kind)
+	{
+		FZSMenuPage Page;
+		Page.Title = Kind == 0 ? NSLOCTEXT("ZS", "BodiesTitle", "SURVIVORS") : Kind == 1 ? NSLOCTEXT("ZS", "GlovesTitle", "GLOVES") : NSLOCTEXT("ZS", "TintsTitle", "GLOVE TINT");
+		Page.bShowcase = true;
+		Page.GridCols = 3;
+		Page.TileAspect = 1.f;
+		TWeakObjectPtr<AZSStation> WeakLocker(FindStation(WeakPC, EZSStationType::Character));
+		Page.bTurnSurvivor = WeakLocker.IsValid();
+		auto With = [Kind](FZSCharacterLook L, int32 I)
+		{
+			if (Kind == 0) { L.Body = I; return L; }
+			if (L.bMatchArms)
+			{
+				L.Arms = ZSCharacterCatalog::ResolveArms(L);
+				L.Tint = ZSCharacterCatalog::ResolveTint(L);
+				L.bMatchArms = false;
+			}
+			if (Kind == 1) { L.Arms = I; } else { L.Tint = I; }
+			return L;
+		};
+		auto TryOn = [WeakPC, WeakLocker, With](int32 I)
+		{
+			UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
+			if (Pr && WeakLocker.IsValid()) { WeakLocker->PreviewLook(With(Pr->GetLook(), I)); }
+		};
+		Page.OnClosed = [WeakLocker]() { if (WeakLocker.IsValid()) { WeakLocker->ClearPreviewLook(); } };
+		Page.Refresh = [WeakPC, Kind, TryOn, With](FZSMenuPage& P)
+		{
+			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
+			if (!Profile) { return; }
+			const FZSCharacterLook Look = Profile->GetLook();
+			const int32 Level = Profile->GetUnlockLevel(), Rank = Profile->GetPrestige();
+			const int32 Current = Kind == 0 ? Look.Body : Kind == 1 ? ZSCharacterCatalog::ResolveArms(Look) : ZSCharacterCatalog::ResolveTint(Look);
+			const int32 ArmsShown = ZSCharacterCatalog::ResolveArms(Look);
+			P.Subtitle = Kind == 0 ? NSLOCTEXT("ZS", "BodiesSub", "Who goes in. Outfits you own are never lost.")
+				: Look.bMatchArms ? NSLOCTEXT("ZS", "GlovesSubMatch", "Match gloves is on: picking one here turns it off.")
+				: NSLOCTEXT("ZS", "GlovesSub", "What your hands wear on the gun.");
+			P.Items.Reset();
+			const int32 Count = Kind == 0 ? ZSCharacterCatalog::Bodies().Num() : Kind == 1 ? ZSCharacterCatalog::Arms().Num() : ZSCharacterCatalog::Tints().Num();
+			for (int32 I = 0; I < Count; ++I)
+			{
+				FText Name, Lock;
+				if (Kind == 0)
+				{
+					const ZSCharacterCatalog::FBody& B = ZSCharacterCatalog::Bodies()[I];
+					Name = B.DisplayName;
+					if (Level < B.RequiredLevel) { Lock = FText::Format(NSLOCTEXT("ZS", "LvlTag", "LEVEL {0}"), FText::AsNumber(B.RequiredLevel)); }
+				}
+				else if (Kind == 1)
+				{
+					const ZSCharacterCatalog::FArms& A = ZSCharacterCatalog::Arms()[I];
+					Name = A.DisplayName;
+					if (Level < A.RequiredLevel) { Lock = FText::Format(NSLOCTEXT("ZS", "LvlTag", "LEVEL {0}"), FText::AsNumber(A.RequiredLevel)); }
+				}
+				else
+				{
+					const ZSCharacterCatalog::FTint& T = ZSCharacterCatalog::Tints()[I];
+					Name = T.DisplayName;
+					if (Rank < T.RequiredPrestige) { Lock = FText::Format(NSLOCTEXT("ZS", "PrestigeTag", "PRESTIGE {0}"), FText::AsNumber(T.RequiredPrestige)); }
+				}
+				const bool bWorn = I == Current && !(Kind > 0 && Look.bMatchArms);
+				const bool bLocked = !Lock.IsEmpty();
+				const FText Detail = Kind == 0
+					? (I == ZSCharacterCatalog::ModularBody
+						? NSLOCTEXT("ZS", "BodyModD", "The modular survivor: tops, trousers, packs, belts and kit from the market go on this one.")
+						: NSLOCTEXT("ZS", "BodyD", "A survivor in their own clothes. Face and head gear go on any survivor."))
+					: Kind == 1 ? NSLOCTEXT("ZS", "ArmsD", "Your hands in first person.")
+					: NSLOCTEXT("ZS", "TintD", "A colour over the gloves you wear.");
+				P.Items.Emplace(Name, [WeakPC, I, Kind, With, bLocked, Lock]()
+				{
+					UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
+					if (!Pr) { return; }
+					if (bLocked)
+					{
+						Result(WeakPC, false, FText::Format(NSLOCTEXT("ZS", "LookLocked", "UNLOCKS AT {0}"), Lock));
+						return;
+					}
+					Pr->SetLook(With(Pr->GetLook(), I));
+				}, bWorn ? FText::GetEmpty() : bLocked ? Lock : NSLOCTEXT("ZS", "GearWear", "WEAR"), Detail, !bWorn && !bLocked);
+				FZSMenuItem& It = P.Items.Last();
+				It.OnFocus = [TryOn, I]() { TryOn(I); };   // locked ones too: see it before you earn it (nothing is saved)
+				if (bWorn) { It.Tag = NSLOCTEXT("ZS", "GearWorn", "WORN"); }
+				if (Kind == 0) { It.Image = ZSIcons::Body(I); }
+				else if (Kind == 1) { It.Image = ZSIcons::Gloves(I); }
+				else
+				{
+					const FLinearColor C = ZSCharacterCatalog::Tints()[I].Color;
+					if (C.A > 0.f) { It.Swatch = FLinearColor(C.R, C.G, C.B, 1.f); }
+					else { It.Image = ZSIcons::Gloves(ArmsShown); }   // factory: the gloves in their own colours
+				}
+			}
 		};
 		if (WeakPC.IsValid()) { WeakPC->PushMenu(Page); }
 	}
@@ -955,6 +1124,8 @@ namespace ZSBunkerMenus
 		Page.Title = NSLOCTEXT("ZS", "LockerTitle", "SURVIVOR");
 		Page.bHideDetail = true;
 		Page.bTurnSurvivor = Locker != nullptr;
+		Page.GridCols = 3;
+		Page.TileAspect = 1.f;   // what they wear, as pictures: one tile a slot
 		if (Locker)
 		{
 			Locker->GetPreviewCamera()->SetActive(true);
@@ -971,23 +1142,11 @@ namespace ZSBunkerMenus
 			};
 		}
 
-		// Cycle to the next unlocked entry.
-		auto Next = [](int32 Current, int32 Count, TFunctionRef<bool(int32)> Unlocked)
-		{
-			for (int32 Step = 1; Step <= Count; ++Step)
-			{
-				const int32 I = (Current + Step) % Count;
-				if (Unlocked(I)) { return I; }
-			}
-			return Current;
-		};
-
-		Page.Refresh = [WeakPC, Next](FZSMenuPage& P)
+		Page.Refresh = [WeakPC](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
 			if (!Profile) { return; }
 			const FZSCharacterLook Look = Profile->GetLook();
-			const int32 Level = Profile->GetUnlockLevel();
 			const auto& Bodies = ZSCharacterCatalog::Bodies();
 			const auto& Arms = ZSCharacterCatalog::Arms();
 			const auto& Tints = ZSCharacterCatalog::Tints();
@@ -996,16 +1155,11 @@ namespace ZSBunkerMenus
 
 			const int32 ArmsShown = ZSCharacterCatalog::ResolveArms(Look);
 			const int32 TintShown = ZSCharacterCatalog::ResolveTint(Look);
-			P.Items.Emplace(NSLOCTEXT("ZS", "LkBody", "SURVIVOR"), [WeakPC, Next]()
-			{
-				UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
-				if (!Pr) { return; }
-				FZSCharacterLook L = Pr->GetLook();
-				const int32 Lvl = Pr->GetUnlockLevel();
-				L.Body = Next(L.Body, ZSCharacterCatalog::Bodies().Num(), [Lvl](int32 I) { return Lvl >= ZSCharacterCatalog::Bodies()[I].RequiredLevel; });
-				Pr->SetLook(L);
-			}, Bodies.IsValidIndex(Look.Body) ? Bodies[Look.Body].DisplayName : FText::GetEmpty());
-			P.Items.Emplace(NSLOCTEXT("ZS", "LkMatch", "MATCH GLOVES TO OUTFIT"), [WeakPC]()
+			P.Items.Emplace(Bodies.IsValidIndex(Look.Body) ? Bodies[Look.Body].DisplayName : NSLOCTEXT("ZS", "LkBody", "SURVIVOR"), [WeakPC]() { OpenLookPage(WeakPC, 0); },
+				FText::GetEmpty(), NSLOCTEXT("ZS", "LkBodyD", "WHO GOES IN\n\nSelect to see every survivor."));
+			P.Items.Last().Tag = NSLOCTEXT("ZS", "LkBodyTag", "SURVIVOR");
+			P.Items.Last().Image = ZSIcons::Body(Look.Body);
+			P.Items.Emplace(NSLOCTEXT("ZS", "LkMatch2", "MATCH GLOVES"), [WeakPC]()
 			{
 				UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
 				if (!Pr) { return; }
@@ -1018,34 +1172,27 @@ namespace ZSBunkerMenus
 				}
 				L.bMatchArms = !L.bMatchArms;
 				Pr->SetLook(L);
-			}, Look.bMatchArms ? NSLOCTEXT("ZS", "On", "ON") : NSLOCTEXT("ZS", "Off", "OFF"));
-			P.Items.Emplace(NSLOCTEXT("ZS", "LkArms", "GLOVES"), [WeakPC, Next]()
-			{
-				UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
-				if (!Pr) { return; }
-				FZSCharacterLook L = Pr->GetLook();
-				const int32 Lvl = Pr->GetUnlockLevel();
-				L.Arms = Next(L.Arms, ZSCharacterCatalog::Arms().Num(), [Lvl](int32 I) { return Lvl >= ZSCharacterCatalog::Arms()[I].RequiredLevel; });
-				Pr->SetLook(L);
-			}, Arms[ArmsShown].DisplayName, FText::GetEmpty(), !Look.bMatchArms);
-			P.Items.Emplace(NSLOCTEXT("ZS", "LkTint", "GLOVE TINT"), [WeakPC, Next]()
-			{
-				UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
-				if (!Pr) { return; }
-				FZSCharacterLook L = Pr->GetLook();
-				const int32 Rank = Pr->GetPrestige();
-				L.Tint = Next(L.Tint, ZSCharacterCatalog::Tints().Num(), [Rank](int32 I) { return Rank >= ZSCharacterCatalog::Tints()[I].RequiredPrestige; });
-				Pr->SetLook(L);
-			}, Tints[TintShown].DisplayName, FText::GetEmpty(), !Look.bMatchArms);
+			}, Look.bMatchArms ? NSLOCTEXT("ZS", "On", "ON") : NSLOCTEXT("ZS", "Off", "OFF"), NSLOCTEXT("ZS", "LkMatchD", "On: the gloves take the outfit's own colours. Off: pick the gloves and their tint yourself."));
+			P.Items.Last().Image = ZSIcons::Gloves(ArmsShown);
+			P.Items.Emplace(Arms[ArmsShown].DisplayName, [WeakPC]() { OpenLookPage(WeakPC, 1); }, FText::GetEmpty(),
+				NSLOCTEXT("ZS", "LkArmsD", "GLOVES\n\nSelect to see every glove set."));
+			P.Items.Last().Tag = NSLOCTEXT("ZS", "LkArms", "GLOVES");
+			P.Items.Last().Image = ZSIcons::Gloves(ArmsShown);
+			P.Items.Emplace(Tints[TintShown].DisplayName, [WeakPC]() { OpenLookPage(WeakPC, 2); }, FText::GetEmpty(),
+				NSLOCTEXT("ZS", "LkTintD", "GLOVE TINT\n\nSelect to see every tint."));
+			P.Items.Last().Tag = NSLOCTEXT("ZS", "LkTint", "GLOVE TINT");
+			if (Tints[TintShown].Color.A > 0.f) { P.Items.Last().Swatch = FLinearColor(Tints[TintShown].Color.R, Tints[TintShown].Color.G, Tints[TintShown].Color.B, 1.f); }
+			else { P.Items.Last().Image = ZSIcons::Gloves(ArmsShown); }
 			for (int32 SlotI = 0; SlotI < (int32)ZSGearCatalog::ESlot::Count; ++SlotI)
 			{
 				const ZSGearCatalog::ESlot Slot = (ZSGearCatalog::ESlot)SlotI;
 				if (Slot >= ZSGearCatalog::ESlot::Top && Look.Body != ZSCharacterCatalog::ModularBody) { continue; }   // only the modular survivor has these parts
 				const ZSGearCatalog::FGear* Worn = ZSGearCatalog::Find(ZSGearCatalog::WornIn(Look, Slot));
-				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "LkGear", "{0} GEAR"), ZSGearCatalog::SlotName(Slot)), [WeakPC, Slot]() { OpenGearPage(WeakPC, Slot); },
-					Worn ? Worn->DisplayName : NSLOCTEXT("ZS", "GearNoneV", "None"));
+				P.Items.Emplace(Worn ? Worn->DisplayName : FText::Format(NSLOCTEXT("ZS", "LkGearEmpty", "NO {0} GEAR"), ZSGearCatalog::SlotName(Slot)), [WeakPC, Slot]() { OpenGearPage(WeakPC, Slot); },
+					FText::GetEmpty(), FText::Format(NSLOCTEXT("ZS", "LkGearDetail", "{0} GEAR\n\nSelect to see every piece for this slot. Each adds armor in a run."), ZSGearCatalog::SlotName(Slot)));
+				P.Items.Last().Tag = ZSGearCatalog::SlotName(Slot);
+				if (Worn) { P.Items.Last().Image = ZSIcons::Gear(Worn->Id); }
 			}
-			P.Items.Add(BackItem(WeakPC));
 		};
 		PC->PushMenu(Page);
 	}
@@ -1056,6 +1203,8 @@ namespace ZSBunkerMenus
 		FWeakPC WeakPC(PC);
 		FZSMenuPage Page;
 		Page.Title = NSLOCTEXT("ZS", "MissionsTitle", "CONTRACTS");
+		Page.GridCols = 3;   // each contract as a picture of what it's about
+		Page.TileAspect = 1.5f;
 		Page.Refresh = [WeakPC](FZSMenuPage& P)
 		{
 			const UZSMissionSubsystem* Missions = WeakPC.IsValid() ? UZSMissionSubsystem::Get(WeakPC.Get()) : nullptr;
@@ -1073,6 +1222,7 @@ namespace ZSBunkerMenus
 				{
 					P.Items.Emplace(NSLOCTEXT("ZS", "PrMasterLabel", "PRESTIGE   Master"), []() {}, NSLOCTEXT("ZS", "PrMaxTag", "MAXED"),
 						NSLOCTEXT("ZS", "PrMasterDetail", "You have reached the final prestige rank. Every bonus and cosmetic is yours."));
+					P.Items.Last().Image = ZSIcons::Body(ZSCharacterCatalog::ModularBody);
 				}
 				else
 				{
@@ -1120,8 +1270,29 @@ namespace ZSBunkerMenus
 						};
 						WeakPC->PushMenu(Confirm);
 					}, Value, Detail);
+					P.Items.Last().Image = ZSIcons::Body(ZSCharacterCatalog::ModularBody);
+					P.Items.Last().Tag = NSLOCTEXT("ZS", "PrTag", "PRESTIGE");
 				}
 			}
+			// What each contract is about, as a picture.
+			auto Picture = [](const FZSMission& M) -> FString
+			{
+				const bool bAlt = (FCrc::StrCrc32(*M.Id.ToString()) & 1) != 0;   // the same picture for a contract every session
+				switch (M.Stat)
+				{
+				case EZSMissionStat::AlphaKills: return ZSIcons::Zombie(TEXT("DOCTOR_HEAD"));
+				case EZSMissionStat::Headshots:
+				case EZSMissionStat::Kills:
+				case EZSMissionStat::RunnerKills:
+				case EZSMissionStat::MultiKills: return ZSIcons::Zombie(bAlt ? TEXT("DOCTOR_HEAD") : TEXT("CITY_HEAD"));
+				case EZSMissionStat::PlatesBroken: return ZSIcons::Gear(TEXT("BACK_RIG"));
+				case EZSMissionStat::CratesUsed:
+				case EZSMissionStat::CratesSearched: return ZSIcons::Valuable(TEXT("ArmsCrate"));
+				case EZSMissionStat::PickupsCollected: return ZSIcons::Valuable(TEXT("GoBag"));
+				case EZSMissionStat::ValueExtracted: return ZSIcons::Valuable(TEXT("Gold"));
+				default: return ZSIcons::Valuable(TEXT("Radio"));   // getting out alive: the exfil radio
+				}
+			};
 			const FText RuleText = NSLOCTEXT("ZS", "MissionRule2", "Progress made in a run counts once you get out alive (extract). Die out there and that run's progress is lost. Rewards are paid automatically.");
 			for (const FZSMissionStatus& St : Missions->GetActive())
 			{
@@ -1134,19 +1305,22 @@ namespace ZSBunkerMenus
 					Title = Head;
 					if (Task.Len() > 0) { Task[0] = FChar::ToUpper(Task[0]); Task += TEXT("."); }
 				}
-				const FText Label = FText::Format(NSLOCTEXT("ZS", "MissionLabel", "{0}   {1}"), FText::FromString(Kind), FText::FromString(Title));
+				const FText Label = FText::FromString(Title);
 				const FText Value = St.bComplete ? NSLOCTEXT("ZS", "MissionDoneTag", "COMPLETE")
 					: FText::Format(NSLOCTEXT("ZS", "MissionProgress", "{0} / {1}"), FText::AsNumber(St.Saved), FText::AsNumber(St.Mission.Target));
 				const FText Detail = FText::Format(NSLOCTEXT("ZS", "MissionDetail2", "{3}Reward: {0} XP and ${1}\n\n{2}"),
 					FText::AsNumber(St.Mission.RewardXP), FText::AsNumber(St.Mission.RewardCash), RuleText,
 					FText::FromString(Task.IsEmpty() ? FString() : Task + TEXT("\n\n")));
 				P.Items.Emplace(Label, []() {}, Value, Detail);
+				FZSMenuItem& It = P.Items.Last();
+				It.Image = Picture(St.Mission);
+				It.Tag = FText::FromString(Kind);
+				It.Accent = St.bComplete ? FLinearColor(0.35f, 0.85f, 0.4f) : FLinearColor::Transparent;
 			}
 			if (Missions->GetStoryChapter() >= Missions->GetStoryChapterCount())
 			{
 				P.Items.Emplace(NSLOCTEXT("ZS", "StoryDone", "STORY   All chapters complete"), []() {}, NSLOCTEXT("ZS", "MissionDoneTag", "COMPLETE"));
 			}
-			P.Items.Add(BackItem(WeakPC));
 		};
 		PC->PushMenu(Page);
 	}
@@ -1159,6 +1333,7 @@ namespace ZSBunkerMenus
 		FWeakPC WeakPC(PC);
 		FZSMenuPage Page;
 		Page.Title = NSLOCTEXT("ZS", "GunsmithTitle", "GUNSMITH");
+		Page.GridCols = 4;
 		Page.Refresh = [WeakPC](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
@@ -1170,16 +1345,19 @@ namespace ZSBunkerMenus
 				const FGuid Id = W.InstanceId;
 				// Two of the same gun tell apart by rarity and gear score (its level is the gun type's, shared).
 				P.Items.Emplace(Profile->DescribeWeapon(Id), [WeakPC, Id]() { OpenWeaponPage(WeakPC, Id); },
-					FText::Format(NSLOCTEXT("ZS", "GunRowTag", "{0}  GS {1}"), ZSLoot::RarityName(W.Rarity), FText::AsNumber(ZSLoot::GearScore(W))),
-					FText::Format(NSLOCTEXT("ZS", "GunRowDetail", "{0}\n\n{1}"), WeaponLevelLine(Profile, W.ItemId), StatNumbers(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses))));
+					FText::Format(NSLOCTEXT("ZS", "GunRowTagGS", "GS {0}"), FText::AsNumber(ZSLoot::GearScore(W))),
+					FText::Format(NSLOCTEXT("ZS", "GunRowDetail2", "{0} gun.  {1}\n\n{2}"), ZSLoot::RarityName(W.Rarity), WeaponLevelLine(Profile, W.ItemId),
+						StatNumbers(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses))));
 				P.Items.Last().Stats = WeaponBars(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses));
-				P.Items.Last().Accent = ZSLoot::RarityColor(W.Rarity);
+				P.Items.Last().Accent = W.Rarity != EZSRarity::Common ? ZSLoot::RarityColor(W.Rarity) : FLinearColor::Transparent;
+				P.Items.Last().Image = ZSIcons::Weapon(W.ItemId);
+				const FZSLoadout Active = Profile->GetLoadout(Profile->GetActiveLoadoutIndex());
+				if (Active.Primary == Id || Active.Secondary == Id) { P.Items.Last().Tag = NSLOCTEXT("ZS", "InLoadout", "EQUIPPED"); }
 			}
 			if (Profile->GetWeapons().Num() == 0)
 			{
 				P.Items.Emplace(NSLOCTEXT("ZS", "GunsmithEmpty", "NO GUNS YET - VISIT THE MARKET"), [WeakPC]() { if (WeakPC.IsValid()) { WeakPC->PopMenu(); OpenMarket(WeakPC.Get()); } });
 			}
-			P.Items.Add(BackItem(WeakPC));
 		};
 		PC->PushMenu(Page);
 	}

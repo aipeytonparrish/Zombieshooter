@@ -23,6 +23,39 @@ def log(msg):
     unreal.log_warning("[ZSImport] " + str(msg))
 
 
+def flag_for_instancing(meshes, also_nanite=False, force_save=False):
+    """Let these meshes' materials draw on instanced meshes (AZSKitInstances): without bUsedWithInstancedStaticMeshes
+    a material falls back to the engine's grey grid in game. The same flag the editor sets on its own when a kit piece
+    is placed by hand. Only /Game/ base materials are touched (never engine or plugin content). Returns the count set."""
+    done, changed = set(), 0
+    for m in meshes:
+        for sm in m.get_editor_property("static_materials"):
+            mi = sm.get_editor_property("material_interface")
+            base = mi.get_base_material() if mi else None
+            if not base or base.get_path_name() in done:
+                continue
+            done.add(base.get_path_name())
+            if not base.get_path_name().startswith("/Game/"):
+                continue
+            dirty = False
+            if not base.get_editor_property("used_with_instanced_static_meshes"):
+                base.set_editor_property("used_with_instanced_static_meshes", True)
+                dirty = True
+            if also_nanite and not base.get_editor_property("used_with_nanite"):
+                base.set_editor_property("used_with_nanite", True)
+                dirty = True
+            # force_save: loading a Nanite mesh sets its materials' flag in memory only (the game then warns that the
+            # material "will recompile every editor launch until resaved"): write it out.
+            if dirty or force_save:
+                base.set_editor_property("used_with_instanced_static_meshes", True)
+                if also_nanite:
+                    base.set_editor_property("used_with_nanite", True)
+                unreal.MaterialEditingLibrary.recompile_material(base)
+                eal.save_loaded_asset(base, False)
+                changed += 1
+    return changed
+
+
 def import_files(files, dest_path, options=None):
     """Import a list of files into dest_path; returns imported object paths."""
     tasks = []

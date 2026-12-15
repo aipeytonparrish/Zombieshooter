@@ -229,6 +229,21 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
   `Tools/Audio/gen_weapon_handling.py` (tracked, standard library only).
 - **The blackout, alphas, armour, ammo, contracts and menus:** code only.
 
+## 14. Picture builds (2026-12-15)
+
+- **Item pictures** (`/Game/ZS/UI/Icons`, versioned): screenshots our own icon studio takes of meshes already in the
+  project (the guns, attachments, camos, charms, outfits, valuables and the two zombie packs). Nothing new imported.
+- **Dead City fill** (`Tools/Import/expedition_city_fill.py`): PostApocalypticPack, RoadPack01 and New York kitbash
+  pieces already listed, placed as instances in `L_Expedition`.
+- **Street life at runtime:** abandoned cars and checkpoint props from `/Game/ZS_Imported/Props` (already listed),
+  PostApocalypticPack clutter and rubble (`Models/Rubble` added to the cook list), New York kitbash litter, and our own
+  blood decals (`MI_ZS_BloodSplat`, `MI_ZS_BloodPool`).
+- **Distant sounds** (`/Game/ZS/Audio/Distant`): synthesized by our own `Tools/Audio/gen_distant_events.py`
+  (standard library only); the WAVs are in `SourceArt/Generated/Distant`.
+- **Crows and blown litter:** the engine's basic shapes painted with our `M_ZS_Paint`.
+- **Open item:** the harbor map uses the `CityCore_HongKong` pack, which is not on the owner's list of approved
+  "no AI" packs; its Fab licence still needs checking with the owner.
+
 ## Original art made by our scripts (2026-12-15)
 - `Tools/Art/gen_camos.py`: eight seamless 512 px camo patterns (Splinter, Hive, Boneyard, Toxic, Rust, Ember, Carbon,
   Foldsteel), pure Python noise, written to `SourceArt/Generated/Camo` and imported by `Tools/Import/import_gen_camos.py`

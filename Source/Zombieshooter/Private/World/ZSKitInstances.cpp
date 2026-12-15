@@ -2,6 +2,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
+#include "Zombieshooter.h"
 
 AZSKitInstances::AZSKitInstances()
 {
@@ -39,11 +41,27 @@ void AZSKitInstances::Rebuild()
 		{
 			continue;
 		}
+		// A kit material without the instanced-mesh usage flag draws as the engine's grey grid in game (the flag is set
+		// by Tools/Import/flag_city_materials.py; re-importing a pack loses it): say which, once each.
+		for (const FStaticMaterial& Slot : Batch.Mesh->GetStaticMaterials())
+		{
+			static TSet<FName> Warned;
+			const UMaterial* Base = Slot.MaterialInterface ? Slot.MaterialInterface->GetMaterial() : nullptr;
+			if (Base && !Base->bUsedWithInstancedStaticMeshes && !Warned.Contains(Base->GetFName()))
+			{
+				Warned.Add(Base->GetFName());
+				UE_LOG(LogZS, Warning, TEXT("Kit: %s (on %s) lacks the instanced-mesh usage flag - run Tools/Import/flag_city_materials.py"), *Base->GetPathName(), *Batch.Mesh->GetName());
+			}
+		}
 		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
 		C->SetupAttachment(RootComponent);
 		C->SetMobility(EComponentMobility::Movable);   // built at runtime (with Static + HISM the map hung the GPU in Nanite shadow culling)
 		C->SetStaticMesh(Batch.Mesh);
 		C->SetCastShadow(Batch.bCastShadow);
+		if (Batch.CullDistance > 0.f)
+		{
+			C->SetCullDistances(FMath::RoundToInt(Batch.CullDistance * 0.8f), FMath::RoundToInt(Batch.CullDistance));
+		}
 		// The kit's floor tiles have rusty-orange metal studs on their own material slot; across a whole roof or
 		// compound floor they read as orange junk scattered everywhere. Worn steel instead: dark, subtle bolt caps.
 		if (Batch.Mesh->GetName().Contains(TEXT("Floor")))

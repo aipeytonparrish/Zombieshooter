@@ -1,5 +1,6 @@
 #include "Player/ZSPlayerController.h"
 #include "Core/ZSValuableCatalog.h"
+#include "Dev/ZSIconStudio.h"
 #include "GameFramework/HUD.h"
 #include "Player/ZSCoverComponent.h"
 #include "Misc/FileHelper.h"
@@ -56,6 +57,7 @@
 #include "World/ZSBarricade.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
+#include "World/ZSCityLife.h"
 #include "Zombieshooter.h"
 #include "World/ZSBuyDoor.h"
 #include "World/ZSBarricade.h"
@@ -102,6 +104,8 @@ void AZSPlayerController::SetupInputComponent()
 		EIC->BindAction(Set->MenuBack, ETriggerEvent::Started, this, &ThisClass::Input_MenuBack);
 		EIC->BindAction(Set->MenuUp, ETriggerEvent::Started, this, &ThisClass::Input_MenuUp);
 		EIC->BindAction(Set->MenuDown, ETriggerEvent::Started, this, &ThisClass::Input_MenuDown);
+		EIC->BindAction(Set->MenuLeft, ETriggerEvent::Started, this, &ThisClass::Input_MenuLeft);
+		EIC->BindAction(Set->MenuRight, ETriggerEvent::Started, this, &ThisClass::Input_MenuRight);
 		EIC->BindAction(Set->LookMouse, ETriggerEvent::Triggered, this, &ThisClass::Input_MenuLookMouse);
 		EIC->BindAction(Set->LookGamepad, ETriggerEvent::Triggered, this, &ThisClass::Input_MenuLookGamepad);
 	}
@@ -591,6 +595,8 @@ void AZSPlayerController::StartAutoShotIfRequested()
 				{
 				case 'D': Input_MenuDown(V); break;
 				case 'U': Input_MenuUp(V); break;
+				case 'L': Input_MenuLeft(V); break;
+				case 'R': Input_MenuRight(V); break;
 				case 'C': Input_MenuConfirm(V); break;
 				case 'B': Input_MenuBack(V); break;
 				default: break;
@@ -732,6 +738,10 @@ void AZSPlayerController::StartAutoShotIfRequested()
 			const FPlatformMemoryStats Mem = FPlatformMemory::GetStats();
 			const APawn* P = GetPawn();
 			const AZSPlayerCharacter* PC = Cast<AZSPlayerCharacter>(P);
+			// Where the frame goes (game thread / render thread / GPU, ms), and how many zombies are in the world.
+			const float GTms = FPlatformTime::ToMilliseconds(GGameThreadTime), RTms = FPlatformTime::ToMilliseconds(GRenderThreadTime);
+			const float GPUms = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+			UE_LOG(LogZS, Warning, TEXT("AutoPlay gt=%.1f rt=%.1f gpu=%.1f zombies=%d"), GTms, RTms, GPUms, AZSZombieBase::GetLiveCount());
 			UE_LOG(LogZS, Warning, TEXT("AutoPlay t=%.0f round=%d left=%d alive=%d kills=%d cash=%d fps=%.0f min=%.0f hitches=%d mem=%.0fMB cover=%d int=%.2f dir=%d combo=%d at %s"), GetWorld()->GetTimeSeconds(),
 				GS ? GS->Round : -1, GS ? GS->ZombiesRemaining : -1, RM ? RM->GetAliveCount() : -1, GS ? GS->Kills : -1, GS ? GS->RunCash : -1, Avg, Min,
 				Stats->Hitches, Mem.UsedPhysical / (1024.0 * 1024.0), PC && PC->GetCover() && PC->GetCover()->IsInCover() ? 1 : 0,
@@ -1177,6 +1187,27 @@ void AZSPlayerController::ZSRarity(int32 Rarity)
 	{
 		Cur->Rarity = (EZSRarity)FMath::Clamp(Rarity, 0, (int32)EZSRarity::Exotic);
 		UE_LOG(LogZS, Warning, TEXT("Dev: %s shown as rarity %d"), *GetNameSafe(Cur), (int32)Cur->Rarity);
+	}
+#endif
+}
+
+void AZSPlayerController::ZSCaptureIcons(const FString& Kind)
+{
+#if !UE_BUILD_SHIPPING
+	if (GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>())
+	{
+		UE_LOG(LogZS, Warning, TEXT("[Icons] run ZSCaptureIcons from the menu, not during an operation (it turns the level's lights off)"));
+		return;
+	}
+	for (TActorIterator<AZSIconStudio> It(GetWorld()); It; ++It)
+	{
+		UE_LOG(LogZS, Warning, TEXT("[Icons] a studio is already shooting - wait for it (or list several kinds: Gear,Valuables)"));
+		return;
+	}
+	AZSIconStudio* Studio = GetWorld()->SpawnActor<AZSIconStudio>(AZSIconStudio::StaticClass(), FTransform(AZSIconStudio::StudioPoint()));
+	if (Studio)
+	{
+		Studio->Start(Kind);
 	}
 #endif
 }
@@ -1630,15 +1661,54 @@ void AZSPlayerController::Input_MenuBack(const FInputActionValue& Value)
 	}
 }
 
+void AZSPlayerController::MoveMenuSelection(int32 Dx, int32 Dy)
+{
+	if (MenuStack.Num() == 0 || MenuStack.Last().Items.Num() == 0)
+	{
+		return;
+	}
+	FZSMenuPage& P = MenuStack.Last();
+	const int32 N = P.Items.Num();
+	const int32 Old = P.Index;
+	if (P.GridCols > 0)
+	{
+		const int32 C = P.GridCols;
+		const int32 LastRow = (N - 1) / C;
+		if (Dx != 0)
+		{
+			P.Index = (P.Index + Dx + N) % N;
+		}
+		else if (Dy > 0)
+		{
+			// Down a row; off the bottom back to the top of the column (a short last row: its last tile).
+			P.Index = P.Index / C < LastRow ? FMath::Min(P.Index + C, N - 1) : P.Index % C;
+		}
+		else if (Dy < 0)
+		{
+			P.Index = P.Index >= C ? P.Index - C : FMath::Min(LastRow * C + P.Index % C, N - 1);
+		}
+	}
+	else if (Dy != 0)
+	{
+		P.Index = (P.Index + Dy + N) % N;
+	}
+	if (P.Index != Old) { PlayMenuSound(EMenuSound::Move); }
+	if (bConfirmAbandon) { bConfirmAbandon = false; if (P.Refresh) { P.Refresh(P); } }
+}
+
 void AZSPlayerController::Input_MenuUp(const FInputActionValue& Value)
 {
-	if (MenuStack.Num() > 0 && MenuStack.Last().Items.Num() > 0)
-	{
-		FZSMenuPage& P = MenuStack.Last();
-		P.Index = (P.Index + P.Items.Num() - 1) % P.Items.Num();
-		if (P.Items.Num() > 1) { PlayMenuSound(EMenuSound::Move); }
-		if (bConfirmAbandon) { bConfirmAbandon = false; if (P.Refresh) { P.Refresh(P); } }
-	}
+	MoveMenuSelection(0, -1);
+}
+
+void AZSPlayerController::Input_MenuLeft(const FInputActionValue& Value)
+{
+	MoveMenuSelection(-1, 0);
+}
+
+void AZSPlayerController::Input_MenuRight(const FInputActionValue& Value)
+{
+	MoveMenuSelection(1, 0);
 }
 
 void AZSPlayerController::SpinBenchGun(float Yaw, float Roll)
@@ -1684,13 +1754,7 @@ void AZSPlayerController::Input_MenuLookGamepad(const FInputActionValue& Value)
 
 void AZSPlayerController::Input_MenuDown(const FInputActionValue& Value)
 {
-	if (MenuStack.Num() > 0 && MenuStack.Last().Items.Num() > 0)
-	{
-		FZSMenuPage& P = MenuStack.Last();
-		P.Index = (P.Index + 1) % P.Items.Num();
-		if (P.Items.Num() > 1) { PlayMenuSound(EMenuSound::Move); }
-		if (bConfirmAbandon) { bConfirmAbandon = false; if (P.Refresh) { P.Refresh(P); } }
-	}
+	MoveMenuSelection(0, 1);
 }
 
 // ---- Profile debug --------------------------------------------------------------------------
@@ -1780,7 +1844,7 @@ void AZSPlayerController::ZSUseDoors()
 	}
 }
 
-void AZSPlayerController::ZSWarp(float X, float Y)
+void AZSPlayerController::ZSWarp(float X, float Y, float Yaw)
 {
 	APawn* P = GetPawn();
 	if (!P)
@@ -1792,6 +1856,7 @@ void AZSPlayerController::ZSWarp(float X, float Y)
 	if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(X, Y, 30000.f), FVector(X, Y, -30000.f), ECC_Visibility, Params))
 	{
 		P->TeleportTo(Hit.ImpactPoint + FVector(0.f, 0.f, 100.f), P->GetActorRotation());
+		if (Yaw > -999.f) { SetControlRotation(FRotator(-4.f, Yaw, 0.f)); }   // given: look that way (dev shots)
 		if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(P); C && C->GetZSMovement()) { C->GetZSMovement()->SetPlayAnchor(Hit.ImpactPoint); }
 		UE_LOG(LogZS, Log, TEXT("Warped to %s"), *Hit.ImpactPoint.ToCompactString());
 	}
@@ -2072,6 +2137,77 @@ void AZSPlayerController::ZSTakeLoot()
 	UE_LOG(LogZS, Warning, TEXT("ZSTakeLoot: nothing within 9 m"));
 }
 
+void AZSPlayerController::ZSGoCheckpoint(int32 Index, int32 Side)
+{
+	const AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
+	APawn* P = GetPawn();
+	if (!GM || !P || !GM->GetCheckpoints().IsValidIndex(Index))
+	{
+		UE_LOG(LogZS, Warning, TEXT("ZSGoCheckpoint: no checkpoint %d (%d placed)"), Index, GM ? GM->GetCheckpoints().Num() : 0);
+		return;
+	}
+	const FVector C = GM->GetCheckpoints()[Index];
+	const FVector Along = FRotator(0.f, GM->GetCheckpointAxes()[Index] + (Side ? 180.f : 0.f), 0.f).Vector();
+	const FVector At = C + Along * 1400.f + FVector(0.f, 0.f, 120.f);
+	P->TeleportTo(At, P->GetActorRotation());
+	SetControlRotation(((C + FVector(0.f, 0.f, 60.f)) - (At + FVector(0.f, 0.f, 60.f))).Rotation() + FRotator(-8.f, 0.f, 0.f));
+	UE_LOG(LogZS, Log, TEXT("ZSGoCheckpoint %d: centre %s"), Index, *C.ToCompactString());
+}
+
+void AZSPlayerController::ZSGoJam(int32 Index, int32 Side)
+{
+	const AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
+	APawn* P = GetPawn();
+	if (!GM || !P || !GM->GetJams().IsValidIndex(Index))
+	{
+		UE_LOG(LogZS, Warning, TEXT("ZSGoJam: no jam %d (%d placed)"), Index, GM ? GM->GetJams().Num() : 0);
+		return;
+	}
+	const FVector C = GM->GetJams()[Index];
+	const FVector Along = FRotator(0.f, GM->GetJamAxes()[Index] + (Side ? 180.f : 0.f), 0.f).Vector();
+	const FVector At = C + Along * 1600.f + FVector(0.f, 0.f, 120.f);
+	P->TeleportTo(At, P->GetActorRotation());
+	SetControlRotation(((C + FVector(0.f, 0.f, 60.f)) - (At + FVector(0.f, 0.f, 60.f))).Rotation() + FRotator(-6.f, 0.f, 0.f));
+	UE_LOG(LogZS, Log, TEXT("ZSGoJam %d: centre %s"), Index, *C.ToCompactString());
+}
+
+void AZSPlayerController::ZSGoBlood(int32 Index)
+{
+	const AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
+	APawn* P = GetPawn();
+	// A negative index: a rubble heap instead (-1 the first), seen from further out.
+	const bool bHeap = Index < 0;
+	const int32 I = bHeap ? -Index - 1 : Index;
+	const TArray<FVector>* Spots = GM ? (bHeap ? &GM->GetHeapSpots() : &GM->GetBloodScenes()) : nullptr;
+	if (!GM || !P || !Spots->IsValidIndex(I))
+	{
+		UE_LOG(LogZS, Warning, TEXT("ZSGoBlood: no %s %d (%d placed)"), bHeap ? TEXT("heap") : TEXT("scene"), I, Spots ? Spots->Num() : 0);
+		return;
+	}
+	const FVector C = (*Spots)[I];
+	const FVector Out = (bHeap ? GM->GetHeapOut() : GM->GetBloodSceneOut())[I];
+	const FVector At = C + (Out * (bHeap ? 800.f : 400.f)).RotateAngleAxis(bHeap ? 30.f : 0.f, FVector::UpVector) + FVector(0.f, 0.f, 120.f);
+	P->TeleportTo(At, P->GetActorRotation());
+	SetControlRotation(((C + FVector(0.f, 0.f, 50.f)) - (At + FVector(0.f, 0.f, 60.f))).Rotation());
+	UE_LOG(LogZS, Log, TEXT("ZSGoBlood %d: %s"), Index, *C.ToCompactString());
+}
+
+void AZSPlayerController::ZSFaceCrows()
+{
+	APawn* P = GetPawn();
+	for (TActorIterator<AZSCityLife> It(GetWorld()); P && It; ++It)
+	{
+		FVector Crow;
+		if (It->GetNearestCrow(P->GetPawnViewLocation(), Crow))
+		{
+			SetControlRotation((Crow - P->GetPawnViewLocation()).Rotation());
+			UE_LOG(LogZS, Log, TEXT("FaceCrows: nearest crow %.0f m"), FVector::Dist(Crow, P->GetPawnViewLocation()) / 100.f);
+			return;
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("FaceCrows: none"));
+}
+
 void AZSPlayerController::ZSFaceLurker()
 {
 	APawn* P = GetPawn();
@@ -2106,7 +2242,7 @@ void AZSPlayerController::ZSExfil()
 {
 	if (AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>())
 	{
-		GM->CallExfil();
+		GM->CallExfil(true);   // dev: even before the objective is done
 	}
 }
 

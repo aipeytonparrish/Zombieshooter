@@ -226,7 +226,7 @@ public:
 	/** Expedition testing: ZSWarp X Y -> stand on the ground at X,Y; ZSExfil -> call the exfil from anywhere;
 	 *  ZSAddValue 2500 -> add a test valuable to the carried haul (this run only). */
 	UFUNCTION(Exec)
-	void ZSWarp(float X, float Y);
+	void ZSWarp(float X, float Y, float Yaw = -1000.f);
 	/** Screenshots of the exfil building: 0 = from the field in front, 1 = down a ramp from its top, 2 = up a ramp
 	 *  from its foot, 3 = from behind and above, 4 = on the roof looking out. */
 	UFUNCTION(Exec)
@@ -269,6 +269,18 @@ public:
 	/** Test: look at the nearest lurking zombie (logs how many lurk). */
 	UFUNCTION(Exec)
 	void ZSFaceLurker();
+
+	/** Dev: look at the nearest circling crow (city life). */
+	UFUNCTION(Exec)
+	void ZSFaceCrows();
+
+	/** Dev: stand 14 m down the street from checkpoint Index, looking at it (Side 1: from the other end). */
+	UFUNCTION(Exec)
+	void ZSGoCheckpoint(int32 Index, int32 Side = 0);
+	/** Dev: stand down the street from abandoned-traffic jam Index (Side 1: the other end), looking at it. */
+	UFUNCTION(Exec) void ZSGoJam(int32 Index, int32 Side = 0);
+	/** Dev: stand 4 m out from a street blood scene, looking at it. */
+	UFUNCTION(Exec) void ZSGoBlood(int32 Index);
 	FTimerHandle TourTimer;
 	/** Test: hold aim-down-sights and give each catalog gun in turn, a screenshot of each (ADS audit). Logs the order. */
 	UFUNCTION(Exec)
@@ -312,6 +324,11 @@ public:
 	/** Dev: lay valuables (comma-separated catalog ids) in a row 2 m in front, to look at them. Not counted anywhere until taken. */
 	UFUNCTION(Exec)
 	void ZSDropValuables(const FString& Ids);
+
+	/** Dev: photograph the menu pictures (Weapons, Camos, Charms, Attachments, Gear, Valuables or All) into Saved/Icons
+	 *  (AZSIconStudio); import them with Tools/Import/import_icons.py. */
+	UFUNCTION(Exec)
+	void ZSCaptureIcons(const FString& Kind);
 
 	/** Dev: paint the gun in hand with a camo id from ZSWeaponCatalog::Camos() (this run only; the save is not touched). */
 	UFUNCTION(Exec)
@@ -382,6 +399,10 @@ private:
 	void Input_MenuBack(const FInputActionValue& Value);
 	void Input_MenuUp(const FInputActionValue& Value);
 	void Input_MenuDown(const FInputActionValue& Value);
+	void Input_MenuLeft(const FInputActionValue& Value);
+	void Input_MenuRight(const FInputActionValue& Value);
+	/** Moves the highlight: along the list (Dy), or on a grid page by a tile (Dx) or a row (Dy). */
+	void MoveMenuSelection(int32 Dx, int32 Dy);
 	/** In the gunsmith / armory: the look input turns the gun on the bench (the pawn's own look is off in menus). */
 	void Input_MenuLookMouse(const FInputActionValue& Value);
 	void Input_MenuLookGamepad(const FInputActionValue& Value);

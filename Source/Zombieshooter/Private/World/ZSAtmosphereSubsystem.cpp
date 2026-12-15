@@ -22,6 +22,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
+#include "World/ZSCityLife.h"
 #include "Zombieshooter.h"
 
 static TAutoConsoleVariable<int32> CVarZSMood(TEXT("zs.Mood"), 1,
@@ -37,6 +38,8 @@ static TAutoConsoleVariable<float> CVarZSNightMoon(TEXT("zs.NightMoon"), 0.3f, T
 static TAutoConsoleVariable<float> CVarZSNightSky(TEXT("zs.NightSky"), 1.5f, TEXT("Night city: sky light intensity. Read when the map starts."));
 static TAutoConsoleVariable<float> CVarZSNightEVMin(TEXT("zs.NightEVMin"), 0.4f, TEXT("Night city: darkest the eye adapts to (EV100)."));
 static TAutoConsoleVariable<float> CVarZSNightEVMax(TEXT("zs.NightEVMax"), 0.4f, TEXT("Night city: brightest the eye adapts to (EV100): keeps the night dark."));
+static TAutoConsoleVariable<int32> CVarZSCityLife(TEXT("zs.CityLife"), 1,
+	TEXT("Open-world maps: far-off sounds, circling crows and wind-blown litter (1 = on). Read when a map starts."));
 static TAutoConsoleVariable<float> CVarZSMusic(TEXT("zs.Music"), 1.f,
 	TEXT("Volume of the hub's music bed (0 = off). Read when a map starts."));
 
@@ -70,6 +73,15 @@ void UZSAtmosphereSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	ApplyGrade(InWorld, Mood);
 	ApplyAmbience(InWorld, Mood);
 	WeatherSkyline(InWorld, Mood);
+	if ((Mood == EMood::DeadCity || Mood == EMood::NightCity) && CVarZSCityLife.GetValueOnGameThread() > 0)
+	{
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AZSCityLife* Life = InWorld.SpawnActor<AZSCityLife>(AZSCityLife::StaticClass(), FTransform::Identity, SP))
+		{
+			Life->Setup(Mood == EMood::NightCity);
+		}
+	}
 	// Lights that actors add in their own BeginPlay (bunker layout, machines, fires) come after this: catch them next tick.
 	InWorld.GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Mood]()
 	{
@@ -117,7 +129,7 @@ void UZSAtmosphereSubsystem::SetBlackout(float Target, bool bFlicker)
 				// house bulb or a fire.
 				const AActor* O = *It ? It->GetOwner() : nullptr;
 				if (O && It->GetWorld() == World && It->Mobility != EComponentMobility::Static && It->Intensity > 0.f
-					&& O->GetLevel() != World->PersistentLevel && !O->IsA<APawn>() && !(O->GetAttachParentActor() && O->GetAttachParentActor()->IsA<APawn>()))
+					&& (O->GetLevel() != World->PersistentLevel || O->ActorHasTag(TEXT("ZSCityLamp"))) && !O->IsA<APawn>() && !(O->GetAttachParentActor() && O->GetAttachParentActor()->IsA<APawn>()))
 				{
 					BlackoutLocals.Add({ *It, It->Intensity });
 				}

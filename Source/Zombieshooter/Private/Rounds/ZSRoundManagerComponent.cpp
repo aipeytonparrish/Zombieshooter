@@ -17,6 +17,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Rounds/ZSGameMode_Survival.h"
+#include "Rounds/ZSGameMode_Expedition.h"
 #include "Zombieshooter.h"
 #include "UI/ZSHUD.h"
 #include "Weapons/ZSWeaponComponent.h"
@@ -148,6 +149,10 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		return;
 	}
 	GS->RunTime += DeltaTime;
+	if (bOpenWorld)
+	{
+		TickField();
+	}
 
 	switch (GS->Phase)
 	{
@@ -384,7 +389,9 @@ FZSRoundTuning UZSRoundManagerComponent::GetOpenTuning(int32 Threat) const
 	R.RunnerChance = FMath::Min(0.5f, 0.08f + 0.04f * (T - 1.f));
 	// Three times the crowd of before (45 alive at threat 1, up to 90): the city should feel overrun.
 	R.SpawnInterval = FMath::Max(0.2f, 0.55f - 0.03f * (T - 1.f));
-	R.MaxAlive = FMath::Min(90, FMath::RoundToInt(45.f + 4.5f * (T - 1.f)));
+	// 2026-12-15 (owner): zombies scattered all over the map from the start (the field), so the hunters - the ones that
+	// keep coming - are a little fewer: 36 at threat 1, up to 80.
+	R.MaxAlive = FMath::Min(80, FMath::RoundToInt(36.f + 4.f * (T - 1.f)));
 	const float Pace = ZSGamePace();
 	R.SpeedMultiplier *= Pace;
 	R.SpawnInterval /= Pace;
@@ -422,7 +429,8 @@ void UZSRoundManagerComponent::SetSiege(bool bOn, const FVector& Center)
 		bAlphaPending = false;
 		Tuning.RunnerChance = FMath::Min(0.6f, Tuning.RunnerChance + 0.3f);
 		LurkGroupLeft = 0;
-		AZSZombieBase::AlertNoise(GetWorld(), Center, 1.0e7f);   // the rotor wakes the whole quarter
+		// The rotor wakes the quarter (120 m round the LZ), not the whole city's field in one frame.
+		AZSZombieBase::AlertNoise(GetWorld(), Center, FMath::Max(RecycleDistance, 12000.f));
 	}
 	else if (const AZSGameState_Survival* GS = GetState())
 	{
@@ -445,6 +453,16 @@ void UZSRoundManagerComponent::RecycleFarZombies()
 		AZSZombieBase* Z = *It;
 		if (Z->IsDead() || Z->IsActorBeingDestroyed())
 		{
+			continue;
+		}
+		if (Z->bField)
+		{
+			// The field keeps its numbers: one left chasing far behind (out of view) stands about where it got to.
+			if (!Z->IsLurking() && !HordeMembers.Contains(Z) && FVector::DistSquared2D(Z->GetActorLocation(), P) > FMath::Square(RecycleDistance)
+				&& !IsVisibleToPlayer(Z->GetActorLocation() + FVector(0.f, 0.f, 60.f)))
+			{
+				Z->ReturnToLurk();
+			}
 			continue;
 		}
 		if (Z->IsBoss() || FVector::DistSquared2D(Z->GetActorLocation(), P) < FMath::Square(RecycleDistance)
@@ -954,7 +972,7 @@ bool UZSRoundManagerComponent::SpawnOne()
 	{
 		// Lurkers never take more than 40% of the population (they persist; the hunters are what keep coming).
 		int32 Lurking = 0;
-		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It) { Lurking += It->IsLurking(); }
+		for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It) { Lurking += It->IsLurking() && !It->bField; }
 		if (Lurking >= FMath::Max(2, FMath::FloorToInt(Tuning.MaxAlive * 0.4f)))
 		{
 			LurkGroupLeft = 0;
@@ -977,8 +995,9 @@ bool UZSRoundManagerComponent::SpawnOne()
 				LurkGroupLeft = 0;   // the player can see the spot now: the pack stays short
 			}
 		}
-		if (!bLurk && Lurking < FMath::FloorToInt(Tuning.MaxAlive * 0.4f) && FMath::FRand() < LurkerShare
-			&& PickOpenSpawnLocation(Loc, Rot, OpenSpawnMax * 0.62f, OpenSpawnMax * 1.12f))
+		const float LurkShare = FieldWanted > 0 ? 0.f : LurkerShare;   // the field stands about all over the city already
+		if (!bLurk && Lurking < FMath::FloorToInt(Tuning.MaxAlive * 0.4f) && FMath::FRand() < LurkShare
+			&& PickOpenSpawnLocation(Loc, Rot, OpenSpawnMax * 0.62f, FMath::Min(OpenSpawnMax * 1.12f, 7200.f)))   // inside the 75 m NavMesh
 		{
 			bLurk = true;
 			LurkAnchor = Loc - FVector(0.f, 0.f, 95.f);
@@ -1095,7 +1114,10 @@ bool UZSRoundManagerComponent::SpawnOne()
 
 void UZSRoundManagerComponent::HandleZombieKilled(AZSZombieBase* Zombie, AController* Killer, bool bHeadshot)
 {
-	Alive = FMath::Max(0, Alive - 1);
+	if (!Zombie || !Zombie->bField)
+	{
+		Alive = FMath::Max(0, Alive - 1);
+	}
 	if (AZSGameState_Survival* GS = GetState())
 	{
 		const bool bByPlayer = Killer && Killer->IsPlayerController();
@@ -1545,6 +1567,23 @@ void UZSRoundManagerComponent::TickZombieLOD()
 			continue;
 		}
 		const float D = FVector::Dist(Z->GetActorLocation(), P);
+		if (Z->bField)
+		{
+			// Asleep far off (lurking only), awake inside a margin (no flapping at the line).
+			if (!Z->IsDormant() && Z->IsLurking() && D > FieldSleepDistance)
+			{
+				Z->SetDormant(true);
+			}
+			else if (Z->IsDormant() && D < FieldSleepDistance - 1000.f)
+			{
+				Z->SetDormant(false);
+			}
+			if (Z->IsDormant())
+			{
+				if (USkeletalMeshComponent* Mesh = Z->GetMesh(); Mesh && Mesh->CastShadow) { Mesh->SetCastShadow(false); }
+				continue;
+			}
+		}
 		const float Interval = D < 2500.f ? 0.f : (D < 4500.f ? 1.f / 30.f : 1.f / 15.f);
 		if (UCharacterMovementComponent* Move = Z->GetCharacterMovement(); Move && !FMath::IsNearlyEqual(Move->PrimaryComponentTick.TickInterval, Interval))
 		{
@@ -1563,4 +1602,152 @@ void UZSRoundManagerComponent::TickZombieLOD()
 			}
 		}
 	}
+}
+
+// ---- The field: the city's standing population ----
+
+static TAutoConsoleVariable<int32> CVarFieldCount(TEXT("zs.Field.Count"), -1, TEXT("Dev: zombies scattered over the open world at the start (-1: the map's own number)."));
+
+void UZSRoundManagerComponent::TickField()
+{
+	// The NavMesh only exists round the player (it's built at runtime near them), so the field is placed by the same
+	// street-spot search as the valuables: flat ground at street level, in the streets, yards and lots.
+	const APawn* Player = GetPlayerPawn();
+	if (!Player || !Cast<AZSGameMode_Expedition>(GetOwner()))
+	{
+		return;
+	}
+	if (FieldWanted < 0)
+	{
+		FieldWanted = CVarFieldCount.GetValueOnGameThread() >= 0 ? CVarFieldCount.GetValueOnGameThread() : FieldCount;
+		FieldStartTime = FPlatformTime::Seconds();
+		FieldRand.Initialize(FMath::Rand());
+	}
+	if (FieldPlaced >= FieldWanted)
+	{
+		return;
+	}
+	// A few a frame, within a time budget: the city fills during the insertion without a hitch.
+	const double Start = FPlatformTime::Seconds();
+	const int32 MaxAttempts = FieldWanted * 60;
+	while (FieldPlaced < FieldWanted && FieldAttempts < MaxAttempts && FPlatformTime::Seconds() - Start < 0.004)
+	{
+		++FieldAttempts;
+		PlaceFieldPack();
+	}
+	if (FieldPlaced >= FieldWanted || FieldAttempts >= MaxAttempts)
+	{
+		UE_LOG(LogZS, Log, TEXT("Field: %d zombies placed over the city in %.1f s (%d tries)"), FieldPlaced, FPlatformTime::Seconds() - FieldStartTime, FieldAttempts);
+		FieldWanted = FieldPlaced;   // done (short if the map had no room)
+	}
+}
+
+bool UZSRoundManagerComponent::PlaceFieldPack()
+{
+	const APawn* Player = GetPlayerPawn();
+	const AZSGameMode_Expedition* GM = Cast<AZSGameMode_Expedition>(GetOwner());
+	if (!Player || !GM)
+	{
+		return false;
+	}
+	FVector L, WallDir;
+	// Now and then a pack by the abandoned traffic (lurking among the cars), the rest anywhere in the streets.
+	const TArray<FVector>& Ambush = GM->GetAmbushSpots();
+	if (FieldAmbush < Ambush.Num() && FieldRand.FRand() < 0.2f)
+	{
+		L = Ambush[FieldAmbush++];
+		WallDir = FVector::ZeroVector;
+	}
+	else if (!GM->FindStreetSpot(FieldRand, 0.6f, L, WallDir))
+	{
+		return false;
+	}
+	const FVector P = Player->GetActorLocation();
+	const AZSGameState_Survival* GS = GetState();
+	const FVector LZ = GS ? GS->LZ : P;
+	// Not at the LZ or on top of the player, and not popping into view nearby (far off in the haze is fine).
+	const float DP = FVector::Dist2D(L, P);
+	if (FVector::Dist2D(L, LZ) < 4500.f || DP < 3500.f)
+	{
+		return false;
+	}
+	if (DP < 9000.f && IsVisibleToPlayer(L + FVector(0.f, 0.f, 95.f)))
+	{
+		return false;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSFieldSpot), false);
+	const FCollisionShape Body = FCollisionShape::MakeCapsule(34.f, 86.f);
+	if (!WallDir.IsZero())
+	{
+		L -= WallDir * 45.f;   // a step out from the wall (the spot hugs it; a body is wider than a can)
+	}
+	auto Fits = [&](const FVector& Foot) { return !GetWorld()->OverlapAnyTestByChannel(Foot + FVector(0.f, 0.f, 96.f), FQuat::Identity, ECC_Pawn, Body, Params); };
+	if (!Fits(L))
+	{
+		return false;
+	}
+	// Packs: alone, in twos and threes, the odd group of four or five.
+	const float Roll = FieldRand.FRand();
+	const int32 Pack = FMath::Min(FieldWanted - FieldPlaced, Roll < 0.3f ? 1 : (Roll < 0.6f ? 2 : (Roll < 0.85f ? 3 : FieldRand.RandRange(4, 5))));
+	const FZSRoundTuning FT = GetOpenTuning(GS ? FMath::Max(1, GS->StartThreat) : 1);
+	for (int32 i = 0; i < Pack; ++i)
+	{
+		FVector At = L;
+		if (i > 0)
+		{
+			// Round the first, on the same ground (not up on a wreck or down a step).
+			const FVector Try = L + FRotator(0.f, FieldRand.FRandRange(0.f, 360.f), 0.f).Vector() * FieldRand.FRandRange(110.f, 380.f);
+			FHitResult Hit;
+			if (!GetWorld()->LineTraceSingleByChannel(Hit, Try + FVector(0.f, 0.f, 150.f), Try - FVector(0.f, 0.f, 250.f), ECC_Visibility, Params)
+				|| FMath::Abs(Hit.ImpactPoint.Z - L.Z) > 50.f || Hit.ImpactNormal.Z < 0.85f || !Fits(Hit.ImpactPoint)
+				|| (DP < 9000.f && IsVisibleToPlayer(Hit.ImpactPoint + FVector(0.f, 0.f, 95.f))))
+			{
+				continue;
+			}
+			At = Hit.ImpactPoint;
+		}
+		if (SpawnFieldZombie(At, FieldRand.FRandRange(0.f, 360.f), FT))
+		{
+			++FieldPlaced;
+		}
+	}
+	return true;
+}
+
+AZSZombieBase* UZSRoundManagerComponent::SpawnFieldZombie(const FVector& Location, float Yaw, const FZSRoundTuning& FieldTuning)
+{
+	// Feet on the ground (capsule half-height 90): it may sleep before its movement ever ticks.
+	const FTransform T(FRotator(0.f, Yaw, 0.f), Location + FVector(0.f, 0.f, 91.f));
+	AZSZombieBase* Z = GetWorld()->SpawnActorDeferred<AZSZombieBase>(AZSZombieBase::StaticClass(), T, nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+	if (!Z)
+	{
+		return nullptr;
+	}
+	// Mostly shamblers standing about; a few joggers, the odd sprinter, some plated.
+	Z->ZombieType = FMath::FRand() < FieldTuning.RunnerChance ? EZSZombieType::Runner : EZSZombieType::Walker;
+	Z->bJogger = Z->ZombieType == EZSZombieType::Walker && FMath::FRand() < 0.2f;
+	Z->bArmored = Z->ZombieType == EZSZombieType::Walker && FMath::FRand() < 0.1f;
+	Z->bLurker = true;
+	Z->bField = true;
+	Z->HealthMultiplier = FieldTuning.HealthMultiplier;
+	Z->SpeedMultiplier = FieldTuning.SpeedMultiplier;
+	Z->FinishSpawning(T);
+	if (!IsValid(Z))
+	{
+		return nullptr;
+	}
+	if (USkeletalMeshComponent* Mesh = Z->GetMesh())
+	{
+		Mesh->SetCachedMaxDrawDistance(14000.f);   // past 140 m the haze has them anyway
+		Mesh->SetCastShadow(false);                // the LOD pass gives it back up close
+	}
+	Z->OnKilled.AddUObject(this, &ThisClass::HandleZombieKilled);
+	FieldZombies.Add(Z);
+	// Far off: asleep from the start (the crowd LOD pass wakes it as the player comes near).
+	if (const APawn* Player = GetPlayerPawn(); Player && FVector::Dist2D(Player->GetActorLocation(), Location) > FieldSleepDistance)
+	{
+		Z->SetDormant(true);
+	}
+	return Z;
 }

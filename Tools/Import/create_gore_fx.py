@@ -225,7 +225,7 @@ def build_camo():
     put as the gun moves. Params: ColorA/B/C, Scale, Metal (gold), Emissive (glow)."""
     mat = fresh_material("M_ZS_Camo")
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
-    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE)
+    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)   # forward-lit, channels respected
     mat.set_editor_property("used_with_skeletal_mesh", True)
     pos = expr(mat, unreal.MaterialExpressionLocalPosition, -1300, 0)
     sc = scalar(mat, "Scale", 1.0, -1300, 150)
@@ -402,6 +402,8 @@ def build_blood_overlay():
 
 def build_paint():
     mat = fresh_material("M_ZS_Paint")
+    mat.set_editor_property("used_with_nanite", True)            # stations and stand-ins on Nanite meshes
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
     color = vector(mat, "Color", unreal.LinearColor(0.5, 0.5, 0.5, 1), -500, -100)
     mel.connect_material_property(color, "", unreal.MaterialProperty.MP_BASE_COLOR)
     rough = scalar(mat, "Roughness", 0.65, -500, 100)

@@ -145,6 +145,6 @@ void AZSLootItem::Interact(AZSPlayerCharacter* Player)
 	{
 		UGameplayStatics::PlaySound2D(this, S, Valuable.Tier >= 2 ? 0.9f : 0.7f);
 	}
-	AZSHUD::Toast(Player, FText::Format(NSLOCTEXT("ZS", "TookValuable", "+ {0}   ${1}"), FText::FromString(Valuable.Name), FText::AsNumber(Valuable.Value)));
+	AZSHUD::ShowPickup(Player, Valuable);   // its picture, name and worth on the loot card
 	Destroy();
 }

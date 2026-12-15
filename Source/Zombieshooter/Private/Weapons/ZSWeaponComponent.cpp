@@ -1515,6 +1515,11 @@ namespace
 			{
 				continue;
 			}
+			// Cheap reject first (a city holds hundreds): nowhere near the shot's line.
+			if (const USkeletalMeshComponent* ZM = Z->GetMesh(); ZM && FMath::PointDistToSegmentSquared(ZM->Bounds.Origin, Start, Start + Dir * Best) > FMath::Square(ZM->Bounds.SphereRadius + 20.f))
+			{
+				continue;
+			}
 			FHitResult H;
 			if (Z->TraceBody(Start, Start + Dir * Best, H) && H.Distance < Best)
 			{
@@ -1707,6 +1712,7 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			{
 				FX->SpawnHitBlood(Hit.ImpactPoint, Direction, 0.5f);
 			}
+			Cast<AZSZombieBase>(HitActor)->OnCorpseShot(Hit, Direction, Damage);
 			Params.AddIgnoredActor(HitActor);
 			Passed.Add(HitActor);
 			SegmentStart = Hit.ImpactPoint + Direction * 1.f;

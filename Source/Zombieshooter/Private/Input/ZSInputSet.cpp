@@ -84,7 +84,9 @@ void UZSInputSet::Build()
 	MenuBack            = MakeAction(TEXT("IA_MenuBack"), EInputActionValueType::Boolean);
 	MenuUp              = MakeAction(TEXT("IA_MenuUp"), EInputActionValueType::Boolean);
 	MenuDown            = MakeAction(TEXT("IA_MenuDown"), EInputActionValueType::Boolean);
-	for (UInputAction* A : { Pause.Get(), MenuConfirm.Get(), MenuBack.Get(), MenuUp.Get(), MenuDown.Get() })
+	MenuLeft            = MakeAction(TEXT("IA_MenuLeft"), EInputActionValueType::Boolean);
+	MenuRight           = MakeAction(TEXT("IA_MenuRight"), EInputActionValueType::Boolean);
+	for (UInputAction* A : { Pause.Get(), MenuConfirm.Get(), MenuBack.Get(), MenuUp.Get(), MenuDown.Get(), MenuLeft.Get(), MenuRight.Get() })
 	{
 		A->bTriggerWhenPaused = true;
 	}
@@ -116,6 +118,10 @@ void UZSInputSet::Build()
 	MapKey(MenuDown,            EKeys::Gamepad_DPad_Down);
 	MapKey(MenuUp,              EKeys::Gamepad_LeftStick_Up);
 	MapKey(MenuDown,            EKeys::Gamepad_LeftStick_Down);
+	MapKey(MenuLeft,            EKeys::Gamepad_DPad_Left);
+	MapKey(MenuRight,           EKeys::Gamepad_DPad_Right);
+	MapKey(MenuLeft,            EKeys::Gamepad_LeftStick_Left);
+	MapKey(MenuRight,           EKeys::Gamepad_LeftStick_Right);
 
 	// ---- Keyboard + mouse -------------------------------------------------------------------
 	MapWASD(Move);
@@ -149,4 +155,6 @@ void UZSInputSet::Build()
 	MapKey(MenuBack,            EKeys::BackSpace);
 	MapKey(MenuUp,              EKeys::Up);
 	MapKey(MenuDown,            EKeys::Down);
+	MapKey(MenuLeft,            EKeys::Left);
+	MapKey(MenuRight,           EKeys::Right);
 }

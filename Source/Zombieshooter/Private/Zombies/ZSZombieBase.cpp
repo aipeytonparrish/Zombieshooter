@@ -60,6 +60,9 @@ static TAutoConsoleVariable<int32> CVarZSDeathBlend(TEXT("zs.DeathBlend"), 1,
 static TAutoConsoleVariable<int32> CVarDismemberBodies(TEXT("zs.DismemberBodies"), 0,
 	TEXT("1 = the dismemberment pack's bodies join the horde (set before the first zombie spawns)."));
 
+static TAutoConsoleVariable<int32> CVarForceIdle(TEXT("zs.ForceIdle"), -1,
+	TEXT("Dev: every new zombie stands in this idle clip of its appearance (-1 = a random one)."));
+
 static TAutoConsoleVariable<int32> CVarForceAppearance(TEXT("zs.ForceAppearance"), -1,
 	TEXT("Dev: every new zombie uses this appearance index (-1 = the normal weighted pick)."));
 
@@ -73,7 +76,7 @@ namespace
 		FZSZombieAppearance City;
 		City.MeshPath = TEXT("/Game/ZombieCity01/Mesh/SK_ZombieCity01.SK_ZombieCity01");
 		City.AnimPrefix = TEXT("/Game/ZombieCity01/Animations/Anim_ZombieCity01_");
-		City.Idles = { TEXT("Idle1"), TEXT("Idle2") };
+		City.Idles = { TEXT("Idle1"), TEXT("Idle2"), TEXT("Idle3"), TEXT("Idle4") };
 		City.Walks = { TEXT("Walk") };
 		City.Run = TEXT("Run");
 		City.Rage = TEXT("Rage");
@@ -88,7 +91,7 @@ namespace
 		FZSZombieAppearance Doctor;
 		Doctor.MeshPath = TEXT("/Game/ZombieDoctor/Mesh/SK_ZombieDoctor.SK_ZombieDoctor");
 		Doctor.AnimPrefix = TEXT("/Game/ZombieDoctor/Animations/Anim_ZombieDoctor_");
-		Doctor.Idles = { TEXT("Idle1"), TEXT("Idle2") };
+		Doctor.Idles = { TEXT("Idle1"), TEXT("Idle2"), TEXT("Idle3"), TEXT("Idle4") };
 		Doctor.Walks = { TEXT("Walk2") };
 		Doctor.Run = TEXT("Run");
 		Doctor.Rage = TEXT("Rage");
@@ -284,12 +287,58 @@ void AZSZombieBase::UpdateLurk(float DeltaSeconds)
 	}
 }
 
+void AZSZombieBase::SetDormant(bool bSleep)
+{
+	if (bSleep == bDormant || (bSleep && State != EZSZombieState::Lurking))
+	{
+		return;
+	}
+	bDormant = bSleep;
+	SetActorTickEnabled(!bSleep);
+	// The body still poses now and then (a frozen never-posed mesh would stand in its bind pose), a few times a
+	// second at most; awake it's every frame again.
+	GetMesh()->SetComponentTickInterval(bSleep ? FMath::FRandRange(0.2f, 0.35f) : 0.f);
+	// Out of the physics scene while asleep (hundreds of posed bodies are what the physics step was waiting on); shots
+	// still find it through the skeleton test (TraceZombieBodies), and a hit wakes it.
+	GetMesh()->SetCollisionEnabled(bSleep ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
+	for (USkeletalMeshComponent* C : Clothes)
+	{
+		if (C) { C->SetComponentTickEnabled(!bSleep); }
+	}
+	GetCharacterMovement()->SetComponentTickEnabled(!bSleep);
+	if (Health) { Health->SetComponentTickEnabled(!bSleep); }
+	if (AAIController* AI = Cast<AAIController>(GetController()))
+	{
+		if (bSleep) { AI->StopMovement(); }
+		AI->SetActorTickEnabled(!bSleep);
+		if (UPathFollowingComponent* PF = AI->GetPathFollowingComponent()) { PF->SetComponentTickEnabled(!bSleep); }
+	}
+}
+
+void AZSZombieBase::ReturnToLurk()
+{
+	if (State != EZSZombieState::Chasing || IsBoss() || bAlpha)
+	{
+		return;
+	}
+	if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
+	{
+		AI->StopMovement();
+	}
+	State = EZSZombieState::Lurking;
+	StateTime = 0.f;
+	LurkCheckTimer = 0.5f;
+	LurkMoveTimer = FMath::FRandRange(2.f, 8.f);
+	GetCharacterMovement()->MaxWalkSpeed = 55.f * ZSGamePace();
+}
+
 void AZSZombieBase::WakeUp(bool bAlertPack)
 {
 	if (State != EZSZombieState::Lurking)
 	{
 		return;
 	}
+	SetDormant(false);
 	if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
 	{
 		AI->StopMovement();
@@ -494,7 +543,9 @@ void AZSZombieBase::ApplyAppearance()
 
 	if (UZSZombieAnimInstance* Anim = GetZombieAnim())
 	{
-		const FString& IdleName = Appearance.Idles.Num() ? Appearance.Idles[FMath::RandRange(0, Appearance.Idles.Num() - 1)] : FString();
+		const int32 ForcedIdle = CVarForceIdle.GetValueOnGameThread();
+		const FString& IdleName = Appearance.Idles.Num()
+			? Appearance.Idles[Appearance.Idles.IsValidIndex(ForcedIdle) ? ForcedIdle : FMath::RandRange(0, Appearance.Idles.Num() - 1)] : FString();
 		const FString& WalkName = Appearance.Walks.Num() ? Appearance.Walks[FMath::RandRange(0, Appearance.Walks.Num() - 1)] : FString();
 		Anim->SetLocomotion(LoadAnim(IdleName), LoadAnim(WalkName), LoadAnim(Appearance.Run), Appearance.WalkAnimSpeed, Appearance.RunAnimSpeed);
 	}
@@ -1319,6 +1370,7 @@ bool AZSZombieBase::HasArmorLeft() const
 
 void AZSZombieBase::HandleDeath(UZSHealthComponent* InHealth, AController* Killer, AActor* DamageCauser)
 {
+	SetDormant(false);   // the fall and ragdoll blend run in Tick (every path wakes it first today; this keeps it so)
 	if (State == EZSZombieState::Dead)
 	{
 		return;
@@ -1475,6 +1527,31 @@ void AZSZombieBase::SetOverlayOnBody(UMaterialInterface* Overlay)
 	{
 		if (C) { C->SetOverlayMaterial(Overlay); }   // wounds live in the shared bind-pose space: they show on the clothes too
 	}
+}
+
+void AZSZombieBase::OnCorpseShot(const FHitResult& Hit, const FVector& ShotDir, float Damage)
+{
+	USkeletalMeshComponent* M = GetMesh();
+	if (!M || !M->IsSimulatingPhysics() || bBlendingToRagdoll || Hit.BoneName == NAME_None)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	// The part takes the hit: a velocity change on that body alone (heavier rounds push more, capped), a little upward
+	// so it twitches rather than slides. A pile under automatic fire doesn't build up into a launch: at most one push
+	// every 60 ms per body, and fewer the more it has already taken.
+	if (Now - LastCorpseShot > 0.06f)
+	{
+		LastCorpseShot = Now;
+		++CorpseShots;
+		const float Push = FMath::Clamp(Damage * 3.2f, 90.f, 260.f) / FMath::Sqrt(static_cast<float>(FMath::Min(CorpseShots, 9)));
+		if (FBodyInstance* Body = M->GetBodyInstance(Hit.BoneName))
+		{
+			Body->AddImpulse((ShotDir.GetSafeNormal() + FVector(0.f, 0.f, 0.25f)).GetSafeNormal() * Push, true);
+			Body->WakeInstance();
+		}
+	}
+	AddWound(Hit.ImpactPoint, Hit.BoneName, 7.f, ShotDir);
 }
 
 void AZSZombieBase::AddWound(const FVector& WorldPoint, FName Bone, float Radius, const FVector& ShotDir)

@@ -101,12 +101,17 @@ private:
 		FText Title;
 		TArray<FZSValuable> Items;
 		float Start = -100.f;
+		bool bPickup = false;   // things picked up off the street (a running list), not a container searched
+		int32 Total = 0;        // everything this card has added to the haul (rows can drop off a running list)
+		bool bAppended = false; // something joined the card after it opened (its total stays up from then on)
 	};
 	FLootReveal LootReveal;
 	void DrawLootReveal(float Scale);
 	void DrawCrates(const AZSGameState_Survival* GS, float Scale);
 public:
 	static void ShowLootReveal(const APawn* Player, const FText& Title, const TArray<FZSValuable>& Items);
+	/** A valuable picked up: added to the card on the right (its picture, name and worth), a running list while it shows. */
+	static void ShowPickup(const APawn* Player, const FZSValuable& Item);
 	static FLinearColor CrateColor(uint8 Kind);
 private:
 
@@ -151,6 +156,9 @@ private:
 	double MenuOpenTime = 0.0;
 	double MenuLastDraw = 0.0;
 	float MenuSelY = -1.f;
+	/** Collection pages: the first row of tiles shown (scrolls to keep the highlight in view). */
+	int32 GridFirstRow = 0;
+	FString MenuGridKey;
 	/** A painted brush stroke from X to X+W (falls back to a slanted quad if the texture is missing). */
 	void DrawStroke(float X, float Y, float W, float H, const FLinearColor& Tint);
 	/** Load the menu / toast brush art once (at BeginPlay, so the first toast doesn't hitch). */

@@ -1383,3 +1383,59 @@ except re-running the import scripts listed at the end on a fresh clone.
   DOWN and SCORCHED EARTH borrow kill lines at tier 6). A warning or event (horde, exfil, objective complete) always
   replaces a loot plate (EPIC / EXOTIC DROP, BOSS LOOT: the "Exotic" line), whatever its tier. The horde also has state-driven cues that can't be dropped: the countdown line under the
   objective, the red screen-edge pulse and the compass marker.
+
+## Picture builds (2026-12-15): item pictures, a fuller city, the field, street life
+
+- **Item pictures (icon studio):** `ZSCaptureIcons Kind[,Kind...]` (run from the front-end map, `L_Rooftop`) shoots
+  every item of a kind alone in a studio high above the level (`AZSIconStudio`, `Private/Dev/`, never in a shipping
+  build): its own three lights on lighting channel 2, a transparent background, written to
+  `Saved/Icons/<Kind>/<Id>.png`. Then `Tools/Import/import_icons.py` imports them to `/Game/ZS/UI/Icons/<Kind>/T_Icon_<Id>`
+  (versioned). Kinds: Weapons, Attachments, Camos, Charms, Gear, Gloves, Bodies, Valuables, Zombies (CITY, DOCTOR and
+  `*_HEAD` close-ups). `UI/ZSIcons.h` maps an item to its picture path (`ZSIcons::Weapon`, `Valuable`, `Zombie`,
+  `Misc`...). Re-shoot and re-import after adding an item; an item with no picture falls back to its name or a swatch.
+  The camo overlay materials use forward (per-pixel) lighting (`Tools/Import/camo_forward_lighting.py`; the camo
+  generators set it too) so camos light correctly in the studio.
+- **Picture menus:** a page with `FZSMenuPage::GridCols > 0` draws its items as picture tiles on the right
+  (`TileAspect` sets their shape) and the highlighted item's picture, name, price and stats on the left: the market,
+  gunsmith gun list, attachments and camos, loadout and armory, the survivor's gear pages (`OpenLookPage`), the stash
+  (valuables grouped, xN, SELL EVERYTHING last behind a confirm) and contracts (a picture by contract type, DAILY /
+  WEEKLY / STORY tag). Colours with no picture (tints) draw as a swatch. A long tile name shrinks to 4/5 size before it
+  is cut short with "...".
+- **Pictures in a run:** the pickup prompt shows the valuable's picture in its rarity frame; picking something up
+  shows a PICKED UP card with its picture (further pickups and a crate search add rows to the same card, six at most,
+  then "+ N MORE", with a running total); the debrief lists every find with its picture.
+- **Exfil only when done:** `AZSGameMode_Expedition::CanCallExfil` needs the operation's objective met (500 kills or
+  the value goal). Dev: `ZSExfil` forces it.
+- **The field:** `UZSRoundManagerComponent::FieldCount` (500) zombies placed over the whole operation area as the
+  run starts, in packs of 1-5 (some among the abandoned traffic), a few per frame during insertion
+  (`TickField`). Asleep beyond `FieldSleepDistance` (45 m), awake inside 35 m. Never within 45 m of the LZ or 35 m of
+  the player. The hunters (the ones that keep coming) are fewer on top: 36 alive at threat 1, up to 80. Dev:
+  `zs.Field.Count N`, `ZSLineup Count Distance` (a row of idle zombies to look at), `zs.ForceIdle N` (which idle clip;
+  City and Doctor have four).
+- **Dead City's added streets:** `Tools/Import/expedition_city_fill.py` adds paved roads, rows of ruined houses and
+  shops with alleys, street furniture, signs and billboards, and a fenced edge (chain-link, wall runs, watchtowers) as
+  one `AZSKitInstances` actor labelled `ZSCityFill` in `L_Expedition` (fixed seed; re-run after
+  `create_expedition_map.py`; `ZS_FILL_DRY=1` counts without saving).
+- **Instancing flags:** `Tools/Import/flag_city_materials.py` sets the instanced-mesh (and, for the industrial kit,
+  Nanite) usage flags on the materials of the kits drawn as instances: PostApocalypticPack, RoadPack01, the New York
+  kitbash, IndustrialKit and `/Game/ZS_Imported/Props`. Without them a piece draws as the grey grid. Re-run after
+  re-importing any of those packs (the flags live in the git-ignored packs).
+- **Edge fence (runtime):** `SpawnEdgeFence` closes a map's open edges with barrier runs (the harbor; Dead City has its
+  own from the fill).
+- **Street life (runtime, `AZSGameMode_Expedition`, in this order):** `SpawnStreetClutter` (wall clutter, bags,
+  barrels, bins, tyres, and 4-14 rubble heaps that need 9 m of clear street; the harbor only, Dead City's fill dresses
+  its kerbs), `SpawnCheckpoints` (sandbag lines, ammo boxes, a work lamp), `SpawnTraffic` (jams of abandoned cars
+  that leave one lane open, ambush spots for the field, and blood scenes: a pool, sometimes a drag trail and a smear on
+  the wall), then `SpawnStreetLitter` (paper, boxes and cans on hard ground, no collision, culled past 70 m).
+  Each kit is tagged (`ZSStreetClutter`, `ZSStreetHeaps`, `ZSCheckpoint`, `ZSTraffic`, `ZSStreetLitter`);
+  `FindStreetSpot` never puts loot or zombies on a car or a heap. Dev: `ZSGoJam N`, `ZSGoBlood N` (a blood scene;
+  -1, -2... a heap), `ZSGoCheckpoint N`.
+- **Decal rotation:** `ADecalActor`'s decal component carries its own -90 pitch, and spawning with a rotation folds it
+  in twice (the stain projects sideways as a striped bar). Spawn at the identity and call `SetActorRotation` after.
+- **City life (`AZSCityLife`, spawned by `UZSAtmosphereSubsystem` on the open-world maps; `zs.CityLife 0` off):**
+  far-off happenings heard from a real direction 60-160 m away every 14-32 s (sirens, car alarms, someone else's
+  gunfire, collapses, glass, a blast, crows; synthesized by `Tools/Audio/gen_distant_events.py`, imported by
+  `Tools/Import/import_distant_events.py` to `/Game/ZS/Audio/Distant`), crows circling by day, and litter the gusts
+  tumble along. Dev: `ZSFaceCrows`.
+- **Corpses take hits:** a bullet into a body on the ground jerks the part it hits and bleeds there
+  (`AZSZombieBase::OnCorpseShot`).

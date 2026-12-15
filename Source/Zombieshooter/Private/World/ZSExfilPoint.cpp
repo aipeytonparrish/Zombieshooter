@@ -98,11 +98,7 @@ void AZSExfilPoint::BeginPlay()
 FText AZSExfilPoint::GetInteractPrompt() const
 {
 	const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
-	if (GS && !GS->bObjectiveDone)
-	{
-		return NSLOCTEXT("ZS", "ExfilEarly", "CALL EXFIL - keep everything you found (no operation bonus yet)");
-	}
-	return NSLOCTEXT("ZS", "ExfilCall", "CALL EXFIL");
+	return NSLOCTEXT("ZS", "ExfilCall", "CALL EXFIL - hold the LZ until the bird lands");
 }
 
 bool AZSExfilPoint::CanInteract(const AZSPlayerCharacter* Player) const

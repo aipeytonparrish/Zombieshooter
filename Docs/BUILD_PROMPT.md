@@ -253,6 +253,17 @@ plus pickups found on the map.
   turns with the right stick or mouse, and the camera closes in on the part being changed (optic, muzzle, grip,
   magazine, stock, rail). On the survivor and gear pages the stick turns the survivor (see the back of a pack).
 
+### 14e. Pictures and a living city (2026-12-15)
+- Every item is a picture: guns, attachments, camos, charms, outfits, gloves, valuables and contracts show as picture
+  tiles (shot by our own icon studio), the list on the right and what it is on the left. Pickups, crate searches and
+  the debrief show the find's picture.
+- The exfil only opens once the operation is done (the kills or the haul); there is no leaving early.
+- The city is already full: about 500 infected stand about all over the map from the start, in packs, sleeping until
+  you come near. The hunters still come, but never pop up close by or in plain view.
+- The streets look lived in and died in: more buildings, alleys, roads and signs in Dead City, a fenced edge on both
+  maps, jams of abandoned cars, checkpoints, rubble, litter, blood where people fell, crows, and the sounds of the rest
+  of the city (sirens, alarms, far-off gunfire, buildings giving way).
+
 ### 15. Tone
 - Tense, a little scary, not a horror game: dark streets, fog, flickering lights, distant groans, music that
   ramps with round intensity, distinct audio tells for each special. No jump-scare spam.

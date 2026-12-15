@@ -65,7 +65,7 @@ def build_material(default_tex):
         zs.eal.delete_asset(path)
     mat = zs.asset_tools.create_asset("M_ZS_CamoTex", MAT, unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
-    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE)
+    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)   # forward-lit: every light, its channels respected (the icon studio needs it)
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mat.set_editor_property("used_with_static_lighting", False)
 

@@ -100,7 +100,7 @@ FText AZSExfilPoint::GetInteractPrompt() const
 	const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
 	if (GS && !GS->bObjectiveDone)
 	{
-		return NSLOCTEXT("ZS", "ExfilEarly", "CALL EXFIL EARLY (no completion bonus)");
+		return NSLOCTEXT("ZS", "ExfilEarly", "CALL EXFIL - keep everything you found (no operation bonus yet)");
 	}
 	return NSLOCTEXT("ZS", "ExfilCall", "CALL EXFIL");
 }

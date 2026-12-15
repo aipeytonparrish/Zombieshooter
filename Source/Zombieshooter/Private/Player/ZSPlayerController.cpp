@@ -29,6 +29,10 @@
 #include "GameFramework/DamageType.h"
 #include "Rounds/ZSGameMode_Survival.h"
 #include "Rounds/ZSGameMode_Expedition.h"
+#include "World/ZSExfilTower.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "UI/ZSHUD.h"
+#include "World/ZSLootCrate.h"
 #include "World/ZSLootItem.h"
 #include "World/ZSFireSpot.h"
 #include "EngineUtils.h"
@@ -89,6 +93,7 @@ void AZSPlayerController::SetupInputComponent()
 	{
 		const UZSInputSet* Set = GetInputSet();
 		EIC->BindAction(Set->Pause, ETriggerEvent::Started, this, &ThisClass::Input_Pause);
+		EIC->BindAction(Set->MapToggle, ETriggerEvent::Started, this, &ThisClass::Input_MapToggle);
 		EIC->BindAction(Set->MenuConfirm, ETriggerEvent::Started, this, &ThisClass::Input_MenuConfirm);
 		EIC->BindAction(Set->MenuBack, ETriggerEvent::Started, this, &ThisClass::Input_MenuBack);
 		EIC->BindAction(Set->MenuUp, ETriggerEvent::Started, this, &ThisClass::Input_MenuUp);
@@ -160,6 +165,62 @@ void AZSPlayerController::ZSToggleCrouch(bool bToggle)
 void AZSPlayerController::ZSMoveDebug()
 {
 	ToggleMovementDebug();
+}
+
+void AZSPlayerController::Input_MapToggle(const FInputActionValue& Value)
+{
+	const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
+	const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	if (IsMenuOpen() || !GS || GS->bShowResults || GS->Phase == EZSRoundPhase::GameOver || !Char
+		|| (Char->GetHealthComponent() && Char->GetHealthComponent()->IsDead()))
+	{
+		return;
+	}
+	if (AZSHUD* HUD = GetHUD<AZSHUD>(); HUD && GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>())
+	{
+		HUD->ToggleFullMap();
+	}
+}
+
+void AZSPlayerController::ZSHorde()
+{
+	if (AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>(); GM && GM->GetRoundManager())
+	{
+		GM->GetRoundManager()->ForceHorde();
+		UE_LOG(LogZS, Log, TEXT("Dev: horde forced"));
+	}
+}
+
+void AZSPlayerController::ZSSearchCrate()
+{
+	AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
+	for (const TWeakObjectPtr<AZSLootCrate>& W : AZSLootCrate::GetAll())
+	{
+		AZSLootCrate* C = W.Get();
+		if (Char && C && C->CanInteract(Char) && FVector::Dist(C->GetActorLocation(), Char->GetActorLocation()) < 320.f)
+		{
+			C->Interact(Char);
+			UE_LOG(LogZS, Log, TEXT("SearchCrate: searching %s"), *C->GetKindName().ToString());
+			return;
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("SearchCrate: none in reach"));
+}
+
+void AZSPlayerController::ZSMap()
+{
+	Input_MapToggle(FInputActionValue());
+}
+
+void AZSPlayerController::ZSEquip(int32 Index)
+{
+	if (const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn()))
+	{
+		if (UZSWeaponComponent* Weapons = Char->GetWeaponComponent())
+		{
+			Weapons->RequestSwitchWeapon();   // two slots: switching is the same as picking the other
+		}
+	}
 }
 
 void AZSPlayerController::ZSGiveAmmo()
@@ -1116,7 +1177,7 @@ void AZSPlayerController::PushMenu(const FZSMenuPage& Page)
 
 void AZSPlayerController::PopMenu()
 {
-	if (MenuStack.Num() > 0)
+	if (MenuStack.Num() > 0 && !MenuStack.Last().bRoot)
 	{
 		const TFunction<void()> Closed = MenuStack.Last().OnClosed;
 		MenuStack.Pop();
@@ -1130,16 +1191,18 @@ void AZSPlayerController::PopMenu()
 	ApplyMenuInputMode();
 }
 
-void AZSPlayerController::CloseAllMenus()
+void AZSPlayerController::CloseAllMenus(bool bEvenRoot)
 {
 	TArray<TFunction<void()>> Closed;
-	for (int32 i = MenuStack.Num() - 1; i >= 0; --i)
+	const int32 Keep = (!bEvenRoot && IsFrontEnd()) ? 1 : 0;
+	for (int32 i = MenuStack.Num() - 1; i >= Keep; --i)
 	{
 		if (MenuStack[i].OnClosed) { Closed.Add(MenuStack[i].OnClosed); }
 	}
-	MenuStack.Reset();
+	MenuStack.SetNum(Keep);
 	++MenuGeneration;
 	for (const TFunction<void()>& F : Closed) { F(); }
+	if (Keep > 0 && MenuStack[0].Refresh) { MenuStack[0].Refresh(MenuStack[0]); }
 	bConfirmAbandon = false;
 	ApplyMenuInputMode();
 }
@@ -1211,6 +1274,12 @@ void AZSPlayerController::Input_Pause(const FInputActionValue& Value)
 	{
 		return;
 	}
+	if (IsFrontEnd())
+	{
+		// The main menu is the front-end: Start/Esc steps back to it, never past it.
+		if (MenuStack.Num() > 1) { PlayMenuSound(EMenuSound::Back); CloseAllMenus(); }
+		return;
+	}
 	if (IsMenuOpen()) { PlayMenuSound(EMenuSound::Back); CloseAllMenus(); } else { OpenPauseMenu(); }
 }
 
@@ -1263,7 +1332,7 @@ void AZSPlayerController::Input_MenuBack(const FInputActionValue& Value)
 		if (MenuStack.Num() > 0 && MenuStack.Last().Refresh) { MenuStack.Last().Refresh(MenuStack.Last()); }
 		return;
 	}
-	if (MenuStack.Num() > 0)
+	if (MenuStack.Num() > 0 && !MenuStack.Last().bRoot)
 	{
 		PlayMenuSound(EMenuSound::Back);
 		PopMenu();
@@ -1396,6 +1465,82 @@ void AZSPlayerController::ZSWarp(float X, float Y)
 	}
 }
 
+void AZSPlayerController::ZSCallout(int32 Kind)
+{
+#if !UE_BUILD_SHIPPING
+	AZSGameMode_Survival* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Survival>();
+	if (!GM) { return; }
+	switch (Kind)
+	{
+	case 0: GM->Announce(TEXT("DoubleKill"), NSLOCTEXT("ZS", "Ann_Double", "DOUBLE KILL"), 1, FText::FromString(TEXT("+50 XP"))); break;
+	case 1: GM->Announce(TEXT("TripleKill"), NSLOCTEXT("ZS", "Ann_Triple", "TRIPLE KILL"), 2, FText::FromString(TEXT("+100 XP"))); break;
+	case 2: GM->Announce(TEXT("Excommunicated"), NSLOCTEXT("ZS", "Ann_Excommunicated", "EXCOMMUNICATED"), 6, FText::FromString(TEXT("+400 XP"))); break;
+	case 3: GM->Announce(TEXT("Horde"), NSLOCTEXT("ZS", "HordeInbound", "HORDE INBOUND"), 4, FText::FromString(TEXT("FROM THE NORTH-EAST - FIND A CORRIDOR"))); break;
+	case 4: GM->Announce(TEXT("Exotic"), NSLOCTEXT("ZS", "AnnExotic", "EXOTIC DROP"), 6, FText::FromString(TEXT("EXOTIC M4 TACTICAL  GS 480"))); break;
+	default: GM->Announce(TEXT("Headshot"), NSLOCTEXT("ZS", "Ann_Headshot", "HEADSHOT"), 1); break;
+	}
+#endif
+}
+
+void AZSPlayerController::ZSPause()
+{
+	Input_Pause(FInputActionValue());
+}
+
+void AZSPlayerController::ZSMenuPick(int32 Index, int32 bSelect)
+{
+	if (MenuStack.Num() == 0 || !MenuStack.Last().Items.IsValidIndex(Index))
+	{
+		UE_LOG(LogZS, Warning, TEXT("ZSMenuPick: no row %d"), Index);
+		return;
+	}
+	MenuStack.Last().Index = Index;
+	UE_LOG(LogZS, Log, TEXT("ZSMenuPick %d on %s: %s"), Index, *MenuStack.Last().Title.ToString(), *MenuStack.Last().Items[Index].Label.ToString());
+	if (bSelect)
+	{
+		Input_MenuConfirm(FInputActionValue());
+	}
+}
+
+void AZSPlayerController::ZSTowerView(int32 View)
+{
+	const AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>();
+	const AZSExfilTower* T = GM ? GM->GetTower() : nullptr;
+	APawn* P = GetPawn();
+	if (!T || !P)
+	{
+		UE_LOG(LogZS, Warning, TEXT("ZSTowerView: no exfil building"));
+		return;
+	}
+	const float H = AZSExfilTower::Half;
+	FVector At, LookAt;
+	switch (View)
+	{
+	case 1: At = T->RoofPoint(-H + 100.f, -(H + 128.f)); LookAt = T->RampFoot(-1); break;
+	case 2: At = T->RampFoot(1) + T->GetActorForwardVector() * 300.f; LookAt = T->RoofPoint(-H + 100.f, H + 128.f); break;
+	case 3: At = T->RoofPoint(-H - 1400.f, -900.f) + FVector(0.f, 0.f, 500.f); LookAt = T->RoofPoint(0.f, 0.f) - FVector(0.f, 0.f, 300.f); break;
+	case 4: At = T->RoofPoint(-100.f, 0.f); LookAt = T->RoofPoint(3000.f, 0.f) - FVector(0.f, 0.f, 600.f); break;
+	default: At = T->RoofPoint(H + 2200.f, -1100.f); LookAt = T->RoofPoint(0.f, 0.f) - FVector(0.f, 0.f, 250.f); break;
+	}
+	if (View == 0 || View == 2)
+	{
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSTowerView), true, P);
+		if (GetWorld()->LineTraceSingleByChannel(Hit, At + FVector(0.f, 0.f, 3000.f), At - FVector(0.f, 0.f, 3000.f), ECC_Visibility, Params))
+		{
+			At = Hit.ImpactPoint;
+		}
+	}
+	const FRotator Look = (LookAt - (At + FVector(0.f, 0.f, 160.f))).Rotation();
+	P->TeleportTo(At + FVector(0.f, 0.f, 95.f), FRotator(0.f, Look.Yaw, 0.f), false, View == 3);
+	if (View == 3)
+	{
+		if (ACharacter* C = Cast<ACharacter>(P)) { C->GetCharacterMovement()->SetMovementMode(MOVE_Flying); }
+	}
+	SetControlRotation(Look);
+	UE_LOG(LogZS, Log, TEXT("ZSTowerView %d at %s"), View, *At.ToCompactString());
+}
+
 void AZSPlayerController::ZSTour(float Interval)
 {
 	GetWorldTimerManager().ClearTimer(TourTimer);
@@ -1432,6 +1577,35 @@ void AZSPlayerController::ZSTour(float Interval)
 void AZSPlayerController::ZSLootWarp(int32 MinTier)
 {
 	APawn* P = GetPawn();
+	if (MinTier == -3 && P)
+	{
+		// -3: 2.4 m in front of the nearest unsearched container (military crates and lockers first), looking at it.
+		const AZSLootCrate* Best = nullptr;
+		float BestScore = TNumericLimits<float>::Max();
+		for (const TWeakObjectPtr<AZSLootCrate>& W : AZSLootCrate::GetAll())
+		{
+			const AZSLootCrate* C = W.Get();
+			if (!C || C->IsOpened()) { continue; }
+			const float Score = FVector::Dist(C->GetActorLocation(), P->GetActorLocation()) / (C->GetKind() > 0 ? 3.f : 1.f);
+			if (Score < BestScore) { BestScore = Score; Best = C; }
+		}
+		if (!Best) { return; }
+		for (int32 i = 0; i < 12; ++i)
+		{
+			const FVector Dir = FRotator(0.f, Best->GetActorRotation().Yaw + 90.f + i * 30.f, 0.f).Vector();
+			const FVector Stand = Best->GetActorLocation() + Dir * 240.f + FVector(0.f, 0.f, 60.f);
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSCrateWarp), false, P);
+			Params.AddIgnoredActor(Best);
+			if (!GetWorld()->LineTraceTestByChannel(Best->GetActorLocation() + FVector(0.f, 0.f, 40.f), Stand, ECC_Visibility, Params))
+			{
+				ZSWarp(Stand.X, Stand.Y);
+				SetControlRotation((Best->GetActorLocation() - P->GetPawnViewLocation()).Rotation());
+				break;
+			}
+		}
+		UE_LOG(LogZS, Log, TEXT("LootWarp: %s at %s"), *Best->GetKindName().ToString(), *Best->GetActorLocation().ToCompactString());
+		return;
+	}
 	if (MinTier == -2 && P)
 	{
 		// -2: stand 9 m off the nearest street fire and look at it.

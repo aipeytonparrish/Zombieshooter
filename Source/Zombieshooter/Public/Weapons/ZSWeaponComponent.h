@@ -96,6 +96,8 @@ public:
 
 	/** Spare ammo only (the magazines stay as they are): the ammo crate and Resupply. */
 	void RefillAllReserves();
+	/** An ammo box: Mags magazines into each gun's reserve (capped at its maximum). */
+	void AddReserveMags(int32 Mags);
 	double NextRustleTime = 0.0;
 	bool AreReservesFull() const;
 

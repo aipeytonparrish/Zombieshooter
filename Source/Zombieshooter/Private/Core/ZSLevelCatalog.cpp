@@ -1,4 +1,5 @@
 #include "Core/ZSLevelCatalog.h"
+#include "Rounds/ZSGameMode_Expedition.h"
 
 namespace ZSLevelCatalog
 {
@@ -9,7 +10,10 @@ namespace ZSLevelCatalog
 			// One operation for now (the round-based New York and bunker maps are still in the project, off the table).
 			TArray<FEntry> E;
 			E.Add({ TEXT("DeadCity"), NSLOCTEXT("ZS", "Lvl_DeadCity", "Operation Dead City - Ashford"),
-				NSLOCTEXT("ZS", "Lvl_DeadCityDesc", "A ruined valley city, a square kilometre of it, overrun. The helicopter drops you at the LZ on the edge of town. Kill 1,000 infected or recover $10,000 in valuables, then call the exfil and hold the LZ for 30 seconds. Die and you lose everything you brought and found."),
+				// The targets come from the operation itself, so this text can't drift from the game.
+				FText::Format(NSLOCTEXT("ZS", "Lvl_DeadCityDesc2", "A ruined valley city, a square kilometre of it, overrun. The helicopter drops you at the LZ on the edge of town. Kill {0} infected or recover ${1} in valuables, then call the exfil on the roof of the LZ building and hold it for {2} seconds. Die and you lose everything you brought and found."),
+					FText::AsNumber(GetDefault<AZSGameMode_Expedition>()->KillTarget), FText::AsNumber(GetDefault<AZSGameMode_Expedition>()->ValueTarget),
+					FText::AsNumber(FMath::RoundToInt(GetDefault<AZSGameMode_Expedition>()->ExfilHold))),
 				TEXT("/Game/ZS/Maps/L_Expedition?game=Expedition"), 1, TEXT("/Game/ZS/UI/Thumbs/T_Map_DeadCity.T_Map_DeadCity") });
 			E.Add({ TEXT("TestCourse"), NSLOCTEXT("ZS", "Lvl_Test", "Training Yard"),
 				NSLOCTEXT("ZS", "Lvl_TestDesc", "The graybox movement course outside the bunker. 18 spawn points, 3 ammo crates. Survive 20 rounds."),

@@ -1,6 +1,10 @@
 #include "Bunker/ZSBunkerGameMode.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "Engine/World.h"
+#include "Bunker/ZSBunkerMenus.h"
+#include "Player/ZSPlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
 
 AZSBunkerGameMode::AZSBunkerGameMode()
 {
@@ -27,5 +31,18 @@ void AZSBunkerGameMode::BeginPlay()
 		Notice = FText::Format(NSLOCTEXT("ZS", "StashNotice", "{0} valuables worth ${1} in your stash - the camp buys them at the MARKET"),
 			FText::AsNumber(P->GetStash().Num()), FText::AsNumber(P->GetStashValue()));
 		NoticeTime = 8.f;
+	}
+	// The safe house is a front-end now: straight into the main menu over a shot of the survivor (no walking about).
+	bFrontEnd = bFrontEnd && !FParse::Param(FCommandLine::Get(), TEXT("ZSWalkHub"));
+	if (bFrontEnd)
+	{
+		FTimerHandle Open;
+		GetWorldTimerManager().SetTimer(Open, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			if (AZSPlayerController* PC = Cast<AZSPlayerController>(UGameplayStatics::GetPlayerController(this, 0)))
+			{
+				ZSBunkerMenus::OpenFrontEnd(PC);
+			}
+		}), 0.15f, false);
 	}
 }

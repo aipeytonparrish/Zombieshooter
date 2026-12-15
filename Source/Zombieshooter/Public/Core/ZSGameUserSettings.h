@@ -25,6 +25,8 @@ public:
 	/** After loading: full-screen modes always render at the monitor's native resolution, at 100% screen percentage
 	 *  (a window size saved by a windowed run must never make full screen blurry). */
 	virtual void LoadSettings(bool bForceReload = false) override;
+	/** Test launches (-ZSNoSave) never write the player's settings file. */
+	virtual void SaveSettings() override;
 
 	// ---- Camera ----------------------------------------------------------------------------
 

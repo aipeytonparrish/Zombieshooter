@@ -7,6 +7,11 @@
 #include "World/ZSLootItem.h"
 #include "World/ZSAmmoCrate.h"
 #include "World/ZSFireSpot.h"
+#include "World/ZSExfilTower.h"
+#include "Engine/SceneCapture2D.h"
+#include "World/ZSLootCrate.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Combat/ZSBloodSubsystem.h"
 #include "World/ZSSmokeColumn.h"
 #include "Engine/StaticMeshActor.h"
@@ -55,10 +60,21 @@ void AZSGameMode_Expedition::BeginPlay()
 		}
 		FActorSpawnParameters SP;
 		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		// Behind the start, so the player looks out over the city and the radio is at their back.
-		const FVector Back = -It->GetActorRotation().Vector().GetSafeNormal2D();
-		ExfilPoint = GetWorld()->SpawnActor<AZSExfilPoint>(AZSExfilPoint::StaticClass(), LZ + Back * 200.f, FRotator(0.f, It->GetActorRotation().Yaw, 0.f), SP);
 		StartRotation = FRotator(0.f, It->GetActorRotation().Yaw, 0.f);
+		// The exfil building behind the drop point: the helicopter puts us on its roof, the radio is up there, and the
+		// exfil is held there (two ramps up, two choke points). Without the kit: the radio in the field, as before.
+		BuildTower(LZ, StartRotation);
+		if (Tower)
+		{
+			LZ = Tower->RoofPoint(0.f, 0.f);
+			ExfilPoint = GetWorld()->SpawnActor<AZSExfilPoint>(AZSExfilPoint::StaticClass(), Tower->RoofPoint(-420.f, 0.f), StartRotation, SP);
+		}
+		else
+		{
+			// Behind the start, so the player looks out over the city and the radio is at their back.
+			const FVector Back = -It->GetActorRotation().Vector().GetSafeNormal2D();
+			ExfilPoint = GetWorld()->SpawnActor<AZSExfilPoint>(AZSExfilPoint::StaticClass(), LZ + Back * 200.f, StartRotation, SP);
+		}
 		break;
 	}
 	if (GS)
@@ -69,12 +85,50 @@ void AZSGameMode_Expedition::BeginPlay()
 		GS->ValueTarget = ValueTarget;
 		GS->ExfilHold = ExfilHold;
 		GS->LZ = LZ;
+		GS->bLZOnRoof = Tower != nullptr;
+		GS->ExfilRadio = ExfilPoint ? ExfilPoint->GetActorLocation() : LZ;
 		GS->OperationName = NSLOCTEXT("ZS", "OpDeadCity", "OPERATION DEAD CITY");
 	}
 	UE_LOG(LogZS, Log, TEXT("Expedition: LZ at %s, kill %d or recover $%d, hold %.0f s"), *LZ.ToCompactString(), KillTarget, ValueTarget, ExfilHold);
 	SpawnValuables();
 	SpawnSupplyCaches(StartRotation);
+	SpawnLootCrates();
 	SpawnFires();
+	// The map: once the city has streamed in, then again when its textures are sharp (under the insertion card).
+	GetWorldTimerManager().SetTimer(MapTimer, this, &AZSGameMode_Expedition::CaptureMap, 1.5f, false);
+	// Once the NavMesh round the roof has built: can the infected walk up both ramps? (Logged: the hold is only a
+	// fight if they can.)
+	if (Tower)
+	{
+		FTimerHandle RampCheck;
+		GetWorldTimerManager().SetTimer(RampCheck, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+			const ANavigationData* Data = Nav ? Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+			FNavLocation Roof;
+			if (!Tower || !Data || !Nav->ProjectPointToNavigation(Tower->RoofPoint(0.f, 0.f), Roof, FVector(200.f, 200.f, 150.f)))
+			{
+				UE_LOG(LogZS, Warning, TEXT("Exfil tower: no NavMesh on the roof"));
+				return;
+			}
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				FNavLocation Foot;
+				const FVector Out = Tower->RampFoot(Side) + Tower->GetActorForwardVector() * 300.f;
+				const bool bFoot = Nav->ProjectPointToNavigation(Out, Foot, FVector(200.f, 200.f, 300.f));
+				FPathFindingQuery Query(this, *Data, bFoot ? Foot.Location : Out, Roof.Location);
+				Query.SetAllowPartialPaths(false);
+				if (bFoot && Nav->TestPathSync(Query))
+				{
+					UE_LOG(LogZS, Log, TEXT("Exfil tower: ramp %s walkable to the roof"), Side < 0 ? TEXT("left") : TEXT("right"));
+				}
+				else
+				{
+					UE_LOG(LogZS, Warning, TEXT("Exfil tower: ramp %s NOT walkable to the roof"), Side < 0 ? TEXT("left") : TEXT("right"));
+				}
+			}
+		}), 9.f, false);
+	}
 	// After the player has spawned and possessed.
 	FTimerHandle Intro;
 	GetWorldTimerManager().SetTimer(Intro, FTimerDelegate::CreateWeakLambda(this, [this]() { BeginInsertion(); }), 0.1f, false);
@@ -149,12 +203,12 @@ void AZSGameMode_Expedition::SpawnSupplyCaches(const FRotator& StartRotation)
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	TArray<FVector> Placed;
-	// One at the LZ, beside the radio.
+	// One at the LZ, beside the radio (on the roof: front left, clear of the cover and the ramp tops).
 	{
 		const FVector Right = FRotationMatrix(StartRotation).GetUnitAxis(EAxis::Y);
 		const FVector Back = -StartRotation.Vector();
 		FHitResult Hit;
-		FVector At = LZ + Right * 320.f + Back * 160.f;
+		FVector At = Tower ? Tower->RoofPoint(60.f, -330.f) : LZ + Right * 320.f + Back * 160.f;
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSSupplySpot), false);
 		if (World->LineTraceSingleByChannel(Hit, At + FVector(0.f, 0.f, 300.f), At - FVector(0.f, 0.f, 600.f), ECC_Visibility, Params))
 		{
@@ -166,12 +220,12 @@ void AZSGameMode_Expedition::SpawnSupplyCaches(const FRotator& StartRotation)
 			Placed.Add(At);
 		}
 	}
-	// Round the city, against walls, spread out (30 m apart at least, none within 25 m of the LZ).
+	// Round the city, against walls, spread out (22 m apart at least, none within 25 m of the LZ).
 	for (int32 Try = 0; Try < SupplyCount * 80 && Placed.Num() < SupplyCount + 1; ++Try)
 	{
 		FVector Spot, WallDir;
 		if (!FindStreetSpot(Rand, 0.f, Spot, WallDir) || FVector::Dist2D(Spot, LZ) < 2500.f
-			|| Placed.ContainsByPredicate([&Spot](const FVector& O) { return FVector::Dist2D(O, Spot) < 3000.f; }))
+			|| Placed.ContainsByPredicate([&Spot](const FVector& O) { return FVector::Dist2D(O, Spot) < 2200.f; }))
 		{
 			continue;
 		}
@@ -184,6 +238,109 @@ void AZSGameMode_Expedition::SpawnSupplyCaches(const FRotator& StartRotation)
 		}
 	}
 	UE_LOG(LogZS, Log, TEXT("Expedition: %d ammo caches"), SupplyCaches.Num());
+}
+
+void AZSGameMode_Expedition::SpawnLootCrates()
+{
+	UWorld* World = GetWorld();
+	FRandomStream Rand(FMath::Rand());
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	TArray<FVector> Placed;
+	int32 Kinds[3] = {};
+	for (int32 Try = 0; Try < CrateCount * 80 && Placed.Num() < CrateCount; ++Try)
+	{
+		FVector Spot, WallDir;
+		// Against walls mostly (a few in the open), spread out (12 m apart), not at the LZ, not on an ammo cache.
+		if (!FindStreetSpot(Rand, 0.1f, Spot, WallDir) || FVector::Dist2D(Spot, LZ) < 2000.f
+			|| Placed.ContainsByPredicate([&Spot](const FVector& O) { return FVector::Dist2D(O, Spot) < 1200.f; })
+			|| SupplyCaches.ContainsByPredicate([&Spot](const TWeakObjectPtr<AActor>& C) { return C.IsValid() && FVector::Dist2D(C->GetActorLocation(), Spot) < 500.f; }))
+		{
+			continue;
+		}
+		// Deeper in, the better containers.
+		const float Deep = FMath::Clamp(FVector::Dist2D(Spot, LZ) / 50000.f, 0.f, 1.f);
+		const float Roll = Rand.FRand();
+		const uint8 Kind = Roll < 0.05f + 0.15f * Deep ? 2 : (Roll < 0.38f + 0.15f * Deep ? 1 : 0);
+		// The locker stands; it needs a wall behind it.
+		const uint8 Use = (Kind == 2 && WallDir.IsNearlyZero()) ? 1 : Kind;
+		if (AZSLootCrate* Crate = World->SpawnActor<AZSLootCrate>(AZSLootCrate::StaticClass(), Spot, FRotator::ZeroRotator, SP))
+		{
+			Crate->Setup(Use, Deep, WallDir);
+			Placed.Add(Spot);
+			++Kinds[Use];
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("Expedition: %d containers (%d supply boxes, %d military crates, %d lockers)"), Placed.Num(), Kinds[0], Kinds[1], Kinds[2]);
+}
+
+void AZSGameMode_Expedition::CaptureMap()
+{
+	UWorld* World = GetWorld();
+	if (!MapTexture)
+	{
+		MapTexture = NewObject<UTextureRenderTarget2D>(this, TEXT("ZS_OperationMap"));
+		MapTexture->RenderTargetFormat = RTF_RGBA8_SRGB;
+		MapTexture->ClearColor = FLinearColor(0.02f, 0.02f, 0.02f, 1.f);
+		MapTexture->InitAutoFormat(2048, 2048);
+		MapTexture->UpdateResourceImmediate(true);
+		MapCenter = FVector2D((OperationMin.X + OperationMax.X) * 0.5f, (OperationMin.Y + OperationMax.Y) * 0.5f);
+		// 120 m beyond the area each side, so the radar (60 m) never reaches the texture's clamped edge.
+		MapWidth = FMath::Max(OperationMax.X - OperationMin.X, OperationMax.Y - OperationMin.Y) + 24000.f;
+	}
+	if (!MapCapture)
+	{
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		MapCapture = World->SpawnActor<ASceneCapture2D>(ASceneCapture2D::StaticClass(), FVector(MapCenter.X, MapCenter.Y, 30000.f), FRotator(-90.f, 0.f, 0.f), SP);
+		if (!MapCapture)
+		{
+			return;
+		}
+		USceneCaptureComponent2D* C = MapCapture->GetCaptureComponent2D();
+		C->ProjectionType = ECameraProjectionMode::Orthographic;
+		C->OrthoWidth = MapWidth;
+		C->TextureTarget = MapTexture;
+		// The surfaces' own colours, unlit: an even, readable survey map (a low sun would leave the streets black and
+		// the towers' shadows across everything).
+		C->CaptureSource = ESceneCaptureSource::SCS_BaseColor;
+		C->bCaptureEveryFrame = false;
+		C->bCaptureOnMovement = false;
+		// Base colour only: no lighting work at all (no GI, reflections, shadows, AO), no haze, no sky, no effects.
+		C->ShowFlags.SetGlobalIllumination(false);
+		C->ShowFlags.SetLumenGlobalIllumination(false);
+		C->ShowFlags.SetLumenReflections(false);
+		C->ShowFlags.SetDynamicShadows(false);
+		C->ShowFlags.SetAmbientOcclusion(false);
+		C->ShowFlags.SetSkyLighting(false);
+		C->ShowFlags.SetReflectionEnvironment(false);
+		C->ShowFlags.SetScreenSpaceReflections(false);
+		C->ShowFlags.SetFog(false);
+		C->ShowFlags.SetVolumetricFog(false);
+		C->ShowFlags.SetAtmosphere(false);
+		C->ShowFlags.SetCloud(false);
+		C->ShowFlags.SetMotionBlur(false);
+		C->ShowFlags.SetBloom(false);
+		C->ShowFlags.SetLensFlares(false);
+		C->ShowFlags.SetEyeAdaptation(false);
+		C->ShowFlags.SetParticles(false);
+		C->PostProcessSettings.bOverride_AutoExposureBias = true;
+		C->PostProcessSettings.AutoExposureBias = 0.5f;
+		C->PostProcessBlendWeight = 1.f;
+	}
+	MapCapture->GetCaptureComponent2D()->CaptureScene();
+	++MapCaptures;
+	UE_LOG(LogZS, Log, TEXT("Expedition: map captured (%d), %.0f m across"), MapCaptures, MapWidth / 100.f);
+	if (MapCaptures < 2)
+	{
+		// Once more as the last streamed detail settles (still behind the insertion card).
+		GetWorldTimerManager().SetTimer(MapTimer, this, &AZSGameMode_Expedition::CaptureMap, 2.5f, false);
+	}
+	else
+	{
+		MapCapture->Destroy();   // the render target keeps the picture
+		MapCapture = nullptr;
+	}
 }
 
 void AZSGameMode_Expedition::SpawnFires()
@@ -303,6 +460,39 @@ void AZSGameMode_Expedition::SpawnValuables()
 	UE_LOG(LogZS, Log, TEXT("Expedition: %d valuables in the city (%d scrap, %d valuable, %d rare), $%lld in all, placed in %.0f ms"), Placed.Num(), Tiers[0], Tiers[1], Tiers[2], Total, (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
 }
 
+void AZSGameMode_Expedition::BuildTower(const FVector& Start, const FRotator& StartRotation)
+{
+	// Behind the drop point (the city is in front), as close as there's a clear, flat site.
+	const FVector Back = -StartRotation.Vector().GetSafeNormal2D();
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	for (float D : { 1500.f, 2100.f, 2800.f, 3600.f })
+	{
+		for (float Off : { 0.f, 30.f, -30.f, 60.f, -60.f, 90.f, -90.f })
+		{
+			const FVector C = Start + FRotator(0.f, Off, 0.f).RotateVector(Back) * D;
+			if (!IsInOperationArea(C + FVector(1500.f, 1500.f, 0.f)) || !IsInOperationArea(C - FVector(1500.f, 1500.f, 0.f)))
+			{
+				continue;
+			}
+			float Ground = 0.f;
+			if (!AZSExfilTower::SiteIsClear(GetWorld(), C, StartRotation.Yaw, Ground))
+			{
+				continue;
+			}
+			Tower = GetWorld()->SpawnActor<AZSExfilTower>(AZSExfilTower::StaticClass(), FVector(C.X, C.Y, Ground), FRotator(0.f, StartRotation.Yaw, 0.f), SP);
+			if (Tower && !Tower->Build())
+			{
+				Tower->Destroy();
+				Tower = nullptr;
+			}
+			UE_LOG(LogZS, Log, TEXT("Expedition: exfil building %s (%.0f m back, %.0f deg off)"), Tower ? TEXT("built") : TEXT("not built"), D / 100.f, Off);
+			return;
+		}
+	}
+	UE_LOG(LogZS, Warning, TEXT("Expedition: no clear site for the exfil building; the radio stands in the field"));
+}
+
 void AZSGameMode_Expedition::BeginInsertion()
 {
 	AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>();
@@ -314,6 +504,18 @@ void AZSGameMode_Expedition::BeginInsertion()
 	{
 		// Out of the dark of the cabin.
 		PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, 3.f, FLinearColor::Black, false, false);
+	}
+	// Dropped on the exfil building's roof, looking out over the city.
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0); PC && PC->GetPawn() && Tower)
+	{
+		const FRotator Look(0.f, Tower->GetActorRotation().Yaw, 0.f);
+		PC->GetPawn()->TeleportTo(Tower->RoofPoint(240.f, 0.f) + FVector(0.f, 0.f, 95.f), Look);   // resets the play bounds
+		PC->SetControlRotation(Look);
+		// Reachability is measured from the roof from here on (not the PlayerStart in the field below).
+		if (AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(PC->GetPawn()); Char && Char->GetZSMovement())
+		{
+			Char->GetZSMovement()->SetPlayAnchor(Tower->RoofPoint(240.f, 0.f));
+		}
 	}
 	// The helicopter that dropped us lifts away: loud, then fading into the distance.
 	if (USoundBase* Rotor = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Expedition/ZS_Helicopter.ZS_Helicopter"), nullptr, LOAD_NoWarn | LOAD_Quiet))
@@ -377,6 +579,10 @@ void AZSGameMode_Expedition::CallExfil()
 
 void AZSGameMode_Expedition::AddValuable(const FZSValuable& Valuable, const FVector& At)
 {
+	if (const AZSGameState_Survival* EndGS = GetGameState<AZSGameState_Survival>(); IsRunOver() || !EndGS || EndGS->Phase == EZSRoundPhase::GameOver)
+	{
+		return;   // the run is over: nothing more goes in the bag
+	}
 	Haul.Add(Valuable);
 	if (AZSGameState_Survival* GS = GetGameState<AZSGameState_Survival>())
 	{
@@ -573,6 +779,44 @@ void AZSGameMode_Expedition::VerifyNearbyLoot()
 		UE_LOG(LogZS, Log, TEXT("Expedition: removed unreachable %s at %s"), *Item->GetValuable().Name, *Item->GetActorLocation().ToCompactString());
 		Item->Destroy();
 	}
+	// The containers the same way (a few per check).
+	TArray<AZSLootCrate*> DeadCrates;
+	Checks = 0;
+	for (const TWeakObjectPtr<AZSLootCrate>& Weak : AZSLootCrate::GetAll())
+	{
+		AZSLootCrate* Crate = Weak.Get();
+		if (!Crate || Crate->bReachChecked || Crate->IsOpened() || FVector::Dist2D(Crate->GetActorLocation(), Player->GetActorLocation()) > 4500.f)
+		{
+			continue;
+		}
+		if (++Checks > 4)
+		{
+			break;
+		}
+		bool bOk = false;
+		FNavLocation CrateNav;
+		// From the side facing the player (80 cm out), so a crate against a wall never projects through it.
+		const FVector Front = Crate->GetActorLocation() + (Player->GetActorLocation() - Crate->GetActorLocation()).GetSafeNormal2D() * 80.f;
+		if (Nav->ProjectPointToNavigation(Front, CrateNav, FVector(140.f, 140.f, 260.f), Data))
+		{
+			FPathFindingQuery Query(this, *Data, PlayerNav.Location, CrateNav.Location);
+			Query.SetAllowPartialPaths(false);
+			bOk = Nav->TestPathSync(Query);
+		}
+		if (bOk)
+		{
+			Crate->bReachChecked = true;
+		}
+		else if (++Crate->ReachFails >= 8)
+		{
+			DeadCrates.Add(Crate);
+		}
+	}
+	for (AZSLootCrate* Crate : DeadCrates)
+	{
+		UE_LOG(LogZS, Log, TEXT("Expedition: removed unreachable %s at %s"), *Crate->GetKindName().ToString(), *Crate->GetActorLocation().ToCompactString());
+		Crate->Destroy();
+	}
 	// The ammo caches too (the LZ's is the first and always reachable).
 	for (int32 i = SupplyCaches.Num() - 1; i >= 1; --i)
 	{
@@ -625,7 +869,7 @@ void AZSGameMode_Expedition::TickExfil(float DeltaSeconds)
 		return;
 	}
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
-	const bool bClose = Player && FVector::Dist2D(Player->GetActorLocation(), LZ) <= ExfilRadius;
+	const bool bClose = Player && (Tower ? Tower->IsInHoldZone(Player->GetActorLocation()) : FVector::Dist2D(Player->GetActorLocation(), LZ) <= ExfilRadius);
 	GS->bOutsideLZ = !bClose;
 	if (!bClose)
 	{
@@ -641,8 +885,8 @@ void AZSGameMode_Expedition::TickExfil(float DeltaSeconds)
 		if (Now - LastOutsideWarn > 6.f)
 		{
 			LastOutsideWarn = Now;
-			AZSHUD::Toast(Player, FText::Format(NSLOCTEXT("ZS", "BackToLZ", "Get back to the LZ - the exfil leaves in {0} s"),
-				FText::AsNumber(FMath::CeilToInt(ExfilAbortTime - OutsideTime))));
+			AZSHUD::Toast(Player, FText::Format(Tower ? NSLOCTEXT("ZS", "BackToRoof", "Get back on the roof - the exfil leaves in {0} s")
+				: NSLOCTEXT("ZS", "BackToLZ", "Get back to the LZ - the exfil leaves in {0} s"), FText::AsNumber(FMath::CeilToInt(ExfilAbortTime - OutsideTime))));
 		}
 		return;
 	}

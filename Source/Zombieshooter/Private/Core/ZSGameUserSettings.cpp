@@ -95,6 +95,15 @@ void UZSGameUserSettings::LoadSettings(bool bForceReload)
 	}
 }
 
+void UZSGameUserSettings::SaveSettings()
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("ZSNoSave")))
+	{
+		return;
+	}
+	Super::SaveSettings();
+}
+
 void UZSGameUserSettings::SetFieldOfView(float InFOV)
 {
 	FieldOfView = FMath::Clamp(InFOV, MinFieldOfView, MaxFieldOfView);

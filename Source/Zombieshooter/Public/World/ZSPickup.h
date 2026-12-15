@@ -25,7 +25,9 @@ enum class EZSPickupType : uint8
 	Clearance,
 	Resupply,
 	// A looted gun (build 3): rarity beam; banked if the run is survived.
-	Loot
+	Loot,
+	// Expeditions: an open ammo box from a kill; two magazines for every gun carried.
+	Ammo
 };
 
 inline bool ZSIsPowerUpPickup(EZSPickupType T) { return T >= EZSPickupType::Overkill && T <= EZSPickupType::Resupply; }

@@ -65,6 +65,9 @@ public:
 	/** Chance a killed zombie drops a pickup, and the split between health and armor. */
 	UPROPERTY(EditAnywhere, Category = "ZS|Pickups")
 	float PickupDropChance = 0.07f;
+	/** Open world only: chance a kill drops an ammo box (two magazines for every gun). */
+	UPROPERTY(EditAnywhere, Category = "ZS|Pickups", meta = (ClampMin = "0", ClampMax = "1"))
+	float OpenAmmoDropChance = 0.11f;
 
 	/** Chance per kill of a power-up. At most MaxPowerUpsPerRound a round; a dry spell of PowerUpPityKills kills forces
 	 *  one. Types come from a shuffled cycle, so every kind turns up before any repeats. */
@@ -160,6 +163,18 @@ public:
 	void SetSiege(bool bOn, const FVector& Center = FVector::ZeroVector);
 	bool IsSieging() const { return bSiege; }
 
+	/** Open world: every HordeInterval a mob of 100-200 comes at the player from one direction (warned HordeWarning
+	 *  ahead). The steady trickle pauses while it's on you; it's over when the last of it is dead. */
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld", meta = (ForceUnits = "s"))
+	float HordeInterval = 300.f;
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld", meta = (ForceUnits = "s"))
+	float HordeWarning = 20.f;
+	/** Most of a horde alive at once (the rest come as they fall). */
+	UPROPERTY(EditAnywhere, Category = "ZS|OpenWorld")
+	int32 HordeAliveCap = 75;
+	/** Dev: the next horde's warning starts now. */
+	void ForceHorde() { HordeClock = HordeInterval; }
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
@@ -201,6 +216,23 @@ private:
 	float SurgeTimer = 0.f;
 	int32 SurgeLeft = 0;
 	void StartSurge();
+	// ---- Open-world hordes ----
+	void TickHorde(float DeltaTime);
+	bool PickHordeLocation(FVector& OutLocation, FRotator& OutRotation) const;
+	float HordeClock = 0.f;
+	float HordeWarnLeft = 0.f;
+	int32 HordeToSpawn = 0;
+	int32 HordeNum = 0;
+	float HordeSpawnTimer = 0.f;
+	float HordeFailTime = 0.f;
+	bool bHordeSwung = false;
+	bool bHordeFallback = false;
+	float HordeTime = 0.f;
+	bool bHordeSpawning = false;
+	TArray<TWeakObjectPtr<AZSZombieBase>> HordeMembers;
+	/** Distance-based detail for the crowd (movement tick rate, shadows), every half second. */
+	void TickZombieLOD();
+	float LODTimer = 0.f;
 	/** Horde director (build-up -> horde -> relief), fed by damage taken, zombies close by and kills. */
 	void TickDirector(float DeltaTime);
 	float GetReliefSpawnScale() const;

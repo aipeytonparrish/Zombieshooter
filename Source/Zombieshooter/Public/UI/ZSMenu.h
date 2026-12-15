@@ -18,6 +18,17 @@ struct FZSMenuItem
 	TFunction<void()> OnSelect;
 	/** Optional picture for the detail panel (texture object path), e.g. a map's thumbnail. */
 	FString Image;
+	/** A thin rule and a gap above this row (sets apart OPTIONS / QUIT on the main menu). */
+	bool bGapBefore = false;
+	/** Gunsmith bars in the detail card: 0..1, with the value before this choice (Base >= 0) to show what it gains
+	 *  (green) or costs (red). */
+	struct FStat
+	{
+		FString Label;
+		float Value = 0.f;
+		float Base = -1.f;
+	};
+	TArray<FStat> Stats;
 
 	FZSMenuItem() = default;
 	FZSMenuItem(const FText& InLabel, TFunction<void()> InSelect, const FText& InValue = FText::GetEmpty(), const FText& InDetail = FText::GetEmpty(), bool bInEnabled = true)
@@ -38,4 +49,7 @@ struct FZSMenuPage
 	bool bHideDetail = false;
 	/** Called when the page leaves the stack (back or close-all). */
 	TFunction<void()> OnClosed;
+	/** The front-end's main menu: always at the bottom of the stack; Back and Pause never close it (only deploying or
+	 *  quitting leaves it). Drawn in its own layout (logo, survivor card, field report). */
+	bool bRoot = false;
 };

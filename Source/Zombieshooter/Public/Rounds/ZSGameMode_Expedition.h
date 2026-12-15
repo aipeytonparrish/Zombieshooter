@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Rounds/ZSGameMode_Survival.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "ZSGameMode_Expedition.generated.h"
 
 class AZSExfilPoint;
@@ -35,6 +36,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") FVector2D OperationMax = FVector2D(42000.f, 34000.f);
 	/** Valuables scattered through the city at the start of each run (random spots and items every time). */
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 ValuableCount = 170;
+	/** Containers to search (supply boxes, military crates, lockers): the easy way to find valuables. */
+	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 CrateCount = 42;
 	/** Paid on extraction when the objective was met (on top of the run's cash and XP). */
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 CompletionCash = 2500;
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Expedition") int32 CompletionXP = 1500;
@@ -67,6 +70,7 @@ private:
 	void SpawnValuables();
 	/** Ammo crates: one at the LZ and SupplyCount against walls round the city (paid, like a round map's crates). */
 	void SpawnSupplyCaches(const FRotator& StartRotation);
+	void SpawnLootCrates();
 	/** Burning wrecks (the city's own destroyed cars set alight, or debris fires) and big smoke columns on the skyline. */
 	void SpawnFires();
 	/** A flat street-level spot, snapped against the nearest wall within 6 m (OutWallDir points at it; zero = in the
@@ -75,13 +79,39 @@ private:
 public:
 	/** Number of street ammo caches (plus one at the LZ). */
 	UPROPERTY(EditAnywhere, Category = "ZS|Expedition")
-	int32 SupplyCount = 14;
+	int32 SupplyCount = 24;
 	/** Fires burning round the city (each a flickering light and a smoke column). */
 	UPROPERTY(EditAnywhere, Category = "ZS|Expedition")
 	int32 FireCount = 10;
 	/** The ammo caches (the HUD marks them on the compass and nearby). */
 	const TArray<TWeakObjectPtr<AActor>>& GetSupplyCaches() const { return SupplyCaches; }
+	/** The top-down map of the operation area (captured at run start; null until then). */
+	UTextureRenderTarget2D* GetMapTexture() const { return MapTexture; }
+	/** World XY -> 0..1 UV on the map texture (north = +X = up, east = +Y = right). */
+	FVector2D WorldToMapUV(const FVector& World) const
+	{
+		return FVector2D(0.5f + (World.Y - MapCenter.Y) / MapWidth, 0.5f - (World.X - MapCenter.X) / MapWidth);
+	}
+	FVector MapUVToWorld(const FVector2D& UV) const
+	{
+		return FVector(MapCenter.X - (UV.Y - 0.5f) * MapWidth, MapCenter.Y + (UV.X - 0.5f) * MapWidth, 0.f);
+	}
+	/** The part of the map texture the full map shows: the operation area plus 20 m round it, square. */
+	FBox2D GetMapViewUV() const
+	{
+		const float Half = MapWidth > 0.f ? (FMath::Max(OperationMax.X - OperationMin.X, OperationMax.Y - OperationMin.Y) * 0.5f + 2000.f) / MapWidth : 0.5f;
+		return FBox2D(FVector2D(0.5f - Half), FVector2D(0.5f + Half));
+	}
 protected:
+	/** Renders the operation area from straight above into MapTexture (once the streamed city is in, and again a few
+	 *  seconds later once its textures have streamed). */
+	void CaptureMap();
+	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> MapTexture;
+	UPROPERTY(Transient) TObjectPtr<class ASceneCapture2D> MapCapture;
+	FVector2D MapCenter = FVector2D::ZeroVector;
+	float MapWidth = 1.f;
+	int32 MapCaptures = 0;
+	FTimerHandle MapTimer;
 	TArray<TWeakObjectPtr<AActor>> SupplyCaches;
 	/** Per cache: -1 = reachable, else failed checks so far. */
 	TMap<TWeakObjectPtr<AActor>, int32> CacheReach;
@@ -90,6 +120,16 @@ protected:
 	void Extract();
 
 	UPROPERTY(Transient) TObjectPtr<AZSExfilPoint> ExfilPoint;
+	/** The exfil building (null without the industrial kit: then the radio stands in the field). */
+	UPROPERTY(Transient) TObjectPtr<class AZSExfilTower> Tower;
+	/** Finds a clear, flat site behind the drop point and builds the exfil building there. */
+	void BuildTower(const FVector& Start, const FRotator& StartRotation);
+public:
+	AZSExfilPoint* GetExfilPoint() const { return ExfilPoint; }
+	class AZSExfilTower* GetTower() const { return Tower; }
+	/** Seconds until the exfil can be called again after an abort (0 = ready). */
+	float GetExfilReadyIn() const { return FMath::Max(0.f, ExfilReadyTime - GetWorld()->GetTimeSeconds()); }
+protected:
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> RotorSound;
 	UPROPERTY(Transient) TArray<struct FZSValuable> Haul;
 	FVector LZ = FVector::ZeroVector;

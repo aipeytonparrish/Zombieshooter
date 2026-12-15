@@ -153,8 +153,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "ZS|Weapon")
 	int32 GetReserveAmmo() const { return ReserveAmmo; }
-	bool IsReserveFull() const { return ReserveAmmo >= Stats.MaxReserve; }
+	/** Sidearms never run dry: the reserve is unlimited (shown as an infinity sign), so you can always fight back. */
+	bool HasInfiniteReserve() const { return Stats.WeaponClass == EZSWeaponClass::Pistol; }
+	bool IsReserveFull() const { return HasInfiniteReserve() || ReserveAmmo >= Stats.MaxReserve; }
 	void RefillReserve() { ReserveAmmo = Stats.MaxReserve; }
+	void AddReserveMags(int32 Mags) { ReserveAmmo = FMath::Min(Stats.MaxReserve, ReserveAmmo + FMath::Max(1, Stats.MagSize) * Mags); }
 
 	UFUNCTION(BlueprintCallable, Category = "ZS|Weapon")
 	void RefillAmmo();

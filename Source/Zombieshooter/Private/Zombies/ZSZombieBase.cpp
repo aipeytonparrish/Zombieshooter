@@ -166,6 +166,7 @@ AZSZombieBase::AZSZombieBase()
 	MeshComp->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	MeshComp->SetGenerateOverlapEvents(false);
 	MeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickMontagesWhenNotRendered;
+	MeshComp->bEnableUpdateRateOptimizations = true;   // far ones animate at a lower rate (a crowd of a hundred)
 	MeshComp->bCastDynamicShadow = true;
 
 	// Attached to the spine / head sockets once the mesh is chosen (ApplyAppearance).

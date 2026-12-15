@@ -168,6 +168,14 @@ AZSStation::AZSStation()
 	PreviewCamera->SetAutoActivate(false);
 }
 
+void AZSStation::SetSignHidden(bool bHideSign)
+{
+	if (Sign)
+	{
+		Sign->SetHiddenInGame(bHideSign);
+	}
+}
+
 FText AZSStation::StationName(EZSStationType InType)
 {
 	switch (InType)
@@ -255,7 +263,7 @@ void AZSStation::ShowWeaponPreview(FName ItemId, const TArray<FName>& Attachment
 	}
 	PreviewWeaponOffset = Box.GetCenter() - W->GetActorLocation();
 	const float HalfLen = FMath::Max(Box.GetExtent().GetMax(), 15.f);
-	PreviewWeaponDistance = FMath::Clamp(HalfLen / FMath::Tan(FMath::DegreesToRadians(PreviewCamera->FieldOfView * 0.5f)) * 2.4f, 70.f, 420.f);   // fits the open lower-right of the screen
+	PreviewWeaponDistance = FMath::Clamp(HalfLen / FMath::Tan(FMath::DegreesToRadians(PreviewCamera->FieldOfView * 0.5f)) * 2.9f, 70.f, 480.f);   // fits the open lower-right of the screen, under the stat card
 	PlaceWeaponPreview();   // no frame at the world origin
 }
 
@@ -269,7 +277,7 @@ void AZSStation::PlaceWeaponPreview()
 	const FTransform Cam = PreviewCamera->GetComponentTransform();
 	// Lower right of the screen: the menu list fills the left and the stat card the upper right.
 	const float D = PreviewWeaponDistance;
-	const FVector Spot = Cam.GetLocation() + Cam.GetUnitAxis(EAxis::X) * D + Cam.GetUnitAxis(EAxis::Y) * D * 0.36f - Cam.GetUnitAxis(EAxis::Z) * D * 0.2f;
+	const FVector Spot = Cam.GetLocation() + Cam.GetUnitAxis(EAxis::X) * D + Cam.GetUnitAxis(EAxis::Y) * D * 0.27f - Cam.GetUnitAxis(EAxis::Z) * D * 0.2f;
 	const FRotator Rot(0.f, Cam.Rotator().Yaw + 90.f + 28.f * FMath::Sin(PreviewWeaponTime * 0.7f), 6.f * FMath::Sin(PreviewWeaponTime * 0.5f));
 	PreviewWeapon->SetActorRotation(Rot);
 	PreviewWeapon->SetActorLocation(Spot - Rot.RotateVector(PreviewWeaponOffset));   // the offset was measured unrotated

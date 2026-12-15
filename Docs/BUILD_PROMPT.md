@@ -12,6 +12,9 @@
 > character is the **modular survivor** (Post-Apocalyptic Survivor pack): top, legs, back, belt, kit and
 > respirator are parts of one mesh, bought in the locker, each adding armor (gear total capped at +60).
 > Cover keeps the B button; in first person peeking round high cover leans the view.
+> **2026-12-14 (owner request):** the walkable hub is gone: the game opens on a plain main menu (play, loadout,
+> gunsmith, survivor, market, stash, contracts, options), dark and eerie with orange accents. Where the sections
+> below describe walking the bunker or rooftop to stations, read menu pages.
 
 ---
 
@@ -292,6 +295,11 @@ plus pickups found on the map.
     noise or sight wakes them; ammo caches round the city; an insertion title card and a full debrief screen; bought
     gear worn in is lost on death; the city burns (fires on wrecks, smoke columns, ash) under a hazy, graded sky.
     See EditorSetup.md, "Expedition builds".
+18. **Ten builds, part 2 (2026-12-14):** minimap and full map, searchable crates, a 100-200 horde every five
+    minutes and three times the crowd, unlimited pistol ammo, tougher and slightly faster zombies, an exfil building
+    at the LZ (held from the roof, callable any time), and a plain main menu in place of the walkable rooftop: dark
+    panels and orange accents, a gunsmith with stat bars, mature kill call-outs and a matching HUD and debrief.
+    See EditorSetup.md, "Ten builds (2026-12-14, part 2)".
 
 ## Definition of done for v1
 

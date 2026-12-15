@@ -176,7 +176,7 @@ void UZSBloodSubsystem::SpawnHitBlood(const FVector& Location, const FVector& Di
 	if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) && !(Hit.GetActor() && Hit.GetActor()->IsA<APawn>()))
 	{
 		const float Near = 1.f - Hit.Time * 0.5f;
-		SpawnSplat(Hit.ImpactPoint, Hit.ImpactNormal, FMath::FRandRange(40.f, 75.f) * Near * FMath::Sqrt(Intensity));
+		SpawnSplat(Hit.ImpactPoint, Hit.ImpactNormal, FMath::FRandRange(50.f, 95.f) * Near * FMath::Sqrt(Intensity));
 	}
 	if (FMath::FRand() < 0.5f * Intensity && World->LineTraceSingleByChannel(Hit, Location, Location - FVector(0.f, 0.f, 250.f), ECC_Visibility, Params)
 		&& !(Hit.GetActor() && Hit.GetActor()->IsA<APawn>()))
@@ -325,9 +325,10 @@ void UZSBloodSubsystem::SpawnPool(const FVector& Location)
 			Rot.Roll = FMath::FRandRange(0.f, 360.f);
 			Slot->Decal->SetWorldLocationAndRotation(Hit.ImpactPoint, Rot);
 			Slot->MID->SetScalarParameterValue(TEXT("Frame"), 0.f);
-			Slot->TargetSize = FMath::FRandRange(55.f, 90.f);
-			Slot->Grow = 0.f;   // pools spread slowly
-			Slot->GrowRate = 0.3f;
+			// A body bleeds out: a wide dark pool that keeps creeping outward for a few seconds.
+			Slot->TargetSize = FMath::FRandRange(85.f, 135.f);
+			Slot->Grow = 0.f;
+			Slot->GrowRate = 0.22f;
 			Slot->Decal->DecalSize = FVector(10.f, 1.f, 1.f);
 			Slot->Decal->MarkRenderStateDirty();
 		}

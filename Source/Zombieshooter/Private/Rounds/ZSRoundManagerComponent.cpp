@@ -1,4 +1,6 @@
 #include "Rounds/ZSRoundManagerComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Rounds/ZSGameState_Survival.h"
 #include "Zombies/ZSZombieBase.h"
 #include "Movement/ZSMovementComponent.h"
@@ -159,6 +161,7 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		break;
 
 	case EZSRoundPhase::Active:
+	{
 		SpawnTimer -= DeltaTime;
 		TickDirector(DeltaTime);
 		if (bOpenWorld)
@@ -177,6 +180,29 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 				RecycleFarZombies();
 			}
 			ToSpawn = 1000000;
+			TickHorde(DeltaTime);
+			LODTimer -= DeltaTime;
+			if (LODTimer <= 0.f)
+			{
+				LODTimer = 0.5f;
+				TickZombieLOD();
+			}
+		}
+		const bool bHordeOn = bOpenWorld && GetState() && GetState()->HordeState == 2;
+		if (bHordeOn && HordeToSpawn > 0)
+		{
+			// The mob pours in from its side, a few a second, as many alive as the caps allow (its own, and 100 in all).
+			HordeSpawnTimer -= DeltaTime;
+			if (HordeSpawnTimer <= 0.f && HordeMembers.Num() < HordeAliveCap && Alive < 100)
+			{
+				bHordeSpawning = true;
+				const bool bOk = SpawnOne();
+				bHordeSpawning = false;
+				HordeSpawnTimer = bOk ? FMath::FRandRange(0.06f, 0.12f) : 0.2f;
+				HordeFailTime = bOk ? 0.f : HordeFailTime + 0.2f;
+				bHordeSwung = bOk ? false : bHordeSwung;
+				bHordeFallback |= HordeFailTime >= 6.f;
+			}
 		}
 		if (GS->Round >= SurgeFromRound && !bBossRound && ReliefLeft <= 0.f && SurgeLeft <= 0)
 		{
@@ -197,7 +223,9 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			}
 		}
 		// A surge pours its zombies in quickly and may go a few over the live cap. The exfil siege adds its own.
-		if (ToSpawn > 0 && Alive < Tuning.MaxAlive + (SurgeLeft > 0 ? 6 : 0) + (bSiege ? 12 : 0) && SpawnTimer <= 0.f)
+		// (While a horde is on you the trickle pauses: the horde is the fight. Not during the exfil hold: the siege
+		// always gets its own.)
+		if ((!bHordeOn || bSiege) && ToSpawn > 0 && Alive - HordeMembers.Num() < Tuning.MaxAlive + (SurgeLeft > 0 ? 6 : 0) + (bSiege ? 12 : 0) && SpawnTimer <= 0.f)
 		{
 			const bool bSurging = SurgeLeft > 0;
 			if (SpawnOne())
@@ -271,6 +299,7 @@ void UZSRoundManagerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			}
 		}
 		break;
+	}
 
 	default:
 		break;
@@ -343,11 +372,13 @@ FZSRoundTuning UZSRoundManagerComponent::GetOpenTuning(int32 Threat) const
 	const float T = static_cast<float>(FMath::Clamp(Threat, 1, MaxThreat));
 	FZSRoundTuning R;
 	R.ZombieCount = 1000000;
-	R.HealthMultiplier = 1.f + 0.12f * (T - 1.f);
-	R.SpeedMultiplier = FMath::Min(1.3f, 1.f + 0.025f * (T - 1.f));
+	// Tougher from the start (about a third more health than a round-mode walker) and a touch quicker on their feet.
+	R.HealthMultiplier = 1.35f + 0.12f * (T - 1.f);
+	R.SpeedMultiplier = FMath::Min(1.4f, 1.12f + 0.025f * (T - 1.f));
 	R.RunnerChance = T < 2.f ? 0.f : FMath::Min(0.45f, 0.04f + 0.04f * (T - 2.f));
-	R.SpawnInterval = FMath::Max(0.45f, 1.5f - 0.09f * (T - 1.f));
-	R.MaxAlive = FMath::Min(34, FMath::RoundToInt(16.f + 1.7f * (T - 1.f)));
+	// Three times the crowd of before (45 alive at threat 1, up to 90): the city should feel overrun.
+	R.SpawnInterval = FMath::Max(0.2f, 0.55f - 0.03f * (T - 1.f));
+	R.MaxAlive = FMath::Min(90, FMath::RoundToInt(45.f + 4.5f * (T - 1.f)));
 	const float Pace = ZSGamePace();
 	R.SpeedMultiplier *= Pace;
 	R.SpawnInterval /= Pace;
@@ -415,6 +446,12 @@ void UZSRoundManagerComponent::RecycleFarZombies()
 			continue;
 		}
 		Z->OnKilled.RemoveAll(this);
+		// A horde member left behind comes round again (running off doesn't end the horde).
+		if (HordeMembers.Contains(Z) && GetState() && GetState()->HordeState == 2)
+		{
+			HordeMembers.Remove(Z);
+			++HordeToSpawn;
+		}
 		Z->Destroy();
 		++Removed;
 	}
@@ -817,7 +854,14 @@ bool UZSRoundManagerComponent::SpawnOne()
 	bool bAllowRunners = true;
 	// Open world: some spawns are lurking packs further out (standing about in the street until they notice you).
 	bool bLurk = false;
-	if (bOpenWorld && !bSiege && SurgeLeft <= 0)
+	if (bHordeSpawning)
+	{
+		if (!PickHordeLocation(Loc, Rot))
+		{
+			return false;
+		}
+	}
+	else if (bOpenWorld && !bSiege && SurgeLeft <= 0)
 	{
 		// Lurkers never take more than 40% of the population (they persist; the hunters are what keep coming).
 		int32 Lurking = 0;
@@ -852,7 +896,7 @@ bool UZSRoundManagerComponent::SpawnOne()
 			LurkGroupLeft = FMath::RandRange(1, 3);
 		}
 	}
-	if (!bLurk && !PickSpawnLocation(Loc, Rot, bAllowRunners))
+	if (!bLurk && !bHordeSpawning && !PickSpawnLocation(Loc, Rot, bAllowRunners))
 	{
 		static double LastWarn = -100.0;
 		if (GetWorld()->GetTimeSeconds() - LastWarn > 10.0)
@@ -906,6 +950,17 @@ bool UZSRoundManagerComponent::SpawnOne()
 	{
 		Z->ZombieType = EZSZombieType::Walker;   // specials come hunting; packs are walkers (and the odd sprinter)
 	}
+	if (bHordeSpawning)
+	{
+		// A mob: mostly joggers, a fifth sprinting at the front, the odd special; no Brutes.
+		const int32 Threat = GetState() ? GetState()->Round : 1;
+		const float Roll = FMath::FRand();
+		if (Z->ZombieType == EZSZombieType::Brute || Roll < 0.6f)
+		{
+			Z->ZombieType = Roll < FMath::Min(0.35f, 0.18f + 0.02f * Threat) ? EZSZombieType::Runner : EZSZombieType::Walker;
+		}
+		Z->bJogger = Z->ZombieType == EZSZombieType::Walker && FMath::FRand() < 0.65f;
+	}
 	Z->HealthMultiplier = Tuning.HealthMultiplier;
 	Z->SpeedMultiplier = Tuning.SpeedMultiplier;
 	if (const AZSSpawnPoint* From = LastPickedPoint.Get())
@@ -920,8 +975,16 @@ bool UZSRoundManagerComponent::SpawnOne()
 		return true;
 	}
 	Z->OnKilled.AddUObject(this, &ThisClass::HandleZombieKilled);
-	UE_LOG(LogZS, Log, TEXT("Spawned %s at %s%s%s"), *Z->GetName(), *Loc.ToCompactString(), Z->Barricade ? *FString::Printf(TEXT(" (outside %s)"), *Z->Barricade->GetName()) : TEXT(""),
-		bLurk ? TEXT(" (lurking)") : TEXT(""));
+	if (bHordeSpawning)
+	{
+		HordeMembers.Add(Z);
+		HordeToSpawn = FMath::Max(0, HordeToSpawn - 1);
+	}
+	else
+	{
+		UE_LOG(LogZS, Log, TEXT("Spawned %s at %s%s%s"), *Z->GetName(), *Loc.ToCompactString(), Z->Barricade ? *FString::Printf(TEXT(" (outside %s)"), *Z->Barricade->GetName()) : TEXT(""),
+			bLurk ? TEXT(" (lurking)") : TEXT(""));
+	}
 	--ToSpawn;
 	++Alive;
 	return true;
@@ -1062,7 +1125,12 @@ void UZSRoundManagerComponent::MaybeDropPickup(const FVector& Location)
 		KillsSincePowerUp = 0;
 		UE_LOG(LogZS, Log, TEXT("Power-up drop %d this round (%d left in the cycle)"), PowerUpsThisRound, PowerUpCycle.Num());
 	}
-	if (!bPowerUp && (GPickups.Num() >= MaxPickupsAlive || FMath::FRand() >= PickupDropChance))
+	// The open world: kills also drop ammo boxes (about one in nine), so a long fight away from the caches is possible.
+	// Ammo boxes have their own cap (4 on the ground), so boxes left lying (full reserves) never block health/armor.
+	int32 AmmoOnGround = 0;
+	for (const TWeakObjectPtr<AZSPickup>& Weak : GPickups) { AmmoOnGround += Weak->Type == EZSPickupType::Ammo ? 1 : 0; }
+	const bool bAmmoDrop = !bPowerUp && bOpenWorld && AmmoOnGround < 4 && FMath::FRand() < OpenAmmoDropChance;
+	if (!bPowerUp && !bAmmoDrop && (GPickups.Num() - AmmoOnGround >= MaxPickupsAlive || FMath::FRand() >= PickupDropChance))
 	{
 		return;
 	}
@@ -1076,10 +1144,10 @@ void UZSRoundManagerComponent::MaybeDropPickup(const FVector& Location)
 	const FTransform T(FRotator::ZeroRotator, Ground + FVector(0.f, 0.f, 10.f));
 	if (AZSPickup* Pickup = GetWorld()->SpawnActorDeferred<AZSPickup>(AZSPickup::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 	{
-		Pickup->Type = bPowerUp ? PowerUp : (FMath::FRand() < ArmorDropShare ? EZSPickupType::Armor : EZSPickupType::Health);
+		Pickup->Type = bPowerUp ? PowerUp : (bAmmoDrop ? EZSPickupType::Ammo : (FMath::FRand() < ArmorDropShare ? EZSPickupType::Armor : EZSPickupType::Health));
 		Pickup->FinishSpawning(T);
 		GPickups.Add(Pickup);
-		UE_LOG(LogZS, Log, TEXT("Dropped %s pickup"), Pickup->Type == EZSPickupType::Armor ? TEXT("armor") : TEXT("health"));
+		UE_LOG(LogZS, Log, TEXT("Dropped %s pickup"), bAmmoDrop ? TEXT("ammo") : (Pickup->Type == EZSPickupType::Armor ? TEXT("armor") : TEXT("health")));
 	}
 }
 
@@ -1118,4 +1186,229 @@ void UZSRoundManagerComponent::SpawnBoss()
 	});
 	++Alive;
 	UE_LOG(LogZS, Log, TEXT("Boss spawned at %s"), *Loc.ToCompactString());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Open-world hordes and crowd detail.
+
+namespace
+{
+	FText CompassWord(float Yaw)
+	{
+		// The map's north is +X (yaw 0), east +Y (yaw 90).
+		static const TCHAR* Words[] = { TEXT("NORTH"), TEXT("NORTH-EAST"), TEXT("EAST"), TEXT("SOUTH-EAST"), TEXT("SOUTH"), TEXT("SOUTH-WEST"), TEXT("WEST"), TEXT("NORTH-WEST") };
+		const int32 I = ((FMath::RoundToInt(FRotator::NormalizeAxis(Yaw) / 45.f) % 8) + 8) % 8;
+		return FText::FromString(Words[I]);
+	}
+}
+
+bool UZSRoundManagerComponent::PickHordeLocation(FVector& OutLocation, FRotator& OutRotation) const
+{
+	const APawn* Player = GetPlayerPawn();
+	const AZSGameState_Survival* GS = GetState();
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	const ANavigationData* NavData = Nav ? Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+	if (!Player || !GS || !Nav || !NavData)
+	{
+		return false;
+	}
+	const FVector P = Player->GetActorLocation();
+	// Nothing on its side for a while (the map's edge, a dead end): they come from wherever they can.
+	if (bHordeFallback)
+	{
+		return PickOpenSpawnLocation(OutLocation, OutRotation, 4000.f, 6800.f);
+	}
+	FNavLocation PlayerOnNav;
+	const bool bPlayerOnNav = Nav->ProjectPointToNavigation(P, PlayerOnNav, FVector(200.f, 200.f, 300.f));
+	for (int32 Attempt = 0; Attempt < 6; ++Attempt)
+	{
+		// A 60-degree front, 50-68 m out (inside the NavMesh the player carries); they're meant to be seen coming.
+		const float Yaw = GS->HordeYaw + FMath::FRandRange(-30.f, 30.f) + (Attempt >= 4 ? FMath::FRandRange(-40.f, 40.f) : 0.f);
+		const FVector Flat = P + FRotator(0.f, Yaw, 0.f).Vector() * FMath::FRandRange(5000.f, 6800.f);
+		FNavLocation OnNav;
+		if (!Nav->ProjectPointToNavigation(Flat, OnNav, FVector(500.f, 500.f, 1500.f))
+			|| FMath::Abs(OnNav.Location.Z - P.Z) > 1500.f || FVector::Dist2D(OnNav.Location, P) < 4000.f)
+		{
+			continue;
+		}
+		if (bPlayerOnNav)
+		{
+			FPathFindingQuery Query(this, *NavData, OnNav.Location, PlayerOnNav.Location);
+			Query.SetAllowPartialPaths(false);
+			if (!Nav->TestPathSync(Query))
+			{
+				continue;
+			}
+		}
+		OutLocation = OnNav.Location + FVector(0.f, 0.f, 95.f);
+		OutRotation = FRotator(0.f, (P - OutLocation).Rotation().Yaw, 0.f);
+		return true;
+	}
+	return false;
+}
+
+void UZSRoundManagerComponent::TickHorde(float DeltaTime)
+{
+	AZSGameState_Survival* GS = GetState();
+	const APawn* Player = GetPlayerPawn();
+	if (!GS || !Player)
+	{
+		return;
+	}
+	HordeMembers.RemoveAll([](const TWeakObjectPtr<AZSZombieBase>& W) { return !W.IsValid() || W->IsDead(); });
+	AZSGameMode_Survival* GM = Cast<AZSGameMode_Survival>(GetOwner());
+	switch (GS->HordeState)
+	{
+	case 0:
+		// The clock stops while the exfil is held (the siege is its own fight).
+		if (!bSiege)
+		{
+			HordeClock += DeltaTime;
+		}
+		GS->NextHordeIn = FMath::Max(0.f, HordeInterval - HordeClock);
+		if (HordeClock >= HordeInterval && !bSiege)
+		{
+			// From a side with an open approach (a street that leads to the player), else anywhere.
+			UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+			float Yaw = FMath::FRandRange(0.f, 360.f);
+			for (int32 Try = 0; Nav && Try < 8; ++Try)
+			{
+				const float TryYaw = FMath::FRandRange(0.f, 360.f);
+				FNavLocation OnNav;
+				if (Nav->ProjectPointToNavigation(Player->GetActorLocation() + FRotator(0.f, TryYaw, 0.f).Vector() * 6000.f, OnNav, FVector(500.f, 500.f, 1500.f)))
+				{
+					Yaw = TryYaw;
+					break;
+				}
+			}
+			++HordeNum;
+			HordeToSpawn = FMath::Min(200, 110 + 30 * (HordeNum - 1) + 4 * (GS->Round - 1));
+			HordeWarnLeft = HordeWarning;
+			bHordeFallback = false;
+			bHordeSwung = false;
+			HordeFailTime = 0.f;
+			HordeTime = 0.f;
+			GS->HordeState = 1;
+			GS->HordeYaw = Yaw;
+			GS->HordeSize = HordeToSpawn;
+			GS->HordeLeft = HordeToSpawn;
+			GS->HordeEta = HordeWarnLeft;
+			if (GM)
+			{
+				GM->Announce(TEXT("Horde"), NSLOCTEXT("ZS", "HordeInbound", "HORDE INBOUND"), 4,
+					FText::Format(NSLOCTEXT("ZS", "HordeInboundSub", "{0} INFECTED FROM THE {1}  -  FIND COVER"), FText::AsNumber(HordeToSpawn), CompassWord(Yaw)));
+			}
+			if (USoundBase* Horn = LoadObject<USoundBase>(nullptr, TEXT("/Game/GunSoundsPackVol1/Bonus/cue/Explosion_Large_3-1_Cue.Explosion_Large_3-1_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				UGameplayStatics::PlaySound2D(this, Horn, 0.45f, 0.55f);
+			}
+			UE_LOG(LogZS, Log, TEXT("Horde %d inbound: %d from yaw %.0f"), HordeNum, HordeToSpawn, Yaw);
+		}
+		break;
+	case 1:
+		HordeWarnLeft -= DeltaTime;
+		GS->HordeEta = FMath::Max(0.f, HordeWarnLeft);
+		if (HordeWarnLeft <= 0.f)
+		{
+			GS->HordeState = 2;
+			HordeSpawnTimer = 0.f;
+			if (GM)
+			{
+				GM->Announce(TEXT("HereTheyCome"), NSLOCTEXT("ZS", "HordeHere", "HERE THEY COME"), 4,
+					FText::Format(NSLOCTEXT("ZS", "HordeHereSub", "FROM THE {0}"), CompassWord(GS->HordeYaw)));
+			}
+			UE_LOG(LogZS, Log, TEXT("Horde %d on the player"), HordeNum);
+		}
+		break;
+	default:
+	{
+		HordeTime += DeltaTime;
+		// Its side has gone dead for 3 s: the horde swings round to an open side from where the player is now.
+		if (HordeFailTime >= 3.f && !bHordeSwung)
+		{
+			UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+			for (int32 Try = 0; Nav && Try < 8; ++Try)
+			{
+				const float TryYaw = FMath::FRandRange(0.f, 360.f);
+				FNavLocation OnNav;
+				if (Nav->ProjectPointToNavigation(Player->GetActorLocation() + FRotator(0.f, TryYaw, 0.f).Vector() * 6000.f, OnNav, FVector(500.f, 500.f, 1500.f)))
+				{
+					GS->HordeYaw = TryYaw;
+					bHordeSwung = true;
+					UE_LOG(LogZS, Log, TEXT("Horde %d swings round to yaw %.0f"), HordeNum, TryYaw);
+					break;
+				}
+			}
+		}
+		GS->HordeLeft = HordeToSpawn + HordeMembers.Num();
+		// Over when it's all spawned and the last handful are down (the stragglers just join the crowd), or after
+		// 4 minutes whatever happens.
+		const bool bTimedOut = HordeTime >= FMath::Max(240.f, 60.f + 1.5f * GS->HordeSize);   // big hordes at high threat feed in slower
+		if ((HordeToSpawn <= 0 && HordeMembers.Num() <= 5) || bTimedOut)
+		{
+			HordeMembers.Reset();
+			HordeToSpawn = 0;
+			HordeTime = 0.f;
+			HordeFailTime = 0.f;
+		}
+		if (HordeToSpawn <= 0 && HordeMembers.Num() == 0 && bTimedOut)
+		{
+			GS->HordeState = 0;
+			HordeClock = 0.f;
+			UE_LOG(LogZS, Log, TEXT("Horde %d timed out"), HordeNum);
+		}
+		else if (HordeToSpawn <= 0 && HordeMembers.Num() == 0)
+		{
+			GS->HordeState = 0;
+			HordeClock = 0.f;
+			const int32 Cash = 250 + 100 * HordeNum;
+			const int32 XP = 400 + 150 * HordeNum;
+			if (GM)
+			{
+				GM->Announce(TEXT("RoundSurvived"), NSLOCTEXT("ZS", "HordeRepelled", "HORDE REPELLED"), 4,
+					FText::Format(NSLOCTEXT("ZS", "HordeRepelledSub", "+${0}  +{1} XP"), FText::AsNumber(Cash), FText::AsNumber(XP)));
+				GM->AddReward(XP, Cash, NSLOCTEXT("ZS", "HordeBonus", "HORDE REPELLED"), true);
+			}
+			UE_LOG(LogZS, Log, TEXT("Horde %d repelled"), HordeNum);
+		}
+		break;
+	}
+	}
+}
+
+void UZSRoundManagerComponent::TickZombieLOD()
+{
+	// A crowd of a hundred: the near ones get everything, the far ones move at a lower rate and cast no shadow.
+	const APawn* Player = GetPlayerPawn();
+	if (!Player)
+	{
+		return;
+	}
+	const FVector P = Player->GetActorLocation();
+	for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+	{
+		AZSZombieBase* Z = *It;
+		if (Z->IsDead())
+		{
+			continue;
+		}
+		const float D = FVector::Dist(Z->GetActorLocation(), P);
+		const float Interval = D < 2500.f ? 0.f : (D < 4500.f ? 1.f / 30.f : 1.f / 15.f);
+		if (UCharacterMovementComponent* Move = Z->GetCharacterMovement(); Move && !FMath::IsNearlyEqual(Move->PrimaryComponentTick.TickInterval, Interval))
+		{
+			Move->SetComponentTickInterval(Interval);
+		}
+		if (USkeletalMeshComponent* Mesh = Z->GetMesh())
+		{
+			// Off beyond 48 m, back on inside 42 m (no flapping at the line).
+			if (Mesh->CastShadow && D > 4800.f)
+			{
+				Mesh->SetCastShadow(false);
+			}
+			else if (!Mesh->CastShadow && D < 4200.f)
+			{
+				Mesh->SetCastShadow(true);
+			}
+		}
+	}
 }

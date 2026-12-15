@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "Profile/ZSProfileTypes.h"
 #include "ZSHUD.generated.h"
 
 /**
@@ -47,6 +48,18 @@ private:
 	void DrawWorldMarker(const FVector& World, const FString& Label, const FLinearColor& Color, float Scale, bool bPinToEdge = true);
 	/** Open-world compass strip along the top: heading, the LZ and anything else worth steering by. */
 	void DrawCompass(const AZSGameState_Survival* GS, float Scale);
+	/** Expeditions: the round radar in the top-right corner (heading-up; caches, crates, loot, zombies, the exfil). */
+	void DrawMinimap(const AZSGameState_Survival* GS, float Scale);
+	/** Expeditions: the whole city, north-up, with every marker and a legend (toggled with the map key). */
+	void DrawFullMap(const AZSGameState_Survival* GS, float Scale);
+	/** A flat-coloured triangle (markers, arrows). */
+	void DrawTri(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FLinearColor& Color);
+public:
+	void ToggleFullMap() { bFullMap = !bFullMap; }
+	bool IsFullMapOpen() const { return bFullMap; }
+private:
+	bool bFullMap = false;
+	uint8 LastExfilState = 0;
 	void DrawPowerUps(const AZSGameState_Survival* GS, float Scale);
 	void DrawBoss(const AZSGameState_Survival* GS, float Scale);
 	void DrawScreenBlood(float DeltaTime);
@@ -81,6 +94,21 @@ private:
 		float End = -1.f;    // when it goes
 	};
 	TArray<FToast> Toasts;
+
+	/** What the last searched container gave up (expeditions): shown as a short list on the right. */
+	struct FLootReveal
+	{
+		FText Title;
+		TArray<FZSValuable> Items;
+		float Start = -100.f;
+	};
+	FLootReveal LootReveal;
+	void DrawLootReveal(float Scale);
+	void DrawCrates(const AZSGameState_Survival* GS, float Scale);
+public:
+	static void ShowLootReveal(const APawn* Player, const FText& Title, const TArray<FZSValuable>& Items);
+	static FLinearColor CrateColor(uint8 Kind);
+private:
 
 	void DrawScopeOverlay(float Scale);
 

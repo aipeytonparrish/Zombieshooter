@@ -14,6 +14,10 @@
 #include "EngineUtils.h"
 #include "Missions/ZSMissionSubsystem.h"
 #include "Core/ZSValuableCatalog.h"
+#include "Camera/CameraActor.h"
+#include "Rounds/ZSGameMode_Expedition.h"
+#include "TimerManager.h"
+#include "Core/ZSGameUserSettings.h"
 #include "Zombieshooter.h"
 
 namespace ZSBunkerMenus
@@ -51,14 +55,26 @@ namespace ZSBunkerMenus
 		return FText::Format(NSLOCTEXT("ZS", "Money", "${0}"), FText::AsNumber(Amount));
 	}
 
-	static FText CashLine(const UZSProfileSubsystem* Profile)
+	static FText CashLine(const UZSProfileSubsystem* /*Profile*/)
 	{
-		if (Profile->GetPrestige() > 0)
+		// The survivor card in the menu's corner shows cash, level and prestige on every page now.
+		return FText::GetEmpty();
+	}
+
+	void RestoreView(AZSPlayerController* PC)
+	{
+		if (!PC)
 		{
-			return FText::Format(NSLOCTEXT("ZS", "CashLineP", "Cash {0}   Level {1}   Prestige {2} ({3})"), Money(Profile->GetCash()),
-				FText::AsNumber(Profile->GetLevel()), FText::AsNumber(Profile->GetPrestige()), UZSProfileSubsystem::PrestigeTier(Profile->GetPrestige()));
+			return;
 		}
-		return FText::Format(NSLOCTEXT("ZS", "CashLine", "Cash {0}   Level {1}"), Money(Profile->GetCash()), FText::AsNumber(Profile->GetLevel()));
+		if (PC->IsFrontEnd() && PC->FrontEndCamera.IsValid())
+		{
+			PC->SetViewTargetWithBlend(PC->FrontEndCamera.Get(), 0.45f, VTBlend_Cubic);
+		}
+		else if (PC->GetPawn())
+		{
+			PC->SetViewTargetWithBlend(PC->GetPawn(), 0.3f, VTBlend_Cubic);
+		}
 	}
 
 	static FZSMenuItem BackItem(const FWeakPC& PC)
@@ -67,33 +83,84 @@ namespace ZSBunkerMenus
 	}
 
 	/** Stat card for a weapon class with the given attachments applied. */
-	static FText StatCard(FName ItemId, const TArray<FName>& Attachments, const TArray<FZSRolledStat>* Bonuses = nullptr)
+	// ---- Gunsmith bars --------------------------------------------------------------------------
+
+	static FZSWeaponStats BuiltStats(FName ItemId, const TArray<FName>& Attachments, const TArray<FZSRolledStat>* Bonuses)
 	{
 		const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(ItemId);
 		const AZSWeaponBase* CDO = (E && E->Class) ? E->Class->GetDefaultObject<AZSWeaponBase>() : nullptr;
-		if (!CDO)
-		{
-			return FText::GetEmpty();
-		}
-		FZSWeaponStats S = CDO->Stats;
+		FZSWeaponStats S = CDO ? CDO->Stats : FZSWeaponStats();
 		for (const FName A : Attachments)
 		{
 			if (const ZSWeaponCatalog::FAttachment* Att = ZSWeaponCatalog::FindAttachment(A); Att && Att->Apply) { Att->Apply(S); }
 		}
 		if (Bonuses) { ZSLoot::ApplyBonuses(*Bonuses, S); }
 		ZSApplyGamePace(S);
+		return S;
+	}
+
+	/** Raw scores, higher = better: damage per shot, fire rate, range, accuracy, handling, capacity. */
+	static TArray<float> RawBars(const FZSWeaponStats& S)
+	{
 		float Recoil = 0.f;
 		for (const FVector2D& R : S.RecoilPattern) { Recoil += R.Size(); }
-		Recoil = S.RecoilPattern.Num() > 0 ? Recoil / S.RecoilPattern.Num() : 0.f;
-		FString Card = FString::Printf(TEXT("Damage %.0f   RPM %.0f   Mag %d\nRange %.0f m   Reload %.1f s   ADS %.2f s\nRecoil %.2f   Hip spread %.1f"),
-			S.Damage, S.FireRateRPM, S.MagSize, S.FalloffStart / 100.f, S.TacticalReloadTime, S.ADSTime, Recoil, S.HipSpread);
-		if (Attachments.Num() > 0)
+		Recoil = S.RecoilPattern.Num() > 0 ? Recoil / S.RecoilPattern.Num() : 0.5f;
+		return {
+			S.Damage * FMath::Sqrt(static_cast<float>(FMath::Max(1, S.PelletCount))),
+			S.FireRateRPM,
+			S.FalloffStart,
+			-(S.HipSpread + Recoil * 2.f + S.SpreadPerShot),
+			-(S.ADSTime * 4.f + S.TacticalReloadTime * 0.5f + S.EquipTime),
+			static_cast<float>(S.MagSize) };
+	}
+
+	/** Bars as 0.12..1 of the range across every gun in the catalog (factory builds), so they compare. */
+	static TArray<float> NormBars(const FZSWeaponStats& S)
+	{
+		static TArray<FVector2D> Range = []()
 		{
-			Card += TEXT("\nAttachments:");
-			for (const FName A : Attachments) { Card += TEXT(" ") + ZSWeaponCatalog::FindAttachment(A)->DisplayName.ToString() + TEXT(","); }
-			Card.RemoveFromEnd(TEXT(","));
+			TArray<FVector2D> R;
+			R.Init(FVector2D(TNumericLimits<float>::Max(), -TNumericLimits<float>::Max()), 6);
+			for (const ZSWeaponCatalog::FEntry& E : ZSWeaponCatalog::All())
+			{
+				if (!E.Class) { continue; }
+				const TArray<float> V = RawBars(BuiltStats(E.ItemId, {}, nullptr));
+				for (int32 i = 0; i < 6; ++i) { R[i].X = FMath::Min(R[i].X, V[i]); R[i].Y = FMath::Max(R[i].Y, V[i]); }
+			}
+			return R;
+		}();
+		const TArray<float> V = RawBars(S);
+		TArray<float> Out;
+		for (int32 i = 0; i < 6; ++i)
+		{
+			const float Span = FMath::Max(Range[i].Y - Range[i].X, KINDA_SMALL_NUMBER);
+			// Attachments can push past the catalog's best: let it run to the end of the bar, not past it.
+			Out.Add(FMath::Clamp(0.12f + 0.88f * (V[i] - Range[i].X) / Span, 0.04f, 1.f));
 		}
-		return FText::FromString(Card);
+		return Out;
+	}
+
+	static TArray<FZSMenuItem::FStat> WeaponBars(const FZSWeaponStats& S, const FZSWeaponStats* Before = nullptr)
+	{
+		static const TCHAR* Names[6] = { TEXT("DAMAGE"), TEXT("FIRE RATE"), TEXT("RANGE"), TEXT("ACCURACY"), TEXT("HANDLING"), TEXT("CAPACITY") };
+		const TArray<float> V = NormBars(S);
+		const TArray<float> B = Before ? NormBars(*Before) : TArray<float>();
+		TArray<FZSMenuItem::FStat> Out;
+		for (int32 i = 0; i < 6; ++i)
+		{
+			FZSMenuItem::FStat& St = Out.AddDefaulted_GetRef();
+			St.Label = Names[i];
+			St.Value = V[i];
+			St.Base = Before ? B[i] : -1.f;
+		}
+		return Out;
+	}
+
+	/** One line under the bars: the numbers behind them. */
+	static FText StatNumbers(const FZSWeaponStats& S)
+	{
+		return FText::FromString(FString::Printf(TEXT("%.0f dmg%s  -  %.0f rpm  -  %d rounds  -  %.0f m  -  reload %.1f s"),
+			S.Damage, S.PelletCount > 1 ? *FString::Printf(TEXT(" x%d"), S.PelletCount) : TEXT(""), S.FireRateRPM, S.MagSize, S.FalloffStart / 100.f, S.TacticalReloadTime));
 	}
 
 	// ---- Map table ------------------------------------------------------------------------------
@@ -122,7 +189,22 @@ namespace ZSBunkerMenus
 		{
 			Map = L->MapURL;
 		}
+		// Keep the main menu up while the level loads (and if the travel fails); fade the view out.
 		PC->CloseAllMenus();
+		if (PC->PlayerCameraManager) { PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, 0.25f, FLinearColor::Black, false, true); }
+		// If the travel never happens (bad map), fade back in on the menu rather than sit on black.
+		{
+			FTimerHandle Undo;
+			TWeakObjectPtr<AZSPlayerController> WeakPC(PC);
+			PC->GetWorldTimerManager().SetTimer(Undo, FTimerDelegate::CreateWeakLambda(PC, [WeakPC]()
+			{
+				if (WeakPC.IsValid() && WeakPC->PlayerCameraManager)
+				{
+					UE_LOG(LogZS, Warning, TEXT("Deploy: still in the hub after 4 s - travel failed?"));
+					WeakPC->PlayerCameraManager->StartCameraFade(1.f, 0.f, 0.3f, FLinearColor::Black, false, false);
+				}
+			}), 4.f, false);
+		}
 		UE_LOG(LogZS, Log, TEXT("Deploying to %s"), *L->MapURL);
 		UGameplayStatics::OpenLevel(PC, FName(*Map), true, Options);
 	}
@@ -238,7 +320,8 @@ namespace ZSBunkerMenus
 				{
 					if (UZSProfileSubsystem* Pr = ProfileOf(WeakPC)) { Pr->AssignToLoadout(Loadout, Id); }
 					if (WeakPC.IsValid()) { WeakPC->PopMenu(); }
-				}, Id == Current ? NSLOCTEXT("ZS", "Equipped", "EQUIPPED") : FText::GetEmpty(), StatCard(W.ItemId, W.Attachments, &W.Bonuses));
+				}, Id == Current ? NSLOCTEXT("ZS", "Equipped", "EQUIPPED") : FText::GetEmpty(), StatNumbers(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses)));
+				P.Items.Last().Stats = WeaponBars(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses));
 			}
 			P.Items.Emplace(NSLOCTEXT("ZS", "EmptyTheSlot", "(EMPTY SLOT)"), [WeakPC, Loadout, bPrimary]()
 			{
@@ -269,9 +352,11 @@ namespace ZSBunkerMenus
 			const FZSInventoryWeapon* Pri = Profile->FindWeapon(L.Primary);
 			const FZSInventoryWeapon* Sec = Profile->FindWeapon(L.Secondary);
 			P.Items.Emplace(NSLOCTEXT("ZS", "PrimarySlot", "PRIMARY"), [WeakPC, Loadout]() { OpenSlotPicker(WeakPC, Loadout, true); },
-				Profile->DescribeWeapon(L.Primary), Pri ? StatCard(Pri->ItemId, Pri->Attachments, &Pri->Bonuses) : FText::GetEmpty());
+				Profile->DescribeWeapon(L.Primary), Pri ? StatNumbers(BuiltStats(Pri->ItemId, Pri->Attachments, &Pri->Bonuses)) : FText::GetEmpty());
+			if (Pri) { P.Items.Last().Stats = WeaponBars(BuiltStats(Pri->ItemId, Pri->Attachments, &Pri->Bonuses)); }
 			P.Items.Emplace(NSLOCTEXT("ZS", "SidearmSlot", "SIDEARM"), [WeakPC, Loadout]() { OpenSlotPicker(WeakPC, Loadout, false); },
-				Profile->DescribeWeapon(L.Secondary), Sec ? StatCard(Sec->ItemId, Sec->Attachments, &Sec->Bonuses) : FText::GetEmpty());
+				Profile->DescribeWeapon(L.Secondary), Sec ? StatNumbers(BuiltStats(Sec->ItemId, Sec->Attachments, &Sec->Bonuses)) : FText::GetEmpty());
+			if (Sec) { P.Items.Last().Stats = WeaponBars(BuiltStats(Sec->ItemId, Sec->Attachments, &Sec->Bonuses)); }
 			P.Items.Add(BackItem(WeakPC));
 		};
 		WeakPC->PushMenu(Page);
@@ -400,6 +485,19 @@ namespace ZSBunkerMenus
 						Result(WeakPC, Pr->BuyAttachment(WeaponId, AttId, Msg), Msg);
 					}
 				}, Value, Detail, bFitted || Why.IsEmpty());
+				// The bars show what this attachment does to the gun as it is built now (green gains, red costs).
+				TArray<FName> After = W->Attachments;
+				if (bFitted)
+				{
+					After.Remove(AttId);
+				}
+				else
+				{
+					After.RemoveAll([A](FName X) { const ZSWeaponCatalog::FAttachment* F = ZSWeaponCatalog::FindAttachment(X); return F && F->Slot == A->Slot; });
+					After.Add(AttId);
+				}
+				const FZSWeaponStats Now = BuiltStats(W->ItemId, W->Attachments, &W->Bonuses);
+				P.Items.Last().Stats = WeaponBars(BuiltStats(W->ItemId, After, &W->Bonuses), &Now);
 			}
 			{
 				const FName ItemId = W->ItemId;
@@ -422,10 +520,13 @@ namespace ZSBunkerMenus
 				WeakPC->PushMenu(Confirm);
 			}, Money(SellPrice), NSLOCTEXT("ZS", "SellDetail", "Sells the gun and its attachments for 40% of what they cost."));
 			P.Items.Add(BackItem(WeakPC));
-			const FText Card = StatCard(W->ItemId, W->Attachments, &W->Bonuses);
+			const FZSWeaponStats Built = BuiltStats(W->ItemId, W->Attachments, &W->Bonuses);
+			const FText Numbers = StatNumbers(Built);
+			const TArray<FZSMenuItem::FStat> Bars = WeaponBars(Built);
 			for (FZSMenuItem& I : P.Items)
 			{
-				I.Detail = I.Detail.IsEmpty() ? Card : FText::Format(NSLOCTEXT("ZS", "DetailWithCard", "{0}\n\n{1}"), I.Detail, Card);
+				I.Detail = I.Detail.IsEmpty() ? Numbers : FText::Format(NSLOCTEXT("ZS", "DetailWithCard", "{0}\n\n{1}"), I.Detail, Numbers);
+				if (I.Stats.Num() == 0) { I.Stats = Bars; }
 			}
 			// Gunsmith: the gun on the armory bench shows what is fitted right now.
 			if (AZSStation* Bench = FindStation(WeakPC, EZSStationType::Armory))
@@ -440,7 +541,7 @@ namespace ZSBunkerMenus
 			TWeakObjectPtr<AZSStation> WeakBench(Bench);
 			Page.OnClosed = [WeakPC, WeakBench]()
 			{
-				if (WeakPC.IsValid() && WeakPC->GetPawn()) { WeakPC->SetViewTargetWithBlend(WeakPC->GetPawn(), 0.3f, VTBlend_Cubic); }
+				RestoreView(WeakPC.Get());
 				if (WeakBench.IsValid()) { WeakBench->HideWeaponPreview(); WeakBench->GetPreviewCamera()->SetActive(false); }
 			};
 		}
@@ -452,7 +553,7 @@ namespace ZSBunkerMenus
 		if (!PC) { return; }
 		FWeakPC WeakPC(PC);
 		FZSMenuPage Page;
-		Page.Title = NSLOCTEXT("ZS", "ArmoryTitle", "ARMORY");
+		Page.Title = NSLOCTEXT("ZS", "ArmoryTitle", "LOADOUT");
 		Page.Refresh = [WeakPC](FZSMenuPage& P)
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
@@ -473,7 +574,8 @@ namespace ZSBunkerMenus
 			{
 				const FGuid Id = W.InstanceId;
 				P.Items.Emplace(Profile->DescribeWeapon(Id), [WeakPC, Id]() { OpenWeaponPage(WeakPC, Id); },
-					FText::Format(NSLOCTEXT("ZS", "ModifyLv", "{0}  CUSTOMISE"), WeaponLevelLine(Profile, W.ItemId)), StatCard(W.ItemId, W.Attachments, &W.Bonuses));
+					FText::Format(NSLOCTEXT("ZS", "ModifyLv", "{0}  CUSTOMISE"), WeaponLevelLine(Profile, W.ItemId)), StatNumbers(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses)));
+				P.Items.Last().Stats = WeaponBars(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses));
 			}
 			P.Items.Add(BackItem(WeakPC));
 		};
@@ -554,10 +656,10 @@ namespace ZSBunkerMenus
 			}
 			// The other counters: outfits and gear (the locker), attachments and camos (the armory).
 			P.Items.Emplace(NSLOCTEXT("ZS", "MarketGear", "OUTFITS & GEAR"), [WeakPC]() { if (AZSPlayerController* C = WeakPC.Get()) { OpenCharacter(C); } },
-				NSLOCTEXT("ZS", "MarketGearTag", "LOCKER"),
+				NSLOCTEXT("ZS", "MarketGearTag", "SURVIVOR"),
 				NSLOCTEXT("ZS", "MarketGearDetail", "Masks, head gear, tops, trousers, packs, belts and kit. Each piece adds armor in a run.\n\nBought gear you wear on an expedition is lost if you die out there."), true);
-			P.Items.Emplace(NSLOCTEXT("ZS", "MarketMods", "ATTACHMENTS & CAMOS"), [WeakPC]() { if (AZSPlayerController* C = WeakPC.Get()) { OpenArmory(C); } },
-				NSLOCTEXT("ZS", "MarketModsTag", "ARMORY"),
+			P.Items.Emplace(NSLOCTEXT("ZS", "MarketMods", "ATTACHMENTS & CAMOS"), [WeakPC]() { if (AZSPlayerController* C = WeakPC.Get()) { OpenGunsmith(C); } },
+				NSLOCTEXT("ZS", "MarketModsTag", "GUNSMITH"),
 				NSLOCTEXT("ZS", "MarketModsDetail", "Fit optics, grips, muzzles and magazines to the guns you own, and paint them. The gun goes into the run as you built it."), true);
 			for (const FZSMarketOffer& O : Profile->GetMarketOffers())
 			{
@@ -568,7 +670,7 @@ namespace ZSBunkerMenus
 					: (O.bDeal ? FText::Format(NSLOCTEXT("ZS", "DealTag", "DEAL {0} (was {1})"), Money(O.Price), Money(O.FullPrice)) : Money(O.Price));
 				FText Label = FText::Format(NSLOCTEXT("ZS", "OfferLabel", "{0}{1}"), E->DisplayName,
 					O.bStarter ? NSLOCTEXT("ZS", "StarterTag", "  (always stocked)") : FText::GetEmpty());
-				FText Detail = FText::Format(NSLOCTEXT("ZS", "OfferDetail", "{0}\n\n{1}\n\nSlot: {2}"), E->Description, StatCard(E->ItemId, {}),
+				FText Detail = FText::Format(NSLOCTEXT("ZS", "OfferDetail", "{0}\n\n{1}\n\nSlot: {2}"), E->Description, StatNumbers(BuiltStats(E->ItemId, {}, nullptr)),
 					E->bPrimary ? NSLOCTEXT("ZS", "Primary", "Primary") : NSLOCTEXT("ZS", "Sidearm", "Sidearm"));
 				const FName Id = O.ItemId;
 				P.Items.Emplace(Label, [WeakPC, Id]()
@@ -577,6 +679,7 @@ namespace ZSBunkerMenus
 					const bool bOk = [&]() { UZSProfileSubsystem* Pr = ProfileOf(WeakPC); return Pr && Pr->BuyWeapon(Id, Msg); }();
 					Result(WeakPC, bOk, Msg);
 				}, Value, Detail, !bLocked && Profile->GetCash() >= O.Price);
+				P.Items.Last().Stats = WeaponBars(BuiltStats(Id, {}, nullptr));
 			}
 			P.Items.Add(BackItem(WeakPC));
 		};
@@ -650,7 +753,7 @@ namespace ZSBunkerMenus
 		}
 
 		FZSMenuPage Page;
-		Page.Title = NSLOCTEXT("ZS", "LockerTitle", "LOCKER");
+		Page.Title = NSLOCTEXT("ZS", "LockerTitle", "SURVIVOR");
 		Page.bHideDetail = true;
 		if (Locker)
 		{
@@ -659,7 +762,7 @@ namespace ZSBunkerMenus
 			TWeakObjectPtr<AZSStation> WeakLocker(Locker);
 			Page.OnClosed = [WeakPC, WeakLocker]()
 			{
-				if (WeakPC.IsValid() && WeakPC->GetPawn()) { WeakPC->SetViewTargetWithBlend(WeakPC->GetPawn(), 0.3f, VTBlend_Cubic); }
+				RestoreView(WeakPC.Get());
 				if (WeakLocker.IsValid()) { WeakLocker->GetPreviewCamera()->SetActive(false); }
 			};
 		}
@@ -752,7 +855,7 @@ namespace ZSBunkerMenus
 		if (!PC) { return; }
 		FWeakPC WeakPC(PC);
 		FZSMenuPage Page;
-		Page.Title = NSLOCTEXT("ZS", "MissionsTitle", "MISSION BOARD");
+		Page.Title = NSLOCTEXT("ZS", "MissionsTitle", "CONTRACTS");
 		Page.Refresh = [WeakPC](FZSMenuPage& P)
 		{
 			const UZSMissionSubsystem* Missions = WeakPC.IsValid() ? UZSMissionSubsystem::Get(WeakPC.Get()) : nullptr;
@@ -837,5 +940,194 @@ namespace ZSBunkerMenus
 			P.Items.Add(BackItem(WeakPC));
 		};
 		PC->PushMenu(Page);
+	}
+
+	// ---- Front-end (main menu) ------------------------------------------------------------------
+
+	void OpenGunsmith(AZSPlayerController* PC)
+	{
+		if (!PC) { return; }
+		FWeakPC WeakPC(PC);
+		FZSMenuPage Page;
+		Page.Title = NSLOCTEXT("ZS", "GunsmithTitle", "GUNSMITH");
+		Page.Refresh = [WeakPC](FZSMenuPage& P)
+		{
+			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
+			if (!Profile) { return; }
+			P.Subtitle = NSLOCTEXT("ZS", "GunsmithSub", "Pick a gun to fit attachments and camos. What you build here is the gun you carry in.");
+			P.Items.Reset();
+			for (const FZSInventoryWeapon& W : Profile->GetWeapons())
+			{
+				const FGuid Id = W.InstanceId;
+				P.Items.Emplace(Profile->DescribeWeapon(Id), [WeakPC, Id]() { OpenWeaponPage(WeakPC, Id); },
+					WeaponLevelLine(Profile, W.ItemId), StatNumbers(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses)));
+				P.Items.Last().Stats = WeaponBars(BuiltStats(W.ItemId, W.Attachments, &W.Bonuses));
+			}
+			if (Profile->GetWeapons().Num() == 0)
+			{
+				P.Items.Emplace(NSLOCTEXT("ZS", "GunsmithEmpty", "NO GUNS YET - VISIT THE MARKET"), [WeakPC]() { if (WeakPC.IsValid()) { WeakPC->PopMenu(); OpenMarket(WeakPC.Get()); } });
+			}
+			P.Items.Add(BackItem(WeakPC));
+		};
+		PC->PushMenu(Page);
+	}
+
+	void OpenOptions(AZSPlayerController* PC)
+	{
+		if (!PC) { return; }
+		FWeakPC WeakPC(PC);
+		FZSMenuPage Page;
+		Page.Title = NSLOCTEXT("ZS", "OptionsTitle", "OPTIONS");
+		Page.Refresh = [WeakPC](FZSMenuPage& P)
+		{
+			UZSGameUserSettings* S = UZSGameUserSettings::Get();
+			if (!S || !WeakPC.IsValid()) { return; }
+			P.Subtitle = NSLOCTEXT("ZS", "OptionsSub", "Select a setting to change it. Saved straight away.");
+			P.Items.Reset();
+			auto OnOff = [](bool b) { return b ? NSLOCTEXT("ZS", "On", "ON") : NSLOCTEXT("ZS", "Off", "OFF"); };
+			auto Cycle = [](float Current, std::initializer_list<float> Steps)
+			{
+				const TArray<float> V(Steps);
+				for (float X : V) { if (X > Current + 0.01f) { return X; } }
+				return V[0];
+			};
+			P.Items.Emplace(NSLOCTEXT("ZS", "OptFov", "FIELD OF VIEW"), [WeakPC, Cycle]()
+			{
+				if (WeakPC.IsValid()) { WeakPC->ZSFov(Cycle(UZSGameUserSettings::Get()->FieldOfView, { 80.f, 85.f, 90.f, 95.f, 100.f, 105.f, 110.f })); }
+			}, FText::AsNumber(FMath::RoundToInt(S->FieldOfView)), NSLOCTEXT("ZS", "OptFovD", "How wide you see. 90 is the default."));
+			P.Items.Emplace(NSLOCTEXT("ZS", "OptPadSens", "CONTROLLER LOOK SPEED"), [WeakPC, Cycle]()
+			{
+				UZSGameUserSettings* X = UZSGameUserSettings::Get();
+				if (WeakPC.IsValid()) { WeakPC->ZSSens(Cycle(X->GamepadLookSensitivity, { 0.6f, 0.8f, 1.f, 1.2f, 1.4f, 1.6f, 1.8f }), X->MouseSensitivity); }
+			}, FText::FromString(FString::Printf(TEXT("%.1f"), S->GamepadLookSensitivity)));
+			P.Items.Emplace(NSLOCTEXT("ZS", "OptMouseSens", "MOUSE SENSITIVITY"), [WeakPC, Cycle]()
+			{
+				UZSGameUserSettings* X = UZSGameUserSettings::Get();
+				if (WeakPC.IsValid()) { WeakPC->ZSSens(X->GamepadLookSensitivity, Cycle(X->MouseSensitivity, { 0.4f, 0.6f, 0.8f, 1.f, 1.2f, 1.5f, 2.f })); }
+			}, FText::FromString(FString::Printf(TEXT("%.1f"), S->MouseSensitivity)));
+			P.Items.Emplace(NSLOCTEXT("ZS", "OptInvert", "INVERT LOOK"), [WeakPC]()
+			{
+				if (WeakPC.IsValid()) { WeakPC->ZSInvertY(!UZSGameUserSettings::Get()->bInvertGamepadY); }
+			}, OnOff(S->bInvertGamepadY));
+			P.Items.Emplace(NSLOCTEXT("ZS", "OptAssist", "AIM ASSIST (CONTROLLER)"), [WeakPC]()
+			{
+				const UZSGameUserSettings* X = UZSGameUserSettings::Get();
+				const float Next = !X->bAimAssist ? 1.f : (X->AimAssistStrength < 1.2f ? 1.5f : 0.f);
+				if (WeakPC.IsValid()) { WeakPC->ZSAimAssist(Next); }
+			}, !S->bAimAssist ? NSLOCTEXT("ZS", "Off", "OFF") : (S->AimAssistStrength >= 1.2f ? NSLOCTEXT("ZS", "Strong", "STRONG") : NSLOCTEXT("ZS", "Default", "DEFAULT")));
+			P.Items.Emplace(NSLOCTEXT("ZS", "OptNumbers", "DAMAGE NUMBERS"), [WeakPC]()
+			{
+				if (WeakPC.IsValid()) { WeakPC->ZSDamageNumbers(!UZSGameUserSettings::Get()->bShowDamageNumbers); }
+			}, OnOff(S->bShowDamageNumbers));
+			P.Items.Emplace(NSLOCTEXT("ZS", "OptBob", "HEAD BOB"), [WeakPC]()
+			{
+				if (WeakPC.IsValid()) { WeakPC->ZSHeadBob(!UZSGameUserSettings::Get()->bHeadBob); }
+			}, OnOff(S->bHeadBob));
+			P.Items.Emplace(NSLOCTEXT("ZS", "OptGore", "GORE"), [WeakPC]()
+			{
+				if (WeakPC.IsValid()) { WeakPC->ZSGore((UZSGameUserSettings::Get()->GoreLevel + 2) % 3); }
+			}, S->GoreLevel >= 2 ? NSLOCTEXT("ZS", "GoreFull", "FULL") : (S->GoreLevel == 1 ? NSLOCTEXT("ZS", "GoreReduced", "REDUCED") : NSLOCTEXT("ZS", "Off", "OFF")),
+				NSLOCTEXT("ZS", "OptGoreD", "Full: blood and limbs come off. Reduced: blood only. Off: neither."));
+			P.Items.Add(BackItem(WeakPC));
+		};
+		PC->PushMenu(Page);
+	}
+
+	/** The menu look on a camera: darker, less saturated, heavy vignette, a little grain. */
+	static void GradeMenuCamera(UCameraComponent* C)
+	{
+		if (!C) { return; }
+		FPostProcessSettings& PP = C->PostProcessSettings;
+		PP.bOverride_VignetteIntensity = true;
+		PP.VignetteIntensity = 0.85f;
+		PP.bOverride_ColorSaturation = true;
+		PP.ColorSaturation = FVector4(0.82f, 0.82f, 0.82f, 1.f);
+		PP.bOverride_AutoExposureBias = true;
+		PP.AutoExposureBias = -0.45f;
+		PP.bOverride_FilmGrainIntensity = true;
+		PP.FilmGrainIntensity = 0.25f;
+		C->PostProcessBlendWeight = 1.f;
+	}
+
+	void OpenFrontEnd(AZSPlayerController* PC)
+	{
+		if (!PC || PC->IsFrontEnd()) { return; }
+		PC->CloseAllMenus(true);   // the main menu is always the bottom page
+		FWeakPC WeakPC(PC);
+		UWorld* World = PC->GetWorld();
+
+		// The camera: a little back and to the left of the locker's, so the survivor stands right of centre with the
+		// menu over the dark left of the frame; graded darker and moodier than the game.
+		if (AZSStation* Locker = FindStation(WeakPC, EZSStationType::Character))
+		{
+			const FTransform Cam = Locker->GetPreviewCamera()->GetComponentTransform();
+			FActorSpawnParameters SP;
+			SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (ACameraActor* CamActor = World->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), Cam.TransformPosition(FVector(-110.f, -75.f, 10.f)), Cam.Rotator(), SP))
+			{
+				UCameraComponent* C = CamActor->GetCameraComponent();
+				C->SetFieldOfView(62.f);
+				C->SetConstraintAspectRatio(false);
+				GradeMenuCamera(C);
+				PC->FrontEndCamera = CamActor;
+				PC->SetViewTargetWithBlend(CamActor, 0.f);
+			}
+		}
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			Pawn->SetActorHiddenInGame(true);
+		}
+		// The stations are scenery here: no floating names in the shot.
+		for (TActorIterator<AZSStation> It(World); It; ++It)
+		{
+			It->SetSignHidden(true);
+			GradeMenuCamera(It->GetPreviewCamera());   // the gunsmith and survivor shots get the same look
+		}
+
+		FZSMenuPage Page;
+		Page.Title = NSLOCTEXT("ZS", "MainTitle", "DEAD CITY");
+		Page.bRoot = true;
+		Page.Refresh = [WeakPC](FZSMenuPage& P)
+		{
+			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
+			if (!Profile) { return; }
+			const ZSLevelCatalog::FEntry* Op = ZSLevelCatalog::Find(TEXT("DeadCity"));
+			P.Items.Reset();
+			// The numbers come from the operation itself, so the card can't drift from the game.
+			const AZSGameMode_Expedition* OpCDO = GetDefault<AZSGameMode_Expedition>();
+			FZSMenuItem& Play = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "MmPlay", "PLAY"), [WeakPC]() { OpenMapTable(WeakPC.Get()); }, FText::GetEmpty(),
+				FText::Format(NSLOCTEXT("ZS", "MmPlayD2", "OPERATION DEAD CITY\nFly into Ashford. Kill {0} infected or recover {1} in valuables, then call the exfil on the LZ roof and hold it for {2} seconds.\nDie out there and you lose everything you took in."),
+					FText::AsNumber(OpCDO->KillTarget), Money(OpCDO->ValueTarget), FText::AsNumber(FMath::RoundToInt(OpCDO->ExfilHold))));
+			Play.Image = Op ? Op->Thumbnail : FString();
+			P.Items.Emplace(NSLOCTEXT("ZS", "MmLoadout", "LOADOUT"), [WeakPC]() { OpenArmory(WeakPC.Get()); }, FText::Format(NSLOCTEXT("ZS", "MmLoadoutV", "LOADOUT {0}"), FText::AsNumber(Profile->GetActiveLoadoutIndex() + 1)),
+				FText::Format(NSLOCTEXT("ZS", "MmLoadoutD", "WHAT YOU TAKE IN\n{0}\nChoose the guns for each of your loadouts."), LoadoutSummary(Profile)));
+			P.Items.Emplace(NSLOCTEXT("ZS", "MmGunsmith", "GUNSMITH"), [WeakPC]() { OpenGunsmith(WeakPC.Get()); }, FText::Format(NSLOCTEXT("ZS", "MmGunsV", "{0} GUNS"), FText::AsNumber(Profile->GetWeapons().Num())),
+				NSLOCTEXT("ZS", "MmGunsmithD", "BUILD YOUR GUNS\nSights, barrels, grips, magazines and camos. The gun you build here is the gun you pull out there."));
+			P.Items.Emplace(NSLOCTEXT("ZS", "MmSurvivor", "SURVIVOR"), [WeakPC]() { OpenCharacter(WeakPC.Get()); }, FText::GetEmpty(),
+				NSLOCTEXT("ZS", "MmSurvivorD", "YOUR SURVIVOR\nBody, outfit, headwear, masks and kit. Gear adds armour; outfits are never lost."));
+			P.Items.Emplace(NSLOCTEXT("ZS", "MmMarket", "MARKET"), [WeakPC]() { OpenMarket(WeakPC.Get()); }, Money(Profile->GetCash()),
+				NSLOCTEXT("ZS", "MmMarketD", "BUY AND SELL\nGuns, attachments, outfits and gear. The camp buys the valuables you bring out of the city."));
+			P.Items.Emplace(NSLOCTEXT("ZS", "MmStash", "STASH"), [WeakPC]() { OpenStashPage(WeakPC); },
+				Profile->GetStash().Num() > 0 ? Money(Profile->GetStashValue()) : FText::GetEmpty(),
+				FText::Format(NSLOCTEXT("ZS", "MmStashD", "WHAT YOU BROUGHT BACK\n{0} valuables worth {1}. Sell them to the camp, or keep them."),
+					FText::AsNumber(Profile->GetStash().Num()), Money(Profile->GetStashValue())));
+			P.Items.Emplace(NSLOCTEXT("ZS", "MmContracts", "CONTRACTS"), [WeakPC]() { OpenMissions(WeakPC.Get()); }, FText::GetEmpty(),
+				NSLOCTEXT("ZS", "MmContractsD", "DAILY AND WEEKLY CONTRACTS\nBonus cash and XP for jobs done out in the city. Prestige is here too."));
+			FZSMenuItem& Opt = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "MmOptions", "OPTIONS"), [WeakPC]() { OpenOptions(WeakPC.Get()); }, FText::GetEmpty(),
+				NSLOCTEXT("ZS", "MmOptionsD", "SETTINGS\nField of view, look speed, aim assist, damage numbers, gore."));
+			Opt.bGapBefore = true;
+			P.Items.Emplace(NSLOCTEXT("ZS", "MmQuit", "QUIT"), [WeakPC]()
+			{
+				if (!WeakPC.IsValid()) { return; }
+				FZSMenuPage Confirm;
+				Confirm.Title = NSLOCTEXT("ZS", "QuitTitle", "QUIT TO DESKTOP?");
+				Confirm.Items.Emplace(NSLOCTEXT("ZS", "QuitYes", "QUIT"), [WeakPC]() { if (WeakPC.IsValid()) { WeakPC->ConsoleCommand(TEXT("quit")); } });
+				Confirm.Items.Add(BackItem(WeakPC));
+				Confirm.Index = 1;
+				WeakPC->PushMenu(Confirm);
+			}, FText::GetEmpty(), NSLOCTEXT("ZS", "MmQuitD", "QUIT\nBack to the desktop. Everything is saved."));
+		};
+		PC->PushMenu(Page);
+		UE_LOG(LogZS, Log, TEXT("Front-end: main menu up"));
 	}
 }

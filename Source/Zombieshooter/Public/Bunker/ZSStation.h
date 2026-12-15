@@ -41,6 +41,8 @@ public:
 
 	/** Locker: the camera the character menu looks through (the armory's frames the gun on display). */
 	UCameraComponent* GetPreviewCamera() const { return PreviewCamera; }
+	/** The floating station name (hidden in the front-end, where the stations are just scenery). */
+	void SetSignHidden(bool bHideSign);
 
 	/** Armory gunsmith: put this gun, with these attachments, on display in front of the preview camera. */
 	void ShowWeaponPreview(FName ItemId, const TArray<FName>& Attachments);

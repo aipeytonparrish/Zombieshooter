@@ -66,7 +66,7 @@ public:
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
 	int32 MaxParticles = 2200;   // room for the expedition's fires, smoke columns and ash on top of a fight
-	int32 MaxBloodDecals = 96;
+	int32 MaxBloodDecals = 160;   // three times the crowd: the street keeps the mess longer
 	int32 MaxHoleDecals = 160;
 
 private:

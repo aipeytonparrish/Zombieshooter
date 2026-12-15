@@ -1213,3 +1213,40 @@ Site 9) stay in the project but are off the map table.
 - **Dev:** `ZSWarp X Y`, `ZSExfil`, `ZSAddValue 2500`, `ZSTour 40` (warp to a random open-ground spot every 40 s, to soak
   the whole map), `ZSLootWarp tier` (stand at the nearest valuable of that tier or better; -1 = an ammo cache, -2 = a
   fire), `ZSTakeLoot` (take the nearest valuable within 9 m), `ZSDie`, `ZSFaceLurker` (log lurking/hunting counts).
+
+## Ten builds (2026-12-14, part 2): minimap, crates, hordes, the exfil roof, the new front-end
+
+Ten more builds on the extraction mode, each reviewed by an advisor before the next. Nothing here needs editor work.
+
+- **Balance:** pistols have unlimited reserve ammo (`AZSWeaponBase::HasInfiniteReserve`); zombies have more health
+  and walk a little faster; a swipe deals 40 (`AZSZombieBase::AttackDamage`).
+- **Minimap and full map** (`AZSHUD::DrawMinimap`, `DrawFullMap`, both drawn from a top-down capture taken at run
+  start): the radar sits in the corner with the LZ, ammo caches and unsearched crates; **M** opens the full map.
+- **Crates** (`AZSLootCrate`): `CrateCount` (42) supply boxes, military crates and lockers spawn round the city every
+  run. Interact searches one (stay close); 2-5 finds go straight into the haul, better deeper in the city. Searched
+  crates stay, emptied, and show as searched on the map.
+- **Hordes and a bigger crowd:** every `HordeInterval` (300 s) a mob of 100-200 comes from one side, warned
+  `HordeWarning` (20 s) ahead with a banner and a compass block; at most `HordeAliveCap` (75) of it alive at once.
+  The steady crowd is about three times larger than before. Dev: `ZSHorde`.
+- **The exfil roof** (`AZSExfilTower`): a building of IndustrialKit pieces at the LZ (30388, -9699, yaw 135), roof at
+  Z 838 with two walkable ramps. You land on the roof; the radio and the hold zone are up there, so the last 30 s
+  are held at the top of the ramps. The exfil can be called at any time (early = no operation bonus), and the
+  marker stays over the LZ while you're near.
+- **Front-end** (`ZSBunkerMenus::OpenFrontEnd`, `AZSHUD::DrawPauseMenu`): the rooftop is no longer walked. The game
+  opens on a main menu over a graded shot of the rooftop: PLAY (map card), LOADOUT, GUNSMITH, SURVIVOR, MARKET,
+  STASH, CONTRACTS, OPTIONS, QUIT. Dark panels, orange selection, letter-spaced headings, a survivor card (level,
+  XP, cash, stash value), a field-report card and key-chip hints. The root page can't be closed by Back; Start only
+  closes down to it. `-ZSWalkHub` brings back the walkable rooftop for testing.
+- **Gunsmith stat bars:** every weapon row shows DAMAGE, FIRE RATE, RANGE, ACCURACY, HANDLING and CAPACITY bars,
+  normalised over the catalog; attachment rows show the change (green better, red worse) before you fit it.
+- **Kill call-outs:** double kill to excommunicated, streaks and headshots on a skewed orange bar (red for the top
+  tiers) with the reward beside it; events (hordes, exfil) on a plain letter-spaced banner; the combo meter, health
+  colours and every HUD panel use the menu's palette. Dev: `ZSCallout 0..5`.
+- **Debrief:** EXTRACTED / YOU DIED in the menu's palette (orange or red accents, bone text, gold money), with a
+  key-chip CONTINUE hint; the health panel no longer shows through it.
+- **Blood:** bigger, slower-spreading pools under bodies, bigger wall splats, and 160 blood decals kept (was 96).
+- **Sharper image:** `r.MipMapLODBias=-0.5` and `r.Streaming.Boost=1.5`; the 89 CityCore textures behind the main menu
+  had their LOD bias removed (local only, see `Docs/LocalTextureTweaks.txt`).
+- **Options:** `UZSGameUserSettings::SaveSettings` does nothing under `-ZSNoSave`, so test launches can't change
+  your settings file either.
+- **Dev:** `ZSMenuPick i [select]`, `ZSPause`, `ZSCallout n`, `ZSTowerView 0..4`, `ZSThumb` (hide HUD and pawn).

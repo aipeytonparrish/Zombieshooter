@@ -206,3 +206,13 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
 - No helicopter model is in the project (none of the installed packs has one); the drop-off is sound, fade and camera.
 - **Fires:** the street fires use RealisticFireFX's `NS_CampFire_01` (the pack already supplies the
   pipe charge and Cinder burn effects); the smoke, embers and ash are our own particle sprites. Ammo caches are our `AZSAmmoCrate`.
+
+## 12. Ten builds, part 2 (2026-12-14)
+
+- **Exfil building** (`AZSExfilTower`): IndustrialKit walls, floors and stairs plus a Post-Apocalyptic pack prop,
+  placed by code at run start. Nothing new imported.
+- **Crates** (`AZSLootCrate`): UndergroundBunker crate and locker meshes, GunSoundsPackVol1 sounds and our own
+  materials. Nothing new imported.
+- **Main-menu thumbnail** `/Game/ZS/UI/Thumbs/T_Map_DeadCity` is our own screenshot of the expedition map (tracked).
+- **CityCore_HongKong** (git-ignored): 89 textures used behind the main menu had their LOD bias set to 0 on this
+  machine; the list and the re-apply script are in `Docs/LocalTextureTweaks.txt` and `Docs/Tools/`.

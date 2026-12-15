@@ -3,6 +3,8 @@
 #include "Player/ZSPlayerCharacter.h"
 #include "Player/ZSCameraComponent.h"
 #include "Engine/World.h"
+#include "Rounds/ZSGameMode_Expedition.h"
+#include "World/ZSExfilPoint.h"
 
 UZSInteractionComponent::UZSInteractionComponent()
 {
@@ -46,6 +48,21 @@ void UZSInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickType
 			if (const IZSInteractable* I = Cast<IZSInteractable>(Hit.GetActor()); I && I->CanInteract(Char))
 			{
 				Focused = Hit.GetActor();
+			}
+		}
+	}
+	if (!Focused.IsValid())
+	{
+		// Still nothing: the exfil radio works from anywhere within 6 m of it, whichever way you face (it's the way out;
+		// it must never be fiddly). Last, so the LZ's ammo cache beside it still wins when you look at it.
+		if (const AZSGameMode_Expedition* GM = GetWorld()->GetAuthGameMode<AZSGameMode_Expedition>())
+		{
+			AActor* Radio = GM->GetExfilPoint();
+			if (const IZSInteractable* I = Cast<IZSInteractable>(Radio); I && I->CanInteract(Char)
+				&& FVector::Dist2D(Radio->GetActorLocation(), Char->GetActorLocation()) < 600.f
+				&& FMath::Abs(Radio->GetActorLocation().Z - Char->GetActorLocation().Z) < 300.f)
+			{
+				Focused = Radio;
 			}
 		}
 	}

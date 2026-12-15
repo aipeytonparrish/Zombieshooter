@@ -64,6 +64,9 @@ struct FZSAnnouncement
 	UPROPERTY(BlueprintReadOnly, Category = "Run") float Time = -100.f;
 	/** 0 = info (white), 1-6 = rising heat (gold, orange, red, crimson, purple, exotic). */
 	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 Tier = 0;
+	/** How it's drawn: 0 = an event banner (horde, exfil, threat), 1 = a kill call-out (multi-kills, streaks,
+	 *  headshot), 2 = a loot call-out (epic / exotic drop). */
+	UPROPERTY(BlueprintReadOnly, Category = "Run") uint8 Style = 0;
 };
 
 /** Text that pops out of the world at a spot (cash from a kill, "HEADSHOT"), drawn over that spot. */
@@ -183,6 +186,18 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 HaulItems = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") bool bObjectiveDone = false;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") FVector LZ = FVector::ZeroVector;
+	/** The LZ is the exfil building's roof (LZ is its centre, at roof height). */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") bool bLZOnRoof = false;
+	/** Where the exfil radio stands (its marker floats over it). */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") FVector ExfilRadio = FVector::ZeroVector;
+	/** Open-world hordes: 0 none (next in NextHordeIn), 1 inbound (HordeEta), 2 on you (HordeLeft of HordeSize). */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") uint8 HordeState = 0;
+	/** World yaw from the player towards where the horde comes from. */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float HordeYaw = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float HordeEta = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 HordeLeft = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") int32 HordeSize = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float NextHordeIn = 0.f;
 	/** 0 not called, 1 holding the LZ, 2 extracting. */
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") uint8 ExfilState = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Expedition") float ExfilTimeLeft = 0.f;

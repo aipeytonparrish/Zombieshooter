@@ -20,6 +20,11 @@ namespace
 	int32 CrateCost(const UObject* Ctx)
 	{
 		const AZSGameState_Survival* GS = Ctx->GetWorld() ? Ctx->GetWorld()->GetGameState<AZSGameState_Survival>() : nullptr;
+		if (GS && GS->bExpedition)
+		{
+			// The city: cheap and everywhere (the fight is long, and kills pay little); a little dearer as the threat rises.
+			return FMath::Min(400, 100 + 25 * FMath::Max(0, GS->Round - 1));
+		}
 		return GS ? FMath::Min(1500, 250 + 50 * FMath::Max(0, GS->Round - 1)) : 0;
 	}
 }

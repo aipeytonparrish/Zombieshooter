@@ -495,16 +495,19 @@ bool AZSWeaponBase::ConsumeRound()
 bool AZSWeaponBase::CanReload() const
 {
 	const int32 Capacity = Stats.MagSize + ((Stats.bChamberRound && AmmoInMag > 0) ? 1 : 0);
-	return ReserveAmmo > 0 && AmmoInMag < Capacity;
+	return (ReserveAmmo > 0 || HasInfiniteReserve()) && AmmoInMag < Capacity;
 }
 
 void AZSWeaponBase::CommitReload(bool bWasEmpty)
 {
 	const int32 Capacity = Stats.MagSize + ((Stats.bChamberRound && !bWasEmpty) ? 1 : 0);
 	const int32 Needed = FMath::Max(0, Capacity - AmmoInMag);
-	const int32 Taken = FMath::Min(Needed, ReserveAmmo);
+	const int32 Taken = HasInfiniteReserve() ? Needed : FMath::Min(Needed, ReserveAmmo);
 	AmmoInMag += Taken;
-	ReserveAmmo -= Taken;
+	if (!HasInfiniteReserve())
+	{
+		ReserveAmmo -= Taken;
+	}
 }
 
 EZSFireMode AZSWeaponBase::GetFireMode() const

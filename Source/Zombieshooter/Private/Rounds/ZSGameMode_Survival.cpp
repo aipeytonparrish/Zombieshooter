@@ -210,7 +210,7 @@ void AZSGameMode_Survival::RewardKill(AZSZombieBase* Zombie, bool bHeadshot)
 		if (KillStreak - 2 < (int32)UE_ARRAY_COUNT(Multi) || (KillStreak % 2) == 0)
 		{
 			Announce(Multi[Idx].Line, Multi[Idx].Text, FMath::Min(1 + Idx, 6),
-				FText::Format(NSLOCTEXT("ZS", "Ann_MultiSub", "{0} KILLS  +{1} XP"), FText::AsNumber(KillStreak), FText::AsNumber(MultiKillXP * (KillStreak - 1))));
+				FText::Format(NSLOCTEXT("ZS", "Ann_MultiSub2", "+{1} XP"), FText::AsNumber(KillStreak), FText::AsNumber(MultiKillXP * (KillStreak - 1))));
 			bCalled = true;
 		}
 	}
@@ -235,7 +235,7 @@ void AZSGameMode_Survival::RewardKill(AZSZombieBase* Zombie, bool bHeadshot)
 		{
 			if (GS->CleanStreak == S.Kills)
 			{
-				Announce(S.Line, S.Text, S.Tier, FText::Format(NSLOCTEXT("ZS", "Ann_StreakSub", "{0} KILLS WITHOUT A SCRATCH  +{1} XP"), FText::AsNumber(S.Kills), FText::AsNumber(S.Bonus)));
+				Announce(S.Line, S.Text, S.Tier, FText::Format(NSLOCTEXT("ZS", "Ann_StreakSub2", "{0} UNHURT  +{1} XP"), FText::AsNumber(S.Kills), FText::AsNumber(S.Bonus)));
 				XP += S.Bonus;
 				bCalled = true;
 			}
@@ -270,10 +270,14 @@ void AZSGameMode_Survival::Announce(const TCHAR* Line, const FText& Text, int32 
 	}
 	if (!Text.IsEmpty())   // empty text = voice only
 	{
+		static const TSet<FName> KillLines = { TEXT("DoubleKill"), TEXT("TripleKill"), TEXT("QuadKill"), TEXT("Rampage"), TEXT("Massacre"),
+			TEXT("Carnage"), TEXT("Excommunicated"), TEXT("OnFire"), TEXT("Unstoppable"), TEXT("Untouchable"), TEXT("Legendary"), TEXT("Headshot") };
+		const FName LineName(Line);
 		GS->Announcement.Text = Text;
 		GS->Announcement.SubText = SubText;
 		GS->Announcement.Time = Now;
 		GS->Announcement.Tier = Tier;
+		GS->Announcement.Style = LineName == TEXT("Exotic") ? 2 : (KillLines.Contains(LineName) ? 1 : 0);
 	}
 	const TObjectPtr<USoundBase>* Sound = AnnouncerLines.Find(FName(Line));
 	if (Sound && *Sound && AnnouncerVoice)

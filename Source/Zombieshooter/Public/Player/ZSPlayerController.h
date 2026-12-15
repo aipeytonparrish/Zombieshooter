@@ -32,9 +32,15 @@ public:
 	/** Menu sounds (Tools/Audio/gen_ui_sounds.py): move, select, back, open, denied. Played as UI sounds (they work paused). */
 	enum class EMenuSound : uint8 { Move, Select, Back, Open, Denied, Count };
 	void PlayMenuSound(EMenuSound Which);
-	void CloseAllMenus();
+	/** Closes every page. In the front-end the main menu stays (back to it) unless bEvenRoot (deploying, quitting). */
+	void CloseAllMenus(bool bEvenRoot = false);
 	bool IsMenuOpen() const { return MenuStack.Num() > 0; }
 	int32 GetMenuDepth() const { return MenuStack.Num(); }
+	const TArray<FZSMenuPage>& GetMenuStack() const { return MenuStack; }
+	/** In the front-end (the main menu is up): no walking about, the menu camera frames the survivor. */
+	bool IsFrontEnd() const { return MenuStack.Num() > 0 && MenuStack[0].bRoot; }
+	/** The front-end's camera (what the view returns to when a preview page closes). */
+	TWeakObjectPtr<AActor> FrontEndCamera;
 	/** Bumped every time a page is pushed or popped or the menus close, so the HUD replays the slide-in exactly then. */
 	uint32 GetMenuGeneration() const { return MenuGeneration; }
 	const FZSMenuPage* GetTopMenu() const { return MenuStack.Num() > 0 ? &MenuStack.Last() : nullptr; }
@@ -101,6 +107,22 @@ public:
 	/** ZSGiveAmmo -> refills every carried weapon. */
 	UFUNCTION(Exec)
 	void ZSGiveAmmo();
+
+	/** Dev: switch to the other weapon (Index is ignored; two slots). */
+	UFUNCTION(Exec)
+	void ZSEquip(int32 Index);
+
+	/** Dev: open / close the expedition's full map. */
+	UFUNCTION(Exec)
+	void ZSMap();
+
+	/** Dev: start searching the container in reach. */
+	UFUNCTION(Exec)
+	void ZSSearchCrate();
+
+	/** Dev: the next open-world horde's warning starts now. */
+	UFUNCTION(Exec)
+	void ZSHorde();
 
 	/** ZSAimAssist 1 -> controller aim-assist strength (0 = off, 1 = default, 1.5 = strong). */
 	UFUNCTION(Exec)
@@ -197,6 +219,19 @@ public:
 	 *  ZSAddValue 2500 -> add a test valuable to the carried haul (this run only). */
 	UFUNCTION(Exec)
 	void ZSWarp(float X, float Y);
+	/** Screenshots of the exfil building: 0 = from the field in front, 1 = down a ramp from its top, 2 = up a ramp
+	 *  from its foot, 3 = from behind and above, 4 = on the roof looking out. */
+	UFUNCTION(Exec)
+	void ZSTowerView(int32 View = 0);
+	/** Menu testing: ZSMenuPick 3 -> highlight row 3 of the open page and select it (ZSMenuPick 3 0: highlight only). */
+	UFUNCTION(Exec)
+	void ZSMenuPick(int32 Index, int32 bSelect = 1);
+	/** Menu testing: open the pause menu as Start/Esc does. */
+	UFUNCTION(Exec)
+	void ZSPause();
+	/** HUD testing: 0 double kill, 1 triple, 2 excommunicated, 3 horde banner, 4 exotic drop, 5 headshot. */
+	UFUNCTION(Exec)
+	void ZSCallout(int32 Kind = 0);
 	UFUNCTION(Exec)
 	void ZSExfil();
 	UFUNCTION(Exec)
@@ -290,6 +325,7 @@ private:
 	void StartAutoShotIfRequested();
 
 	void Input_Pause(const struct FInputActionValue& Value);
+	void Input_MapToggle(const struct FInputActionValue& Value);
 	void Input_MenuConfirm(const FInputActionValue& Value);
 	void Input_MenuBack(const FInputActionValue& Value);
 	void Input_MenuUp(const FInputActionValue& Value);

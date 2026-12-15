@@ -18,6 +18,7 @@
 #include "Profile/ZSLoot.h"
 #include "Weapons/ZSWeaponCatalog.h"
 #include "Weapons/ZSWeaponBase.h"
+#include "Weapons/ZSWeaponComponent.h"
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<float> CVarLootMagnet(TEXT("zs.LootMagnet"), 0.f, TEXT("Dev: collect loot pickups within this range (cm)."));
@@ -70,6 +71,18 @@ void AZSPickup::BeginPlay()
 	Super::BeginPlay();
 	BaseZ = Mesh->GetRelativeLocation().Z + 40.f;
 
+	if (Type == EZSPickupType::Ammo)
+	{
+		// An open 5.56 box, amber glow (the compass and the minimap use amber for ammo too).
+		Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/ZS_Imported/Props/AmmoBoxes/SM_Ammobox_556_NATO.SM_Ammobox_556_NATO")));
+		Mesh->SetRelativeScale3D(FVector(1.3f));
+		Glow->SetLightColor(FLinearColor(1.f, 0.62f, 0.15f));
+		Glow->SetIntensity(20.f);
+		Glow->SetAttenuationRadius(260.f);
+		Lifetime = 40.f;
+		Trigger->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleOverlap);
+		return;
+	}
 	if (Type == EZSPickupType::Loot)
 	{
 		// Loot: the gun's name in its rarity colour over a spinning case, and a beam of light up into the sky.
@@ -223,7 +236,17 @@ bool AZSPickup::TryApply(AActor* Other)
 	}
 
 	FText Message;
-	if (Type == EZSPickupType::Loot)
+	if (Type == EZSPickupType::Ammo)
+	{
+		UZSWeaponComponent* Weapons = Player->GetWeaponComponent();
+		if (!Weapons || Weapons->AreReservesFull())
+		{
+			return false;   // left on the ground for when it's needed
+		}
+		Weapons->AddReserveMags(2);
+		Message = NSLOCTEXT("ZS", "PickupAmmo", "+AMMO");
+	}
+	else if (Type == EZSPickupType::Loot)
 	{
 		AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
 		if (!GS || GS->Phase == EZSRoundPhase::GameOver)

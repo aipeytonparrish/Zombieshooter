@@ -623,6 +623,14 @@ void UZSWeaponComponent::RefillAllReserves()
 	}
 }
 
+void UZSWeaponComponent::AddReserveMags(int32 Mags)
+{
+	for (AZSWeaponBase* W : Weapons)
+	{
+		if (W && !W->HasInfiniteReserve()) { W->AddReserveMags(Mags); }
+	}
+}
+
 bool UZSWeaponComponent::AreReservesFull() const
 {
 	for (const AZSWeaponBase* W : Weapons)

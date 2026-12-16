@@ -420,6 +420,10 @@ void UZSWeaponComponent::RequestMelee()
 {
 	AZSWeaponBase* W = GetCurrentWeapon();
 	AZSPlayerCharacter* Char = GetCharacter();
+	if (Char && Char->IsGrabbed())
+	{
+		Char->EndGrab(true);   // the button throws off what has hold of you, whatever your hands were doing
+	}
 	if (!W || !Char || State == EZSWeaponState::Melee || State == EZSWeaponState::Equipping || State == EZSWeaponState::Unequipping)
 	{
 		return;
@@ -538,7 +542,21 @@ void UZSWeaponComponent::DoMeleeHit()
 		const bool bWasAlive = !HC->IsDead();
 		AZSZombieBase* KnifedZombie = Cast<AZSZombieBase>(Target);
 		if (KnifedZombie) { KnifedZombie->bMeleeHit = true; }
-		UGameplayStatics::ApplyPointDamage(Target, MeleeDamage, Fwd, Hit, GetPC(), GetCurrentWeapon(), UDamageType::StaticClass());
+		// Finisher: a zombie reeling from a wound, or down on its belly, takes the blade three times as hard. (One you
+		// only shoved is off balance, not open.)
+		const bool bFinisher = KnifedZombie && !KnifedZombie->IsBoss() && KnifedZombie->ZombieType != EZSZombieType::Brute
+			&& KnifedZombie->IsFinishable();
+		const FVector FinishAt = KnifedZombie ? KnifedZombie->GetActorLocation() + FVector(0.f, 0.f, 70.f) : FVector::ZeroVector;
+		UGameplayStatics::ApplyPointDamage(Target, MeleeDamage * (bFinisher ? 3.f : 1.f), Fwd, Hit, GetPC(), GetCurrentWeapon(), UDamageType::StaticClass());
+		if (bFinisher && HC->IsDead())
+		{
+			if (AZSGameState_Survival* GS = World->GetGameState<AZSGameState_Survival>())
+			{
+				GS->AddWorldPopup(FinishAt, NSLOCTEXT("ZS", "Finisher", "FINISHER"), FLinearColor(1.f, 0.42f, 0.07f), 1.15f);
+			}
+			if (UZSCameraComponent* FinishCam = Char->GetFirstPersonCamera()) { FinishCam->AddShotPunch(0.9f); }
+			UE_LOG(LogZS, Log, TEXT("Finisher: %s (%s)"), *KnifedZombie->GetName(), KnifedZombie->IsCrawling() ? TEXT("crawling") : TEXT("staggered"));
+		}
 		if (IsValid(KnifedZombie)) { KnifedZombie->bMeleeHit = false; }
 		if (Impact) { UGameplayStatics::PlaySoundAtLocation(this, Impact, Hit.ImpactPoint, 1.f, FMath::FRandRange(0.85f, 1.f)); }
 		if (bWasAlive)
@@ -568,6 +586,54 @@ void UZSWeaponComponent::DoMeleeHit()
 		if (Impact) { UGameplayStatics::PlaySoundAtLocation(this, Impact, Wall->ImpactPoint, 0.6f, 1.2f); }
 		if (Cam) { Cam->AddShotPunch(0.8f); }
 		Rumble(0.5f, 0.1f);
+	}
+	// The shove carries through the crowd: everything else on its feet inside arm's reach in front of you is pushed
+	// back a step and staggers (no damage) - room to breathe, not a kill. Five bodies at most.
+	{
+		const AActor* Struck = Best ? Best->GetActor() : nullptr;
+		const FVector Fwd2D = FVector(Fwd.X, Fwd.Y, 0.f).GetSafeNormal();
+		const FVector Origin = Char->GetActorLocation();
+		TArray<TPair<float, AZSZombieBase*>, TInlineAllocator<16>> Near;
+		for (TActorIterator<AZSZombieBase> It(World); It; ++It)
+		{
+			AZSZombieBase* Z = *It;
+			if (Z == Struck || Z->IsDead() || Z->IsDormant())
+			{
+				continue;
+			}
+			const FVector To = Z->GetActorLocation() - Origin;
+			if (To.SizeSquared2D() > FMath::Square(MeleeRange + 40.f) || FMath::Abs(To.Z) > 130.f || FVector::DotProduct(To.GetSafeNormal2D(), Fwd2D) < 0.4f)
+			{
+				continue;
+			}
+			Near.Emplace(To.SizeSquared2D(), Z);
+		}
+		Near.Sort([](const TPair<float, AZSZombieBase*>& A, const TPair<float, AZSZombieBase*>& B) { return A.Key < B.Key; });
+		int32 Shoved = 0;
+		FCollisionObjectQueryParams Solid;
+		Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+		Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+		FCollisionQueryParams ShoveQuery(SCENE_QUERY_STAT(ZSShove), false, Char);
+		for (const TPair<float, AZSZombieBase*>& N : Near)
+		{
+			if (Shoved >= 5)
+			{
+				break;
+			}
+			// Nothing through a wall or a boarded window: the arm has to reach it.
+			if (World->LineTraceTestByObjectType(Origin + FVector(0.f, 0.f, 30.f), N.Value->GetActorLocation() + FVector(0.f, 0.f, 30.f), Solid, ShoveQuery))
+			{
+				continue;
+			}
+			const FVector To = N.Value->GetActorLocation() - Origin;
+			if (N.Value->Shove((To.GetSafeNormal2D() + Fwd2D).GetSafeNormal())) { ++Shoved; }
+		}
+		if (Shoved > 0)
+		{
+			if (Cam && !Best) { Cam->AddShotPunch(0.9f); }
+			if (Impact && !Best) { UGameplayStatics::PlaySoundAtLocation(this, Impact, Origin + Fwd2D * 80.f, 0.7f, 0.8f); }
+			UE_LOG(LogZS, Log, TEXT("Melee shove: %d pushed back"), Shoved);
+		}
 	}
 }
 

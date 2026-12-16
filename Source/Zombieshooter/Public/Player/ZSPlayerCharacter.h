@@ -5,6 +5,7 @@
 #include "ZSPlayerCharacter.generated.h"
 
 class UZSCameraComponent;
+class AZSZombieBase;
 class UZSMovementComponent;
 class UZSFirstPersonArmsComponent;
 class UZSWeaponComponent;
@@ -98,6 +99,24 @@ public:
 	FVector ViewModelVisualLocation(const FVector& WorldPoint, float* OutDepthScale = nullptr) const;
 	/** Last ordinary zombie swipe that landed (they share a short gate). */
 	double LastZombieSwipeTime = -100.0;
+
+	// ---- Grabbed: a zombie that lands a hit can hang on. It bites until you shove it off (melee), dash out of its
+	// arms, kill it, or it lets go. One at a time, never twice inside 16 s, never under half health.
+	/** Asked by the zombie whose swing just landed. True: it has you. */
+	bool TryBeginGrab(AZSZombieBase* By);
+	/** bBrokeFree: you threw it off (it reels and staggers). False: it let go, died, or was torn away. */
+	void EndGrab(bool bBrokeFree);
+	bool IsGrabbed() const { return Grabber.IsValid(); }
+	/** Dev (ZSDash): the dash button. */
+	void DevDash();
+	AZSZombieBase* GetGrabber() const { return Grabber.Get(); }
+	double GetGrabStart() const { return GrabStart; }
+	/** World time a grab was last broken by the player (the HUD flashes it). */
+	double GetGrabBrokenTime() const { return GrabBrokenTime; }
+	TWeakObjectPtr<AZSZombieBase> Grabber;
+	double GrabStart = -100.0;
+	double GrabBrokenTime = -100.0;
+	double NextGrabAllowed = 20.0;
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;

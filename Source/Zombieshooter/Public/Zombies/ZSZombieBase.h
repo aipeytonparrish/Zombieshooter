@@ -174,8 +174,32 @@ public:
 	bool bMocap = false;
 	/** Lurking -> hunting (a snarl, sprinters scream first). bAlertPack wakes the lurkers standing round it. */
 	void WakeUp(bool bAlertPack = true);
-	/** A loud noise (a gunshot, a blast): lurkers within Radius wake (and come). */
-	static void AlertNoise(UWorld* World, const FVector& Where, float Radius);
+	/** A loud noise (a gunshot, a blast, a boot on concrete): lurkers within Radius * WakeFraction know it is you and
+	 *  come; the ones further out only heard something - they walk to where it came from, look about, and settle again
+	 *  if they find nothing there (zs.Investigate 0: everyone in Radius wakes, as before). */
+	static void AlertNoise(UWorld* World, const FVector& Where, float Radius, float WakeFraction = 0.5f);
+	/** Lurking: go and look at Where (see AlertNoise). */
+	void Investigate(const FVector& Where);
+	bool IsInvestigating() const { return bInvestigating; }
+
+	// ---- The grab: a walker whose swing lands can hang on (AZSPlayerCharacter::TryBeginGrab decides). It bites until
+	// you shove it off (melee), dash out of its arms, kill it, or it lets go.
+	bool IsGrabbing() const { return bGrabbing; }
+	/** Thrown off: it reels back along ShoveDir and staggers. */
+	void BreakGrab(const FVector& ShoveDir);
+	/** A shove from the player's melee: pushed back a step and staggered (no damage). Breaks a grab. The same body
+	 *  cannot be shoved again for two seconds (no holding a crowd off for ever with the knife) unless bForce.
+	 *  True: it was shoved. */
+	bool Shove(const FVector& Dir, bool bForce = false);
+	bool IsStaggered() const { return State == EZSZombieState::Staggered; }
+	/** Open to a finishing blow: on its belly, or reeling from a wound (not from a mere shove). */
+	bool IsFinishable() const { return bCrawling || (State == EZSZombieState::Staggered && !bShoveStagger); }
+	double ShoveImmuneUntil = 0.0;
+	bool bShoveStagger = false;
+	/** Dev (ZSHerd): blood-trail marks laid since the game started. */
+	static int32 TrailMarks;
+	/** The scream that starts a rush. */
+	void Howl() { Vocalize(2); }
 	/** Bullet hits that paid hit cash this life (capped), and whether the hit being applied is a knife. */
 	int32 PaidHits = 0;
 	bool bMeleeHit = false;
@@ -265,6 +289,25 @@ private:
 	void UpdateLurk(float DeltaSeconds);
 	float LurkCheckTimer = 0.f;
 	float LurkMoveTimer = 0.f;
+	// Investigating a noise (still Lurking: it has not seen you).
+	bool bInvestigating = false;
+	bool bInvestigateArrived = false;
+	FVector InvestigateLoc = FVector::ZeroVector;
+	double InvestigateUntil = 0.0;
+	double InvestigateRedirectAt = 0.0;
+	// Grabbing the player (State is Attacking throughout).
+	bool bGrabbing = false;
+	float GrabBiteTimer = 0.f;
+	void StartGrab();
+	void UpdateGrab(float DeltaSeconds);
+	void EndGrab();
+	// A wounded body leaves a trail.
+	float BleedTimer = 0.f;
+	void TickBleed(float DeltaSeconds);
+	// Hanging back and watching you (a stalker, the ring before a rush): its eyes widen.
+	double WatchingUntil = 0.0;
+	float EyeWatch = 0.f;
+	void TickEyes(float DeltaSeconds);
 	void ApplyAppearance();
 	void ApplyTypeDefaults();
 	UAnimSequence* LoadAnim(const FString& Name) const;

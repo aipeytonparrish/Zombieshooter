@@ -192,7 +192,7 @@ public:
 	 *  breathing. */
 	float GetExertion() const { return Exertion; }
 	/** A respawn: breath back, tactical sprint ready. */
-	void ResetStamina() { Exertion = 0.f; TacSprintUntil = 0.0; TacSprintReadyAt = 0.0; }
+	void ResetStamina() { Exertion = 0.f; TacSprintUntil = 0.0; TacSprintReadyAt = 0.0; GrabbedUntil = 0.0; }
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|TacSprint", meta = (ClampMin = "1"))
 	float TacSprintScale = 1.22f;
@@ -208,7 +208,18 @@ public:
 	void ApplyHitSlow(float Seconds) { HitSlowUntil = FMath::Max(HitSlowUntil, (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + Seconds); }
 	float HitSlowScale = 0.55f;
 	double HitSlowUntil = 0.0;
-	float GetHitSlow() const { return GetWorld() && GetWorld()->GetTimeSeconds() < HitSlowUntil ? HitSlowScale : 1.f; }
+	float GetHitSlow() const
+	{
+		const UWorld* World = GetWorld();
+		if (!World) { return 1.f; }
+		const double Now = World->GetTimeSeconds();
+		return Now < GrabbedUntil ? GrabbedScale : (Now < HitSlowUntil ? HitSlowScale : 1.f);
+	}
+	/** A zombie has hold of you: you can barely drag yourself (and it) along until it is off. 0 seconds lets go. */
+	void SetGrabbed(float Seconds) { GrabbedUntil = Seconds > 0.f && GetWorld() ? GetWorld()->GetTimeSeconds() + Seconds : 0.0; }
+	bool IsGrabbed() const { return GetWorld() && GetWorld()->GetTimeSeconds() < GrabbedUntil; }
+	float GrabbedScale = 0.2f;
+	double GrabbedUntil = 0.0;
 
 	/** Dive: crouch pressed just after jumping out of a sprint throws you flat in the move direction, landing in a slide. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Dive", meta = (ForceUnits = "cm/s"))

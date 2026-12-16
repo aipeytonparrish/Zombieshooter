@@ -241,6 +241,18 @@ public:
 	void ZSAim(int32 bHold);
 	UFUNCTION(Exec)
 	void ZSBreath(int32 bHold);
+	/** Dev: a noise of this radius (cm) where you stand; logs how many lurkers woke and how many went to look. */
+	UFUNCTION(Exec)
+	void ZSNoise(float Radius = 3200.f);
+	/** Dev: logs how many zombies lurk, investigate, chase, hold in the ring and grab right now. */
+	UFUNCTION(Exec)
+	void ZSHerd();
+	/** Dev: swing the knife / gun butt now (as the melee button does). */
+	UFUNCTION(Exec)
+	void ZSMelee();
+	/** Dev: dash now (as the dash button does; breaks a grab if a dash is ready). */
+	UFUNCTION(Exec)
+	void ZSDash();
 	/** Screenshots of the exfil building: 0 = from the field in front, 1 = down a ramp from its top, 2 = up a ramp
 	 *  from its foot, 3 = from behind and above, 4 = on the roof looking out. */
 	UFUNCTION(Exec)

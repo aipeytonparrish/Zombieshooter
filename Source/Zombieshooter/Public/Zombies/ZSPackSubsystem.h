@@ -59,6 +59,16 @@ public:
 	/** 0..1: how much is on top of you that you cannot see (behind and beside, within a few metres, on your floor). */
 	float GetDread() const { return Dread; }
 
+	/** The gather and the rush: now and then, with half a dozen walkers on you, the ones still out past 8 m stop
+	 *  coming and hold in a ring at the edge of your reach - a few seconds to breathe, and to dread. Then one screams
+	 *  and they all come at once, faster. Reload during the gather and they come early (never inside its first four
+	 *  seconds: the quiet has to be heard); thin the ring to under three
+	 *  and there is no rush at all. (zs.Pack.Rush 0: off.) */
+	bool IsGathering() const { return Phase == EPhase::Gather; }
+	bool IsRushing() const { return Phase == EPhase::Rush; }
+	/** 1 as a rush breaks, fading to 0 over two seconds (dread jumps with it). */
+	float GetRushAlpha() const;
+
 	/** This one stops hanging back now (it was shot, it was shoved). */
 	void Commit(const AZSZombieBase* Zombie);
 
@@ -79,6 +89,8 @@ private:
 		float LookAway = 0.f;      // seconds you have had your back to this stalker
 		bool bStraightIn = false;  // inside the straight-in ring (kept until it is well outside again)
 		bool bStalkRolled = false; // the dice for hanging back were thrown (once, as it came inside 16 m)
+		bool bHolding = false;     // held in the ring by a gather (set where its goal is made)
+		float CommittedAt = -100.f; // when it was last told to stop hanging back (shot, shoved): it sits a gather out
 	};
 	TMap<TWeakObjectPtr<const AZSZombieBase>, FSlot> Slots;
 	TArray<FIncoming> Incoming;
@@ -87,6 +99,12 @@ private:
 	float ScanTimer = 0.f;
 	float LastOpening = -100.f;
 	int32 Stalkers = 0;
+	enum class EPhase : uint8 { Hunt, Gather, Rush };
+	EPhase Phase = EPhase::Hunt;
+	float PhaseUntil = 0.f;
+	float GatherStart = 0.f;
+	float NextGatherAt = 80.f;   // never in a run's first minute
+	float RushStart = -100.f;
 	bool bRunOver = false;   // the player is dead or the run has ended: no dread, no sounds
 	// zs.Pack.Debug / -ZSPackDebug: what became of the slot goals asked for since the last log line.
 	int32 DebugOpen = 0, DebugClipped = 0, DebugRefused = 0;

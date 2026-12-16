@@ -1,4 +1,5 @@
 #include "Player/ZSPlayerController.h"
+#include "Zombies/ZSPackSubsystem.h"
 #include "Core/ZSValuableCatalog.h"
 #include "Dev/ZSIconStudio.h"
 #include "GameFramework/HUD.h"
@@ -1876,6 +1877,61 @@ void AZSPlayerController::ZSAim(int32 bHold)
 	{
 		C->GetWeaponComponent()->SetADSHeld(bHold != 0);
 	}
+}
+
+void AZSPlayerController::ZSHerd()
+{
+	int32 Lurk = 0, Look = 0, Chase = 0, Watch = 0, Grab = 0;
+	float NearLook = -1.f;
+	const UZSPackSubsystem* Pack = GetWorld()->GetSubsystem<UZSPackSubsystem>();
+	const FVector Me = GetPawn() ? GetPawn()->GetActorLocation() : FVector::ZeroVector;
+	for (TActorIterator<AZSZombieBase> It(GetWorld()); It; ++It)
+	{
+		if (It->IsDead()) { continue; }
+		if (It->IsInvestigating())
+		{
+			++Look;
+			const float D = FVector::Dist2D(It->GetActorLocation(), Me) / 100.f;
+			NearLook = NearLook < 0.f ? D : FMath::Min(NearLook, D);
+		}
+		else if (It->IsLurking()) { ++Lurk; }
+		else { ++Chase; }
+		if (Pack && Pack->IsStalking(*It)) { ++Watch; }
+		if (It->IsGrabbing()) { ++Grab; }
+	}
+	UE_LOG(LogZS, Log, TEXT("ZSHerd: t=%.0f lurking=%d investigating=%d (nearest %.0f m) hunting=%d watching=%d grabbing=%d trailmarks=%d phase=%s"),
+		GetWorld()->GetTimeSeconds(), Lurk, Look, NearLook, Chase, Watch, Grab, AZSZombieBase::TrailMarks,
+		Pack && Pack->IsGathering() ? TEXT("gather") : (Pack && Pack->IsRushing() ? TEXT("rush") : TEXT("hunt")));
+}
+
+void AZSPlayerController::ZSMelee()
+{
+	if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn()); C && C->GetWeaponComponent())
+	{
+		UE_LOG(LogZS, Log, TEXT("ZSMelee: grabbed=%d"), C->IsGrabbed() ? 1 : 0);
+		C->GetWeaponComponent()->RequestMelee();
+	}
+}
+
+void AZSPlayerController::ZSDash()
+{
+	if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn()))
+	{
+		UE_LOG(LogZS, Log, TEXT("ZSDash: grabbed=%d"), C->IsGrabbed() ? 1 : 0);
+		C->DevDash();
+	}
+}
+
+void AZSPlayerController::ZSNoise(float Radius)
+{
+	if (!GetPawn())
+	{
+		return;
+	}
+	ZSHerd();
+	AZSZombieBase::AlertNoise(GetWorld(), GetPawn()->GetActorLocation(), Radius);
+	UE_LOG(LogZS, Log, TEXT("ZSNoise: %.0f m noise"), Radius / 100.f);
+	ZSHerd();
 }
 
 void AZSPlayerController::ZSBreath(int32 bHold)

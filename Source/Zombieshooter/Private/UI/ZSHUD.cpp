@@ -169,6 +169,7 @@ void AZSHUD::DrawHUD()
 		DrawBreath(Weapons, Scale);
 	}
 	DrawStamina(Char, Scale);
+	DrawGrab(Char, Scale);
 	DrawHitMarkers(Weapons, Scale);
 	DrawDamageDirections(Scale);
 	DrawDamageNumbers(Weapons, Scale);
@@ -380,6 +381,52 @@ void AZSHUD::DrawStamina(const AZSPlayerCharacter* Char, float Scale)
 		const float CX = CX0 + i * (CW + 3.f * Scale);
 		DrawThickLine(CX, CY - CH * 0.5f, CX + CW, CY, 2.f * Scale, Col);
 		DrawThickLine(CX + CW, CY, CX, CY + CH * 0.5f, 2.f * Scale, Col);
+	}
+}
+
+void AZSHUD::DrawGrab(const AZSPlayerCharacter* Char, float Scale)
+{
+	if (!Char)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	UFont* Big = ZSFonts::Display();
+	UFont* Small = ZSFonts::Condensed();
+	const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f;
+	auto Centered = [this, CX](const FString& T, float Y, UFont* F, float S, const FLinearColor& C)
+	{
+		float TW, TH;
+		GetTextSize(T, TW, TH, F, S);
+		DrawText(T, HudShadow * FLinearColor(1.f, 1.f, 1.f, C.A), CX - TW * 0.5f + 2.f, Y + 2.f, F, S);
+		DrawText(T, C, CX - TW * 0.5f, Y, F, S);
+		return TH;
+	};
+	if (Char->IsGrabbed())
+	{
+		const float Held = Now - static_cast<float>(Char->GetGrabStart());
+		const float Pulse = 0.6f + 0.4f * FMath::Sin(Now * 11.f);
+		// Its arms are round you: the edges of the view close in, red.
+		const int32 Steps = 28;
+		const float Band = Canvas->ClipX * 0.22f / Steps;
+		for (int32 i = 0; i < Steps; ++i)
+		{
+			const FLinearColor C(0.5f, 0.f, 0.f, (0.3f + 0.2f * Pulse) * FMath::Square(1.f - float(i) / Steps));
+			DrawRect(C, i * Band, 0.f, Band, Canvas->ClipY);
+			DrawRect(C, Canvas->ClipX - (i + 1) * Band, 0.f, Band, Canvas->ClipY);
+		}
+		float Y = CY + 168.f * Scale;   // under the interact prompt, the search bar and the breath label
+		Y += Centered(TEXT("GRABBED"), Y, Big, 2.8f * Scale, FLinearColor(0.95f, 0.16f, 0.1f, 0.75f + 0.25f * Pulse)) + 2.f * Scale;
+		Y += Centered(TEXT("MELEE OR DASH TO BREAK FREE"), Y, Small, 1.4f * Scale, HudWhite) + 8.f * Scale;
+		// How much longer it has you (2.6 s at most).
+		const float Left = FMath::Clamp(1.f - Held / 2.6f, 0.f, 1.f);
+		const float BW = 180.f * Scale, BH = 5.f * Scale;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), CX - BW * 0.5f - 1.f, Y - 1.f, BW + 2.f, BH + 2.f);
+		DrawRect(FLinearColor(0.95f, 0.16f, 0.1f, 0.95f), CX - BW * 0.5f * Left, Y, BW * Left, BH);
+	}
+	else if (const float Since = Now - static_cast<float>(Char->GetGrabBrokenTime()); Since >= 0.f && Since < 0.9f)
+	{
+		Centered(TEXT("BROKE FREE"), CY + 168.f * Scale, Big, 1.7f * Scale, FLinearColor(0.95f, 0.93f, 0.88f, FMath::Clamp(1.f - Since / 0.9f, 0.f, 1.f)));
 	}
 }
 

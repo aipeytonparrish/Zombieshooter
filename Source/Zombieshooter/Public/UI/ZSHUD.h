@@ -148,6 +148,8 @@ private:
 	/** The front-end's air: ash drifting down and embers rising across the scene behind the menu. */
 	void DrawMenuAir(float W, float H, float K, double RealNow, float Alpha);
 	float StaminaShow = 0.f;
+	/** Grabbed: red at the edges, what to do about it, and how long it has you. */
+	void DrawGrab(const class AZSPlayerCharacter* Char, float Scale);
 	void DrawDamageNumbers(UZSWeaponComponent* Weapons, float Scale);
 	void DrawAmmo(UZSWeaponComponent* Weapons, float Scale);
 	void DrawHealth(const class AZSPlayerCharacter* Char, float Scale);

@@ -401,7 +401,9 @@ void AZSZombieBase::UpdateLurk(float DeltaSeconds)
 		const float Dist = ToPlayer.Size2D();
 		const float Facing = FVector::DotProduct(GetActorForwardVector().GetSafeNormal2D(), ToPlayer.GetSafeNormal2D());
 		bool bNotice = Dist < 450.f;
-		if (!bNotice && (Dist < 900.f || (Dist < 1600.f && Facing > 0.2f)))
+		// (Looking for what made a noise, it is harder to creep past: it hears and sees a little further.)
+		const float Hear = bInvestigating ? 1100.f : 900.f, See = bInvestigating ? 1900.f : 1600.f;
+		if (!bNotice && (Dist < Hear || (Dist < See && Facing > 0.2f)))
 		{
 			FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSLurkSight), false, this);
 			Params.AddIgnoredActor(Target);
@@ -412,6 +414,24 @@ void AZSZombieBase::UpdateLurk(float DeltaSeconds)
 			WakeUp(true);
 			return;
 		}
+	}
+	if (bInvestigating)
+	{
+		// Walk to the noise, stand there a few seconds, give up.
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (!bInvestigateArrived && FVector::DistSquared2D(GetActorLocation(), InvestigateLoc) < FMath::Square(240.f))
+		{
+			bInvestigateArrived = true;
+			InvestigateUntil = FMath::Min(InvestigateUntil, Now + FMath::FRandRange(3.f, 6.f));
+		}
+		if (Now > InvestigateUntil)
+		{
+			bInvestigating = false;
+			if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController())) { AI->StopMovement(); }
+			LurkMoveTimer = FMath::FRandRange(2.f, 6.f);
+			GetCharacterMovement()->MaxWalkSpeed = 55.f * ZSGamePace();
+		}
+		return;
 	}
 	// Shuffle about: a few steps somewhere near every so often, at a stagger.
 	LurkMoveTimer -= DeltaSeconds;
@@ -469,6 +489,7 @@ void AZSZombieBase::ReturnToLurk()
 		AI->StopMovement();
 	}
 	State = EZSZombieState::Lurking;
+	bInvestigating = false;
 	StateTime = 0.f;
 	LurkCheckTimer = 0.5f;
 	LurkMoveTimer = FMath::FRandRange(2.f, 8.f);
@@ -483,6 +504,7 @@ void AZSZombieBase::WakeUp(bool bAlertPack)
 		return;
 	}
 	SetDormant(false);
+	bInvestigating = false;
 	if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
 	{
 		AI->StopMovement();
@@ -514,19 +536,63 @@ void AZSZombieBase::WakeUp(bool bAlertPack)
 	}
 }
 
-void AZSZombieBase::AlertNoise(UWorld* World, const FVector& Where, float Radius)
+static TAutoConsoleVariable<int32> CVarZSInvestigate(TEXT("zs.Investigate"), 1,
+	TEXT("1: lurkers in the outer part of a noise's reach walk over to look instead of knowing where you are. 0: every lurker in reach wakes."));
+static TAutoConsoleVariable<int32> CVarZSBloodTrails(TEXT("zs.BloodTrails"), 1,
+	TEXT("1: badly wounded zombies drip and leave a trail of blood as they move. 0: off."));
+
+void AZSZombieBase::AlertNoise(UWorld* World, const FVector& Where, float Radius, float WakeFraction)
 {
 	if (!World)
 	{
 		return;
 	}
+	const float WakeSq = FMath::Square(Radius * (CVarZSInvestigate.GetValueOnGameThread() != 0 ? FMath::Clamp(WakeFraction, 0.f, 1.f) : 1.f));
+	const float AllSq = FMath::Square(Radius);
 	for (TActorIterator<AZSZombieBase> It(World); It; ++It)
 	{
-		if (It->IsLurking() && FVector::DistSquared(It->GetActorLocation(), Where) < FMath::Square(Radius))
+		if (!It->IsLurking())
 		{
-			It->WakeUp(false);
+			continue;
+		}
+		const float D2 = FVector::DistSquared(It->GetActorLocation(), Where);
+		if (D2 < WakeSq || (D2 < AllSq && (It->IsCrawling() || It->IsBoss())))
+		{
+			It->WakeUp(false);   // (the ones that cannot go and look wake as they always did)
+		}
+		else if (D2 < AllSq)
+		{
+			It->Investigate(Where);
 		}
 	}
+}
+
+void AZSZombieBase::Investigate(const FVector& Where)
+{
+	if (State != EZSZombieState::Lurking || IsBoss() || bCrawling)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	// Already on its way to a noise: more noise from the same fight turns it at most every two seconds.
+	if (bInvestigating && Now < InvestigateRedirectAt)
+	{
+		return;
+	}
+	SetDormant(false);
+	const bool bFirst = !bInvestigating;
+	bInvestigating = true;
+	bInvestigateArrived = false;
+	InvestigateRedirectAt = Now + FMath::FRandRange(1.6f, 2.8f);   // (not the whole street re-pathing on one shot)
+	InvestigateUntil = Now + FMath::FRandRange(14.f, 20.f);
+	InvestigateLoc = Where + FVector(FMath::FRandRange(-220.f, 220.f), FMath::FRandRange(-220.f, 220.f), 0.f);
+	// Quicker than the idle shuffle, slower than the hunt: it does not know what it heard.
+	GetCharacterMovement()->MaxWalkSpeed = FMath::Clamp(MoveSpeed * 0.6f, 90.f * ZSGamePace(), 170.f * ZSGamePace());
+	if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
+	{
+		AI->MoveToLocation(InvestigateLoc, 110.f, true, true, true, false);
+	}
+	if (bFirst && FMath::FRand() < 0.2f) { Vocalize(0); }
 }
 
 void AZSZombieBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -990,6 +1056,8 @@ void AZSZombieBase::Tick(float DeltaSeconds)
 		NextVocalTime = Now + FMath::FRandRange(3.f, 8.5f);
 	}
 	TickFootsteps(DeltaSeconds);
+	TickBleed(DeltaSeconds);
+	TickEyes(DeltaSeconds);
 
 	// Fell out of the level (through a seam, or squeezed through a floor): put it back at a spawn point, or the round
 	// waits forever for a zombie falling under the map.
@@ -1120,6 +1188,7 @@ void AZSZombieBase::UpdateChase(float DeltaSeconds)
 		// Hanging back on purpose is not "stuck": the straggler rescue must not move it. Standing, it watches you.
 		ProgressTimer = 0.f;
 		ProgressStartDist = Dist2D;
+		WatchingUntil = GetWorld()->GetTimeSeconds() + 0.4;
 		if (GetVelocity().SizeSquared2D() < FMath::Square(25.f))
 		{
 			FaceTarget(DeltaSeconds, 4.f);
@@ -1489,8 +1558,209 @@ void AZSZombieBase::StartAttack()
 	StateDuration = FMath::Max(Duration, 0.5f);
 }
 
+void AZSZombieBase::StartGrab()
+{
+	bGrabbing = true;
+	StateTime = 0.f;
+	StateDuration = 2.6f;
+	GrabBiteTimer = 0.8f;
+	bWalkingAttack = false;
+	if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
+	{
+		AI->StopMovement();
+	}
+	Vocalize(1);
+}
+
+void AZSZombieBase::UpdateGrab(float DeltaSeconds)
+{
+	AZSPlayerCharacter* Player = Cast<AZSPlayerCharacter>(GetTarget());
+	if (!Player || Player->GetGrabber() != this)
+	{
+		EndGrab();   // thrown off, or the player is gone
+		return;
+	}
+	const FVector To = Player->GetActorLocation() - GetActorLocation();
+	const float Dist = To.Size2D();
+	if (Dist > 280.f || FMath::Abs(To.Z) > 160.f || CrippledArms != 0 || bCrawling)
+	{
+		Player->EndGrab(false);   // torn out of its hands (a blast, a ledge)
+		EndGrab();
+		return;
+	}
+	FaceTarget(DeltaSeconds, 12.f);
+	if (Dist > 80.f)
+	{
+		AddMovementInput(To.GetSafeNormal2D());   // it hangs on as you drag it
+	}
+	GrabBiteTimer -= DeltaSeconds;
+	if (GrabBiteTimer <= 0.f)
+	{
+		GrabBiteTimer = 0.8f;
+		const float ArmScale = CrippledArms == 3 ? 0.5f : (CrippledArms ? 0.8f : 1.f);
+		UGameplayStatics::ApplyDamage(Player, AttackDamage * 0.4f * ArmScale, GetController(), this, UDamageType::StaticClass());
+		AZSHUD::AddScreenBlood(Player, 0.55f);   // teeth in you: it spatters the lens
+		Vocalize(1);
+		if (UZSZombieAnimInstance* Anim = GetZombieAnim(); Anim && AttackAnims.IsValidIndex(AttackIndex))
+		{
+			Anim->PlayAction(AttackAnims[AttackIndex], FMath::Max(1.5f, AttackAnims[AttackIndex]->GetPlayLength() / 0.75f), 0.08f, 0.15f);
+		}
+	}
+	if (StateTime >= StateDuration)
+	{
+		Player->EndGrab(false);   // it lets go on its own in the end
+		EndGrab();
+	}
+}
+
+void AZSZombieBase::EndGrab()
+{
+	bGrabbing = false;
+	if (State == EZSZombieState::Attacking)
+	{
+		State = EZSZombieState::Chasing;
+		StateTime = 0.f;
+		RepathTimer = 0.f;
+	}
+}
+
+void AZSZombieBase::BreakGrab(const FVector& ShoveDir)
+{
+	if (!bGrabbing)
+	{
+		return;
+	}
+	EndGrab();
+	Shove(ShoveDir, true);
+}
+
+bool AZSZombieBase::Shove(const FVector& Dir, bool bForce)
+{
+	if (State == EZSZombieState::Dead || IsBoss() || ZombieType == EZSZombieType::Brute || State == EZSZombieState::Spawning || VaultTime >= 0.f || SpecialTime >= 0.f)
+	{
+		return false;
+	}
+	const double ShoveNow = GetWorld()->GetTimeSeconds();
+	if (!bForce && ShoveNow < ShoveImmuneUntil)
+	{
+		return false;   // it has its feet back under it: the next shove has to wait
+	}
+	ShoveImmuneUntil = ShoveNow + 2.0;
+	if (bGrabbing)
+	{
+		if (AZSPlayerCharacter* Player = Cast<AZSPlayerCharacter>(GetTarget()); Player && Player->GetGrabber() == this)
+		{
+			Player->EndGrab(false);
+		}
+		EndGrab();
+	}
+	if (IsLurking())
+	{
+		WakeUp(false);
+	}
+	if (State == EZSZombieState::Attacking)
+	{
+		// Knocked out of its swing.
+		State = EZSZombieState::Chasing;
+		StateTime = 0.f;
+		bWalkingAttack = false;
+		bAttackLanded = true;
+	}
+	if (UZSPackSubsystem* Pack = GetWorld()->GetSubsystem<UZSPackSubsystem>()) { Pack->Commit(this); }
+	const FVector Push = FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal();
+	LastHitDirection = Push;
+	FlinchTimer = 0.f;
+	PlayStagger();   // (a crawler or a roaring runner only slides back)
+	bShoveStagger = State == EZSZombieState::Staggered;   // off balance, not hurt: no finishing blow in this
+	if (GetCharacterMovement()->IsMovingOnGround())
+	{
+		LaunchCharacter(Push * 360.f + FVector(0.f, 0.f, 70.f), true, true);
+	}
+	return true;
+}
+
+int32 AZSZombieBase::TrailMarks = 0;
+
+void AZSZombieBase::TickEyes(float DeltaSeconds)
+{
+	const float Want = GetWorld()->GetTimeSeconds() < WatchingUntil && State == EZSZombieState::Chasing ? 1.f : 0.f;
+	if (FMath::IsNearlyEqual(EyeWatch, Want) || Eyes.Num() == 0)
+	{
+		return;
+	}
+	EyeWatch = FMath::FInterpConstantTo(EyeWatch, Want, DeltaSeconds, Want > EyeWatch ? 1.2f : 3.f);
+	const FVector Size(0.017f * (1.f + 0.75f * EyeWatch));
+	for (UStaticMeshComponent* Eye : Eyes)
+	{
+		if (Eye) { Eye->SetRelativeScale3D(Size); }
+	}
+}
+
+void AZSZombieBase::TickBleed(float DeltaSeconds)
+{
+	BleedTimer -= DeltaSeconds;
+	if (BleedTimer > 0.f)
+	{
+		return;
+	}
+	BleedTimer = FMath::FRandRange(0.3f, 0.55f);
+	if (!Health || bDormant || IsLurking() || CVarZSBloodTrails.GetValueOnGameThread() == 0 || !UZSGoreSubsystem::BloodEnabled())
+	{
+		BleedTimer = 1.5f;
+		return;
+	}
+	// Badly hurt, or dragging itself: it drips as it comes, and the drops mark the ground behind it.
+	const float Frac = Health->GetHealth() / FMath::Max(Health->MaxHealth, 1.f);
+	if (Frac > 0.55f && !bCrawling)
+	{
+		BleedTimer = 0.8f;
+		return;
+	}
+	const APawn* Target = GetTarget();
+	if (GetVelocity().SizeSquared2D() < FMath::Square(25.f) || !Target || FVector::DistSquared(Target->GetActorLocation(), GetActorLocation()) > FMath::Square(2800.f))
+	{
+		return;
+	}
+	// The whole horde shares a few marks a second: the decal pool is the corpses' too, and they keep theirs.
+	static TWeakObjectPtr<const UWorld> BudgetWorld;
+	static double BudgetStart = 0.0;
+	static int32 BudgetUsed = 0;
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (BudgetWorld.Get() != GetWorld() || Now - BudgetStart > 1.0 || Now < BudgetStart)
+	{
+		BudgetWorld = GetWorld();
+		BudgetStart = Now;
+		BudgetUsed = 0;
+	}
+	UZSBloodSubsystem* Blood = GetWorld()->GetSubsystem<UZSBloodSubsystem>();
+	if (!Blood)
+	{
+		return;
+	}
+	const FVector Wound = LastHitLocation.IsNearlyZero() || bCrawling ? GetActorLocation() + FVector(0.f, 0.f, bCrawling ? -10.f : 30.f)
+		: FVector(GetActorLocation().X, GetActorLocation().Y, FMath::Clamp(LastHitLocation.Z, GetActorLocation().Z - 60.f, GetActorLocation().Z + 70.f));
+	Blood->SpawnDrip(Wound, GetVelocity() * 0.3f, 1);
+	if (BudgetUsed < 3)
+	{
+		FHitResult Floor;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSBleed), false, this);
+		const FVector From = GetActorLocation() - GetVelocity().GetSafeNormal2D() * 20.f;
+		if (GetWorld()->LineTraceSingleByChannel(Floor, From, From - FVector(0.f, 0.f, 160.f), ECC_Visibility, Q) && !Cast<APawn>(Floor.GetActor()))
+		{
+			++BudgetUsed;
+			++TrailMarks;
+			Blood->SpawnSplat(Floor.ImpactPoint, Floor.ImpactNormal, FMath::FRandRange(10.f, 20.f) * (bCrawling ? 1.6f : FMath::Lerp(1.5f, 1.f, Frac / 0.55f)));
+		}
+	}
+}
+
 void AZSZombieBase::UpdateAttack(float DeltaSeconds)
 {
+	if (bGrabbing)
+	{
+		UpdateGrab(DeltaSeconds);
+		return;
+	}
 	const float Progress = StateTime / FMath::Max(StateDuration, 0.01f);
 	if (Progress < AttackHitFraction)
 	{
@@ -1524,6 +1794,13 @@ void AZSZombieBase::UpdateAttack(float DeltaSeconds)
 					// Shot-up arms hit softer: one crippled arm 80 %, both 50 % (aim for the arms to take the sting out of a pack).
 					const float ArmScale = CrippledArms == 3 ? 0.5f : (CrippledArms ? 0.8f : 1.f);
 					UGameplayStatics::ApplyDamage(Target, AttackDamage * ArmScale, GetController(), this, UDamageType::StaticClass());
+					// The hand that landed can close: a walker with two good arms hangs on (more often from behind).
+					if (HitPlayer && !bHeavy && !bCrawling && !bWalkingAttack && CrippledArms == 0 && ZombieType == EZSZombieType::Walker
+						&& State == EZSZombieState::Attacking && HitPlayer->TryBeginGrab(this))
+					{
+						StartGrab();
+						return;
+					}
 				}
 				if (ZombieType == EZSZombieType::Brute || IsBoss())
 				{
@@ -1775,6 +2052,7 @@ void AZSZombieBase::PlayStagger()
 	{
 		return;
 	}
+	bShoveStagger = false;   // (Shove marks its own stagger after this)
 	{
 		UZSZombieAnimInstance* Anim = GetZombieAnim();
 		// The reaction fits the shot: the bone it hit and the side it came from; big hits reel, point-blank blasts
@@ -1826,6 +2104,14 @@ void AZSZombieBase::HandleDeath(UZSHealthComponent* InHealth, AController* Kille
 		return;
 	}
 	if (FMath::FRand() < 0.45f) { Vocalize(3); }
+	if (bGrabbing)
+	{
+		bGrabbing = false;
+		if (AZSPlayerCharacter* Held = Cast<AZSPlayerCharacter>(GetTarget()); Held && Held->GetGrabber() == this)
+		{
+			Held->EndGrab(false);   // killed off you
+		}
+	}
 	if (VaultTime >= 0.f)
 	{
 		if (AZSBarricade* B = Barricade.Get()) { B->ClimbFreeAt = 0.0; }   // killed mid-climb: free the window
@@ -3006,6 +3292,16 @@ void AZSZombieBase::BecomeCrawler(bool bHideLegs)
 		Anim->StopUpperAction(0.1f);
 		Anim->SetLocomotion(Idle ? Idle : Crawl, Crawl, Crawl, 75.f, 75.f);
 	}
+	if (bGrabbing)
+	{
+		// Its legs went from under it with you in its arms: it lets go.
+		bGrabbing = false;
+		if (AZSPlayerCharacter* Held = Cast<AZSPlayerCharacter>(GetTarget()); Held && Held->GetGrabber() == this)
+		{
+			Held->EndGrab(false);
+		}
+	}
+	bShoveStagger = false;
 	if (State == EZSZombieState::Attacking || State == EZSZombieState::Staggered)
 	{
 		State = EZSZombieState::Chasing;
@@ -3029,8 +3325,21 @@ void AZSZombieBase::ApplySpeedBuff(float Multiplier, float Duration)
 	{
 		return;
 	}
-	BuffMultiplier = FMath::Max(BuffMultiplier, Multiplier);
-	BuffTime = FMath::Max(BuffTime, Duration);
+	// The stronger pace wins and runs its own time; an equal one tops the clock up; a weaker one (an alpha's aura
+	// under a rush) waits until the stronger has worn off - it must not keep it alive.
+	if (Multiplier > BuffMultiplier + 0.005f)
+	{
+		BuffMultiplier = Multiplier;
+		BuffTime = Duration;
+	}
+	else if (Multiplier > BuffMultiplier - 0.005f)
+	{
+		BuffTime = FMath::Max(BuffTime, Duration);
+	}
+	else
+	{
+		return;
+	}
 	if (!IsLurking())
 	{
 		GetCharacterMovement()->MaxWalkSpeed = MoveSpeed * BuffMultiplier;

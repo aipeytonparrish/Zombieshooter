@@ -430,7 +430,7 @@ void UZSRoundManagerComponent::SetSiege(bool bOn, const FVector& Center)
 		Tuning.RunnerChance = FMath::Min(0.6f, Tuning.RunnerChance + 0.3f);
 		LurkGroupLeft = 0;
 		// The rotor wakes the quarter (120 m round the LZ), not the whole city's field in one frame.
-		AZSZombieBase::AlertNoise(GetWorld(), Center, FMath::Max(RecycleDistance, 12000.f));
+		AZSZombieBase::AlertNoise(GetWorld(), Center, FMath::Max(RecycleDistance, 12000.f), 1.f);
 	}
 	else if (const AZSGameState_Survival* GS = GetState())
 	{
@@ -1575,7 +1575,7 @@ void UZSRoundManagerComponent::TickZombieLOD()
 		if (Z->bField)
 		{
 			// Asleep far off (lurking only), awake inside a margin (no flapping at the line).
-			if (!Z->IsDormant() && Z->IsLurking() && D > FieldSleepDistance)
+			if (!Z->IsDormant() && Z->IsLurking() && !Z->IsInvestigating() && D > FieldSleepDistance)
 			{
 				Z->SetDormant(true);
 			}

@@ -844,6 +844,26 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 
 	UZSMovementComponent* Move = GetZSMovement();
 
+	// Held: for the first moments your head is wrenched round to the thing that has you; after that the aim is yours
+	// again (put a round in its face). The hold ends with the zombie's.
+	if (AZSZombieBase* Held = Grabber.Get())
+	{
+		const double HeldFor = GetWorld()->GetTimeSeconds() - GrabStart;
+		if (Held->IsDead() || (!Held->IsGrabbing() && HeldFor > 0.1) || HeldFor > 3.2 || (HealthComponent && HealthComponent->IsDead()))
+		{
+			EndGrab(false);
+		}
+		else if (HeldFor < 0.45 && Controller && FirstPersonCamera)
+		{
+			const FRotator Want = (Held->GetActorLocation() + FVector(0.f, 0.f, 58.f) - FirstPersonCamera->GetComponentLocation()).Rotation();
+			Controller->SetControlRotation(FMath::RInterpTo(Controller->GetControlRotation(), Want, DeltaSeconds, 8.f));
+		}
+	}
+	else if (Grabber.IsStale())
+	{
+		EndGrab(false);   // it was destroyed with you in its arms
+	}
+
 	// The key that was holding your breath is still down and the aim is gone: in hold-sprint mode that is a sprint.
 	if (bSprintKeyIsBreath && Move && WeaponComponent && !WeaponComponent->IsADSHeld())
 	{
@@ -1558,8 +1578,80 @@ void AZSPlayerCharacter::Input_SprintKeyboardCompleted(const FInputActionValue& 
 	StopSprint(UZSGameUserSettings::Get()->bToggleSprintKeyboard);
 }
 
+static TAutoConsoleVariable<int32> CVarZSGrab(TEXT("zs.Grab"), 1,
+	TEXT("Zombie grabs: 1 a walker whose swing lands can hang on and bite until shoved off, 0 never, 2 every landed swing grabs (testing)."));
+
+bool AZSPlayerCharacter::TryBeginGrab(AZSZombieBase* By)
+{
+	UWorld* World = GetWorld();
+	UZSMovementComponent* Move = GetZSMovement();
+	const int32 Mode = CVarZSGrab.GetValueOnGameThread();
+	if (!By || !World || !Move || Mode == 0 || Grabber.IsValid() || !HealthComponent || HealthComponent->IsDead())
+	{
+		return false;
+	}
+	const double Now = World->GetTimeSeconds();
+	const float Frac = HealthComponent->GetHealth() / FMath::Max(HealthComponent->MaxHealth, 1.f);
+	if (Move->IsDashing() || Move->IsSliding() || Move->IsMantling() || !Move->IsMovingOnGround() || (Cover && Cover->IsInCover()))
+	{
+		return false;
+	}
+	// From behind it gets its arms round you far more often than face to face.
+	const FVector To = (By->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	const FVector Look = Controller ? FRotator(0.f, Controller->GetControlRotation().Yaw, 0.f).Vector() : GetActorForwardVector();
+	const bool bBehind = FVector::DotProduct(Look, To) < 0.1f;
+	// (Never under half health: the bites of one unbroken hold must not be what kills you.)
+	if (Mode != 2 && (Now < NextGrabAllowed || Frac < 0.5f || FMath::FRand() > (bBehind ? 0.6f : 0.3f)))
+	{
+		return false;
+	}
+	Grabber = By;
+	GrabStart = Now;
+	NextGrabAllowed = Now + 16.0;
+	Move->SetGrabbed(2.8f);
+	CancelSprint();
+	if (FirstPersonCamera) { FirstPersonCamera->AddShotPunch(1.8f); }
+	UE_LOG(LogZS, Log, TEXT("Grabbed by %s (%s), health %.0f"), *By->GetName(), bBehind ? TEXT("from behind") : TEXT("face to face"), HealthComponent->GetHealth());
+	return true;
+}
+
+void AZSPlayerCharacter::EndGrab(bool bBrokeFree)
+{
+	AZSZombieBase* Z = Grabber.Get();
+	if (!Z && !Grabber.IsStale())
+	{
+		return;
+	}
+	Grabber.Reset();
+	if (UZSMovementComponent* Move = GetZSMovement()) { Move->SetGrabbed(0.f); }
+	const double Now = GetWorld()->GetTimeSeconds();
+	UE_LOG(LogZS, Log, TEXT("Grab ended after %.1f s: %s"), Now - GrabStart, bBrokeFree ? TEXT("broke free") : TEXT("let go"));
+	if (bBrokeFree)
+	{
+		GrabBrokenTime = Now;
+		if (FirstPersonCamera) { FirstPersonCamera->AddShotPunch(1.2f); }
+		if (Z && !Z->IsDead())
+		{
+			Z->BreakGrab((Z->GetActorLocation() - GetActorLocation()).GetSafeNormal2D());
+		}
+	}
+}
+
+void AZSPlayerCharacter::DevDash()
+{
+	Input_Dash(FInputActionValue());
+}
+
 void AZSPlayerCharacter::Input_Dash(const FInputActionValue& Value)
 {
+	if (Grabber.IsValid())
+	{
+		if (const UZSMovementComponent* Held = GetZSMovement(); !Held || Held->GetDashCooldownRemaining() > 0.f)
+		{
+			return;   // no dash left in you: it still has you
+		}
+		EndGrab(true);   // tear out of its arms
+	}
 	if (Cover && Cover->IsVaulting())
 	{
 		return;

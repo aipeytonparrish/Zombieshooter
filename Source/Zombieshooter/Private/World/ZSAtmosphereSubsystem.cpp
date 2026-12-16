@@ -187,6 +187,11 @@ void UZSAtmosphereSubsystem::PulseFog(float Mult, float Seconds)
 	}
 	// A pulse on top of a live one carries on from where the air already is (no pop back to clear).
 	const bool bLive = World->GetTimerManager().IsTimerActive(FogPulseTimer);
+	// A thicker pulse already in the air with time left is not cut down to a thinner one (a surge under a gather).
+	if (bLive && FogPulseMult > FMath::Clamp(Mult, 1.f, 3.f) && FogPulseLen - (World->GetTimeSeconds() - FogPulseStart) > FogPulseLen / 3.f)
+	{
+		return;
+	}
 	FogPulseStart = World->GetTimeSeconds() - (bLive ? FMath::Min(World->GetTimeSeconds() - FogPulseStart, 3.f) : 0.f);
 	FogPulseLen = Seconds;
 	FogPulseMult = FMath::Clamp(Mult, 1.f, 3.f);

@@ -5,6 +5,9 @@
 #include "Combat/ZSHealthComponent.h"
 #include "Rounds/ZSGameState_Survival.h"
 #include "Zombieshooter.h"
+#include "World/ZSAtmosphereSubsystem.h"
+#include "Rounds/ZSGameMode_Survival.h"
+#include "UI/ZSHUD.h"
 #include "EngineUtils.h"
 #include "NavigationSystem.h"
 #include "Kismet/GameplayStatics.h"
@@ -22,6 +25,8 @@ static TAutoConsoleVariable<float> CVarZSDreadAudio(TEXT("zs.Dread.Audio"), 1.f,
 	TEXT("Volume of the dread sounds (the drone under a pack, the breath behind you, the runner sting). 0 = off."));
 static TAutoConsoleVariable<int32> CVarZSPackDebug(TEXT("zs.Pack.Debug"), 0,
 	TEXT("1: log every 2 s how many chasers hold a slot, how many slot goals were used / pulled in by a wall / refused, and how widely the pack is spread round you."));
+static TAutoConsoleVariable<int32> CVarZSPackRush(TEXT("zs.Pack.Rush"), 1,
+	TEXT("1: now and then the walkers on you hold in a ring for a few seconds, then rush together. 0: off. 2: gather as soon as six are on you (testing)."));
 static TAutoConsoleVariable<float> CVarZSPackSpread(TEXT("zs.Pack.Spread"), 1.f,
 	TEXT("Scales the approach slot angles (1 = up to about 110 degrees either side)."));
 
@@ -98,8 +103,10 @@ void UZSPackSubsystem::TickSound(UWorld& World, float DeltaTime)
 	const float Master = FMath::Clamp(CVarZSDreadAudio.GetValueOnGameThread(), 0.f, 2.f);
 	// The drone: silent with nobody about, a murmur with a handful hunting you, full when they are on your back. Never
 	// over the debrief or a dead survivor.
-	const float Want = (!bRunOver && Master > 0.f) ? FMath::Clamp(FMath::Max((ChasersNear - 3) / 14.f, Dread * 0.9f), 0.f, 1.f) : 0.f;
-	DroneLevel = FMath::FInterpTo(DroneLevel, Want, DeltaTime, Want > DroneLevel ? 0.6f : (bRunOver ? 1.5f : 0.35f));
+	// While they gather it falls away to nothing - the quiet is the warning.
+	const bool bHush = Phase == EPhase::Gather;
+	const float Want = (!bRunOver && !bHush && Master > 0.f) ? FMath::Clamp(FMath::Max((ChasersNear - 3) / 14.f, Dread * 0.9f), 0.f, 1.f) : 0.f;
+	DroneLevel = FMath::FInterpTo(DroneLevel, Want, DeltaTime, Want > DroneLevel ? (IsRushing() ? 2.5f : 0.6f) : ((bRunOver || bHush) ? 1.5f : 0.35f));
 	if (DroneLevel > 0.02f)
 	{
 		if (!DroneComp && DroneSound)
@@ -136,6 +143,7 @@ void UZSPackSubsystem::Commit(const AZSZombieBase* Zombie)
 	if (FSlot* S = Slots.Find(Zombie))
 	{
 		S->StalkUntil = -1.f;
+		S->CommittedAt = Zombie->GetWorld() ? Zombie->GetWorld()->GetTimeSeconds() : 0.f;
 	}
 }
 
@@ -146,7 +154,13 @@ bool UZSPackSubsystem::IsStalking(const AZSZombieBase* Zombie) const
 		return false;
 	}
 	const FSlot* S = Slots.Find(Zombie);
-	return S && S->StalkUntil > 0.f;
+	return S && (S->StalkUntil > 0.f || (Phase == EPhase::Gather && S->bHolding));
+}
+
+float UZSPackSubsystem::GetRushAlpha() const
+{
+	const UWorld* World = GetWorld();
+	return World ? FMath::Clamp(1.f - (World->GetTimeSeconds() - RushStart) / 2.f, 0.f, 1.f) : 0.f;
 }
 
 void UZSPackSubsystem::Scan(UWorld& World)
@@ -161,6 +175,7 @@ void UZSPackSubsystem::Scan(UWorld& World)
 	if (!Player)
 	{
 		Slots.Reset();
+		Phase = EPhase::Hunt;
 		return;
 	}
 	const float Now = World.GetTimeSeconds();
@@ -336,6 +351,84 @@ void UZSPackSubsystem::Scan(UWorld& World)
 		S.Assigned = Now;
 		Slots.Add(C.Z, S);   // whether it stalks is decided when it comes inside 16 m (next scan, if it woke that close)
 	}
+
+	// ---- The gather and the rush.
+	// Open streets only: in the bunker the walkers are at the windows, and a ring that cannot be seen is no warning.
+	const AZSGameMode_Survival* Mode = World.GetAuthGameMode<AZSGameMode_Survival>();
+	const int32 RushMode = (Mode && Mode->IsExpeditionMode()) ? CVarZSPackRush.GetValueOnGameThread() : 0;
+	if (RushMode == 0 || bRunOver || CVarZSPack.GetValueOnGameThread() == 0)
+	{
+		if (Phase != EPhase::Hunt) { Phase = EPhase::Hunt; NextGatherAt = Now + 30.f; }
+	}
+	else
+	{
+		// The ring: walkers with a slot between 6 and 30 m out.
+		int32 Ring = 0;
+		for (const FChaser& C : Chasers)
+		{
+			if (C.Dist > 600.f && C.Dist < 3000.f && C.Z->ZombieType == EZSZombieType::Walker && Slots.Contains(C.Z)) { ++Ring; }
+		}
+		switch (Phase)
+		{
+		case EPhase::Hunt:
+			if ((Now >= NextGatherAt || RushMode == 2) && Ring >= 6 && Now - RushStart > 12.f)
+			{
+				Phase = EPhase::Gather;
+				GatherStart = Now;
+				PhaseUntil = Now + FMath::FRandRange(7.f, 10.f);
+				if (UZSAtmosphereSubsystem* Atmo = World.GetSubsystem<UZSAtmosphereSubsystem>()) { Atmo->PulseFog(1.2f, PhaseUntil - Now + 3.f); }
+				UE_LOG(LogZS, Log, TEXT("Pack: GATHER t=%.0f ring=%d (holding for %.0f s)"), Now, Ring, PhaseUntil - Now);
+			}
+			break;
+		case EPhase::Gather:
+			if (Ring < 3)
+			{
+				// You thinned them out before they came: no rush, and a shorter wait for the next try.
+				Phase = EPhase::Hunt;
+				NextGatherAt = Now + FMath::FRandRange(25.f, 35.f);
+				UE_LOG(LogZS, Log, TEXT("Pack: gather broken t=%.0f ring=%d"), Now, Ring);
+			}
+			else if (Now >= PhaseUntil || (LastOpening > GatherStart && Now >= GatherStart + 4.f))
+			{
+				Phase = EPhase::Rush;
+				RushStart = Now;
+				PhaseUntil = Now + 7.f;
+				int32 Howls = 0, Rushed = 0;
+				for (const FChaser& C : Chasers)
+				{
+					FSlot* S = Slots.Find(C.Z);
+					if (!S || C.Dist > 3000.f)
+					{
+						continue;
+					}
+					S->StalkUntil = -1.f;
+					S->bHolding = false;
+					C.Z->ApplySpeedBuff(C.Z->ZombieType == EZSZombieType::Runner ? 1.1f : 1.22f, 6.f);
+					if (Howls < 3 && C.Dist > 500.f) { C.Z->Howl(); ++Howls; }
+					++Rushed;
+				}
+				if (Master > 0.f && RunnerSounds.Num() > 0)
+				{
+					UGameplayStatics::PlaySound2D(&World, RunnerSounds[FMath::RandRange(0, RunnerSounds.Num() - 1)], 0.6f * Master, 0.8f);
+					LastRunnerSting = Now;
+				}
+				if (UZSAtmosphereSubsystem* Atmo = World.GetSubsystem<UZSAtmosphereSubsystem>()) { Atmo->PulseFog(1.35f, 12.f); }
+				AZSHUD::Toast(Player, NSLOCTEXT("ZS", "PackRush", "THEY'RE RUSHING"));
+				UE_LOG(LogZS, Log, TEXT("Pack: RUSH t=%.0f after %.1f s of gather (%s), %d rushed"), Now, Now - GatherStart,
+					LastOpening > GatherStart ? TEXT("you reloaded") : TEXT("time"), Rushed);
+			}
+			break;
+		case EPhase::Rush:
+			if (Now >= PhaseUntil)
+			{
+				Phase = EPhase::Hunt;
+				NextGatherAt = Now + FMath::FRandRange(45.f, 70.f);
+			}
+			break;
+		}
+	}
+	// A rush breaking is a jolt of its own.
+	Dread = FMath::Max(Dread, bRunOver ? 0.f : 0.75f * GetRushAlpha());
 }
 
 bool UZSPackSubsystem::GetChaseGoal(const AZSZombieBase* Zombie, const APawn* Target, FVector& OutGoal, float& OutAcceptance)
@@ -355,7 +448,10 @@ bool UZSPackSubsystem::GetChaseGoal(const AZSZombieBase* Zombie, const APawn* Ta
 	const float Dist = ToZ.Size2D();
 	const FVector Radial = ToZ.GetSafeNormal2D();
 	const FVector Side = FVector::CrossProduct(FVector::UpVector, Radial);
-	const bool bStalk = S->StalkUntil > 0.f;
+	// Gathering: a walker still out past 7.5 m holds in the ring like a stalker (it does not circle as far).
+	S->bHolding = Phase == EPhase::Gather && Zombie->ZombieType == EZSZombieType::Walker && Dist > 750.f && S->CommittedAt < GatherStart;
+	const bool bHold = S->bHolding && S->StalkUntil <= 0.f;
+	const bool bStalk = S->StalkUntil > 0.f || bHold;
 	// Inside 4.5 m it comes straight in, and stays straight until it is well outside again (no flip-flopping on the line).
 	S->bStraightIn = !bStalk && (Dist < 450.f || (S->bStraightIn && Dist < 620.f));
 	if (S->bStraightIn)
@@ -366,15 +462,16 @@ bool UZSPackSubsystem::GetChaseGoal(const AZSZombieBase* Zombie, const APawn* Ta
 	if (bStalk)
 	{
 		// Circle at 9-11 m, never closer: a spot a few metres round you from where it is now.
-		Goal = P + Radial * FMath::Clamp(Dist, 900.f, 1100.f) + Side * (S->StalkSign * 260.f);
+		Goal = bHold ? P + Radial * FMath::Clamp(Dist, 850.f, 1300.f) + Side * ((Zombie->GetUniqueID() & 1) ? 110.f : -110.f)
+			: P + Radial * FMath::Clamp(Dist, 900.f, 1100.f) + Side * (S->StalkSign * 260.f);
 		OutAcceptance = 80.f;
 	}
 	else if (Zombie->ZombieType == EZSZombieType::Runner && Dist < 2600.f)
 	{
 		// A runner does not come down a rail: it weaves as it closes, wide far out and tightening, so the sights have to
 		// follow it. The goal is a point a few metres ahead of it, swung side to side.
-		const float Phase = float(Zombie->GetUniqueID() % 628) * 0.01f;
-		const float Weave = FMath::Sin(Zombie->GetWorld()->GetTimeSeconds() * 2.6f + Phase) * FMath::Clamp(Dist * 0.3f, 0.f, 280.f);
+		const float WeavePhase = float(Zombie->GetUniqueID() % 628) * 0.01f;
+		const float Weave = FMath::Sin(Zombie->GetWorld()->GetTimeSeconds() * 2.6f + WeavePhase) * FMath::Clamp(Dist * 0.3f, 0.f, 280.f);
 		const FVector SlotDir = Radial.RotateAngleAxis(S->Angle * 0.5f, FVector::UpVector);
 		Goal = P + SlotDir * FMath::Max(Dist - 600.f, 120.f) + Side * Weave;
 		OutAcceptance = 50.f;
@@ -415,7 +512,7 @@ bool UZSPackSubsystem::GetChaseGoal(const AZSZombieBase* Zombie, const APawn* Ta
 		const float Room = FVector::Dist2D(NavHit, Feet) - 70.f;
 		if (Room < (bStalk ? 700.f : 200.f))
 		{
-			if (bStalk) { S->StalkUntil = -1.f; }   // nowhere to circle: it comes
+			if (bStalk) { S->StalkUntil = -1.f; S->bHolding = false; }   // nowhere to circle: it comes
 			++DebugRefused;
 			return false;
 		}

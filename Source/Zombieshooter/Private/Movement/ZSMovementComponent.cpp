@@ -118,7 +118,7 @@ bool UZSMovementComponent::TryTacticalSprint()
 		return false;
 	}
 	const double Now = World->GetTimeSeconds();
-	if (!IsSprinting() || Now < TacSprintReadyAt || Exertion > 0.9f || Now < HitSlowUntil)
+	if (!IsSprinting() || Now < TacSprintReadyAt || Exertion > 0.9f || Now < HitSlowUntil || Now < GrabbedUntil)
 	{
 		return false;
 	}

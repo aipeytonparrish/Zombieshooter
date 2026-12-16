@@ -1862,6 +1862,67 @@ void AZSPlayerController::ZSWarp(float X, float Y, float Yaw)
 	}
 }
 
+void AZSPlayerController::ZSExert(float Amount)
+{
+	if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn()); C && C->GetZSMovement())
+	{
+		C->GetZSMovement()->Exertion = FMath::Clamp(Amount, 0.f, 1.f);
+	}
+}
+
+void AZSPlayerController::ZSAim(int32 bHold)
+{
+	if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn()); C && C->GetWeaponComponent())
+	{
+		C->GetWeaponComponent()->SetADSHeld(bHold != 0);
+	}
+}
+
+void AZSPlayerController::ZSBreath(int32 bHold)
+{
+	if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn()); C && C->GetWeaponComponent())
+	{
+		C->GetWeaponComponent()->SetBreathInput(bHold != 0);
+		UE_LOG(LogZS, Log, TEXT("ZSBreath %d: sway %.3f deg, air %.2f"), bHold, C->GetWeaponComponent()->GetAimSwayAmount(), C->GetWeaponComponent()->GetBreathLeft());
+	}
+}
+
+void AZSPlayerController::ZSRun(float Seconds)
+{
+	const double End = GetWorld()->GetTimeSeconds() + FMath::Clamp(Seconds, 0.5f, 60.f);
+	TSharedRef<double> NextLog = MakeShared<double>(0.0);
+	GetWorldTimerManager().SetTimer(DevRunTimer, FTimerDelegate::CreateWeakLambda(this, [this, End, NextLog]()
+	{
+		AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn());
+		UZSMovementComponent* Move = C ? C->GetZSMovement() : nullptr;
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (!Move || Now >= End)
+		{
+			if (Move) { Move->SetSprintInput(false); }
+			GetWorldTimerManager().ClearTimer(DevRunTimer);
+			return;
+		}
+		C->AddMovementInput(FRotator(0.f, GetControlRotation().Yaw, 0.f).Vector(), 1.f);
+		Move->SetSprintInput(true);
+		if (Now >= *NextLog)
+		{
+			*NextLog = Now + 0.5;
+			UE_LOG(LogZS, Log, TEXT("ZSRun: speed=%.0f cm/s tac=%d ready=%.2f exertion=%.2f fov=%.1f"), C->GetVelocity().Size2D(), Move->IsTacSprinting() ? 1 : 0,
+				Move->GetTacSprintReady(), Move->GetExertion(), PlayerCameraManager ? PlayerCameraManager->GetFOVAngle() : 0.f);
+		}
+	}), 0.01f, true);
+}
+
+void AZSPlayerController::ZSTacSprint()
+{
+	if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn()); C && C->GetZSMovement())
+	{
+		C->GetZSMovement()->SetSprintInput(true);
+		const bool bStarted = C->GetZSMovement()->TryTacticalSprint();
+		UE_LOG(LogZS, Log, TEXT("ZSTacSprint: %s (speed now %.0f cm/s)"), bStarted ? TEXT("started") : TEXT("refused"), C->GetVelocity().Size2D());
+	}
+}
+
 void AZSPlayerController::ZSCallout(int32 Kind)
 {
 #if !UE_BUILD_SHIPPING

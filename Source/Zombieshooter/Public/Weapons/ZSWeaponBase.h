@@ -302,4 +302,8 @@ private:
 	int32 ReserveAmmo = 0;
 	int32 FireModeIndex = 0;
 	float MuzzleFlashTime = 0.f;
+	/** Barrel smoke: heat builds per shot and bleeds off after the firing stops (see Tick). */
+	float BarrelHeat = 0.f;
+	float TimeSinceFlash = 0.f;
+	float SmokeTimer = 0.f;
 };

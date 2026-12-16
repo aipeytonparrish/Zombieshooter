@@ -298,6 +298,18 @@ private:
 
 	bool bTriedHeartbeat = false;
 
+	/** Your own breath, louder and quicker the more winded you are (UZSMovementComponent::GetExertion). */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> BreathComp;
+	bool bTriedBreath = false;
+	float BreathLevel = 0.f;
+	/** Real time of the last sprint press: a second press inside 0.35 s is a tactical sprint. */
+	double LastSprintPress = -10.0;
+	/** The sprint key that is down right now went to holding breath; in hold-sprint mode it becomes a sprint the moment
+	 *  the aim is let go with the key still down. */
+	bool bSprintKeyIsBreath = false;
+	bool bSprintKeyToggle = false;
+
 	void StartSprint(bool bToggleMode);
 	void StopSprint(bool bToggleMode);
 

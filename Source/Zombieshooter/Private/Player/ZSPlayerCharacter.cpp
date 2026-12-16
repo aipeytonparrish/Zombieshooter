@@ -293,6 +293,10 @@ void AZSPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		HeartbeatComp->Stop();   // it isn't owned by the pawn: a pawn swapped out at low health would leave it beating
 	}
+	if (BreathComp)
+	{
+		BreathComp->Stop();
+	}
 	if (UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this))
 	{
 		Profile->OnLookChanged.Remove(LookChangedHandle);
@@ -840,6 +844,13 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 
 	UZSMovementComponent* Move = GetZSMovement();
 
+	// The key that was holding your breath is still down and the aim is gone: in hold-sprint mode that is a sprint.
+	if (bSprintKeyIsBreath && Move && WeaponComponent && !WeaponComponent->IsADSHeld())
+	{
+		bSprintKeyIsBreath = false;
+		if (!bSprintKeyToggle) { Move->SetSprintInput(true); }
+	}
+
 	// Toggle-sprint ends when the player stops moving, or when movement dropped the intent (e.g. crouched).
 	if (bSprintToggled && Move)
 	{
@@ -904,6 +915,37 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 		else if (HeartbeatComp && HeartbeatComp->IsPlaying())
 		{
 			HeartbeatComp->Stop();
+		}
+
+		// And your own breath: nothing at a walk, hard and fast after a long run. Held with your breath, loud after it.
+		{
+			const float Exertion = (Move && !HC->IsDead()) ? Move->GetExertion() : 0.f;
+			const bool bHeld = WeaponComponent && WeaponComponent->IsHoldingBreath();
+			const bool bGasp = WeaponComponent && WeaponComponent->IsGasping() && !HC->IsDead();
+			const float Want = bHeld ? 0.f : FMath::Max(FMath::Clamp((Exertion - 0.3f) / 0.6f, 0.f, 1.f), bGasp ? 0.7f : 0.f);
+			BreathLevel = FMath::FInterpTo(BreathLevel, Want, DeltaSeconds, bHeld ? 12.f : (Want > BreathLevel ? 2.5f : 0.9f));
+			if (BreathLevel > 0.03f && IsLocallyControlled())
+			{
+				if (!BreathComp && !bTriedBreath)
+				{
+					bTriedBreath = true;
+					if (USoundBase* Breath = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Breathing/breath_winded.breath_winded"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+					{
+						BreathComp = UGameplayStatics::CreateSound2D(this, Breath, 1.f, 1.f, 0.f, nullptr, false, false);
+						if (BreathComp) { BreathComp->bIsUISound = false; }
+					}
+				}
+				if (BreathComp)
+				{
+					if (!BreathComp->IsPlaying()) { BreathComp->Play(); }
+					BreathComp->SetVolumeMultiplier(FMath::Max(0.001f, 0.5f * BreathLevel));
+					BreathComp->SetPitchMultiplier(FMath::Lerp(0.88f, 1.15f, FMath::Max(Exertion, bGasp ? 0.8f : 0.f)));
+				}
+			}
+			else if (BreathComp && BreathComp->IsPlaying())
+			{
+				BreathComp->Stop();
+			}
 		}
 	}
 
@@ -1435,6 +1477,19 @@ void AZSPlayerCharacter::StartSprint(bool bToggleMode)
 		return;
 	}
 
+	// Aimed through a scope, or with the sights swinging: the sprint key holds your breath instead (the sights steady;
+	// let go, or run out of air, and it ends). Any other time it sprints - and breaks the aim - as it always has.
+	if (WeaponComponent && WeaponComponent->CanHoldBreath())
+	{
+		WeaponComponent->SetBreathInput(true);
+		bSprintKeyIsBreath = true;
+		bSprintKeyToggle = bToggleMode;
+		return;
+	}
+	const double PressTime = GetWorld()->GetRealTimeSeconds();
+	const bool bDoubleTap = PressTime - LastSprintPress < 0.35;
+	LastSprintPress = bDoubleTap ? -10.0 : PressTime;   // a third tap starts a new count
+
 	// Sprinting out of cover: roadie-run away from it.
 	if (Cover && Cover->IsInCover())
 	{
@@ -1448,13 +1503,21 @@ void AZSPlayerCharacter::StartSprint(bool bToggleMode)
 
 	if (bToggleMode)
 	{
-		bSprintToggled = !bSprintToggled;
+		bSprintToggled = bDoubleTap ? true : !bSprintToggled;
 		TimeWithoutMoveInput = 0.f;
 		Move->SetSprintInput(bSprintToggled);
 	}
 	else
 	{
 		Move->SetSprintInput(true);
+	}
+	// Tapped twice: the tactical sprint, a few seconds flat out (gun up out of the way, breath gone after).
+	if (bDoubleTap && Move->TryTacticalSprint())
+	{
+		if (FirstPersonCamera)
+		{
+			FirstPersonCamera->AddShotPunch(0.35f);
+		}
 	}
 }
 
@@ -1477,6 +1540,8 @@ void AZSPlayerCharacter::Input_SprintGamepadStarted(const FInputActionValue& Val
 
 void AZSPlayerCharacter::Input_SprintGamepadCompleted(const FInputActionValue& Value)
 {
+	if (WeaponComponent) { WeaponComponent->SetBreathInput(false); }
+	bSprintKeyIsBreath = false;
 	StopSprint(UZSGameUserSettings::Get()->bToggleSprintGamepad);
 }
 
@@ -1488,6 +1553,8 @@ void AZSPlayerCharacter::Input_SprintKeyboardStarted(const FInputActionValue& Va
 
 void AZSPlayerCharacter::Input_SprintKeyboardCompleted(const FInputActionValue& Value)
 {
+	if (WeaponComponent) { WeaponComponent->SetBreathInput(false); }
+	bSprintKeyIsBreath = false;
 	StopSprint(UZSGameUserSettings::Get()->bToggleSprintKeyboard);
 }
 
@@ -1675,6 +1742,7 @@ void AZSPlayerCharacter::SandboxRespawn()
 		}
 	}
 	HealthComponent->Revive();
+	if (UZSMovementComponent* Lungs = GetZSMovement()) { Lungs->ResetStamina(); }   // a fresh pair of lungs with the fresh life
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		EnableInput(PC);

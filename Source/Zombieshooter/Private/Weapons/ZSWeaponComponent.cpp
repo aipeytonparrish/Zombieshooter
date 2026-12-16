@@ -1,6 +1,7 @@
 #include "Weapons/ZSWeaponComponent.h"
 #include "Combat/ZSTracerSubsystem.h"
 #include "Zombies/ZSPackSubsystem.h"
+#include "Weapons/ZSGunAcoustics.h"
 #include "EngineUtils.h"
 #include "Bunker/ZSBunkerGameMode.h"
 #include "Weapons/ZSWeaponCatalog.h"
@@ -111,6 +112,7 @@ AZSWeaponBase* UZSWeaponComponent::GetCurrentWeapon() const
 void UZSWeaponComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	ZSGunAcoustics::Preload();   // the echo set, now: not a hitch on the first shot
 
 	if (AZSPlayerCharacter* Char = GetCharacter())
 	{
@@ -703,12 +705,14 @@ void UZSWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	}
 	SprintAlpha = FMath::FInterpTo(SprintAlpha, bSprinting && State != EZSWeaponState::Reloading ? 1.f : 0.f, DeltaTime, 10.f);
 	LowerAlpha = FMath::FInterpTo(LowerAlpha, (Move && Move->IsMantling()) ? 1.f : 0.f, DeltaTime, 12.f);
+	TacAlpha = FMath::FInterpTo(TacAlpha, bSprinting && Move->IsTacSprinting() && State != EZSWeaponState::Reloading ? 1.f : 0.f, DeltaTime, 8.f);
 
 	UpdateStateMachine(DeltaTime);
 	UpdateADS(DeltaTime);
 	UpdateFiring(DeltaTime);
 	UpdateSpread(DeltaTime);
 	UpdateRecoil(DeltaTime, LookDelta);
+	UpdateAimSway(DeltaTime);
 	UpdateAimAssist(DeltaTime, LookDelta);
 	UpdateViewModel(DeltaTime, LookDelta);
 
@@ -1295,6 +1299,14 @@ void UZSWeaponComponent::FireShot()
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, W->FireSound, W->GetMuzzleWorldLocation());
 	}
+	// What the place does with the shot: a rolling return on open ground, slap-backs in a street, a boom indoors.
+	{
+		const float ShotWeight = FMath::Clamp(S.Damage * FMath::Max(1, S.PelletCount) / 45.f, 0.5f, 1.7f);
+		// The space is read from the head (a muzzle can poke through a thin wall); the blast from the muzzle FireShot corrected.
+		ZSGunAcoustics::PlayShotEcho(GetWorld(), Char->GetActorLocation() + FVector(0.f, 0.f, Char->BaseEyeHeight), Char, ShotWeight,
+			W->Attachments.Contains(FName(TEXT("MUZ_SUPPRESSOR"))));
+		ZSGunAcoustics::ShotConcussion(GetWorld(), Muzzle, GetPC()->GetControlRotation().Vector(), Char, ShotWeight);
+	}
 	Rumble(S.WeaponClass == EZSWeaponClass::Pistol ? 0.3f : 0.4f, 0.08f);
 	if (UZSCameraComponent* PunchCam = Cast<UZSCameraComponent>(Char->GetFirstPersonCamera()))
 	{
@@ -1847,6 +1859,69 @@ void UZSWeaponComponent::UpdateSpread(float DeltaTime)
 
 // ---- Recoil ---------------------------------------------------------------------------------
 
+static TAutoConsoleVariable<float> CVarZSAimSway(TEXT("zs.AimSway"), 1.f,
+	TEXT("Scales how much the sights drift while aimed (more when winded). 0 = rock steady."));
+
+bool UZSWeaponComponent::CanHoldBreath() const
+{
+	const AZSPlayerCharacter* Char = GetCharacter();
+	const AZSWeaponBase* W = GetCurrentWeapon();
+	const UZSMovementComponent* Move = Char ? Char->GetZSMovement() : nullptr;
+	return W && bADSHeld && ADSAlpha > 0.6f && State != EZSWeaponState::Reloading && BreathLockout <= 0.f
+		&& (!Move || Move->GetExertion() < 0.85f) && (W->IsScopedView() || AimSwayAmp > 0.09f);
+}
+
+void UZSWeaponComponent::UpdateAimSway(float DeltaTime)
+{
+	const AZSPlayerCharacter* Char = GetCharacter();
+	const AZSWeaponBase* W = GetCurrentWeapon();
+	const UZSMovementComponent* Move = Char ? Char->GetZSMovement() : nullptr;
+	const float Exertion = Move ? Move->GetExertion() : 0.f;
+	const bool bAimed = ADSAlpha > 0.6f && State != EZSWeaponState::Reloading;
+
+	// Breath: held while the key is down and there is air left; run dry and you gasp for three seconds, sights swinging.
+	if (!bAimed) { bBreathInput = false; }
+	BreathLockout = FMath::Max(0.f, BreathLockout - DeltaTime);
+	bHoldingBreath = bAimed && bBreathInput && BreathLockout <= 0.f && Exertion < 0.85f;
+	if (bHoldingBreath)
+	{
+		BreathHeld += DeltaTime * FMath::Lerp(1.f, 2.2f, Exertion);   // winded lungs empty faster
+		if (BreathHeld >= HoldBreathTime)
+		{
+			BreathLockout = 3.f;
+			bHoldingBreath = false;
+			bBreathInput = false;
+		}
+	}
+	else
+	{
+		BreathHeld = FMath::Max(0.f, BreathHeld - DeltaTime * 1.1f);
+	}
+
+	// The drift, in degrees of real aim (so it matters at range, not only on screen): scaled by the sight's zoom so it
+	// looks the same through any optic, a little more through a scope.
+	const float Master = FMath::Clamp(CVarZSAimSway.GetValueOnGameThread(), 0.f, 3.f);
+	const float Zoom = W ? FMath::Clamp(W->Stats.ADSFOVMultiplier, 0.2f, 1.f) : 1.f;
+	// (Open sights top out near 0.3 degrees - a head at 20 m, not at 10; a scope shows it half as much again.)
+	const bool bScoped = W && W->IsScopedView();
+	float Amp = (0.05f + (bScoped ? 0.85f : 0.38f) * FMath::Pow(Exertion, 1.3f)) * Zoom;
+	Amp *= bHoldingBreath ? 0.1f : (BreathLockout > 0.f ? 1.6f : 1.f);
+	Amp *= ADSAlpha * Master * (IsUsingGamepad() ? 0.6f : 1.f);
+	AimSwayAmp = FMath::FInterpTo(AimSwayAmp, Amp, DeltaTime, 4.f);
+	AimSwayPhase = FMath::Fmod(AimSwayPhase + DeltaTime * 2.f * PI * FMath::Lerp(0.32f, 0.7f, Exertion), 4.f * PI);
+	const FRotator Target(FMath::Sin(AimSwayPhase * 2.f) * 0.55f * AimSwayAmp, FMath::Sin(AimSwayPhase) * AimSwayAmp, 0.f);
+	const FRotator Delta = Target - AimSwayApplied;
+	if (!Delta.IsNearlyZero(0.00005f))
+	{
+		// (Booked as applied only when it is, and only as far as the pitch limits let it go: no creep off a limit.)
+		const FRotator Before = GetPC()->GetControlRotation();
+		ApplyControlDelta(FRotator(Delta.Pitch, Delta.Yaw, 0.f));
+		const FRotator After = GetPC()->GetControlRotation();
+		AimSwayApplied.Pitch += FMath::FindDeltaAngleDegrees(Before.Pitch, After.Pitch);
+		AimSwayApplied.Yaw += FMath::FindDeltaAngleDegrees(Before.Yaw, After.Yaw);
+	}
+}
+
 void UZSWeaponComponent::UpdateRecoil(float DeltaTime, const FRotator& PlayerLookDelta)
 {
 	const FZSWeaponStats& S = GetCurrentWeapon()->Stats;
@@ -2221,6 +2296,8 @@ void UZSWeaponComponent::UpdateViewModelFP(float DeltaTime, const FRotator& Play
 	// Sprint / mantle poses.
 	Loc += SprintPoseOffset * SprintAlpha;
 	Rot += SprintPoseRotation * SprintAlpha;
+	Loc += FVector(-2.f, 3.f, 7.f) * TacAlpha;        // flat out: muzzle up, gun across the chest
+	Rot += FRotator(26.f, 8.f, 10.f) * TacAlpha;
 	Loc += FVector(16.f, -9.f, 2.f) * MeleeAlpha;
 	Rot += FRotator(-28.f, 18.f, -35.f) * MeleeAlpha;
 	Loc += FVector(-6.f, 0.f, -18.f) * LowerAlpha;
@@ -2525,6 +2602,8 @@ void UZSWeaponComponent::UpdateAnimatedViewModel(float DeltaTime, const FRotator
 	}
 #endif
 	Loc += Hip * (1.f - AdsEase);
+	Loc += FVector(-1.5f, 2.f, 4.5f) * TacAlpha;      // flat out: the rig's sprint pose, lifted and tipped up a little more
+	Rot += FRotator(12.f, 4.f, 6.f) * TacAlpha;
 	Loc += FVector(16.f, -9.f, 2.f) * MeleeAlpha;
 	Rot += FRotator(-28.f, 18.f, -35.f) * MeleeAlpha;
 	Loc += FVector(-6.f, 0.f, -18.f) * LowerAlpha;

@@ -62,6 +62,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "ZS|Weapons")
 	float GetADSAlpha() const { return ADSAlpha; }
 
+	// ---- Aim sway and holding your breath ----
+	/** The sprint key while aimed: hold your breath (the sights steady for HoldBreathTime, then you gasp). */
+	void SetBreathInput(bool bHeld) { bBreathInput = bHeld; }
+	/** True when pressing the sprint key now would hold your breath: fully aimed, air in the lungs, not winded out,
+	 *  and something to steady (a scope, or sights that are visibly swinging). Otherwise the key sprints as ever. */
+	bool CanHoldBreath() const;
+	bool IsHoldingBreath() const { return bHoldingBreath; }
+	/** 1 = full lungs .. 0 = out of breath (meaningful while aimed). */
+	float GetBreathLeft() const { return FMath::Clamp(1.f - BreathHeld / FMath::Max(HoldBreathTime, 0.1f), 0.f, 1.f); }
+	bool IsGasping() const { return BreathLockout > 0.f; }
+	/** Degrees the sights are swinging by right now (the HUD shows it). */
+	float GetAimSwayAmount() const { return AimSwayAmp; }
+	float HoldBreathTime = 4.f;
+
 	/** Current bullet cone half-angle in degrees. */
 	UFUNCTION(BlueprintPure, Category = "ZS|Weapons")
 	float GetCurrentSpread() const { return CurrentSpread; }
@@ -192,6 +206,15 @@ private:
 	void UpdateADS(float DeltaTime);
 	void UpdateSpread(float DeltaTime);
 	void UpdateRecoil(float DeltaTime, const FRotator& PlayerLookDelta);
+	/** Aimed, the sights drift in a slow figure of eight: a touch at rest, a lot when winded; holding breath stills it. */
+	void UpdateAimSway(float DeltaTime);
+	bool bBreathInput = false;
+	bool bHoldingBreath = false;
+	float BreathHeld = 0.f;
+	float BreathLockout = 0.f;
+	float AimSwayPhase = 0.f;
+	float AimSwayAmp = 0.f;
+	FRotator AimSwayApplied = FRotator::ZeroRotator;
 	void UpdateAimAssist(float DeltaTime, const FRotator& PlayerLookDelta);
 	void UpdateViewModel(float DeltaTime, const FRotator& PlayerLookDelta);
 	/** First person: the gun and arms on the camera (hip / ADS placement, sway, bob, kick, procedural reload, hand IK). */
@@ -285,6 +308,8 @@ private:
 	// Sprint gating
 	float TimeSinceSprint = 10.f;
 	float SprintAlpha = 0.f;
+	/** 0..1 while tactical sprinting: the gun comes up and across the chest, out of the way of the run. */
+	float TacAlpha = 0.f;
 	float LowerAlpha = 0.f;
 	/** 0..1 while sliding: the gun cants over and drops a little. */
 	float SlideAlpha = 0.f;

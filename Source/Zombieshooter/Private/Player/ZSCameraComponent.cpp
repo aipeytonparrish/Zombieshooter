@@ -61,6 +61,8 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 		const bool bGrounded = Movement->MovementMode == MOVE_Walking;
 		const bool bSprinting = Movement->IsSprinting();
 		SprintAlpha = bSprinting ? 1.f : 0.f;
+		TacAlpha = FMath::FInterpTo(TacAlpha, bSprinting && Movement->IsTacSprinting() ? 1.f : 0.f, DeltaTime, 7.f);
+		ExertionAlpha = Movement->GetExertion();
 
 		// Head bob only while walking on the ground at speed.
 		if (bGrounded && Speed2D > 60.f)
@@ -109,7 +111,7 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 		}
 
 		// FOV kick (largest active effect wins)
-		if (bSprinting)                 TargetFOVKick = FMath::Max(TargetFOVKick, SprintFOVKick);
+		if (bSprinting)                 TargetFOVKick = FMath::Max(TargetFOVKick, SprintFOVKick + (Movement->IsTacSprinting() ? TacSprintFOVKick : 0.f));
 		if (Movement->IsSliding())      TargetFOVKick = FMath::Max(TargetFOVKick, SlideFOVKick);
 		if (Movement->IsWallRunning())  TargetFOVKick = FMath::Max(TargetFOVKick, WallRunFOVKick);
 		if (Movement->IsDashing())      TargetFOVKick = FMath::Max(TargetFOVKick, DashFOVKick);
@@ -124,7 +126,7 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 	// Steps come a little slower at a slower game pace (cadence changes less than speed).
 	const float Frequency = FMath::Lerp(BobFrequencyJog, BobFrequencySprint, SprintAlpha) * FMath::Lerp(1.f, ZSGamePace(), 0.5f);
 	BobPhase = FMath::Fmod(BobPhase + DeltaTime * Frequency * 2.f * PI, 2.f * PI);
-	const float AmpScale = FMath::Lerp(1.f, BobSprintAmplitudeScale, SprintAlpha) * BobWeight * EffectScale;
+	const float AmpScale = FMath::Lerp(1.f, BobSprintAmplitudeScale, SprintAlpha) * (1.f + 0.3f * TacAlpha) * BobWeight * EffectScale;
 	const float BobZ = FMath::Sin(BobPhase * 2.f) * BobVerticalAmplitude * AmpScale;
 	const float BobY = FMath::Sin(BobPhase) * BobHorizontalAmplitude * AmpScale;
 
@@ -134,7 +136,11 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 	DipOffset += DipVelocity * DeltaTime;
 	DipOffset = FMath::Clamp(DipOffset, -LandingDipMax * 1.5f, LandingDipMax);
 
-	FeelOffset = FVector(0.f, BobY, BobZ + DipOffset * EffectScale);
+	// Winded: the view rises and falls with the breath, deeper and quicker the harder you have run.
+	BreathPhase = FMath::Fmod(BreathPhase + DeltaTime * 2.f * PI * FMath::Lerp(0.28f, 0.75f, ExertionAlpha), 2.f * PI);
+	const float BreathZ = Settings->bHeadBob ? FMath::Sin(BreathPhase) * FMath::Lerp(0.15f, 1.5f, ExertionAlpha) * EffectScale * (1.f - 0.6f * BobWeight) : 0.f;
+
+	FeelOffset = FVector(0.f, BobY, BobZ + BreathZ + DipOffset * EffectScale);
 
 	// ---- Tilt and FOV ----
 	CurrentRoll = FMath::FInterpTo(CurrentRoll, TargetRoll * EffectScale, DeltaTime, TiltInterpSpeed);

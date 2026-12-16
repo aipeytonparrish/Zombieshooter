@@ -110,6 +110,43 @@ bool UZSMovementComponent::IsSprinting() const
 		&& (SprintMaxAngle >= 179.f ? !GetInputDirection2D().IsNearlyZero() : IsMovingForward(SprintMaxAngle));
 }
 
+bool UZSMovementComponent::TryTacticalSprint()
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	const double Now = World->GetTimeSeconds();
+	if (!IsSprinting() || Now < TacSprintReadyAt || Exertion > 0.9f || Now < HitSlowUntil)
+	{
+		return false;
+	}
+	TacSprintUntil = Now + TacSprintTime;
+	TacSprintReadyAt = TacSprintUntil + TacSprintCooldown;
+	UE_LOG(LogZS, Log, TEXT("Tactical sprint: %.0f -> %.0f cm/s for %.1f s (exertion %.2f)"), SprintSpeed, SprintSpeed * TacSprintScale, TacSprintTime, Exertion);
+	return true;
+}
+
+bool UZSMovementComponent::IsTacSprinting() const
+{
+	const UWorld* World = GetWorld();
+	// (Standing with the key down, or leaning on a wall, is not a tactical sprint: the burst ends.)
+	return World && World->GetTimeSeconds() < TacSprintUntil && bWantsToSprint && !IsCrouching() && Velocity.SizeSquared2D() > FMath::Square(150.f);
+}
+
+float UZSMovementComponent::GetTacSprintReady() const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return 1.f;
+	}
+	const double Now = World->GetTimeSeconds();
+	if (Now < TacSprintUntil) { return 0.f; }
+	return FMath::Clamp(1.f - float((TacSprintReadyAt - Now) / FMath::Max(TacSprintCooldown, 0.1f)), 0.f, 1.f);
+}
+
 bool UZSMovementComponent::IsMovingForward(float MaxAngleDeg) const
 {
 	if (!UpdatedComponent)
@@ -198,7 +235,7 @@ float UZSMovementComponent::GetMaxSpeed() const
 			const FVector Input = GetInputDirection2D();
 			const float F = UpdatedComponent ? FVector::DotProduct(Input, ZSMovement::Flatten(UpdatedComponent->GetForwardVector()).GetSafeNormal()) : 1.f;
 			const float Scale = F >= 0.64f ? 1.f : (F >= 0.f ? FMath::Lerp(SprintSideScale, 1.f, F / 0.64f) : FMath::Lerp(SprintSideScale, SprintBackScale, -F));
-			return SprintSpeed * Scale * ExternalSpeedScale * GetHitSlow();
+			return SprintSpeed * Scale * ExternalSpeedScale * GetHitSlow() * (IsTacSprinting() ? TacSprintScale : 1.f);
 		}
 		return JogSpeed * ExternalSpeedScale * CoverSpeedScale * GetHitSlow();
 
@@ -430,6 +467,25 @@ void UZSMovementComponent::UnCrouch(bool bClientSimulation)
 
 void UZSMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
+	// Exertion: sprinting winds you (a tactical sprint three times as fast); walking gets the breath back slowly,
+	// standing or crouching quickly. Dropping out of the sprint ends a tactical sprint for good.
+	{
+		const bool bSprint = IsSprinting();
+		const bool bTac = bSprint && IsTacSprinting();
+		// (A jump does not end it; letting go of sprint, crouching or sliding does.)
+		if (TacSprintUntil > 0.0 && GetWorld() && GetWorld()->GetTimeSeconds() < TacSprintUntil && !IsTacSprinting())
+		{
+			TacSprintReadyAt -= TacSprintUntil - GetWorld()->GetTimeSeconds();   // the unused part of the burst comes off the cooldown
+			TacSprintUntil = 0.0;
+		}
+		const float Speed2 = Velocity.SizeSquared2D();
+		const bool bResting = Speed2 < FMath::Square(120.f) || IsCrouching();
+		const bool bRunning = bSprint && Speed2 > FMath::Square(JogSpeed * 0.8f);   // legs actually turning over: not leaning on a wall
+		// (In the air it neither costs nor recovers: hopping is not a rest.)
+		const float Rate = bRunning ? (bTac ? 0.2f : 0.065f) : (IsSliding() || IsDashing() ? 0.1f : (MovementMode == MOVE_Falling ? 0.f : (bResting ? -0.2f : -0.1f)));
+		Exertion = FMath::Clamp(Exertion + Rate * DeltaSeconds, 0.f, 1.f);
+	}
+
 	// Timers
 	SlideBoostCooldownRemaining = FMath::Max(0.f, SlideBoostCooldownRemaining - DeltaSeconds);
 	DashCooldownRemaining = FMath::Max(0.f, DashCooldownRemaining - DeltaSeconds);
@@ -1192,6 +1248,7 @@ bool UZSMovementComponent::TryStartDash()
 	}
 
 	DashDirection = Dir;
+	Exertion = FMath::Min(1.f, Exertion + 0.07f);
 	DashTimeRemaining = DashDuration;
 	DashCooldownRemaining = DashCooldown;
 	if (bInAir)

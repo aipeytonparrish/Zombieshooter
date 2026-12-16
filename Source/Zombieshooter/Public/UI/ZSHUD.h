@@ -141,6 +141,13 @@ private:
 	TArray<FDamageDir> DamageDirs;
 	/** Runners closing in from outside your view: chevrons on the screen edge, the way to turn. */
 	void DrawRunnerWarning(float Scale);
+	/** The breath strip over the health card: how winded you are, and whether the tactical sprint is ready. */
+	void DrawStamina(const class AZSPlayerCharacter* Char, float Scale);
+	/** Aimed: the air left while you hold your breath, "WINDED" after, and the hint to hold it when the sights swing. */
+	void DrawBreath(class UZSWeaponComponent* Weapons, float Scale);
+	/** The front-end's air: ash drifting down and embers rising across the scene behind the menu. */
+	void DrawMenuAir(float W, float H, float K, double RealNow, float Alpha);
+	float StaminaShow = 0.f;
 	void DrawDamageNumbers(UZSWeaponComponent* Weapons, float Scale);
 	void DrawAmmo(UZSWeaponComponent* Weapons, float Scale);
 	void DrawHealth(const class AZSPlayerCharacter* Char, float Scale);

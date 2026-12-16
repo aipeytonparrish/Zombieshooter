@@ -227,6 +227,20 @@ public:
 	 *  ZSAddValue 2500 -> add a test valuable to the carried haul (this run only). */
 	UFUNCTION(Exec)
 	void ZSWarp(float X, float Y, float Yaw = -1000.f);
+	/** Dev: ZSExert 0.9 -> set how winded the survivor is (0..1); ZSTacSprint -> sprint and start a tactical sprint. */
+	UFUNCTION(Exec)
+	void ZSExert(float Amount);
+	UFUNCTION(Exec)
+	void ZSTacSprint();
+	/** Dev: ZSRun 8 -> sprint straight ahead for 8 s, logging speed / exertion twice a second. */
+	UFUNCTION(Exec)
+	void ZSRun(float Seconds = 6.f);
+	FTimerHandle DevRunTimer;
+	/** Dev: ZSAim 1/0 -> hold / release the sights; ZSBreath 1/0 -> hold / release your breath (while aimed). */
+	UFUNCTION(Exec)
+	void ZSAim(int32 bHold);
+	UFUNCTION(Exec)
+	void ZSBreath(int32 bHold);
 	/** Screenshots of the exfil building: 0 = from the field in front, 1 = down a ramp from its top, 2 = up a ramp
 	 *  from its foot, 3 = from behind and above, 4 = on the roof looking out. */
 	UFUNCTION(Exec)

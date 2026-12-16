@@ -180,6 +180,30 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds", meta = (ClampMin = "0", ClampMax = "1"))
 	float SprintBackScale = 0.65f;
 
+	// ---- Tactical sprint and exertion ----
+	/** Sprint pressed again while already sprinting: a burst above sprint speed for TacSprintTime, then a cooldown.
+	 *  Not while winded (exertion near full). Returns true if the burst started. */
+	bool TryTacticalSprint();
+	bool IsTacSprinting() const;
+	/** 0 = just used .. 1 = ready. */
+	float GetTacSprintReady() const;
+	/** 0..1: how winded the survivor is. Rises sprinting (fast in a tactical sprint) and with slides and dashes; holds
+	 *  in the air; falls walking, faster standing or crouched. It shakes the sights (UZSWeaponComponent) and drives the
+	 *  breathing. */
+	float GetExertion() const { return Exertion; }
+	/** A respawn: breath back, tactical sprint ready. */
+	void ResetStamina() { Exertion = 0.f; TacSprintUntil = 0.0; TacSprintReadyAt = 0.0; }
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|TacSprint", meta = (ClampMin = "1"))
+	float TacSprintScale = 1.22f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|TacSprint", meta = (ForceUnits = "s"))
+	float TacSprintTime = 3.5f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|TacSprint", meta = (ForceUnits = "s"))
+	float TacSprintCooldown = 7.f;
+	double TacSprintUntil = 0.0;
+	double TacSprintReadyAt = 0.0;
+	float Exertion = 0.f;
+
 	/** A zombie's swipe drags you: speed x HitSlowScale for HitSlowTime seconds (so a horde can trap you). */
 	void ApplyHitSlow(float Seconds) { HitSlowUntil = FMath::Max(HitSlowUntil, (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + Seconds); }
 	float HitSlowScale = 0.55f;

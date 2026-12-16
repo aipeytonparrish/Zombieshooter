@@ -793,6 +793,33 @@ void AZSWeaponBase::Tick(float DeltaSeconds)
 		const float Alpha = MuzzleFlashTime / 0.05f;
 		MuzzleLight->SetIntensity(Alpha * MuzzleLightPeak * MuzzleFlashScale * ZSMapLightScale(GetWorld()));
 	}
+	// A hot barrel smokes when the firing stops: a thin wisp curling up off the muzzle, longer the more it was worked.
+	if (BarrelHeat > 0.f)
+	{
+		TimeSinceFlash += DeltaSeconds;
+		BarrelHeat = FMath::Max(0.f, BarrelHeat - DeltaSeconds * (TimeSinceFlash > 0.25f ? 2.2f : 0.f));
+		if (TimeSinceFlash > 0.22f && BarrelHeat > 2.5f && !IsHidden() && (!GetOwner() || GetOwner()->GetVelocity().SizeSquared2D() < FMath::Square(250.f)))
+		{
+			SmokeTimer -= DeltaSeconds;
+			if (SmokeTimer <= 0.f)
+			{
+				SmokeTimer = 0.07f;
+				if (UZSBloodSubsystem* FX = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
+				{
+					FVector Muzzle = GetMuzzleWorldLocation();
+					float Depth = 1.f;
+					if (const AZSPlayerCharacter* PC = Cast<AZSPlayerCharacter>(GetOwner()))
+					{
+						Muzzle = PC->ViewModelVisualLocation(Muzzle, &Depth);
+					}
+					const float Heat = FMath::Clamp(BarrelHeat / 12.f, 0.f, 1.f);
+					const float S = FMath::Max(Depth, 0.4f);
+					FX->SpawnSmoke(Muzzle, FVector(FMath::FRandRange(-6.f, 6.f), FMath::FRandRange(-6.f, 6.f), FMath::FRandRange(26.f, 40.f)) * S,
+						2.2f * S, FMath::FRandRange(9.f, 14.f) * S, FMath::FRandRange(0.7f, 1.1f), FLinearColor(0.62f, 0.62f, 0.64f), 0.1f + 0.16f * Heat);
+				}
+			}
+		}
+	}
 }
 
 // ---- Ammo -----------------------------------------------------------------------------------
@@ -868,6 +895,9 @@ FVector AZSWeaponBase::GetMuzzleWorldLocation() const
 void AZSWeaponBase::PlayMuzzleFlash()
 {
 	MuzzleFlashTime = 0.05f;
+	// Heat: one per shot (a shotgun blast or a heavy round counts for more), capped; it bleeds off once you stop.
+	BarrelHeat = FMath::Min(BarrelHeat + (Stats.PelletCount > 1 ? 2.5f : FMath::Clamp(Stats.Damage / 40.f, 0.8f, 2.5f)), 14.f);
+	TimeSinceFlash = 0.f;
 	MuzzleLight->SetIntensity(MuzzleLightPeak * MuzzleFlashScale * ZSMapLightScale(GetWorld()));
 	if (CVarZSMuzzleFX.GetValueOnGameThread() == 0)
 	{

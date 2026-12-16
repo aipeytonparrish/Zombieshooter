@@ -4,6 +4,7 @@
 #include "Weapons/ZSWeaponComponent.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "Player/ZSPlayerCharacter.h"
+#include "Movement/ZSMovementComponent.h"
 #include "Core/ZSGameUserSettings.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Rounds/ZSGameState_Survival.h"
@@ -165,7 +166,9 @@ void AZSHUD::DrawHUD()
 	if (!Weapons->IsInspecting())   // a clean view of the gun
 	{
 		DrawCrosshair(Weapons, Scale);
+		DrawBreath(Weapons, Scale);
 	}
+	DrawStamina(Char, Scale);
 	DrawHitMarkers(Weapons, Scale);
 	DrawDamageDirections(Scale);
 	DrawDamageNumbers(Weapons, Scale);
@@ -324,6 +327,130 @@ void AZSHUD::DrawRunnerWarning(float Scale)
 		DrawText(Text, FLinearColor(0.f, 0.f, 0.f, 0.7f * A), TX + 2.f, TY + 2.f, Font, 1.f * Scale);
 		DrawText(Text, FLinearColor(1.f, 0.35f, 0.3f, A), TX, TY, Font, 1.f * Scale);
 		++Shown;
+	}
+}
+
+void AZSHUD::DrawStamina(const AZSPlayerCharacter* Char, float Scale)
+{
+	const UZSMovementComponent* Move = Char ? Char->GetZSMovement() : nullptr;
+	if (!Move)
+	{
+		return;
+	}
+	const float Exertion = Move->GetExertion();
+	const float Ready = Move->GetTacSprintReady();
+	const bool bTac = Move->IsTacSprinting();
+	// Out of the way at rest: it shows while you are winded, sprinting flat out, or the tactical sprint is recharging.
+	const float Dt = FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, 0.1f);
+	StaminaShow = FMath::FInterpTo(StaminaShow, (Exertion > 0.08f || Ready < 1.f || bTac) ? 1.f : 0.f, Dt, 5.f);
+	if (StaminaShow < 0.02f)
+	{
+		return;
+	}
+	const float A = StaminaShow;
+	UFont* Small = ZSFonts::Condensed();
+	// Sits over the top edge of the health card (440 x 118 at 40, bottom - 36), above the perk badges when there are any.
+	bool bPerks = false;
+	if (const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>())
+	{
+		for (int32 i = 0; i < (int32)EZSPerk::MAX && !bPerks; ++i) { bPerks = GS->HasPerk((EZSPerk)i); }
+	}
+	const float X = 40.f * Scale + 22.f * Scale, Y = Canvas->ClipY - 36.f * Scale - 118.f * Scale - (bPerks ? 68.f : 20.f) * Scale;
+	const float W = 210.f * Scale, H = 5.f * Scale;
+	const FString Label = TEXT("BREATH");
+	float LW, LH;
+	GetTextSize(Label, LW, LH, Small, 0.85f * Scale);
+	DrawText(Label, HudShadow * FLinearColor(1.f, 1.f, 1.f, A), X + 1.f, Y - LH * 0.5f + H * 0.5f + 1.f, Small, 0.85f * Scale);
+	DrawText(Label, LabelColor * FLinearColor(1.f, 1.f, 1.f, A), X, Y - LH * 0.5f + H * 0.5f, Small, 0.85f * Scale);
+	const float BX = X + LW + 10.f * Scale;
+	const float Left = 1.f - Exertion;
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FLinearColor Fill = Exertion > 0.85f ? FLinearColor(0.95f, 0.2f, 0.12f, 0.75f + 0.25f * FMath::Sin(Now * 9.f))
+		: (Exertion > 0.6f ? FLinearColor(0.95f, 0.66f, 0.2f, 1.f) : FLinearColor(0.9f, 0.88f, 0.82f, 1.f));
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f * A), BX - 1.f, Y - 1.f, W + 2.f, H + 2.f);
+	DrawRect(FLinearColor(0.1f, 0.09f, 0.08f, 0.85f * A), BX, Y, W, H);
+	DrawRect(Fill * FLinearColor(1.f, 1.f, 1.f, A), BX, Y, W * Left, H);
+	// Tactical sprint: three chevrons, burning while you are flat out, refilling one by one after, lit when it is ready.
+	const float CX0 = BX + W + 12.f * Scale, CH = 11.f * Scale, CW = 7.f * Scale, CY = Y + H * 0.5f;
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const float Lit = bTac ? 1.f : FMath::Clamp(Ready * 3.f - i, 0.f, 1.f);
+		const FLinearColor Col = bTac ? FLinearColor(1.f, 0.42f, 0.07f, (0.7f + 0.3f * FMath::Sin(Now * 14.f - i * 1.2f)) * A)
+			: FMath::Lerp(FLinearColor(0.25f, 0.24f, 0.22f, 0.8f * A), Ready >= 1.f ? FLinearColor(1.f, 0.42f, 0.07f, A) : FLinearColor(0.85f, 0.83f, 0.78f, A), Lit);
+		const float CX = CX0 + i * (CW + 3.f * Scale);
+		DrawThickLine(CX, CY - CH * 0.5f, CX + CW, CY, 2.f * Scale, Col);
+		DrawThickLine(CX + CW, CY, CX, CY + CH * 0.5f, 2.f * Scale, Col);
+	}
+}
+
+void AZSHUD::DrawBreath(UZSWeaponComponent* Weapons, float Scale)
+{
+	if (Weapons->GetADSAlpha() < 0.6f)
+	{
+		return;
+	}
+	UFont* Small = ZSFonts::Condensed();
+	// Under the crosshair; beside the lower hair when a scope's overlay is up (its range ticks own the centre line).
+	const AZSWeaponBase* Cur = Weapons->GetCurrentWeapon();
+	const bool bOverlay = Cur && Cur->bScopeOverlay && Cur->IsScopedView();
+	const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetOwningPawn());
+	const bool bPrompt = Char && Char->GetInteraction() && Char->GetInteraction()->GetFocused();   // the interact plate has that spot
+	const float CX = Canvas->ClipX * 0.5f + (bOverlay ? 90.f * Scale : 0.f), Y = Canvas->ClipY * 0.5f + (bPrompt ? 70.f : 96.f) * Scale;
+	const float W = 110.f * Scale, H = 4.f * Scale;
+	const float Left = Weapons->GetBreathLeft();
+	auto Label = [this, Small, Scale, CX, Y, H, bPrompt](const FString& T, const FLinearColor& C)
+	{
+		if (bPrompt) { return; }   // the bar alone: the words would sit on the prompt
+		float LW, LH;
+		GetTextSize(T, LW, LH, Small, 0.95f * Scale);
+		DrawText(T, HudShadow * FLinearColor(1.f, 1.f, 1.f, C.A), CX - LW * 0.5f + 1.f, Y + H + 4.f * Scale + 1.f, Small, 0.95f * Scale);
+		DrawText(T, C, CX - LW * 0.5f, Y + H + 4.f * Scale, Small, 0.95f * Scale);
+	};
+	if (Weapons->IsGasping())
+	{
+		Label(TEXT("WINDED"), FLinearColor(0.95f, 0.2f, 0.12f, 0.7f + 0.3f * FMath::Sin(GetWorld()->GetTimeSeconds() * 9.f)));
+	}
+	else if (Weapons->IsHoldingBreath() || Left < 0.98f)
+	{
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), CX - W * 0.5f - 1.f, Y - 1.f, W + 2.f, H + 2.f);
+		DrawRect(Left < 0.3f ? FLinearColor(0.95f, 0.66f, 0.2f, 1.f) : HudWhite, CX - W * 0.5f * Left, Y, W * Left, H);
+		if (Weapons->IsHoldingBreath()) { Label(TEXT("STEADY"), HudWhite); }
+	}
+	else if (Weapons->CanHoldBreath())
+	{
+		// The sights are swinging and there is air to hold: say how.
+		Label(TEXT("SPRINT: HOLD BREATH"), FLinearColor(0.9f, 0.88f, 0.82f, 0.75f));
+	}
+}
+
+void AZSHUD::DrawMenuAir(float W, float H, float K, double RealNow, float Alpha)
+{
+	// Fifty-odd motes, each on its own loop from a hash of its index: no state, nothing to tick. Ash is grey and falls
+	// slowly with a sideways sway; embers are orange, rise from the bottom right (the fire off screen) and flicker out.
+	auto Hash = [](int32 I, float Salt) { return FMath::Frac(FMath::Sin(I * 127.1f + Salt * 311.7f) * 43758.547f); };
+	const float T = static_cast<float>(FMath::Fmod(RealNow, 3600.0));
+	for (int32 i = 0; i < 46; ++i)
+	{
+		const float Speed = 0.018f + 0.03f * Hash(i, 1.f);
+		const float Life = FMath::Frac(Hash(i, 2.f) + T * Speed);
+		const float X = (Hash(i, 3.f) + 0.035f * FMath::Sin(T * (0.3f + Hash(i, 4.f)) + i)) * W + Life * 60.f * K;
+		const float Y = Life * (H + 20.f * K) - 10.f * K;
+		const float Size = (2.f + 3.5f * Hash(i, 5.f)) * K;
+		const float A = Alpha * (0.22f + 0.4f * Hash(i, 6.f)) * FMath::Sin(Life * PI);
+		DrawRect(FLinearColor(0.72f, 0.7f, 0.66f, A), X, Y, Size, Size * (0.5f + 0.5f * FMath::Abs(FMath::Sin(T * 1.3f + i))));
+	}
+	for (int32 i = 0; i < 30; ++i)
+	{
+		const float Speed = 0.05f + 0.07f * Hash(i, 11.f);
+		const float Life = FMath::Frac(Hash(i, 12.f) + T * Speed);
+		const float X = (0.42f + 0.6f * Hash(i, 13.f)) * W - Life * (40.f + 120.f * Hash(i, 14.f)) * K + 14.f * K * FMath::Sin(T * 1.7f + i * 2.1f);
+		const float Y = H - Life * H * (0.45f + 0.5f * Hash(i, 15.f));
+		const float Size = (2.f + 2.6f * Hash(i, 16.f)) * K;
+		const float Flicker = 0.7f + 0.3f * FMath::Sin(T * (7.f + 9.f * Hash(i, 17.f)) + i);
+		const float A = Alpha * FMath::Pow(1.f - Life, 0.8f) * FMath::Min(1.f, Life * 12.f) * Flicker;
+		DrawRect(FLinearColor(1.f, 0.42f, 0.07f, 0.16f * A), X - Size * 2.f, Y - Size * 2.f, Size * 5.f, Size * 5.f);   // halo
+		DrawRect(FLinearColor(1.f, 0.42f, 0.07f, 0.34f * A), X - Size, Y - Size, Size * 3.f, Size * 3.f);   // glow
+		DrawRect(FLinearColor(1.f, 0.72f, 0.3f, 0.95f * A), X, Y, Size, Size);
 	}
 }
 
@@ -3027,6 +3154,10 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	{
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0.f, 0.f, W, H);
 	}
+	else if (!(Page->GridCols > 0 && !Page->bShowcase && !Page->bTurnSurvivor))
+	{
+		DrawMenuAir(W, H, K, RealNow, 1.f);
+	}
 	{
 		const int32 Strips = 32;
 		// Solid dark under the list, fading out across the detail card.
@@ -3119,6 +3250,23 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			MenuSelY = MenuSelY < 0.f ? TargetY : MenuSelY + (TargetY - MenuSelY) * FMath::Min(1.f, MenuDt * 22.f);
 			const float SelIn = EaseOut((Age - 0.05f) / 0.22f);
 			DrawRect(WithA(Orange, SelIn), ListX, MenuSelY, ListW * SelIn, RowH - 2.f * K);
+			{
+				// A sheen crosses the bar, then it rests: the one moving thing your eye is already on.
+				const float Sweep = FMath::Fmod(static_cast<float>(RealNow) * 0.4f, 1.7f);
+				if (Sweep < 1.f && SelIn > 0.99f)
+				{
+					// Twelve thin strips, brightest in the middle: a soft-edged band, not a block.
+					const float SW = 84.f * K, SX = ListX + Sweep * (ListW + SW) - SW, Strip = SW / 12.f;
+					for (int32 s = 0; s < 12; ++s)
+					{
+						const float A0 = FMath::Max(SX + s * Strip, ListX), A1 = FMath::Min(SX + (s + 1) * Strip + 0.5f, ListX + ListW);
+						if (A1 > A0)
+						{
+							DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.22f * FMath::Sin(Sweep * PI) * FMath::Sin((s + 0.5f) / 12.f * PI)), A0, MenuSelY, A1 - A0, RowH - 2.f * K);
+						}
+					}
+				}
+			}
 			// A notch on the right end: "select to go in".
 			const float NX = ListX + ListW * SelIn - 16.f * K, NY = MenuSelY + RowH * 0.5f - 1.f * K;
 			DrawTri(FVector2D(NX, NY - 5.f * K), FVector2D(NX + 6.f * K, NY), FVector2D(NX, NY + 5.f * K), WithA(Ink, SelIn));

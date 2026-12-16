@@ -94,6 +94,11 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera|FOV", meta = (ForceUnits = "deg"))
 	float SprintFOVKick = 5.f;
+	/** Extra on top of the sprint kick while tactical sprinting. */
+	float TacSprintFOVKick = 3.5f;
+	float TacAlpha = 0.f;
+	float ExertionAlpha = 0.f;
+	float BreathPhase = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera|FOV", meta = (ForceUnits = "deg"))
 	float SlideFOVKick = 11.f;

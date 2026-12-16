@@ -163,6 +163,9 @@ protected:
 	/** Worn gear pieces (ZSGearCatalog), rebuilt by ApplyLook. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> GearParts;
+	/** The gloves you picked, on the body's own hands (ZSCharacterCatalog::ApplyBodyGloves). */
+	UPROPERTY(Transient)
+	TObjectPtr<class UZSBodyGlovesComponent> BodyGloves;
 	bool bGearArmorGiven = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ZS|Player")

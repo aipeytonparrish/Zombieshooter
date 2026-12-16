@@ -5,6 +5,8 @@
 class USkeletalMesh;
 class UAnimSequence;
 class USkinnedMeshComponent;
+class USkeletalMeshComponent;
+class UZSBodyGlovesComponent;
 struct FZSCharacterLook;
 
 /**
@@ -53,6 +55,14 @@ namespace ZSCharacterCatalog
 
 	ZOMBIESHOOTER_API USkeletalMesh* LoadBody(int32 Index);
 	ZOMBIESHOOTER_API USkeletalMesh* LoadArms(int32 Index);
+	/** The gloves of an arms set on their own (no sleeves), for the hands of a third-person body. */
+	ZOMBIESHOOTER_API USkeletalMesh* LoadGloves(int32 Index);
+	/**
+	 * Puts the look's gloves (and their tint) on a body's hands, and hides the body's own hands under them: a second
+	 * mesh that copies the body's pose, made on first use and returned (keep it and pass it back in). Call it after
+	 * every change of the body's mesh. zs.BodyGloves 0 takes them off.
+	 */
+	ZOMBIESHOOTER_API UZSBodyGlovesComponent* ApplyBodyGloves(USkeletalMeshComponent* Body, UZSBodyGlovesComponent* Gloves, const FZSCharacterLook& Look);
 	ZOMBIESHOOTER_API UAnimSequence* LoadIdle(int32 Body);
 	ZOMBIESHOOTER_API UAnimSequence* LoadRun(int32 Body);
 

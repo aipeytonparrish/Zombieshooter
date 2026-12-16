@@ -1,9 +1,14 @@
 #include "Core/ZSCharacterCatalog.h"
 #include "Profile/ZSProfileTypes.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Player/ZSBodyGlovesComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimSequence.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<int32> CVarZSBodyGloves(TEXT("zs.BodyGloves"), 1,
+	TEXT("1 = the survivor's body wears the gloves you picked (third person, the locker, the menu). 0 = first-person arms only."));
 
 namespace ZSCharacterCatalog
 {
@@ -102,6 +107,49 @@ namespace ZSCharacterCatalog
 	USkeletalMesh* LoadArms(int32 Index)
 	{
 		return LoadObject<USkeletalMesh>(nullptr, *ArmsPath(Index), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	USkeletalMesh* LoadGloves(int32 Index)
+	{
+		const int32 N = FMath::Clamp(Index, 0, 10) + 1;
+		const FString Path = FString::Printf(TEXT("/Game/%s/Modules/_Meshes/SK_Gloves_%02d.SK_Gloves_%02d"), N <= 5 ? TEXT("AAA_FPS_Gloves") : TEXT("AAA_FPS_Gloves_Vol2"), N, N);
+		return LoadObject<USkeletalMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	UZSBodyGlovesComponent* ApplyBodyGloves(USkeletalMeshComponent* Body, UZSBodyGlovesComponent* Gloves, const FZSCharacterLook& Look)
+	{
+		if (!Body || !Body->GetOwner())
+		{
+			return Gloves;
+		}
+		USkeletalMesh* Mesh = CVarZSBodyGloves.GetValueOnGameThread() != 0 ? LoadGloves(ResolveArms(Look)) : nullptr;
+		if (!Gloves && Mesh)
+		{
+			Gloves = NewObject<UZSBodyGlovesComponent>(Body->GetOwner(), TEXT("BodyGloves"));
+			Gloves->SetupAttachment(Body);
+			Gloves->RegisterComponent();
+		}
+		// The body's own hands go (bare, or the modular survivor's built-in gloves): the picked gloves are the hands.
+		// (Hidden bones are per mesh, so this is done again after every change of body.)
+		static const FName Hands[] = { TEXT("hand_l"), TEXT("hand_r") };
+		for (const FName Hand : Hands)
+		{
+			if (Mesh) { Body->HideBoneByName(Hand, EPhysBodyOp::PBO_None); }
+			else { Body->UnHideBoneByName(Hand); }
+		}
+		if (!Gloves)
+		{
+			return nullptr;   // the glove packs are not on this PC
+		}
+		if (Gloves->GetSkinnedAsset() != Mesh)
+		{
+			Gloves->SetSkinnedAssetAndUpdate(Mesh);
+		}
+		Gloves->SetBody(Body);
+		Gloves->SetLightingChannels(Body->LightingChannels.bChannel0, Body->LightingChannels.bChannel1, Body->LightingChannels.bChannel2);
+		Gloves->SetVisibility(Mesh != nullptr && Body->IsVisible());
+		ApplyTint(Gloves, ResolveTint(Look));
+		return Gloves;
 	}
 
 	UAnimSequence* LoadIdle(int32 Body)

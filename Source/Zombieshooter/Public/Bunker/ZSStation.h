@@ -87,6 +87,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Station") TObjectPtr<UPointLightComponent> Lamp;
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Station") TObjectPtr<USkeletalMeshComponent> Preview;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> PreviewGear;
+	UPROPERTY(Transient) TObjectPtr<class UZSBodyGlovesComponent> PreviewGloves;   // the look's gloves on the survivor's hands
 	UPROPERTY(VisibleAnywhere, Category = "ZS|Station") TObjectPtr<UCameraComponent> PreviewCamera;
 	UPROPERTY(Transient) TObjectPtr<class AZSWeaponBase> PreviewWeapon;
 	FVector PreviewWeaponOffset = FVector::ZeroVector;   // actor origin to the gun's bounds centre

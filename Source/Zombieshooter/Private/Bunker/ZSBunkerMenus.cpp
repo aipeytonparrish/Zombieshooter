@@ -1049,7 +1049,7 @@ namespace ZSBunkerMenus
 			const int32 ArmsShown = ZSCharacterCatalog::ResolveArms(Look);
 			P.Subtitle = Kind == 0 ? NSLOCTEXT("ZS", "BodiesSub", "Who goes in. Outfits you own are never lost.")
 				: Look.bMatchArms ? NSLOCTEXT("ZS", "GlovesSubMatch", "Match gloves is on: picking one here turns it off.")
-				: NSLOCTEXT("ZS", "GlovesSub", "What your hands wear on the gun.");
+				: NSLOCTEXT("ZS", "GlovesSub", "What your hands wear, on the gun and on your survivor.");
 			P.Items.Reset();
 			const int32 Count = Kind == 0 ? ZSCharacterCatalog::Bodies().Num() : Kind == 1 ? ZSCharacterCatalog::Arms().Num() : ZSCharacterCatalog::Tints().Num();
 			for (int32 I = 0; I < Count; ++I)
@@ -1079,7 +1079,7 @@ namespace ZSBunkerMenus
 					? (I == ZSCharacterCatalog::ModularBody
 						? NSLOCTEXT("ZS", "BodyModD", "The modular survivor: tops, trousers, packs, belts and kit from the market go on this one.")
 						: NSLOCTEXT("ZS", "BodyD", "A survivor in their own clothes. Face and head gear go on any survivor."))
-					: Kind == 1 ? NSLOCTEXT("ZS", "ArmsD", "Your hands in first person.")
+					: Kind == 1 ? NSLOCTEXT("ZS", "ArmsD", "On your hands in first person, and on your survivor.")
 					: NSLOCTEXT("ZS", "TintD", "A colour over the gloves you wear.");
 				P.Items.Emplace(Name, [WeakPC, I, Kind, With, bLocked, Lock]()
 				{

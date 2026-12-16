@@ -26,6 +26,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Core/ZSCharacterCatalog.h"
+#include "Player/ZSBodyGlovesComponent.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Camera/CameraComponent.h"
@@ -378,6 +379,10 @@ void AZSPlayerCharacter::ApplyLook()
 		}
 	}
 
+	// The same gloves on the body's own hands (what everyone else, your shadow and the third-person camera see).
+	BodyGloves = ZSCharacterCatalog::ApplyBodyGloves(GetMesh(), BodyGloves, Look);
+	if (BodyGloves) { BodyGloves->SetOwnerNoSee(bBodyHiddenForCamera); BodyGloves->bCastHiddenShadow = true; }
+
 	// Arms set + tint (both the code-posed and the animated-rig arms).
 	const int32 ArmsIndex = ZSCharacterCatalog::ResolveArms(Look);
 	const int32 Tint = ZSCharacterCatalog::ResolveTint(Look);
@@ -552,6 +557,7 @@ void AZSPlayerCharacter::ApplyViewMode()
 	GetMesh()->bCastHiddenShadow = true;
 	bBodyHiddenForCamera = true;
 	for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(true); Part->bCastHiddenShadow = true; } }
+	if (BodyGloves) { BodyGloves->SetOwnerNoSee(true); BodyGloves->bCastHiddenShadow = true; }
 }
 
 void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
@@ -636,6 +642,7 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 		bBodyHiddenForCamera = bHide;
 		GetMesh()->SetOwnerNoSee(bHide);
 		for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bHide); } }
+		if (BodyGloves) { BodyGloves->SetOwnerNoSee(bHide); }
 		ViewModelRoot->SetHiddenInGame(bHide, true);   // (not SetVisibility: scoped-only parts keep their own visibility)
 	}
 }

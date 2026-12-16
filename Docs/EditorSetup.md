@@ -1488,3 +1488,17 @@ are already imported. To rebuild them: run the generator, then the importer in t
 - **Testing these without touching the save:** every automated launch carries `-ZSNoSave`; staged proofs use
   `-ZSAutoGod -ZSAutoShot=T "-ZSAutoSteps=cmd+arg|cmd|shot..."`. The Harbor street at `ZSWarp 15000 -6500 135` is an
   open spot for crowd tests (`ZSZombies N 0 Spread` spawns walkers; add `-ZSAutoZombieDist=cm` to place them close).
+
+## Gloves on the survivor's body (2026-12-16)
+
+The glove set picked in SURVIVOR > GLOVES used to change the first-person arms only. It is now also worn on the
+survivor's own hands - at the locker, in the menu, and in a match (your shadow, the third-person dev camera).
+
+- `UZSBodyGlovesComponent` (`Player/`): the glove packs' hands-only mesh (`/Game/AAA_FPS_Gloves[_Vol2]/Modules/_Meshes/
+  SK_Gloves_NN`), posed from the body every frame, bone by bone by name, so it fits all six bodies whatever their
+  skeleton. It is deliberately not a leader-pose follower: a follower shares the leader's hidden bones.
+- `ZSCharacterCatalog::ApplyBodyGloves(Body, Gloves, Look)` makes / updates it, applies the glove tint and hides the
+  body's own `hand_l` / `hand_r` (bare hands, or the Scavenger's built-in gloves). Call it after every change of the
+  body's mesh (hidden bones are per mesh). Used by `AZSPlayerCharacter::ApplyLook` and `AZSStation::RefreshPreview`.
+- `zs.BodyGloves 0` turns it off (bare hands again). The camp's other survivors (`AZSSurvivorNPC`) are unchanged.
+- To look at it in a match: launch with `-dpcvars=zs.ThirdPerson=1`, then `zs.CamInspect 1` (2, 4: other sides).

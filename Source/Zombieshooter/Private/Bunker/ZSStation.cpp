@@ -13,6 +13,7 @@
 #include "Camera/CameraComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Core/ZSCharacterCatalog.h"
+#include "Player/ZSBodyGlovesComponent.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "Misc/Paths.h"
 #include "Kismet/GameplayStatics.h"
@@ -505,6 +506,7 @@ void AZSStation::RefreshPreview()
 		ZSGearCatalog::ApplyOutfit(Preview, Look);
 		auto BoltOn = [](FName Id) { const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Id); return G && !G->bModularOnly ? Id : NAME_None; };
 		ZSGearCatalog::ApplyToBody(this, Preview, BoltOn(Look.Face), BoltOn(Look.Head), PreviewGear);
+		PreviewGloves = ZSCharacterCatalog::ApplyBodyGloves(Preview, PreviewGloves, Look);
 	}
 }
 
@@ -521,6 +523,7 @@ void AZSStation::ApplyVisuals()
 		C->SetRelativeScale3D(FVector(1.f));
 	}
 	Preview->SetVisibility(Type == EZSStationType::Character);
+	if (PreviewGloves) { PreviewGloves->SetVisibility(Type == EZSStationType::Character && PreviewGloves->GetSkinnedAsset() != nullptr); }
 	UStaticMesh* WoodTable = HK(TEXT("Props/SM_TableRestaurant_01"));
 	UMaterialInterface* Wood = Mat(TEXT("/Game/MS_NewYorkCityKitbash_Assets/Materials/M_Wood01.M_Wood01"));   // planks, not the pack's orange
 	if (!WoodTable)

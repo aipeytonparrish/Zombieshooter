@@ -43,7 +43,24 @@ void UZSZombieAnimInstance::AddHitPunch(const FVector& WorldShotDir, float Stren
 
 FAnimInstanceProxy* UZSZombieAnimInstance::CreateAnimInstanceProxy()
 {
-	return new FZSZombieAnimProxy(this);
+	FZSZombieAnimProxy* Proxy = new FZSZombieAnimProxy(this);
+	Proxy->bLockRootTranslation = true;   // the mocap reactions and falls carry root motion; the capsule is the authority (mocap clips only: RootLockSkeleton)
+	return Proxy;
+}
+
+float UZSZombieAnimInstance::PlayUpperAction(UAnimSequence* Anim, float PlayRate, float BlendIn, float BlendOut)
+{
+	if (!Anim || bFrozen)
+	{
+		return 0.f;
+	}
+	UpperAnim = Anim;
+	UpperTime = 0.f;
+	UpperRate = FMath::Max(PlayRate, 0.05f);
+	UpperBlendIn = FMath::Max(BlendIn, 0.01f);
+	UpperBlendOut = FMath::Max(BlendOut, 0.01f);
+	bUpperEnding = false;
+	return Anim->GetPlayLength() / UpperRate;
 }
 
 void FZSZombieAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
@@ -107,10 +124,23 @@ void UZSZombieAnimInstance::SetLocomotion(UAnimSequence* InIdle, UAnimSequence* 
 	Run = InRun;
 	WalkSpeed = FMath::Max(InWalkSpeed, 10.f);
 	RunSpeed = FMath::Max(InRunSpeed, WalkSpeed + 10.f);
-	// Desync crowds.
-	IdleTime = FMath::FRand() * 5.f;
-	WalkTime = FMath::FRand() * 2.f;
-	RunTime = FMath::FRand() * 2.f;
+	// Desync crowds - once. A later swap (waking up, going back to lurking) keeps the stride where it was: no pose pop.
+	if (!bPhaseSeeded)
+	{
+		bPhaseSeeded = true;
+		IdleTime = FMath::FRand() * 5.f;
+		WalkTime = FMath::FRand() * 2.f;
+		RunTime = FMath::FRand() * 2.f;
+	}
+}
+
+void UZSZombieAnimInstance::StopUpperAction(float BlendOut)
+{
+	if (UpperAnim)
+	{
+		bUpperEnding = true;
+		UpperBlendOut = FMath::Max(BlendOut, 0.01f);
+	}
 }
 
 float UZSZombieAnimInstance::PlayAction(UAnimSequence* Anim, float PlayRate, float BlendIn, float BlendOut)
@@ -227,6 +257,34 @@ void UZSZombieAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		ActionWeight = 0.f;
 	}
+
+	// Upper-body one-shot (the swing thrown mid-stride).
+	if (UpperAnim)
+	{
+		UpperTime += DeltaSeconds * UpperRate;
+		const float Length = UpperAnim->GetPlayLength();
+		const float Remaining = (Length - UpperTime) / UpperRate;
+		if (!bUpperEnding && Remaining <= UpperBlendOut)
+		{
+			bUpperEnding = true;
+		}
+		if (bUpperEnding)
+		{
+			UpperWeight = FMath::Max(0.f, UpperWeight - DeltaSeconds / UpperBlendOut);
+			if (UpperWeight <= 0.f)
+			{
+				UpperAnim = nullptr;
+			}
+		}
+		else
+		{
+			UpperWeight = FMath::Min(1.f, UpperWeight + DeltaSeconds / UpperBlendIn);
+		}
+	}
+	else
+	{
+		UpperWeight = 0.f;
+	}
 }
 
 void UZSZombieAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
@@ -240,4 +298,6 @@ void UZSZombieAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	Add(Walk, WalkTime, LocoScale * WalkWeight / Sum, true);
 	Add(Run, RunTime, LocoScale * RunWeight / Sum, true);
 	Add(ActionAnim, ActionTime, ActionWeight, false);
+	// A full-body action owns the upper body too; otherwise the upper layer sits over the legs' locomotion.
+	AddLayer(Out, UpperAnim, UpperTime, UpperWeight * (1.f - ActionWeight), false, true);
 }

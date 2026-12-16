@@ -167,6 +167,10 @@ public:
 	/** In the beam of a weapon light: takes +10 % damage until then (game time). */
 	float LitUntil = -1.f;
 	bool IsLurking() const { return State == EZSZombieState::Lurking; }
+
+	/** Body on the UE4 mannequin skeleton: the shared mocap set (Mocap_Zombie) plays on it - varied walks, runs and
+	 *  sprints, ten more swings, directional hit reactions, knock-backs and directional falls. */
+	bool bMocap = false;
 	/** Lurking -> hunting (a snarl, sprinters scream first). bAlertPack wakes the lurkers standing round it. */
 	void WakeUp(bool bAlertPack = true);
 	/** A loud noise (a gunshot, a blast): lurkers within Radius wake (and come). */
@@ -340,8 +344,29 @@ private:
 	TArray<TObjectPtr<UAnimSequence>> DeathAnims;
 
 	float RagdollBlend = 1.f;
+	float RagdollBlendTime = 0.35f;
 	bool bBlendingToRagdoll = false;
 	void UpdateRagdollBlend(float DeltaSeconds);
+
+	/** The idle chosen for this body (kept so the locomotion set can be re-picked when it wakes or lurks). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> IdleAnim;
+
+	/** Locomotion clips for this zombie's type and pace (the pack's own and the mocap set's); bLurk = the lurker's shamble. */
+	void PickLocomotion(bool bLurk);
+	/** A hit reaction for the last shot: where it hit (bone) and from where (direction), heavier for bigger hits. */
+	UAnimSequence* PickHitReact(float Damage, bool& bOutKnockBack) const;
+	/** A death clip that falls away from the killing shot (headshots have their own). */
+	UAnimSequence* PickDeathClip() const;
+	/** Footfalls heard up to ~20 m: a shuffle and drag for walkers, slaps for runners. */
+	void TickFootsteps(float DeltaSeconds);
+	float StepTimer = 0.f;
+	/** Bit 1 = left arm shot up, bit 2 = right: its swings are weaker (both: half) and a little slower. */
+	uint8 CrippledArms = 0;
+	/** The current swing is thrown mid-stride (upper body only) while the legs keep coming. */
+	bool bWalkingAttack = false;
+	/** How many of AttackAnims are the body's own pack swings (the mocap swings follow them). */
+	int32 PackAttackCount = 0;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimSequence> RageAnim;

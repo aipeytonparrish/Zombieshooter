@@ -13,6 +13,22 @@ void FZSLayeredAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSe
 	}
 }
 
+std::atomic<const USkeleton*> FZSLayeredAnimProxy::RootLockSkeleton{ nullptr };
+
+void FZSLayeredAnimProxy::LockRoot(FCompactPose& Pose, const UAnimSequence* Clip) const
+{
+	const USkeleton* Only = RootLockSkeleton.load(std::memory_order_relaxed);
+	if (!bLockRootTranslation || Pose.GetNumBones() <= 0 || (Only && (!Clip || Clip->GetSkeleton() != Only)))
+	{
+		return;
+	}
+	const FCompactPoseBoneIndex Root(0);
+	FTransform& T = Pose[Root];
+	T.SetTranslation(Pose.GetRefPose(Root).GetTranslation());
+	// The root's yaw is motion too (a fall that turns the body): keep only the reference orientation.
+	T.SetRotation(Pose.GetRefPose(Root).GetRotation());
+}
+
 bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 {
 	float Accumulated = 0.f;
@@ -27,6 +43,7 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 		{
 			FAnimationPoseData OutData(Output);
 			L.Anim->GetAnimationPose(OutData, Ctx);
+			LockRoot(Output.Pose, L.Anim);
 			Accumulated = L.Weight;
 		}
 		else
@@ -34,6 +51,7 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 			FPoseContext Temp(Output);
 			FAnimationPoseData TempData(Temp);
 			L.Anim->GetAnimationPose(TempData, Ctx);
+			LockRoot(Temp.Pose, L.Anim);
 			FAnimationPoseData OutData(Output);
 			const float Total = Accumulated + L.Weight;
 			FAnimationRuntime::BlendTwoPosesTogetherInPlace(OutData, TempData, Accumulated / Total);

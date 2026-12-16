@@ -50,6 +50,144 @@
 
 int32 AZSZombieBase::LiveCount = 0;
 
+namespace
+{
+	// The owner's mocap pack (Mocap_Zombie, UE4 mannequin skeleton), shared by every body on that skeleton (ZombieCity01,
+	// ZombieDoctor): loaded once and rooted. The in-place clips are used where the pack has them; the hit reactions and
+	// headshot falls only exist with root motion, which the zombie anim proxy pins (FZSLayeredAnimProxy::LockRoot).
+	struct FZSMocapSet
+	{
+		bool bLoaded = false;
+		bool bAvailable = false;
+		USkeleton* Skeleton = nullptr;
+		TArray<UAnimSequence*> SlowWalks, Walks, FastWalks, Jogs, Runs, Sprints, Attacks;
+		TArray<UAnimSequence*> HitFront, HitBack, HitBelly, HitLeft, HitRight, HitHeadFront, ShoulderFrontL, ShoulderFrontR, ShoulderBackL, ShoulderBackR,
+			PelvisL, PelvisR, LegL, LegR, HeavyFront, HeavyBack, HeavyLeft, HeavyRight, KnockBacks;
+		TArray<UAnimSequence*> DieBack, DieForward, DieLeft, DieRight, HeadshotForward, HeadshotBack, HeadshotLeft, HeadshotRight;
+		UAnimSequence* WalkAttack = nullptr;
+
+		static UAnimSequence* Load(const TCHAR* Folder, const FString& Name)
+		{
+			const FString Path = FString::Printf(TEXT("/Game/Mocap_Zombie/Animation/UE4/%s/%s.%s"), Folder, *Name, *Name);
+			UAnimSequence* A = LoadObject<UAnimSequence>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (A) { A->AddToRoot(); }
+			return A;
+		}
+		static void Fill(TArray<UAnimSequence*>& Out, const TCHAR* Folder, const TCHAR* Base, int32 From, int32 To)
+		{
+			for (int32 i = From; i <= To; ++i)
+			{
+				if (UAnimSequence* A = Load(Folder, FString::Printf(TEXT("%s_%02d"), Base, i))) { Out.Add(A); }
+			}
+		}
+		static void One(TArray<UAnimSequence*>& Out, const TCHAR* Folder, const TCHAR* Name)
+		{
+			if (UAnimSequence* A = Load(Folder, Name)) { Out.Add(A); }
+		}
+		void LoadAll()
+		{
+			bLoaded = true;
+			const TCHAR* IP = TEXT("InPlace");
+			const TCHAR* IPH = TEXT("InPlace/HitReactions");
+			const TCHAR* RMH = TEXT("RootMotion/HitReactions");
+			Fill(SlowWalks, IP, TEXT("AS_UE4_IP_ZombieSlowWalkLoop"), 1, 5);
+			Fill(Walks, IP, TEXT("AS_UE4_IP_ZombieWalk"), 1, 2);
+			Fill(FastWalks, IP, TEXT("AS_UE4_IP_ZombieWalkFast"), 1, 2);
+			Fill(Jogs, IP, TEXT("AS_UE4_IP_ZombieJog"), 1, 3);
+			Fill(Runs, IP, TEXT("AS_UE4_IP_ZombieRun"), 1, 7);
+			Fill(Sprints, IP, TEXT("AS_UE4_IP_ZombieSprint"), 1, 3);
+			Fill(Attacks, IP, TEXT("AS_UE4_IP_ZombieAttack"), 1, 10);
+			WalkAttack = Load(IP, TEXT("AS_UE4_IP_ZombieWalkAttack_01"));
+			Fill(HitFront, RMH, TEXT("AS_UE4_HitFront"), 1, 4);
+			Fill(HitBack, RMH, TEXT("AS_UE4_HitBack"), 1, 2);
+			Fill(HitBelly, RMH, TEXT("AS_UE4_HitBelly"), 1, 2);
+			Fill(HitLeft, RMH, TEXT("AS_UE4_HitLeft"), 1, 1);
+			Fill(HitRight, RMH, TEXT("AS_UE4_HitRight"), 1, 1);
+			Fill(HitHeadFront, RMH, TEXT("AS_UE4_HitHeadFront"), 1, 1);
+			Fill(ShoulderFrontL, RMH, TEXT("AS_UE4_HitShoulderFrontLeft"), 1, 2);
+			Fill(ShoulderFrontR, RMH, TEXT("AS_UE4_HitShoulderFrontRight"), 1, 1);
+			Fill(ShoulderBackL, RMH, TEXT("AS_UE4_HitShoulderBackLeft"), 1, 1);
+			Fill(ShoulderBackR, RMH, TEXT("AS_UE4_HitShoulderBackRight"), 1, 1);
+			One(PelvisL, RMH, TEXT("AS_UE4_HitPelvisLeft"));
+			One(PelvisR, RMH, TEXT("AS_UE4_HitPelvisRight"));
+			Fill(LegL, RMH, TEXT("AS_UE4_HitLeftLeg"), 1, 1);
+			Fill(LegR, RMH, TEXT("AS_UE4_HitRightLeg"), 1, 1);
+			Fill(HeavyFront, RMH, TEXT("AS_UE4_HitHeavyFront"), 1, 1);
+			Fill(HeavyBack, RMH, TEXT("AS_UE4_HitHeavyBack"), 1, 1);
+			Fill(HeavyLeft, RMH, TEXT("AS_UE4_HitHeavyLeft"), 1, 1);
+			Fill(HeavyRight, RMH, TEXT("AS_UE4_HitHeavyRight"), 1, 1);
+			Fill(KnockBacks, IPH, TEXT("AS_UE4_IP_KnockBack"), 1, 3);
+			Fill(DieBack, IPH, TEXT("AS_UE4_IP_DieFallBack"), 1, 2);
+			Fill(DieForward, IPH, TEXT("AS_UE4_IP_DieFallForward"), 1, 1);
+			Fill(DieLeft, IPH, TEXT("AS_UE4_IP_DieFallLeft"), 1, 3);
+			Fill(DieRight, IPH, TEXT("AS_UE4_IP_DieFallRight"), 1, 3);
+			One(HeadshotForward, RMH, TEXT("AS_UE4_HeadshotFromForward"));
+			One(HeadshotBack, RMH, TEXT("AS_UE4_HeadshotFromBack"));
+			One(HeadshotLeft, RMH, TEXT("AS_UE4_HeadshotFromLeft"));
+			One(HeadshotRight, RMH, TEXT("AS_UE4_HeadshotFromRight"));
+			UAnimSequence* Any = Walks.Num() ? Walks[0] : (Runs.Num() ? Runs[0] : nullptr);
+			Skeleton = Any ? Any->GetSkeleton() : nullptr;
+			bAvailable = Skeleton != nullptr && Runs.Num() > 0 && HitFront.Num() > 0 && DieBack.Num() > 0;
+			// Only these clips get their root pinned (the packs' own clips and the crawl set play as they always did).
+			if (bAvailable) { FZSLayeredAnimProxy::RootLockSkeleton.store(Skeleton); }
+			UE_LOG(LogZS, Log, TEXT("Mocap zombie set: %s (%d walks, %d runs, %d sprints, %d attacks, %d front hits, %d falls)"),
+				bAvailable ? TEXT("loaded") : TEXT("not found"), Walks.Num() + SlowWalks.Num() + FastWalks.Num(), Runs.Num(), Sprints.Num(), Attacks.Num(), HitFront.Num(),
+				DieBack.Num() + DieForward.Num() + DieLeft.Num() + DieRight.Num());
+		}
+	};
+
+	FZSMocapSet& Mocap()
+	{
+		static FZSMocapSet Set;
+		if (!Set.bLoaded)
+		{
+			Set.LoadAll();
+		}
+		return Set;
+	}
+
+	/** Zombie footfalls and their falloff: rooted, loaded once (preloaded with the meshes so no step hitches a fight). */
+	struct FZSZombieSteps
+	{
+		TArray<USoundBase*> Shuffles, Runs;
+		USoundAttenuation* Atten = nullptr;
+		bool bLoaded = false;
+		void Load()
+		{
+			bLoaded = true;
+			for (int32 i = 1; i <= 4; ++i)
+			{
+				const FString S = FString::Printf(TEXT("/Game/ZS/Audio/Footsteps/zfs_shuffle_%d.zfs_shuffle_%d"), i, i);
+				const FString R = FString::Printf(TEXT("/Game/ZS/Audio/Footsteps/zfs_run_%d.zfs_run_%d"), i, i);
+				if (USoundBase* A = LoadObject<USoundBase>(nullptr, *S, nullptr, LOAD_NoWarn | LOAD_Quiet)) { A->AddToRoot(); Shuffles.Add(A); }
+				if (USoundBase* A = LoadObject<USoundBase>(nullptr, *R, nullptr, LOAD_NoWarn | LOAD_Quiet)) { A->AddToRoot(); Runs.Add(A); }
+			}
+			USoundAttenuation* A = NewObject<USoundAttenuation>(GetTransientPackage());
+			A->Attenuation.bAttenuate = true;
+			A->Attenuation.bSpatialize = true;
+			A->Attenuation.AttenuationShape = EAttenuationShape::Sphere;
+			A->Attenuation.AttenuationShapeExtents = FVector(140.f);
+			A->Attenuation.FalloffDistance = 1900.f;
+			A->AddToRoot();
+			Atten = A;
+		}
+	};
+	FZSZombieSteps& ZombieSteps()
+	{
+		static FZSZombieSteps Set;
+		if (!Set.bLoaded)
+		{
+			Set.Load();
+		}
+		return Set;
+	}
+
+	UAnimSequence* PickFrom(const TArray<UAnimSequence*>& From)
+	{
+		return From.Num() > 0 ? From[FMath::RandRange(0, From.Num() - 1)] : nullptr;
+	}
+}
+
 static TAutoConsoleVariable<FString> CVarEyeOffset(TEXT("zs.EyeOffset"), TEXT("3.3,11,8.5"),
 	TEXT("Glowing zombie eyes, from the head bone in the mesh's own axes: half spread (X), forward (Y), up (Z), in cm."));
 static TAutoConsoleVariable<float> CVarEyeUE4Extra(TEXT("zs.EyeUE4Extra"), 6.f, TEXT("Glowing zombie eyes: extra forward offset on UE4-mannequin heads (cm)."));
@@ -204,6 +342,10 @@ AZSZombieBase::AZSZombieBase()
 
 void AZSZombieBase::PreloadMeshes(TArray<TObjectPtr<UObject>>& Out)
 {
+	// The shared mocap set and the footfalls come in with the meshes (both root themselves): no hitch at the first
+	// spawn or the first step.
+	Mocap();
+	ZombieSteps();
 	for (const FZSZombieAppearance& A : BuildAppearances())
 	{
 		if (USkeletalMesh* M = LoadObject<USkeletalMesh>(nullptr, *A.MeshPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
@@ -330,6 +472,7 @@ void AZSZombieBase::ReturnToLurk()
 	LurkCheckTimer = 0.5f;
 	LurkMoveTimer = FMath::FRandRange(2.f, 8.f);
 	GetCharacterMovement()->MaxWalkSpeed = 55.f * ZSGamePace();
+	PickLocomotion(true);
 }
 
 void AZSZombieBase::WakeUp(bool bAlertPack)
@@ -346,6 +489,7 @@ void AZSZombieBase::WakeUp(bool bAlertPack)
 	GetCharacterMovement()->MaxWalkSpeed = MoveSpeed;
 	StateTime = 0.f;
 	RepathTimer = 0.f;
+	PickLocomotion(false);   // the shamble gives way to its real gait
 	if (ZombieType == EZSZombieType::Runner && RageAnim && GetZombieAnim())
 	{
 		State = EZSZombieState::Enraging;
@@ -540,6 +684,29 @@ void AZSZombieBase::ApplyAppearance()
 	for (const FString& Name : Appearance.HitReacts) { if (UAnimSequence* A = LoadAnim(Name)) { HitAnims.Add(A); } }
 	for (const FString& Name : Appearance.Deaths) { if (UAnimSequence* A = LoadAnim(Name)) { DeathAnims.Add(A); } }
 	RageAnim = LoadAnim(Appearance.Rage);
+	PackAttackCount = AttackAnims.Num();   // the pack's own swings; the mocap ones go after them
+
+	// Bodies on the UE4 mannequin skeleton (the owner's two character packs) get the shared mocap set on top: the
+	// skeletons share bone names, so the clips play once the mocap skeleton is registered as compatible.
+	if (Appearance.AnimPrefix.Contains(TEXT("ZombieCity01")) || Appearance.AnimPrefix.Contains(TEXT("ZombieDoctor")))
+	{
+		const FZSMocapSet& M = Mocap();
+		USkeleton* Mine = ChosenMesh->GetSkeleton();
+		if (M.bAvailable && Mine && M.Skeleton)
+		{
+			if (Mine != M.Skeleton && !Mine->GetCompatibleSkeletons().Contains(TSoftObjectPtr<USkeleton>(M.Skeleton)))
+			{
+				Mine->AddCompatibleSkeleton(M.Skeleton);
+			}
+			bMocap = true;
+			// Ten more swings, cut to the same length as the pack's own (StartAttack caps the duration).
+			for (UAnimSequence* A : M.Attacks)
+			{
+				AttackAnims.Add(A);
+				Appearance.AttackHitFractions.Add(0.45f);
+			}
+		}
+	}
 
 	if (UZSZombieAnimInstance* Anim = GetZombieAnim())
 	{
@@ -547,8 +714,180 @@ void AZSZombieBase::ApplyAppearance()
 		const FString& IdleName = Appearance.Idles.Num()
 			? Appearance.Idles[Appearance.Idles.IsValidIndex(ForcedIdle) ? ForcedIdle : FMath::RandRange(0, Appearance.Idles.Num() - 1)] : FString();
 		const FString& WalkName = Appearance.Walks.Num() ? Appearance.Walks[FMath::RandRange(0, Appearance.Walks.Num() - 1)] : FString();
-		Anim->SetLocomotion(LoadAnim(IdleName), LoadAnim(WalkName), LoadAnim(Appearance.Run), Appearance.WalkAnimSpeed, Appearance.RunAnimSpeed);
+		IdleAnim = LoadAnim(IdleName);
+		Anim->SetLocomotion(IdleAnim, LoadAnim(WalkName), LoadAnim(Appearance.Run), Appearance.WalkAnimSpeed, Appearance.RunAnimSpeed);
 	}
+}
+
+void AZSZombieBase::PickLocomotion(bool bLurk)
+{
+	UZSZombieAnimInstance* Anim = GetZombieAnim();
+	const FZSMocapSet& M = Mocap();
+	if (!Anim || !bMocap || !M.bAvailable || bCrawling || IsBoss())
+	{
+		return;
+	}
+	const FString& PackWalkName = Appearance.Walks.Num() ? Appearance.Walks[FMath::RandRange(0, Appearance.Walks.Num() - 1)] : FString();
+	UAnimSequence* PackWalk = LoadAnim(PackWalkName);
+	UAnimSequence* PackRun = LoadAnim(Appearance.Run);
+	UAnimSequence* WalkClip = PackWalk;
+	UAnimSequence* RunClip = PackRun;
+	float WalkSpd = Appearance.WalkAnimSpeed, RunSpd = Appearance.RunAnimSpeed;
+	// Authored ground speeds of the mocap clips (rough, from their stride; the play rate is matched to the real speed).
+	const float SlowWalkSpd = 60.f, WalkSpdM = 105.f, FastWalkSpd = 160.f, JogSpd = 240.f, RunSpdM = 380.f, SprintSpd = 470.f;
+	if (bLurk)
+	{
+		// Standing about and shuffling a few steps: the slow shamble, whatever the zombie will do once it wakes.
+		if (UAnimSequence* S = PickFrom(M.SlowWalks)) { WalkClip = S; WalkSpd = SlowWalkSpd; }
+	}
+	else if (ZombieType == EZSZombieType::Runner)
+	{
+		if (UAnimSequence* W = PickFrom(M.FastWalks)) { WalkClip = W; WalkSpd = FastWalkSpd; }   // for when it's slowed
+		const bool bSprint = M.Sprints.Num() > 0 && (bAlpha || FMath::FRand() < 0.3f);
+		if (bSprint) { RunClip = PickFrom(M.Sprints); RunSpd = SprintSpd; }
+		else if (FMath::FRand() < 0.65f) { if (UAnimSequence* R = PickFrom(M.Runs)) { RunClip = R; RunSpd = RunSpdM; } }
+	}
+	else if (bJogger)
+	{
+		if (UAnimSequence* J = PickFrom(M.Jogs)) { WalkClip = J; WalkSpd = JogSpd; }
+		if (UAnimSequence* R = PickFrom(M.Runs)) { RunClip = R; RunSpd = RunSpdM; }
+	}
+	else
+	{
+		// Walkers: the pack's own walk a third of the time, else a mocap walk that suits the pace they were dealt.
+		const float R = FMath::FRand();
+		if (R >= 0.33f)
+		{
+			if (MoveSpeed >= 150.f) { if (UAnimSequence* W = PickFrom(M.FastWalks)) { WalkClip = W; WalkSpd = FastWalkSpd; } }
+			else if (UAnimSequence* W = PickFrom(M.Walks)) { WalkClip = W; WalkSpd = WalkSpdM; }
+		}
+		if (UAnimSequence* Run = PickFrom(M.Runs)) { RunClip = Run; RunSpd = RunSpdM; }
+	}
+	Anim->SetLocomotion(IdleAnim, WalkClip, RunClip, WalkSpd, RunSpd);
+}
+
+UAnimSequence* AZSZombieBase::PickHitReact(float Damage, bool& bOutKnockBack) const
+{
+	bOutKnockBack = false;
+	const FZSMocapSet& M = Mocap();
+	if (!bMocap || !M.bAvailable || LastHitBone == NAME_None)
+	{
+		return RandomAnim(HitAnims);
+	}
+	// The shot's travel in the body's frame: X > 0 means it travelled the way the zombie faces (hit from behind);
+	// Y > 0 means it travelled to the zombie's right, so it came in through the left side.
+	const FVector Local = GetActorTransform().InverseTransformVectorNoScale(LastHitDirection.GetSafeNormal());
+	const bool bFromFront = Local.X < -0.5f, bFromBack = Local.X > 0.5f;
+	const bool bFromLeft = !bFromFront && !bFromBack && Local.Y > 0.f;
+	const bool bFromRight = !bFromFront && !bFromBack && Local.Y <= 0.f;
+	if (Damage >= 85.f && bFromFront && M.KnockBacks.Num() > 0)
+	{
+		bOutKnockBack = true;   // a point-blank blast takes it off its feet
+		return PickFrom(M.KnockBacks);
+	}
+	if (Damage >= 45.f)
+	{
+		UAnimSequence* Heavy = bFromBack ? PickFrom(M.HeavyBack) : (bFromLeft ? PickFrom(M.HeavyLeft) : (bFromRight ? PickFrom(M.HeavyRight) : PickFrom(M.HeavyFront)));
+		if (Heavy) { return Heavy; }
+	}
+	const FString B = LastHitBone.ToString().ToLower();
+	const bool bLeftBone = B.EndsWith(TEXT("_l"));
+	UAnimSequence* Pick = nullptr;
+	if (B.Contains(TEXT("head")) || B.Contains(TEXT("neck")))
+	{
+		Pick = bFromFront || bFromLeft || bFromRight ? PickFrom(M.HitHeadFront) : PickFrom(M.HitBack);
+	}
+	else if (B.StartsWith(TEXT("thigh")) || B.StartsWith(TEXT("calf")) || B.StartsWith(TEXT("foot")))
+	{
+		Pick = bLeftBone ? PickFrom(M.LegL) : PickFrom(M.LegR);
+	}
+	else if (B.StartsWith(TEXT("pelvis")))
+	{
+		Pick = bFromLeft ? PickFrom(M.PelvisL) : (bFromRight ? PickFrom(M.PelvisR) : PickFrom(Local.Y > 0.f ? M.PelvisL : M.PelvisR));
+	}
+	else if (B.StartsWith(TEXT("clavicle")) || B.StartsWith(TEXT("upperarm")))
+	{
+		Pick = bLeftBone ? (bFromBack ? PickFrom(M.ShoulderBackL) : PickFrom(M.ShoulderFrontL)) : (bFromBack ? PickFrom(M.ShoulderBackR) : PickFrom(M.ShoulderFrontR));
+	}
+	else if (B == TEXT("spine_01") && bFromFront && M.HitBelly.Num() > 0)
+	{
+		Pick = PickFrom(M.HitBelly);
+	}
+	if (!Pick)
+	{
+		Pick = bFromBack ? PickFrom(M.HitBack) : (bFromLeft ? PickFrom(M.HitLeft) : (bFromRight ? PickFrom(M.HitRight) : PickFrom(M.HitFront)));
+	}
+	return Pick ? Pick : RandomAnim(HitAnims);
+}
+
+UAnimSequence* AZSZombieBase::PickDeathClip() const
+{
+	const FZSMocapSet& M = Mocap();
+	// The pack's own deaths stay in the mix a quarter of the time.
+	if (!bMocap || !M.bAvailable || FMath::FRand() < 0.25f || LastHitDirection.IsNearlyZero())
+	{
+		return RandomAnim(DeathAnims);
+	}
+	const FVector Local = GetActorTransform().InverseTransformVectorNoScale(LastHitDirection.GetSafeNormal());
+	const bool bFromFront = Local.X < -0.5f, bFromBack = Local.X > 0.5f;
+	const bool bFromLeft = !bFromFront && !bFromBack && Local.Y > 0.f;
+	UAnimSequence* Pick = nullptr;
+	if (bLastHitHead)
+	{
+		Pick = bFromFront ? PickFrom(M.HeadshotForward) : (bFromBack ? PickFrom(M.HeadshotBack) : (bFromLeft ? PickFrom(M.HeadshotLeft) : PickFrom(M.HeadshotRight)));
+	}
+	if (!Pick)
+	{
+		// Falls away from the shot: hit from the front it goes over backwards, hit through the left side it falls right.
+		Pick = bFromFront ? PickFrom(M.DieBack) : (bFromBack ? PickFrom(M.DieForward) : (bFromLeft ? PickFrom(M.DieRight) : PickFrom(M.DieLeft)));
+	}
+	return Pick ? Pick : RandomAnim(DeathAnims);
+}
+
+void AZSZombieBase::TickFootsteps(float DeltaSeconds)
+{
+	if (State == EZSZombieState::Dead || bCrawling || IsBoss() || VaultTime >= 0.f)
+	{
+		return;
+	}
+	const float Speed = GetVelocity().Size2D();
+	if (Speed < 30.f || !GetCharacterMovement()->IsMovingOnGround())
+	{
+		StepTimer = FMath::Min(StepTimer, 0.12f);
+		return;
+	}
+	const APawn* Player = GetTarget();
+	const float Dist2 = Player ? FVector::DistSquared2D(Player->GetActorLocation(), GetActorLocation()) : 1.e12f;
+	if (Dist2 > FMath::Square(2050.f))   // past the falloff (140 + 1900): silent, and it would only eat the budget
+	{
+		return;
+	}
+	StepTimer -= DeltaSeconds;
+	if (StepTimer > 0.f)
+	{
+		return;
+	}
+	const bool bRunning = Speed > 240.f;
+	StepTimer = FMath::Clamp((bRunning ? 115.f : 72.f) / Speed, 0.2f, 0.9f);
+	// A crowd shares a budget: at most six footfalls a quarter second, the nearest first by luck.
+	static double Window = 0.0;
+	static int32 InWindow = 0;
+	const double Now = FPlatformTime::Seconds();
+	if (Now - Window > 0.25) { Window = Now; InWindow = 0; }
+	if (++InWindow > 6)
+	{
+		return;
+	}
+	const FZSZombieSteps& Steps = ZombieSteps();
+	USoundAttenuation* Atten = Steps.Atten;
+	const TArray<USoundBase*>& Pool = bRunning ? Steps.Runs : Steps.Shuffles;
+	if (Pool.Num() == 0)
+	{
+		return;
+	}
+	const float Volume = (bRunning ? 0.7f : 0.42f) * (ZombieType == EZSZombieType::Brute ? 1.5f : 1.f) * (bAlpha ? 1.2f : 1.f);
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 5.f);
+	UGameplayStatics::PlaySoundAtLocation(this, Pool[FMath::RandRange(0, Pool.Num() - 1)], Feet, Volume, FMath::FRandRange(0.9f, 1.1f), 0.f, Atten);
 }
 
 void AZSZombieBase::ApplyTypeDefaults()
@@ -612,6 +951,7 @@ void AZSZombieBase::ApplyTypeDefaults()
 	Health->Revive();   // apply the new max
 	Move->MaxWalkSpeed = MoveSpeed;
 	ApplySpecialLook();
+	PickLocomotion(bLurker);   // now that the type and pace are known
 }
 
 UZSZombieAnimInstance* AZSZombieBase::GetZombieAnim() const
@@ -648,6 +988,7 @@ void AZSZombieBase::Tick(float DeltaSeconds)
 		}
 		NextVocalTime = Now + FMath::FRandRange(3.f, 8.5f);
 	}
+	TickFootsteps(DeltaSeconds);
 
 	// Fell out of the level (through a seam, or squeezed through a floor): put it back at a spawn point, or the round
 	// waits forever for a zombie falling under the map.
@@ -726,6 +1067,8 @@ void AZSZombieBase::Tick(float DeltaSeconds)
 			State = EZSZombieState::Chasing;
 			StateTime = 0.f;
 			RepathTimer = 0.f;
+			// The longer mocap reactions hand back to the stride here rather than playing out over moving legs.
+			if (UZSZombieAnimInstance* Anim = GetZombieAnim()) { Anim->StopAction(0.22f); }
 		}
 		break;
 
@@ -1063,22 +1406,58 @@ void AZSZombieBase::Vocalize(int32 Kind)
 void AZSZombieBase::StartAttack()
 {
 	if (FMath::FRand() < 0.7f) { Vocalize(1); }
-	if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
+	APawn* Target = GetTarget();
+	const FZSMocapSet& M = Mocap();
+	// A swing thrown mid-stride: when the player is backing away, a walker or runner on the mocap set keeps coming and
+	// swings from the hips up, so backpedalling at arm's length is no longer safe.
+	bool bWalking = false;
+	if (bMocap && M.bAvailable && M.WalkAttack && Target && !bCrawling && !IsBoss() && ZombieType != EZSZombieType::Brute)
 	{
-		AI->StopMovement();
+		const FVector Away = (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		bWalking = FVector::DotProduct(Target->GetVelocity(), Away) > 120.f && FMath::FRand() < 0.65f;
 	}
-	GetCharacterMovement()->StopMovementImmediately();
+	if (!bWalking)
+	{
+		if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
+		{
+			AI->StopMovement();
+		}
+		GetCharacterMovement()->StopMovementImmediately();
+	}
+	bWalkingAttack = bWalking;
 
 	State = EZSZombieState::Attacking;
 	StateTime = 0.f;
 	bAttackLanded = false;
 
-	AttackIndex = AttackAnims.Num() > 0 ? FMath::RandRange(0, AttackAnims.Num() - 1) : INDEX_NONE;
-	AttackHitFraction = Appearance.AttackHitFractions.IsValidIndex(AttackIndex) ? Appearance.AttackHitFractions[AttackIndex] : 0.45f;
-	const float Rate = ZombieType == EZSZombieType::Runner ? 1.3f : ((ZombieType == EZSZombieType::Brute || IsBoss()) ? 0.8f : 1.05f);
-	const float Duration = (AttackIndex != INDEX_NONE && GetZombieAnim())
-		? GetZombieAnim()->PlayAction(AttackAnims[AttackIndex], Rate, 0.12f, 0.2f)
-		: 1.2f;
+	float Rate = ZombieType == EZSZombieType::Runner ? 1.3f : ((ZombieType == EZSZombieType::Brute || IsBoss()) ? 0.8f : 1.05f);
+	if (CrippledArms) { Rate *= 0.92f; }   // a shot-up arm swings a little slower
+	float Duration = 1.2f;
+	if (bWalking)
+	{
+		AttackIndex = INDEX_NONE;
+		AttackHitFraction = 0.45f;
+		Rate = FMath::Max(Rate, M.WalkAttack->GetPlayLength() / 1.2f);
+		Duration = GetZombieAnim() ? GetZombieAnim()->PlayUpperAction(M.WalkAttack, Rate, 0.1f, 0.2f) : 1.2f;
+	}
+	else
+	{
+		// The brute and the boss keep to their pack's own heavy swings: the mocap ones are cut for a person, and their
+		// slow 0.8 rate with no cap would stretch them past two seconds.
+		const bool bHeavyBody = IsBoss() || ZombieType == EZSZombieType::Brute;
+		const int32 Swings = bHeavyBody && PackAttackCount > 0 ? FMath::Min(PackAttackCount, AttackAnims.Num()) : AttackAnims.Num();
+		AttackIndex = Swings > 0 ? FMath::RandRange(0, Swings - 1) : INDEX_NONE;
+		AttackHitFraction = Appearance.AttackHitFractions.IsValidIndex(AttackIndex) ? Appearance.AttackHitFractions[AttackIndex] : 0.45f;
+		if (AttackIndex != INDEX_NONE && GetZombieAnim())
+		{
+			// No swing takes longer than 1.3 s, whatever the clip's length (the mocap swings run long).
+			if (!IsBoss() && ZombieType != EZSZombieType::Brute)
+			{
+				Rate = FMath::Max(Rate, AttackAnims[AttackIndex]->GetPlayLength() / 1.3f);
+			}
+			Duration = GetZombieAnim()->PlayAction(AttackAnims[AttackIndex], Rate, 0.12f, 0.2f);
+		}
+	}
 	StateDuration = FMath::Max(Duration, 0.5f);
 }
 
@@ -1088,6 +1467,14 @@ void AZSZombieBase::UpdateAttack(float DeltaSeconds)
 	if (Progress < AttackHitFraction)
 	{
 		FaceTarget(DeltaSeconds, 8.f);
+	}
+	if (bWalkingAttack)
+	{
+		// The legs keep coming while the arms swing.
+		if (const APawn* Target = GetTarget())
+		{
+			AddMovementInput((Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D());
+		}
 	}
 
 	if (!bAttackLanded && Progress >= AttackHitFraction)
@@ -1106,7 +1493,9 @@ void AZSZombieBase::UpdateAttack(float DeltaSeconds)
 				if (bHeavy || !HitPlayer || SwipeNow - HitPlayer->LastZombieSwipeTime >= 0.35)
 				{
 					if (HitPlayer) { HitPlayer->LastZombieSwipeTime = SwipeNow; }
-					UGameplayStatics::ApplyDamage(Target, AttackDamage, GetController(), this, UDamageType::StaticClass());
+					// Shot-up arms hit softer: one crippled arm 80 %, both 50 % (aim for the arms to take the sting out of a pack).
+					const float ArmScale = CrippledArms == 3 ? 0.5f : (CrippledArms ? 0.8f : 1.f);
+					UGameplayStatics::ApplyDamage(Target, AttackDamage * ArmScale, GetController(), this, UDamageType::StaticClass());
 				}
 				if (ZombieType == EZSZombieType::Brute || IsBoss())
 				{
@@ -1125,6 +1514,7 @@ void AZSZombieBase::UpdateAttack(float DeltaSeconds)
 		State = EZSZombieState::Chasing;
 		StateTime = 0.f;
 		RepathTimer = 0.f;
+		bWalkingAttack = false;
 	}
 }
 
@@ -1214,6 +1604,17 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 		if (!bPlateHit && !(DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(UZSForgedDamageType::StaticClass())))
 		{
 			AddWound(LastHitLocation, LastHitBone, bLastHitHead ? 6.5f : FMath::Clamp(6.f + DamageAmount * 0.07f, 6.f, 11.f), LastHitDirection);
+			// A solid hit on an arm cripples it for good: its swings get weaker and slower (see UpdateAttack / StartAttack).
+			if (bBullet && DamageAmount >= 18.f && !IsBoss() && ZombieType != EZSZombieType::Brute &&
+				(Bone.StartsWith(TEXT("upperarm")) || Bone.StartsWith(TEXT("lowerarm")) || Bone.StartsWith(TEXT("hand"))))
+			{
+				CrippledArms |= Bone.EndsWith(TEXT("_l")) ? 1 : 2;
+			}
+			// A leg shot trips a runner half the time (the leg reaction clip plays and it stalls for a moment).
+			if (bBullet && ZombieType == EZSZombieType::Runner && DamageAmount >= 25.f && (Bone.StartsWith(TEXT("thigh")) || Bone.StartsWith(TEXT("calf"))) && FMath::FRand() < 0.5f)
+			{
+				bForceFlinch = true;
+			}
 		}
 	}
 	else
@@ -1347,17 +1748,37 @@ void AZSZombieBase::PlayStagger()
 	}
 	{
 		UZSZombieAnimInstance* Anim = GetZombieAnim();
-		UAnimSequence* Hit = RandomAnim(HitAnims);
+		// The reaction fits the shot: the bone it hit and the side it came from; big hits reel, point-blank blasts
+		// knock it off its feet. (A stagger with no shot behind it - an alpha falling - takes the pack's own clip.)
+		bool bKnockBack = false;
+		const bool bFresh = GetWorld()->GetTimeSeconds() - LastHitTime < 0.1f;
+		UAnimSequence* Hit = bFresh ? PickHitReact(LastHitDamage, bKnockBack) : RandomAnim(HitAnims);
 		if (Anim && Hit)
 		{
 			if (AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController()))
 			{
 				AI->StopMovement();
 			}
-			const float Duration = Anim->PlayAction(Hit, 1.5f, 0.06f, 0.2f);
+			const bool bHeavy = bFresh && LastHitDamage >= 45.f;
+			// Reactions all land in the same beat: the mocap clips run long, so their rate rises to fit ~0.7 s of play.
+			const bool bMocapHit = bMocap && Hit->GetSkeleton() == Mocap().Skeleton;   // the packs' own flinches keep their 1.5
+			const float Rate = bMocapHit ? FMath::Max(1.5f, Hit->GetPlayLength() / (bKnockBack ? 1.4f : (bHeavy ? 1.0f : 0.75f))) : 1.5f;
+			const float Duration = Anim->PlayAction(Hit, Rate, 0.06f, 0.2f);
 			State = EZSZombieState::Staggered;
 			StateTime = 0.f;
-			StateDuration = FMath::Min(Duration * 0.75f, ZombieType == EZSZombieType::Runner ? 0.45f : 0.8f);
+			if (bKnockBack)
+			{
+				StateDuration = FMath::Min(Duration * 0.9f, 1.25f);
+				if (GetCharacterMovement()->IsMovingOnGround())
+				{
+					LaunchCharacter(FVector(LastHitDirection.X, LastHitDirection.Y, 0.f).GetSafeNormal() * 380.f + FVector(0.f, 0.f, 120.f), true, true);
+				}
+			}
+			else
+			{
+				const float Cap = bHeavy ? 1.f : (ZombieType == EZSZombieType::Runner ? 0.45f : 0.8f);
+				StateDuration = FMath::Min(Duration * 0.75f, Cap);
+			}
 			FlinchTimer = FlinchCooldown;
 		}
 	}
@@ -2205,7 +2626,7 @@ void AZSZombieBase::UpdateRagdollBlend(float DeltaSeconds)
 		return;
 	}
 	USkeletalMeshComponent* MeshComp = GetMesh();
-	RagdollBlend = FMath::Min(1.f, RagdollBlend + DeltaSeconds / 0.35f);
+	RagdollBlend = FMath::Min(1.f, RagdollBlend + DeltaSeconds / FMath::Max(RagdollBlendTime, 0.05f));
 	// Ease in: the death clip leads (the knees go, the body turns), then physics takes the weight.
 	const float W = RagdollBlend * RagdollBlend * (3.f - 2.f * RagdollBlend);
 	MeshComp->SetAllBodiesPhysicsBlendWeight(W);
@@ -2230,8 +2651,12 @@ void AZSZombieBase::EnterRagdoll()
 	if (CVarZSDeathBlend.GetValueOnGameThread() != 0 && DeathAnims.Num() > 0 && !bCrawling && !IsBoss() && DyingAnim
 		&& !GetMesh()->IsSimulatingPhysics())
 	{
-		UAnimSequence* Clip = DeathAnims[FMath::RandRange(0, DeathAnims.Num() - 1)];
-		bBlend = DyingAnim->PlayAction(Clip, 1.35f, 0.08f, 0.2f) > 0.f;
+		// Falls away from the shot (and a headshot snaps the head first): the mocap falls lead the ragdoll for longer, so
+		// the body is seen to go down before physics takes the weight.
+		UAnimSequence* Clip = PickDeathClip();
+		const bool bMocapFall = Clip && !DeathAnims.Contains(Clip);
+		RagdollBlendTime = bMocapFall ? 0.55f : 0.35f;
+		bBlend = Clip && DyingAnim->PlayAction(Clip, bMocapFall ? 1.15f : 1.35f, 0.08f, 0.2f) > 0.f;
 	}
 	if (!bBlend && DyingAnim)
 	{
@@ -2549,6 +2974,7 @@ void AZSZombieBase::BecomeCrawler(bool bHideLegs)
 	if (UZSZombieAnimInstance* Anim = GetZombieAnim())
 	{
 		Anim->StopAction(0.1f);
+		Anim->StopUpperAction(0.1f);
 		Anim->SetLocomotion(Idle ? Idle : Crawl, Crawl, Crawl, 75.f, 75.f);
 	}
 	if (State == EZSZombieState::Attacking || State == EZSZombieState::Staggered)
@@ -2636,6 +3062,7 @@ void AZSZombieBase::UpdateSpecial(float DeltaSeconds)
 			{
 				Anim->SetLocomotion(LoadAnim(Appearance.Idles.Num() ? Appearance.Idles[0] : FString()), LoadAnim(Appearance.Walks.Num() ? Appearance.Walks[0] : FString()), LoadAnim(Appearance.Run), Appearance.WalkAnimSpeed, Appearance.RunAnimSpeed);
 			}
+			PickLocomotion(false);   // a mocap body goes back to its own gait, not the pack's first walk
 		}
 	}
 

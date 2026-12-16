@@ -39,7 +39,13 @@ public:
 
 	void StopAction(float BlendOut = 0.2f);
 
+	/** Play a one-shot from the spine up while the legs keep their locomotion (a swing thrown mid-stride). */
+	float PlayUpperAction(UAnimSequence* Anim, float PlayRate = 1.f, float BlendIn = 0.12f, float BlendOut = 0.25f);
+
 	bool IsPlayingAction() const { return ActionAnim != nullptr && !bActionEnding; }
+	bool IsPlayingUpperAction() const { return UpperAnim != nullptr && !bUpperEnding; }
+	/** Blend the upper-body action out now (the zombie lost its legs, died, was knocked down). */
+	void StopUpperAction(float BlendOut = 0.15f);
 
 	/** 0..1 progress of the current action (0 when none). */
 	float GetActionProgress() const;
@@ -80,6 +86,7 @@ private:
 	float RunSpeed = 400.f;
 
 	float IdleTime = 0.f, WalkTime = 0.f, RunTime = 0.f;
+	bool bPhaseSeeded = false;
 	float IdleWeight = 1.f, WalkWeight = 0.f, RunWeight = 0.f;
 
 	float ActionTime = 0.f;
@@ -89,6 +96,15 @@ private:
 	float ActionWeight = 0.f;
 	bool bActionEnding = false;
 	bool bFrozen = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> UpperAnim;
+	float UpperTime = 0.f;
+	float UpperRate = 1.f;
+	float UpperBlendIn = 0.12f;
+	float UpperBlendOut = 0.25f;
+	float UpperWeight = 0.f;
+	bool bUpperEnding = false;
 
 	// Hit jolt springs (component-space axis * degrees, and their rates).
 	FVector SpinePunch = FVector::ZeroVector, SpinePunchVel = FVector::ZeroVector;

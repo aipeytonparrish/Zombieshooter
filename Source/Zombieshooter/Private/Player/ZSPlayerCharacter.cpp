@@ -237,6 +237,8 @@ FVector AZSPlayerCharacter::ViewModelVisualLocation(const FVector& WorldPoint, f
 
 void AZSPlayerCharacter::BeginPlay()
 {
+	PlayFootstep(0.f, false);   // loads the footstep sets now, not on the first stride
+
 	// Survival: one jump, no wall-run or air dash (roofs and ledges stay out of reach; the zombies set the pace).
 	if (GetWorld() && GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())
 	{
@@ -851,6 +853,7 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 	UpdatePlayBounds(DeltaSeconds);
 	UpdateEyeHeight(DeltaSeconds);
 	FirstPersonCamera->UpdateFeel(DeltaSeconds, Move);
+	TickFootsteps(DeltaSeconds);
 
 	// Left 4 Dead style: the world drains of colour as you get close to death.
 	if (const UZSHealthComponent* HC = GetHealthComponent())
@@ -967,6 +970,129 @@ void AZSPlayerCharacter::Landed(const FHitResult& Hit)
 	const float FallSpeed = -GetCharacterMovement()->Velocity.Z;
 	Super::Landed(Hit);
 	FirstPersonCamera->AddLandingImpact(FallSpeed);
+	PlayFootstep(FMath::Clamp(FallSpeed / 900.f, 0.35f, 1.3f), true);
+	StepDistance = 0.f;
+}
+
+void AZSPlayerCharacter::TickFootsteps(float DeltaSeconds)
+{
+	UZSMovementComponent* Move = GetZSMovement();
+	if (!Move || !IsLocallyControlled())
+	{
+		return;
+	}
+	const bool bSliding = Move->IsSliding();
+	if (bSliding && !bWasSlidingForSound)
+	{
+		// The scrape of a slide (one shot, dies with the slide).
+		static USoundBase* Slide = nullptr;
+		static bool bTried = false;
+		if (!bTried)
+		{
+			bTried = true;
+			Slide = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Footsteps/fs_slide.fs_slide"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (Slide) { Slide->AddToRoot(); }
+		}
+		if (Slide)
+		{
+			UGameplayStatics::PlaySound2D(this, Slide, 0.55f, FMath::FRandRange(0.95f, 1.05f));
+		}
+		StepDistance = 0.f;
+	}
+	bWasSlidingForSound = bSliding;
+
+	const bool bOnGround = Move->IsMovingOnGround() && !bSliding && !Move->IsMantling();
+	const FVector Pos = GetActorLocation();
+	if (!bOnGround)
+	{
+		bHadStepPos = false;
+		return;
+	}
+	if (bHadStepPos)
+	{
+		StepDistance += FVector::Dist2D(Pos, LastStepPos);
+	}
+	LastStepPos = Pos;
+	bHadStepPos = true;
+	const float Speed = GetVelocity().Size2D();
+	if (Speed < 40.f)
+	{
+		StepDistance = FMath::Min(StepDistance, 60.f);   // the first step after setting off comes soon
+		return;
+	}
+	const bool bSprint = Move->IsSprinting();
+	const bool bCrouch = Move->IsCrouching();
+	const float Stride = bSprint ? 205.f : (bCrouch ? 120.f : 160.f);
+	if (StepDistance >= Stride)
+	{
+		StepDistance = 0.f;
+		PlayFootstep(bSprint ? 1.f : (bCrouch ? 0.35f : 0.65f), false);
+	}
+}
+
+void AZSPlayerCharacter::PlayFootstep(float Strength, bool bLanding)
+{
+	static TArray<USoundBase*> Sets[5];   // Concrete, Metal, Wood, Dirt, Landing
+	static bool bLoaded = false;
+	if (!bLoaded)
+	{
+		bLoaded = true;
+		auto Load = [](TArray<USoundBase*>& Into, const TCHAR* Base, int32 Count)
+		{
+			for (int32 i = 1; i <= Count; ++i)
+			{
+				const FString Path = FString::Printf(TEXT("/Game/ZS/Audio/Footsteps/%s_%d.%s_%d"), Base, i, Base, i);
+				if (USoundBase* S = LoadObject<USoundBase>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet)) { S->AddToRoot(); Into.Add(S); }
+			}
+		};
+		Load(Sets[0], TEXT("fs_concrete"), 4);
+		Load(Sets[1], TEXT("fs_metal"), 4);
+		Load(Sets[2], TEXT("fs_wood"), 3);
+		Load(Sets[3], TEXT("fs_dirt"), 4);
+		Load(Sets[4], TEXT("fs_land"), 2);
+	}
+	if (Strength <= 0.f)
+	{
+		return;   // BeginPlay's preload
+	}
+	int32 Set = 0;
+	if (!bLanding || Sets[4].Num() == 0)
+	{
+		// What's under the boot: the same surface read the bullet impacts use.
+		FHitResult Hit;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSFootstep), false, this);
+		const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 10.f);
+		if (GetWorld()->LineTraceSingleByChannel(Hit, Feet, Feet - FVector(0.f, 0.f, 70.f), ECC_Visibility, Q))
+		{
+			switch (UZSBloodSubsystem::SurfaceOf(Hit))
+			{
+			case EZSSurface::Metal: Set = 1; break;
+			case EZSSurface::Wood:  Set = 2; break;
+			case EZSSurface::Dirt:  Set = 3; break;
+			default: Set = 0; break;
+			}
+		}
+	}
+	else
+	{
+		Set = 4;
+	}
+	if (Sets[Set].Num() > 0)
+	{
+		USoundBase* S = Sets[Set][FMath::RandRange(0, Sets[Set].Num() - 1)];
+		const float Volume = bLanding ? 0.7f * Strength : 0.42f * Strength;
+		UGameplayStatics::PlaySound2D(this, S, Volume, FMath::FRandRange(0.93f, 1.07f));
+	}
+	// Steps carry: lurkers hear a sprint from 10 m, a jog from 6 m, a landing from further; a crouch-walk is silent.
+	const UZSMovementComponent* Move = GetZSMovement();
+	float Radius = 0.f;
+	if (bLanding) { Radius = 900.f * Strength; }
+	else if (Move && Move->IsSprinting()) { Radius = 1000.f; }
+	else if (Move && !Move->IsCrouching()) { Radius = 600.f; }
+	if (Radius > 0.f)
+	{
+		AZSZombieBase::AlertNoise(GetWorld(), GetActorLocation(), Radius);
+	}
 }
 
 // =============================================================================================

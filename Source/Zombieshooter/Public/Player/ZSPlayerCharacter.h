@@ -266,6 +266,15 @@ private:
 	FVector GetWorldMoveInput() const;
 	float SlideDustTimer = 0.f;
 
+	// Footsteps: a boot on the surface under you every stride, a landing thud, the scrape of a slide. Steps are noise
+	// too: a sprint wakes lurkers within 10 m, a jog within 6 m, a crouch-walk none (sneaking past the field works).
+	void TickFootsteps(float DeltaSeconds);
+	void PlayFootstep(float Strength, bool bLanding);
+	float StepDistance = 0.f;
+	FVector LastStepPos = FVector::ZeroVector;
+	bool bHadStepPos = false;
+	bool bWasSlidingForSound = false;
+
 	/** Keeps the player inside the play area: off the zombies' ground for a second, or falling through the map, puts
 	 *  them back on the last safe footing. */
 	void UpdatePlayBounds(float DeltaSeconds);

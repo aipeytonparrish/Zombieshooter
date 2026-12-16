@@ -2396,7 +2396,7 @@ void AZSPlayerController::ZSProbe()
 	FCollisionQueryParams Params(TEXT("ZSProbe"), false, P);
 	const FVector Eye = P->GetActorLocation() + FVector(0.f, 0.f, 40.f);
 	FHitResult Hit;
-	const float FloorZ = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye - FVector(0, 0, 1000), ECC_Visibility, Params) ? Hit.ImpactPoint.Z : -1.f;
+	const float ProbeFloorZ = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye - FVector(0, 0, 1000), ECC_Visibility, Params) ? Hit.ImpactPoint.Z : -1.f;
 	const float CeilZ = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + FVector(0, 0, 2000), ECC_Visibility, Params) ? Hit.ImpactPoint.Z : -1.f;
 	FString Dirs;
 	for (int32 i = 0; i < 16; ++i)
@@ -2405,7 +2405,7 @@ void AZSPlayerController::ZSProbe()
 		const float D = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Dir * 5000.f, ECC_Visibility, Params) ? Hit.Distance : 5000.f;
 		Dirs += FString::Printf(TEXT(" %.0f:%.0f"), i * 22.5f, D);
 	}
-	UE_LOG(LogZS, Warning, TEXT("ZSProbe at %s floor %.0f ceiling %.0f |%s"), *P->GetActorLocation().ToString(), FloorZ, CeilZ, *Dirs);
+	UE_LOG(LogZS, Warning, TEXT("ZSProbe at %s floor %.0f ceiling %.0f |%s"), *P->GetActorLocation().ToString(), ProbeFloorZ, CeilZ, *Dirs);
 }
 
 void AZSPlayerController::ZSTask(int32 Type)

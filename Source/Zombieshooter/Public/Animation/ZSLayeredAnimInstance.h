@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include <atomic>
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "ZSLayeredAnimInstance.generated.h"
@@ -40,6 +41,15 @@ struct FZSLayeredAnimProxy : public FAnimInstanceProxy
 	TArray<bool> UpperMask;
 	int32 UpperMaskBones = -1;
 	FName UpperBodyRoot = TEXT("spine_01");
+
+	/** Pin the root bone to its reference-pose translation on every sampled clip: root-motion clips (the mocap hit
+	 *  reactions and falls) then play in place instead of sliding the mesh off its capsule. Set by the zombie proxy. */
+	bool bLockRootTranslation = false;
+
+	void LockRoot(FCompactPose& Pose, const UAnimSequence* Clip) const;
+	/** With bLockRootTranslation: only clips on this skeleton are pinned (the mocap set). Set once, before any clip on it
+	 *  is sampled; the worker threads only compare the pointer. Null = pin every clip. */
+	static std::atomic<const USkeleton*> RootLockSkeleton;
 };
 
 /**

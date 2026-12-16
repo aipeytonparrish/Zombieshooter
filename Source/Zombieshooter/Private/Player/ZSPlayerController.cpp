@@ -1899,8 +1899,8 @@ void AZSPlayerController::ZSHerd()
 		if (Pack && Pack->IsStalking(*It)) { ++Watch; }
 		if (It->IsGrabbing()) { ++Grab; }
 	}
-	UE_LOG(LogZS, Log, TEXT("ZSHerd: t=%.0f lurking=%d investigating=%d (nearest %.0f m) hunting=%d watching=%d grabbing=%d trailmarks=%d phase=%s"),
-		GetWorld()->GetTimeSeconds(), Lurk, Look, NearLook, Chase, Watch, Grab, AZSZombieBase::TrailMarks,
+	UE_LOG(LogZS, Log, TEXT("ZSHerd: t=%.0f lurking=%d investigating=%d (nearest %.0f m) hunting=%d watching=%d grabbing=%d trailmarks=%d exposedhits=%d phase=%s"),
+		GetWorld()->GetTimeSeconds(), Lurk, Look, NearLook, Chase, Watch, Grab, AZSZombieBase::TrailMarks, AZSZombieBase::ExposedHits,
 		Pack && Pack->IsGathering() ? TEXT("gather") : (Pack && Pack->IsRushing() ? TEXT("rush") : TEXT("hunt")));
 }
 
@@ -1919,6 +1919,30 @@ void AZSPlayerController::ZSDash()
 	{
 		UE_LOG(LogZS, Log, TEXT("ZSDash: grabbed=%d"), C->IsGrabbed() ? 1 : 0);
 		C->DevDash();
+	}
+}
+
+void AZSPlayerController::ZSSlide()
+{
+	if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn()); C && C->GetZSMovement())
+	{
+		UZSMovementComponent* Move = C->GetZSMovement();
+		UE_LOG(LogZS, Log, TEXT("ZSSlide: speed %.0f sprinting=%d"), C->GetVelocity().Size2D(), Move->IsSprinting() ? 1 : 0);
+		Move->HandleCrouchPressed(false);
+		FTimerHandle Up;
+		GetWorldTimerManager().SetTimer(Up, FTimerDelegate::CreateWeakLambda(Move, [Move]() { Move->HandleCrouchReleased(false); }), 0.9f, false);
+	}
+}
+
+void AZSPlayerController::ZSDrop(float Height)
+{
+	if (ACharacter* P = Cast<ACharacter>(GetPawn()))
+	{
+		// Thrown up rather than teleported (a teleport into the air trips the out-of-bounds guard): what goes up at
+		// this speed comes down at it.
+		const float Gravity = FMath::Abs(P->GetCharacterMovement()->GetGravityZ());
+		P->LaunchCharacter(FVector(0.f, 0.f, FMath::Sqrt(2.f * Gravity * FMath::Clamp(Height, 100.f, 3000.f))), false, true);
+		UE_LOG(LogZS, Log, TEXT("ZSDrop: %.0f cm"), Height);
 	}
 }
 

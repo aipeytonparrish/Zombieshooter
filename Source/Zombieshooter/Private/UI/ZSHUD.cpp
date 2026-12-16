@@ -170,6 +170,7 @@ void AZSHUD::DrawHUD()
 	}
 	DrawStamina(Char, Scale);
 	DrawGrab(Char, Scale);
+	DrawMomentum(Char, Scale);
 	DrawHitMarkers(Weapons, Scale);
 	DrawDamageDirections(Scale);
 	DrawDamageNumbers(Weapons, Scale);
@@ -384,6 +385,37 @@ void AZSHUD::DrawStamina(const AZSPlayerCharacter* Char, float Scale)
 	}
 }
 
+void AZSHUD::DrawMomentum(const AZSPlayerCharacter* Char, float Scale)
+{
+	if (!Char || Char->GetBodyHitKind() == 0 || Char->IsGrabbed())
+	{
+		return;
+	}
+	const float Age = GetWorld()->GetTimeSeconds() - static_cast<float>(Char->GetBodyHitTime());
+	if (Age < 0.f || Age > 1.1f)
+	{
+		return;
+	}
+	const int32 Kind = Char->GetBodyHitKind();
+	FString Word = Kind == 1 ? TEXT("TACKLE") : (Kind == 2 ? TEXT("BARGE") : TEXT("SLAM"));
+	if (Char->GetBodyHitCount() > 1) { Word += FString::Printf(TEXT("  x%d"), Char->GetBodyHitCount()); }
+	// Slams in big and settles; fades out over the last third.
+	const float Pop = 1.f + 0.55f * FMath::Square(FMath::Clamp(1.f - Age / 0.12f, 0.f, 1.f));
+	const float A = FMath::Clamp((1.1f - Age) / 0.35f, 0.f, 1.f);
+	// Above the crosshair: under it sit the reload bar, the interact prompt, the breath bar and the toasts.
+	const float CX = Canvas->ClipX * 0.5f, Y = Canvas->ClipY * 0.5f - 150.f * Scale;
+	// A hard orange bar slashes out from the centre under the word.
+	const float BarW = (150.f + 60.f * FMath::Min(Char->GetBodyHitCount(), 4)) * Scale * FMath::Clamp(Age / 0.1f, 0.f, 1.f);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f * A), CX - BarW * 0.5f - 1.f, Y + 21.f * Scale - 1.f, BarW + 2.f, 3.f * Scale + 2.f);
+	DrawRect(FLinearColor(1.f, 0.46f, 0.08f, A), CX - BarW * 0.5f, Y + 21.f * Scale, BarW, 3.f * Scale);
+	DrawPunchText(Word, CX, Y, ZSFonts::Display(), 2.1f * Scale * Pop, FLinearColor(0.97f, 0.95f, 0.9f, A));
+	// (Not when you are too winded to use it.)
+	if (const UZSMovementComponent* Move = Char->GetZSMovement(); Move && Move->GetExertion() <= 0.9f)
+	{
+		DrawPunchText(TEXT("SPRINT BURST RECHARGED"), CX, Y + 38.f * Scale, ZSFonts::Condensed(), 1.05f * Scale, FLinearColor(1.f, 0.46f, 0.08f, A));
+	}
+}
+
 void AZSHUD::DrawGrab(const AZSPlayerCharacter* Char, float Scale)
 {
 	if (!Char)
@@ -486,7 +518,7 @@ void AZSHUD::DrawMenuAir(float W, float H, float K, double RealNow, float Alpha)
 		const float A = Alpha * (0.22f + 0.4f * Hash(i, 6.f)) * FMath::Sin(Life * PI);
 		DrawRect(FLinearColor(0.72f, 0.7f, 0.66f, A), X, Y, Size, Size * (0.5f + 0.5f * FMath::Abs(FMath::Sin(T * 1.3f + i))));
 	}
-	for (int32 i = 0; i < 30; ++i)
+	for (int32 i = 0; i < 40; ++i)
 	{
 		const float Speed = 0.05f + 0.07f * Hash(i, 11.f);
 		const float Life = FMath::Frac(Hash(i, 12.f) + T * Speed);
@@ -495,9 +527,16 @@ void AZSHUD::DrawMenuAir(float W, float H, float K, double RealNow, float Alpha)
 		const float Size = (2.f + 2.6f * Hash(i, 16.f)) * K;
 		const float Flicker = 0.7f + 0.3f * FMath::Sin(T * (7.f + 9.f * Hash(i, 17.f)) + i);
 		const float A = Alpha * FMath::Pow(1.f - Life, 0.8f) * FMath::Min(1.f, Life * 12.f) * Flicker;
-		DrawRect(FLinearColor(1.f, 0.42f, 0.07f, 0.16f * A), X - Size * 2.f, Y - Size * 2.f, Size * 5.f, Size * 5.f);   // halo
-		DrawRect(FLinearColor(1.f, 0.42f, 0.07f, 0.34f * A), X - Size, Y - Size, Size * 3.f, Size * 3.f);   // glow
-		DrawRect(FLinearColor(1.f, 0.72f, 0.3f, 0.95f * A), X, Y, Size, Size);
+		// A soft round glow from crossed bars (a square halo reads as a pixel), then the hot core.
+		const float CXe = X + Size * 0.5f, CYe = Y + Size * 0.5f;
+		for (int32 Ring = 3; Ring >= 1; --Ring)
+		{
+			const float L = Size * (1.f + 1.5f * Ring), Th = Size * (0.5f + 0.42f * Ring);
+			const FLinearColor Glow(1.f, 0.42f, 0.07f, 0.11f * A * (4 - Ring));
+			DrawRect(Glow, CXe - L * 0.5f, CYe - Th * 0.5f, L, Th);
+			DrawRect(Glow, CXe - Th * 0.5f, CYe - L * 0.5f, Th, L);
+		}
+		DrawRect(FLinearColor(1.f, 0.78f, 0.36f, A), X + Size * 0.15f, Y + Size * 0.15f, Size * 0.7f, Size * 0.7f);
 	}
 }
 
@@ -647,13 +686,14 @@ void AZSHUD::DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale)
 {
 	const UWorld* World = GetWorld();
 	const float Now = World->GetTimeSeconds();
-	bool bKill = false, bHead = false;
+	bool bKill = false, bHead = false, bExposed = false;
 	float Newest = -100.f, NewestKill = -100.f;
 	for (const FZSHitInfo& H : Weapons->GetRecentHits())
 	{
 		if (Now - H.Time <= 0.4f)
 		{
 			bHead |= H.bHeadshot && Now - H.Time <= 0.2f;
+			bExposed |= H.bExposed && Now - H.Time <= 0.3f;
 			Newest = FMath::Max(Newest, H.Time);
 			if (H.bKill) { bKill = true; NewestKill = FMath::Max(NewestKill, H.Time); }
 		}
@@ -671,8 +711,14 @@ void AZSHUD::DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale)
 	const float Pop = 1.f + (bKill ? 0.7f : 0.45f) * FMath::Square(FMath::Clamp(1.f - Age / 0.08f, 0.f, 1.f));
 	const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f;
 	const float Inner = (bKill ? 9.f : 7.f) * Scale * Pop, Outer = (bKill ? 24.f : 17.f) * Scale * Pop;
-	FLinearColor Color = bKill ? FLinearColor(1.f, 0.12f, 0.08f, 1.f) : (bHead ? HeadGold : FLinearColor(1.f, 1.f, 1.f, 1.f));
+	// (A round into a body that is off balance: orange, and it says so.)
+	const FLinearColor ExposedOrange(1.f, 0.46f, 0.08f, 1.f);
+	FLinearColor Color = bKill ? FLinearColor(1.f, 0.12f, 0.08f, 1.f) : (bExposed ? ExposedOrange : (bHead ? HeadGold : FLinearColor(1.f, 1.f, 1.f, 1.f)));
 	Color.A = Alpha;
+	if (bExposed)
+	{
+		DrawPunchText(TEXT("EXPOSED"), CX, CY + 40.f * Scale, ZSFonts::Condensed(), 1.05f * Scale, ExposedOrange * FLinearColor(1.f, 1.f, 1.f, Alpha));
+	}
 	const float Thick = (bKill ? 4.5f : 3.2f) * Scale;
 	const FLinearColor Outline(0.f, 0.f, 0.f, 0.7f * Alpha);
 	for (int32 Pass = 0; Pass < 2; ++Pass)
@@ -3203,22 +3249,48 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	}
 	else if (!(Page->GridCols > 0 && !Page->bShowcase && !Page->bTurnSurvivor))
 	{
+		// Firelight from the street below, off to the right: a warm wash that breathes, under the ash and embers.
+		const float Breath = 0.8f + 0.12f * FMath::Sin(static_cast<float>(FMath::Fmod(RealNow, 3600.0)) * 1.9f)
+			+ 0.08f * FMath::Sin(static_cast<float>(FMath::Fmod(RealNow, 3600.0)) * 5.3f + 1.f);
+		const int32 Bands = 28;
+		for (int32 i = 0; i < Bands; ++i)
+		{
+			const float T = static_cast<float>(i) / Bands;
+			const float Y0 = FMath::FloorToFloat(H - static_cast<float>(i + 1) / Bands * 0.42f * H), Y1 = FMath::FloorToFloat(H - static_cast<float>(i) / Bands * 0.42f * H);
+			DrawRect(FLinearColor(1.f, 0.36f, 0.06f, 0.075f * Breath * FMath::Square(1.f - T)), W * 0.4f, Y0, W * 0.6f, Y1 - Y0);
+		}
 		DrawMenuAir(W, H, K, RealNow, 1.f);
 	}
 	{
-		const int32 Strips = 32;
-		// Solid dark under the list, fading out across the detail card.
+		// Solid dark under the list, fading out across the detail card. (Strip edges land on whole pixels and never
+		// overlap: an overlap of one pixel showed as a faint line down the screen at every strip.)
+		const int32 Strips = 64;
 		const float Reach = W * (bFront ? 0.62f : 0.66f);
 		for (int32 i = 0; i < Strips; ++i)
 		{
 			const float T = static_cast<float>(i) / Strips;
 			const float A = T < 0.45f ? 0.9f : 0.9f * FMath::Pow(1.f - (T - 0.45f) / 0.55f, 1.4f);
-			DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, A), T * Reach, 0.f, Reach / Strips + 1.f, H);
+			const float XA = FMath::FloorToFloat(static_cast<float>(i) / Strips * Reach), XB = FMath::FloorToFloat(static_cast<float>(i + 1) / Strips * Reach);
+			DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, A), XA, 0.f, XB - XA, H);
 		}
-		for (int32 i = 0; i < 12; ++i)
+		const int32 Rows = 24;
+		for (int32 i = 0; i < Rows; ++i)
 		{
-			const float T = static_cast<float>(i) / 12.f;
-			DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, 0.5f * (1.f - T)), 0.f, H - (T + 1.f / 12.f) * 0.2f * H, W, 0.2f * H / 12.f + 1.f);
+			const float T = static_cast<float>(i) / Rows;
+			const float YA = FMath::FloorToFloat(H - static_cast<float>(i + 1) / Rows * 0.2f * H), YB = FMath::FloorToFloat(H - static_cast<float>(i) / Rows * 0.2f * H);
+			DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, 0.5f * (1.f - T)), 0.f, YA, W, YB - YA);
+		}
+		if (bFront)
+		{
+			// The corners close in a little (top and right), so the eye stays on the survivor and the list.
+			for (int32 i = 0; i < Rows; ++i)
+			{
+				const float T = static_cast<float>(i) / Rows;
+				const float YA = FMath::FloorToFloat(static_cast<float>(i) / Rows * 0.16f * H), YB = FMath::FloorToFloat(static_cast<float>(i + 1) / Rows * 0.16f * H);
+				DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, 0.42f * FMath::Square(1.f - T)), 0.f, YA, W, YB - YA);
+				const float XA = FMath::FloorToFloat(W - static_cast<float>(i + 1) / Rows * 0.12f * W), XB = FMath::FloorToFloat(W - static_cast<float>(i) / Rows * 0.12f * W);
+				DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, 0.34f * FMath::Square(1.f - T)), XA, 0.f, XB - XA, H);
+			}
 		}
 	}
 

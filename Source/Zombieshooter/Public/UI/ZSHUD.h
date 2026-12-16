@@ -150,6 +150,8 @@ private:
 	float StaminaShow = 0.f;
 	/** Grabbed: red at the edges, what to do about it, and how long it has you. */
 	void DrawGrab(const class AZSPlayerCharacter* Char, float Scale);
+	/** TACKLE / BARGE / SLAM: the body hit that just connected, how many it threw, and the sprint it gave back. */
+	void DrawMomentum(const class AZSPlayerCharacter* Char, float Scale);
 	void DrawDamageNumbers(UZSWeaponComponent* Weapons, float Scale);
 	void DrawAmmo(UZSWeaponComponent* Weapons, float Scale);
 	void DrawHealth(const class AZSPlayerCharacter* Char, float Scale);

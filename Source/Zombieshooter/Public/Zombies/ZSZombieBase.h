@@ -190,7 +190,13 @@ public:
 	/** A shove from the player's melee: pushed back a step and staggered (no damage). Breaks a grab. The same body
 	 *  cannot be shoved again for two seconds (no holding a crowd off for ever with the knife) unless bForce.
 	 *  True: it was shoved. */
-	bool Shove(const FVector& Dir, bool bForce = false);
+	bool Shove(const FVector& Dir, bool bForce = false, float Push = 360.f);
+	/** Off balance (just shoved, tackled, slammed or thrown off): for a moment every bullet into it counts half as
+	 *  much again. The opening is short - shove, then shoot. */
+	bool IsExposed() const { return GetWorld() && GetWorld()->GetTimeSeconds() < ExposedUntil; }
+	double ExposedUntil = 0.0;
+	/** The damage being applied right now got the exposed bonus (the shooter reads it back for the hit marker). */
+	bool bLastHitExposed = false;
 	bool IsStaggered() const { return State == EZSZombieState::Staggered; }
 	/** Open to a finishing blow: on its belly, or reeling from a wound (not from a mere shove). */
 	bool IsFinishable() const { return bCrawling || (State == EZSZombieState::Staggered && !bShoveStagger); }
@@ -198,6 +204,8 @@ public:
 	bool bShoveStagger = false;
 	/** Dev (ZSHerd): blood-trail marks laid since the game started. */
 	static int32 TrailMarks;
+	/** Dev (ZSHerd): rounds that landed with the exposed bonus since the game started. */
+	static int32 ExposedHits;
 	/** The scream that starts a rush. */
 	void Howl() { Vocalize(2); }
 	/** Bullet hits that paid hit cash this life (capped), and whether the hit being applied is a knife. */

@@ -193,6 +193,11 @@ public:
 	float GetExertion() const { return Exertion; }
 	/** A respawn: breath back, tactical sprint ready. */
 	void ResetStamina() { Exertion = 0.f; TacSprintUntil = 0.0; TacSprintReadyAt = 0.0; GrabbedUntil = 0.0; }
+	/** Momentum: a tackle, a barge or a slam that connects has the tactical sprint back within a second (being
+	 *  winded still refuses it). */
+	void RefillTacSprint() { if (GetWorld()) { TacSprintReadyAt = FMath::Min(TacSprintReadyAt, GetWorld()->GetTimeSeconds() + 1.0); } }
+	/** The effort of throwing your weight about. */
+	void AddExertion(float Amount) { Exertion = FMath::Clamp(Exertion + Amount, 0.f, 1.f); }
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|TacSprint", meta = (ClampMin = "1"))
 	float TacSprintScale = 1.22f;

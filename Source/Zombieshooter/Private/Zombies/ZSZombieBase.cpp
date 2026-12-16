@@ -1634,7 +1634,7 @@ void AZSZombieBase::BreakGrab(const FVector& ShoveDir)
 	Shove(ShoveDir, true);
 }
 
-bool AZSZombieBase::Shove(const FVector& Dir, bool bForce)
+bool AZSZombieBase::Shove(const FVector& Dir, bool bForce, float Push)
 {
 	if (State == EZSZombieState::Dead || IsBoss() || ZombieType == EZSZombieType::Brute || State == EZSZombieState::Spawning || VaultTime >= 0.f || SpecialTime >= 0.f)
 	{
@@ -1646,6 +1646,7 @@ bool AZSZombieBase::Shove(const FVector& Dir, bool bForce)
 		return false;   // it has its feet back under it: the next shove has to wait
 	}
 	ShoveImmuneUntil = ShoveNow + 2.0;
+	ExposedUntil = ShoveNow + 1.25;
 	if (bGrabbing)
 	{
 		if (AZSPlayerCharacter* Player = Cast<AZSPlayerCharacter>(GetTarget()); Player && Player->GetGrabber() == this)
@@ -1667,19 +1668,22 @@ bool AZSZombieBase::Shove(const FVector& Dir, bool bForce)
 		bAttackLanded = true;
 	}
 	if (UZSPackSubsystem* Pack = GetWorld()->GetSubsystem<UZSPackSubsystem>()) { Pack->Commit(this); }
-	const FVector Push = FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal();
-	LastHitDirection = Push;
+	const FVector PushDir = FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal();
+	LastHitDirection = PushDir;
 	FlinchTimer = 0.f;
+	const bool bWound = State == EZSZombieState::Staggered && !bShoveStagger;   // already reeling from a wound
 	PlayStagger();   // (a crawler or a roaring runner only slides back)
-	bShoveStagger = State == EZSZombieState::Staggered;   // off balance, not hurt: no finishing blow in this
+	// Off balance, not hurt: no finishing blow in this - unless it was reeling from a wound when the shove came.
+	bShoveStagger = State == EZSZombieState::Staggered && !bWound;
 	if (GetCharacterMovement()->IsMovingOnGround())
 	{
-		LaunchCharacter(Push * 360.f + FVector(0.f, 0.f, 70.f), true, true);
+		LaunchCharacter(PushDir * Push + FVector(0.f, 0.f, 70.f), true, true);
 	}
 	return true;
 }
 
 int32 AZSZombieBase::TrailMarks = 0;
+int32 AZSZombieBase::ExposedHits = 0;
 
 void AZSZombieBase::TickEyes(float DeltaSeconds)
 {
@@ -1845,10 +1849,20 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 	{
 		return 0.f;
 	}
+	bLastHitExposed = false;
 	// Player power-ups.
 	if (EventInstigator && EventInstigator->IsPlayerController())
 	{
 		LastInstigator = EventInstigator;
+		// Off balance from a shove, a tackle or a slam: a bullet into it now counts half as much again.
+		// (Bullets only: not a blast, a trap, or a forged round's own after-effect.)
+		const bool bRoundProc = DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(UZSForgedDamageType::StaticClass());
+		if (!bMeleeHit && DamageAmount > 0.f && !IsBoss() && IsExposed() && DamageEvent.IsOfType(FPointDamageEvent::ClassID) && !bRoundProc)
+		{
+			bLastHitExposed = true;
+			++ExposedHits;
+			DamageAmount *= 1.5f;
+		}
 		// Round-based economy: every hit pays a little (capped per zombie), the kill pays the rest.
 		const bool bForgedProc = DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(UZSForgedDamageType::StaticClass());
 		if (DamageAmount > 0.f && !IsBoss() && !bForgedProc)

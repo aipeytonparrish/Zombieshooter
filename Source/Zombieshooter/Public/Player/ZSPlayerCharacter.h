@@ -100,6 +100,20 @@ public:
 	/** Last ordinary zombie swipe that landed (they share a short gate). */
 	double LastZombieSwipeTime = -100.0;
 
+	// ---- The body as a weapon. A slide that meets a zombie is a TACKLE, a dash or a dive is a BARGE, a long drop on
+	// top of them is a SLAM: each throws them aside and leaves them off balance (exposed to gunfire for a moment), and
+	// one that connects has the tactical sprint ready again. zs.BodyHits 0 turns it off.
+	/** 0 none, 1 tackle, 2 barge, 3 slam: the last one that connected, how many it has thrown in this chain, and when. */
+	int32 GetBodyHitKind() const { return BodyHitKind; }
+	int32 GetBodyHitCount() const { return BodyHitCount; }
+	double GetBodyHitTime() const { return BodyHitTime; }
+	void TickBodyHits(float DeltaSeconds);
+	void RegisterBodyHit(int32 Kind, int32 Count);
+	int32 BodyHitKind = 0;
+	int32 BodyHitCount = 0;
+	double BodyHitTime = -100.0;
+	float BodyHitScan = 0.f;
+
 	// ---- Grabbed: a zombie that lands a hit can hang on. It bites until you shove it off (melee), dash out of its
 	// arms, kill it, or it lets go. One at a time, never twice inside 16 s, never under half health.
 	/** Asked by the zombie whose swing just landed. True: it has you. */

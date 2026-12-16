@@ -489,6 +489,10 @@ struct FZSHitInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Hit")
 	bool bKill = false;
 
+	/** The target was off balance (shoved, tackled, slammed): the round did half as much again. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hit")
+	bool bExposed = false;
+
 	/** World time the hit happened. */
 	UPROPERTY(BlueprintReadOnly, Category = "Hit")
 	float Time = 0.f;

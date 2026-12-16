@@ -253,6 +253,12 @@ public:
 	/** Dev: dash now (as the dash button does; breaks a grab if a dash is ready). */
 	UFUNCTION(Exec)
 	void ZSDash();
+	/** Dev: drop into a slide now (use while ZSRun has you sprinting). */
+	UFUNCTION(Exec)
+	void ZSSlide();
+	/** Dev: throw you this many cm straight up (a hard landing when you come down). */
+	UFUNCTION(Exec)
+	void ZSDrop(float Height = 700.f);
 	/** Screenshots of the exfil building: 0 = from the field in front, 1 = down a ramp from its top, 2 = up a ramp
 	 *  from its foot, 3 = from behind and above, 4 = on the roof looking out. */
 	UFUNCTION(Exec)

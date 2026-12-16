@@ -368,10 +368,14 @@ void UZSPackSubsystem::Scan(UWorld& World)
 		{
 			if (C.Dist > 600.f && C.Dist < 3000.f && C.Z->ZombieType == EZSZombieType::Walker && Slots.Contains(C.Z)) { ++Ring; }
 		}
+		// They do not mass on someone already half dead (the ones on you are enough), and a rush is not sprung on a
+		// reload at that point either: it waits out its time.
+		const UZSHealthComponent* Health = Player->FindComponentByClass<UZSHealthComponent>();
+		const bool bHurt = Health && Health->GetHealth() < 0.55f * Health->MaxHealth && RushMode != 2;
 		switch (Phase)
 		{
 		case EPhase::Hunt:
-			if ((Now >= NextGatherAt || RushMode == 2) && Ring >= 6 && Now - RushStart > 12.f)
+			if ((Now >= NextGatherAt || RushMode == 2) && Ring >= 6 && Now - RushStart > 12.f && !bHurt)
 			{
 				Phase = EPhase::Gather;
 				GatherStart = Now;
@@ -388,7 +392,7 @@ void UZSPackSubsystem::Scan(UWorld& World)
 				NextGatherAt = Now + FMath::FRandRange(25.f, 35.f);
 				UE_LOG(LogZS, Log, TEXT("Pack: gather broken t=%.0f ring=%d"), Now, Ring);
 			}
-			else if (Now >= PhaseUntil || (LastOpening > GatherStart && Now >= GatherStart + 4.f))
+			else if (Now >= PhaseUntil || (LastOpening > GatherStart && Now >= GatherStart + 4.f && !bHurt))
 			{
 				Phase = EPhase::Rush;
 				RushStart = Now;
@@ -403,7 +407,11 @@ void UZSPackSubsystem::Scan(UWorld& World)
 					}
 					S->StalkUntil = -1.f;
 					S->bHolding = false;
-					C.Z->ApplySpeedBuff(C.Z->ZombieType == EZSZombieType::Runner ? 1.1f : 1.22f, 6.f);
+					// The nearest dozen come fast; the rest come at their own pace, a second wave behind the first.
+					if (Rushed < 12)
+					{
+						C.Z->ApplySpeedBuff(C.Z->ZombieType == EZSZombieType::Runner ? 1.1f : 1.22f, 6.f);
+					}
 					if (Howls < 3 && C.Dist > 500.f) { C.Z->Howl(); ++Howls; }
 					++Rushed;
 				}

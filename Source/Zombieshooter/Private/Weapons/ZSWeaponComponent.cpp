@@ -575,7 +575,13 @@ void UZSWeaponComponent::DoMeleeHit()
 		// Shove what's left of it back.
 		if (ACharacter* Victim = Cast<ACharacter>(Target); Victim && !HC->IsDead())
 		{
-			Victim->LaunchCharacter(FVector(Fwd.X, Fwd.Y, 0.f).GetSafeNormal() * 380.f + FVector(0.f, 0.f, 80.f), true, false);
+			// A zombie that takes the blade and stands is knocked off balance like the ones beside it (exposed to the
+			// next rounds); one that was shoved a moment ago, or anything else, is only pushed.
+			AZSZombieBase* Struck = Cast<AZSZombieBase>(Victim);
+			if (!Struck || !Struck->Shove(Fwd, false, 380.f))
+			{
+				Victim->LaunchCharacter(FVector(Fwd.X, Fwd.Y, 0.f).GetSafeNormal() * 380.f + FVector(0.f, 0.f, 80.f), true, false);
+			}
 		}
 		if (Cam) { Cam->AddShotPunch(1.4f); }
 		Rumble(0.8f, 0.15f);
@@ -1825,7 +1831,9 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			{
 				FZSHitInfo Info;
 				Info.Location = Hit.ImpactPoint;
-				Info.Damage = Final;
+				const AZSZombieBase* ShotZombie = Cast<AZSZombieBase>(HitActor);
+				Info.bExposed = ShotZombie && ShotZombie->bLastHitExposed;
+				Info.Damage = Final * (Info.bExposed ? 1.5f : 1.f);
 				Info.bHeadshot = bHead;
 				Info.bKill = Health->IsDead();
 				Info.Time = World->GetTimeSeconds();

@@ -1,4 +1,5 @@
 #include "Player/ZSPlayerCharacter.h"
+#include "Engine/OverlapResult.h"
 #include "Zombies/ZSPackSubsystem.h"
 #include "Core/ZSGearCatalog.h"
 #include "Rounds/ZSGameMode_Survival.h"
@@ -886,6 +887,7 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateEyeHeight(DeltaSeconds);
 	FirstPersonCamera->UpdateFeel(DeltaSeconds, Move);
 	TickFootsteps(DeltaSeconds);
+	TickBodyHits(DeltaSeconds);
 
 	// Left 4 Dead style: the world drains of colour as you get close to death.
 	if (const UZSHealthComponent* HC = GetHealthComponent())
@@ -1036,10 +1038,158 @@ void AZSPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHei
 	}
 }
 
+static TAutoConsoleVariable<int32> CVarZSBodyHits(TEXT("zs.BodyHits"), 1,
+	TEXT("1: a slide, dash or dive into zombies throws them aside (tackle / barge) and a long drop slams the ones round you. 0: off."));
+
+void AZSPlayerCharacter::RegisterBodyHit(int32 Kind, int32 Count)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	BodyHitCount = (Kind == BodyHitKind && Now - BodyHitTime < 1.5) ? BodyHitCount + Count : Count;
+	BodyHitKind = Kind;
+	BodyHitTime = Now;
+	if (UZSMovementComponent* Move = GetZSMovement())
+	{
+		Move->RefillTacSprint();
+		Move->AddExertion(0.03f * Count);
+	}
+	if (FirstPersonCamera) { FirstPersonCamera->AddShotPunch(FMath::Min(1.f + 0.35f * Count, 2.2f)); }
+	static USoundBase* Thud = nullptr;
+	static bool bTriedThud = false;
+	if (!bTriedThud)
+	{
+		bTriedThud = true;
+		Thud = LoadObject<USoundBase>(nullptr, TEXT("/Game/InfimaGames/TacticalFPSAnimations/Common/Audio/Melee/A_TFA_Melee_Impact_Cue.A_TFA_Melee_Impact_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (Thud) { Thud->AddToRoot(); }
+	}
+	if (Thud) { UGameplayStatics::PlaySound2D(this, Thud, 0.85f, Kind == 3 ? 0.6f : 0.78f); }
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->PlayDynamicForceFeedback(FMath::Min(0.5f + 0.15f * Count, 1.f), 0.18f, true, true, true, true);
+	}
+	UE_LOG(LogZS, Log, TEXT("Body hit: %s threw %d (chain %d) at %.0f cm/s"), Kind == 1 ? TEXT("tackle") : (Kind == 2 ? TEXT("barge") : TEXT("slam")),
+		Count, BodyHitCount, GetVelocity().Size2D());
+}
+
+void AZSPlayerCharacter::TickBodyHits(float DeltaSeconds)
+{
+	UZSMovementComponent* Move = GetZSMovement();
+	if (!Move || !IsLocallyControlled() || CVarZSBodyHits.GetValueOnGameThread() == 0 || (HealthComponent && HealthComponent->IsDead()))
+	{
+		return;
+	}
+	const bool bSlide = Move->IsSliding();
+	if (!bSlide && !Move->IsDashing() && !Move->IsDiving())
+	{
+		return;
+	}
+	const FVector Vel = GetVelocity();
+	if (Vel.SizeSquared2D() < FMath::Square(bSlide ? 420.f : 300.f))
+	{
+		return;
+	}
+	BodyHitScan -= DeltaSeconds;
+	if (BodyHitScan > 0.f)
+	{
+		return;
+	}
+	BodyHitScan = 0.05f;
+	const FVector Dir = Vel.GetSafeNormal2D();
+	const FVector Me = GetActorLocation();
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(ZSBodyHit), false, this);
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Me + Dir * 55.f, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(95.f), Query);
+	TArray<AZSZombieBase*, TInlineAllocator<8>> Seen;
+	int32 Thrown = 0;
+	FCollisionObjectQueryParams Solid;
+	Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+	for (const FOverlapResult& O : Overlaps)
+	{
+		AZSZombieBase* Z = Cast<AZSZombieBase>(O.GetActor());
+		if (!Z || Z->IsDead() || Seen.Contains(Z))
+		{
+			continue;
+		}
+		Seen.Add(Z);
+		const FVector To = Z->GetActorLocation() - Me;
+		if (FMath::Abs(To.Z) > 140.f || FVector::DotProduct(To.GetSafeNormal2D(), Dir) < 0.15f)
+		{
+			continue;   // behind you, or on another floor
+		}
+		if (GetWorld()->LineTraceTestByObjectType(Me + FVector(0.f, 0.f, 30.f), Z->GetActorLocation() + FVector(0.f, 0.f, 30.f), Solid, Query))
+		{
+			continue;   // the other side of a wall or a boarded window
+		}
+		// Thrown the way you are going and off to its own side of your path, so the lane opens (dead centre: a side
+		// of its own, so the slide does not run into it again).
+		const FVector Flat(To.X, To.Y, 0.f);
+		FVector Side = (Flat - Dir * FVector::DotProduct(Flat, Dir)).GetSafeNormal(8.f);
+		if (Side.IsNearlyZero())
+		{
+			Side = FVector::CrossProduct(FVector::UpVector, Dir) * ((Z->GetUniqueID() & 1) ? 1.f : -1.f);
+		}
+		if (Z->Shove((Dir + Side * 0.7f).GetSafeNormal(), false, bSlide ? 520.f : 440.f))
+		{
+			++Thrown;
+		}
+	}
+	if (Thrown > 0)
+	{
+		if (bSlide)
+		{
+			// Each body costs the slide some of its speed.
+			const float Keep = FMath::Pow(0.88f, static_cast<float>(Thrown));
+			Move->Velocity.X *= Keep;
+			Move->Velocity.Y *= Keep;
+		}
+		RegisterBodyHit(bSlide ? 1 : 2, Thrown);
+	}
+}
+
 void AZSPlayerCharacter::Landed(const FHitResult& Hit)
 {
 	const float FallSpeed = -GetCharacterMovement()->Velocity.Z;
 	Super::Landed(Hit);
+	// A long drop lands like a hammer: everything on its feet within arm's reach is thrown outward.
+	// (The bar rises with the game's pace, so a double jump on flat ground never counts as a drop.)
+	const float SlamSpeed = 900.f * FMath::Max(1.f, ZSGamePace() / 0.8f);
+	if (FallSpeed > SlamSpeed && CVarZSBodyHits.GetValueOnGameThread() != 0 && IsLocallyControlled() && !(HealthComponent && HealthComponent->IsDead()))
+	{
+		const FVector Me = GetActorLocation();
+		const float Reach = FMath::GetMappedRangeValueClamped(FVector2D(SlamSpeed, SlamSpeed * 2.f), FVector2D(230.f, 340.f), FallSpeed);
+		int32 Thrown = 0;
+		FCollisionObjectQueryParams Solid;
+		Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+		Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+		const FCollisionQueryParams SlamQuery(SCENE_QUERY_STAT(ZSSlam), false, this);
+		for (TActorIterator<AZSZombieBase> It(GetWorld()); It && Thrown < 8; ++It)
+		{
+			if (It->IsDead() || It->IsDormant())
+			{
+				continue;
+			}
+			const FVector To = It->GetActorLocation() - Me;
+			if (To.SizeSquared2D() > FMath::Square(Reach) || FMath::Abs(To.Z) > 150.f)
+			{
+				continue;
+			}
+			if (GetWorld()->LineTraceTestByObjectType(Me + FVector(0.f, 0.f, 30.f), It->GetActorLocation() + FVector(0.f, 0.f, 30.f), Solid, SlamQuery))
+			{
+				continue;   // behind a wall
+			}
+			if (It->Shove(To.GetSafeNormal2D().IsNearlyZero() ? GetActorForwardVector() : To.GetSafeNormal2D(), false, 540.f)) { ++Thrown; }
+		}
+		if (UZSBloodSubsystem* FX = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
+		{
+			for (int32 i = 0; i < 6; ++i)
+			{
+				const FVector Out = FRotator(0.f, i * 60.f + FMath::FRandRange(-20.f, 20.f), 0.f).Vector();
+				FX->SpawnDust(Hit.ImpactPoint + Out * 40.f + FVector(0.f, 0.f, 6.f), Out * 220.f + FVector(0.f, 0.f, 60.f), 1.3f);
+			}
+		}
+		if (Thrown > 0) { RegisterBodyHit(3, Thrown); }
+		UE_LOG(LogZS, Log, TEXT("Hard landing at %.0f cm/s: reach %.0f cm, %d thrown"), FallSpeed, Reach, Thrown);
+	}
 	FirstPersonCamera->AddLandingImpact(FallSpeed);
 	PlayFootstep(FMath::Clamp(FallSpeed / 900.f, 0.35f, 1.3f), true);
 	StepDistance = 0.f;

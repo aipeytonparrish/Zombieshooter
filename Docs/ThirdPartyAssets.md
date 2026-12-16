@@ -251,3 +251,15 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
 - Weapon charms reuse pack meshes: the Infima AR cartridge and casing material (Lucky Round, Brass Tag), the
   ProFPSAnimationBundleV2 sawed-off shell and sniper round (Buckshot, Fifty; that pack already drives the pistol, knife
   and grenade animations).
+
+## 15. Feel builds (2026-12-16)
+
+- **Nothing new downloaded, bought or imported from outside.**
+- **Our own generated audio** (plain Python, standard library; WAVs in `SourceArt/Generated/<Set>`, imported to
+  `/Game/ZS/Audio/<Set>`): `Footsteps` (`Tools/Audio/gen_footsteps.py`), `Dread` (`gen_dread.py`), `GunEcho`
+  (`gen_gun_echo.py`), `Breathing` (`gen_breathing.py`). Ours; no third-party source.
+- **Pack content used at runtime (already listed above):** the `Mocap_Zombie` clips now drive the UE4-skeleton
+  zombies' gaits, swings, hit reactions and falls; the Infima melee impact cue is also the thud of a tackle, barge
+  or slam. Both packs were already in the project; no pack asset was edited.
+- **Open item (unchanged):** the harbor map's `CityCore_HongKong` pack is flagged "no AI" on Fab and still needs the
+  owner's decision. These builds added no more pieces from it.

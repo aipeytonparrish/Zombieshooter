@@ -1439,3 +1439,52 @@ except re-running the import scripts listed at the end on a fresh clone.
   tumble along. Dev: `ZSFaceCrows`.
 - **Corpses take hits:** a bullet into a body on the ground jerks the part it hits and bleeds there
   (`AZSZombieBase::OnCorpseShot`).
+
+## Five feel builds (2026-12-16): bodies, the pack, gunfire, hunted, momentum
+
+Five builds, three areas each, all in C++ plus our own generated sounds. Nothing to set up in the editor; the sounds
+are already imported. To rebuild them: run the generator, then the importer in the headless editor.
+
+| Sounds | Generator (plain Python, standard library) | Importer (editor Python) | Lands in |
+|---|---|---|---|
+| Footsteps by surface | `Tools/Audio/gen_footsteps.py` | `Tools/Import/import_footsteps.py` | `/Game/ZS/Audio/Footsteps` |
+| Dread drone, breath, runner sting | `Tools/Audio/gen_dread.py` | `Tools/Import/import_dread.py` | `/Game/ZS/Audio/Dread` |
+| Gunshot echo tails (open / street / room) | `Tools/Audio/gen_gun_echo.py` | `Tools/Import/import_gunfeel.py` | `/Game/ZS/Audio/GunEcho` |
+| Winded breathing loop | `Tools/Audio/gen_breathing.py` | `Tools/Import/import_gunfeel.py` | `/Game/ZS/Audio/Breathing` |
+
+- **Build 1 - bodies that react.** The whole `Mocap_Zombie` set plays on the UE4-skeleton zombie bodies at runtime
+  (compatible skeleton plus a root lock): gaits per type, ten more swings, a walking attack when you back away. Hit
+  reactions are picked by bone and direction, big frontal hits knock back, crippled arms swing weaker, a runner's leg
+  hit trips it, deaths fall away from the shot. Player footsteps by surface (a sprint is loud and wakes lurkers, a
+  crouch-walk is silent), landings, slides, and budgeted zombie footfalls.
+- **Build 2 - the pack.** `UZSPackSubsystem` (a tickable world subsystem) hands chasers approach slots so a group
+  closes as a crescent; a couple of walkers hang back and circle until you reload, turn away or shoot them; runners
+  weave. Goals are measured from the NavMesh under the player and pulled in to the near side of walls. Dread: bodies
+  close behind you desaturate the view and bring a drone in. HUD: damage arcs round the crosshair, edge chevrons for
+  runners outside the view. cvars `zs.Pack`, `zs.Pack.Spread`, `zs.Pack.Debug` (or `-ZSPackDebug`), `zs.Dread.Audio`.
+- **Build 3 - gunfire and the body.** `ZSGunAcoustics` reads the space round the shooter's head (open / street /
+  room) and answers each shot with an echo tail; heavy shots shake grit from a low ceiling and fan dust; a hot barrel
+  smokes. Aim sway grows with exertion; the sprint key while aimed holds your breath (4 s, then a winded lockout).
+  Exertion model, tactical sprint (double-tap sprint: x1.22 for 3.5 s, 7 s to recover), audible breathing. HUD: breath
+  strip and sprint chevrons by the health card, hold-breath bar by the sight; menu: ash and embers, a sheen on the
+  selection bar. cvars `zs.GunEcho`, `zs.AimSway`. Dev: `ZSExert`, `ZSTacSprint`, `ZSRun [s]`, `ZSAim 1/0`,
+  `ZSBreath 1/0`.
+- **Build 4 - hunted.** Grab and struggle: a walker whose planted swing lands can hang on for 2.6 s and bite; melee
+  or a ready dash throws it off (`AZSPlayerCharacter::TryBeginGrab` / `EndGrab`, `AZSZombieBase::StartGrab`;
+  `zs.Grab` 0 off, 1 normal, 2 every landed swing for testing). Noise investigation: `AZSZombieBase::AlertNoise` now
+  takes a wake fraction - lurkers in the outer part of a noise's reach walk to it, look and give up
+  (`zs.Investigate`). Gather then rush (Expedition maps only): the walkers on you hold in a ring, the drone falls
+  silent, then all come at once, the nearest dozen at a sprint; never while you are under 55% health (`zs.Pack.Rush` 0 off, 1 normal, 2 as soon as six are on you). Melee shoves up to five
+  more zombies in reach (`AZSZombieBase::Shove`, 2 s immunity each); the blade does triple damage to a zombie reeling
+  from a wound or crawling. Blood trails behind the badly wounded (`zs.BloodTrails`), GRABBED / BROKE FREE read-outs.
+  Dev: `ZSNoise [radius]`, `ZSHerd` (counts lurking / investigating / hunting / watching / grabbing), `ZSMelee`,
+  `ZSDash`.
+- **Build 5 - momentum.** The body is a weapon (`AZSPlayerCharacter::TickBodyHits`, `zs.BodyHits`): a slide into
+  zombies is a TACKLE, a dash or dive a BARGE, a drop of about three metres or more onto them a SLAM. Each throws
+  them aside, has the tactical sprint back within a second, and leaves them **exposed**: for 1.25 s after any shove every
+  bullet does half as much again (`AZSZombieBase::IsExposed`, orange EXPOSED hit marker). Menu: the backdrop gradient
+  no longer shows seams, embers are soft glows, firelight washes up from the street, the corners close in. Dev:
+  `ZSSlide` (use while `ZSRun` has you sprinting), `ZSDrop [cm]` (throws you up for a hard landing).
+- **Testing these without touching the save:** every automated launch carries `-ZSNoSave`; staged proofs use
+  `-ZSAutoGod -ZSAutoShot=T "-ZSAutoSteps=cmd+arg|cmd|shot..."`. The Harbor street at `ZSWarp 15000 -6500 135` is an
+  open spot for crowd tests (`ZSZombies N 0 Spread` spawns walkers; add `-ZSAutoZombieDist=cm` to place them close).

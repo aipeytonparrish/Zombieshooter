@@ -264,6 +264,20 @@ plus pickups found on the map.
   maps, jams of abandoned cars, checkpoints, rubble, litter, blood where people fell, crows, and the sounds of the rest
   of the city (sirens, alarms, far-off gunfire, buildings giving way).
 
+### 14f. Feel builds (2026-12-16)
+- Zombies have bodies: mocap gaits and swings, hit reactions by where and from which side the round lands, knockbacks,
+  trips, deaths that fall away from the shot. You hear your own feet (and so do they) and theirs.
+- They hunt as a pack: a group closes from several sides, a few hang back and watch, runners weave. Now and then the
+  walkers on you stop and hold in a ring, the world goes quiet, and then they all come at once.
+- They are drawn by noise: a shot or a sprint brings the near ones straight to you and sends the far ones to look.
+- One that lands a hit can grab you; you shove it off with melee or tear free with a dash.
+- Gunfire fills the place you fire it in (open ground, a street, a room). Aim sways when you are winded; hold your
+  breath to steady it.
+- The body is part of the fight: exertion and breathing, a tactical sprint, and your own weight as a weapon - slide
+  into them (tackle), dash through them (barge), drop on them (slam). Anything knocked off balance is exposed to your
+  next rounds; a blade finishes what is reeling or crawling.
+- The screen tells you only what matters: where the hit came from, runners outside your view, breath, grabs, tackles.
+
 ### 15. Tone
 - Tense, a little scary, not a horror game: dark streets, fog, flickering lights, distant groans, music that
   ramps with round intensity, distinct audio tells for each special. No jump-scare spam.

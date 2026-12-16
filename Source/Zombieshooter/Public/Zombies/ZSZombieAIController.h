@@ -18,4 +18,7 @@ public:
 
 	/** Path toward Goal. Returns false if there is no navigation path (caller then steers directly). */
 	bool ChaseActor(AActor* Goal, float AcceptanceRadius);
+
+	/** Path toward a point (an approach slot beside the player). Same contract as ChaseActor. */
+	bool ChaseLocation(const FVector& Goal, float AcceptanceRadius);
 };

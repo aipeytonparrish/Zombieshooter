@@ -667,6 +667,11 @@ void UZSRoundManagerComponent::StartSurge()
 			GM->Announce(TEXT("Horde"), NSLOCTEXT("ZS", "HordeSurge", "HORDE INCOMING"), 3, NSLOCTEXT("ZS", "HordeSub", "HOLD THE LINE"));
 		}
 	}
+	if (bOpenWorld)
+	{
+		// The air thickens while they come: the far blocks fade for half a minute, then clear as the rush dies down.
+		if (UZSAtmosphereSubsystem* Atmo = GetWorld()->GetSubsystem<UZSAtmosphereSubsystem>()) { Atmo->PulseFog(1.6f, 32.f); }
+	}
 	UE_LOG(LogZS, Log, TEXT("Horde surge: %d zombies (intensity %.2f)"), SurgeLeft, Intensity);
 }
 

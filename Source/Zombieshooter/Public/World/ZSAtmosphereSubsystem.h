@@ -33,6 +33,10 @@ public:
 	void SetBlackout(float Target, bool bFlicker);
 	float GetBlackout() const { return BlackoutAlpha; }
 
+	/** The air thickens for a while (a surge rolling in): fog density rises to Mult x its mood value over ~3 s, holds,
+	 *  and settles back over the last third of Seconds. A second pulse restarts the envelope. */
+	void PulseFog(float Mult, float Seconds);
+
 private:
 	void TickBlackout();
 	float BlackoutAlpha = 0.f;
@@ -43,6 +47,13 @@ private:
 	float FlickerDepth = 0.f;
 	float FlickerLevel = 0.f;
 	FTimerHandle BlackoutTimer;
+	void TickFogPulse();
+	FTimerHandle FogPulseTimer;
+	float FogPulseStart = 0.f;
+	float FogPulseLen = 0.f;
+	float FogPulseMult = 1.f;
+	float FogBaseDensity = -1.f;
+	TWeakObjectPtr<class UExponentialHeightFogComponent> PulseFogComp;
 	struct FSunBase { TWeakObjectPtr<class UDirectionalLightComponent> Light; float Intensity = 0.f; };
 	struct FSkyBase { TWeakObjectPtr<class USkyLightComponent> Light; float Intensity = 0.f; };
 	TArray<FSunBase> BlackoutSuns;

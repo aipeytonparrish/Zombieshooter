@@ -24,6 +24,7 @@
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Zombies/ZSZombieBase.h"
+#include "Zombies/ZSPackSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "EngineUtils.h"
@@ -140,6 +141,7 @@ void AZSHUD::DrawHUD()
 			DrawAnnouncement(GS, Scale);
 			DrawCombo(GS, Scale);
 			DrawBand(Scale);
+			if (!bFullMap && !bInsertionBars) { DrawRunnerWarning(Scale); }
 		}
 		BandMsgs.Reset();
 	}
@@ -165,8 +167,164 @@ void AZSHUD::DrawHUD()
 		DrawCrosshair(Weapons, Scale);
 	}
 	DrawHitMarkers(Weapons, Scale);
+	DrawDamageDirections(Scale);
 	DrawDamageNumbers(Weapons, Scale);
 	DrawAmmo(Weapons, Scale);
+}
+
+void AZSHUD::NotifyDamageFrom(const APawn* Player, const FVector& From, float Damage)
+{
+	if (const APlayerController* PC = Player ? Cast<APlayerController>(Player->GetController()) : nullptr)
+	{
+		if (AZSHUD* HUD = Cast<AZSHUD>(PC->GetHUD()))
+		{
+			HUD->AddDamageDirection(From, Damage);
+		}
+	}
+}
+
+void AZSHUD::AddDamageDirection(const FVector& From, float Damage)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Strength = FMath::Clamp(Damage / 25.f, 0.35f, 1.f);
+	// Another hit from (nearly) the same side refreshes that arc instead of stacking a second one.
+	const APawn* P = GetOwningPawn();
+	for (FDamageDir& D : DamageDirs)
+	{
+		if (P && FVector::DotProduct((D.From - P->GetActorLocation()).GetSafeNormal2D(), (From - P->GetActorLocation()).GetSafeNormal2D()) > 0.94f)
+		{
+			D.From = From;
+			D.Time = Now;
+			D.Strength = FMath::Max(D.Strength, Strength);
+			return;
+		}
+	}
+	if (DamageDirs.Num() >= 6)
+	{
+		DamageDirs.RemoveAt(0);
+	}
+	DamageDirs.Add({ From, Now, Strength });
+}
+
+void AZSHUD::DrawDamageDirections(float Scale)
+{
+	const APlayerController* PC = GetOwningPlayerController();
+	if (!PC || !PC->PlayerCameraManager || DamageDirs.Num() == 0)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FVector Cam = PC->PlayerCameraManager->GetCameraLocation();
+	const float CamYaw = PC->PlayerCameraManager->GetCameraRotation().Yaw;
+	const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f;
+	for (int32 i = DamageDirs.Num() - 1; i >= 0; --i)
+	{
+		const FDamageDir& D = DamageDirs[i];
+		const float Age = Now - D.Time;
+		const float Life = 1.25f;
+		if (Age < 0.f || Age > Life)
+		{
+			DamageDirs.RemoveAt(i);
+			continue;
+		}
+		// Screen angle: 0 = ahead (top of the ring), +90 = right.
+		const FVector To = D.From - Cam;
+		if (To.SizeSquared2D() < 1.f)
+		{
+			continue;
+		}
+		const float Ang = FMath::FindDeltaAngleDegrees(CamYaw, To.Rotation().Yaw);
+		const float Hold = 0.3f;
+		const float Fade = Age < Hold ? 1.f : 1.f - FMath::Square((Age - Hold) / (Life - Hold));
+		const float Pop = 1.f + 0.35f * FMath::Square(FMath::Clamp(1.f - Age / 0.1f, 0.f, 1.f));
+		const float Alpha = Fade * (0.55f + 0.45f * D.Strength);
+		const float R = (92.f + 10.f * D.Strength) * Scale * Pop;
+		const float Half = (18.f + 10.f * D.Strength);                   // degrees either side
+		const float Thick = (5.f + 4.f * D.Strength) * Scale;
+		const int32 Segs = 10;
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const FLinearColor Col = Pass == 0 ? FLinearColor(0.f, 0.f, 0.f, 0.6f * Alpha) : FLinearColor(0.95f, 0.08f, 0.05f, Alpha);
+			const float T = Pass == 0 ? Thick + 3.f * Scale : Thick;
+			for (int32 s = 0; s < Segs; ++s)
+			{
+				// Thickest in the middle of the arc, tapering to the ends.
+				const float F0 = float(s) / Segs, F1 = float(s + 1) / Segs;
+				const float A0 = FMath::DegreesToRadians(Ang - Half + 2.f * Half * F0 - 90.f);
+				const float A1 = FMath::DegreesToRadians(Ang - Half + 2.f * Half * F1 - 90.f);
+				const float Taper = 0.45f + 0.55f * FMath::Sin(PI * (F0 + F1) * 0.5f);
+				DrawThickLine(CX + FMath::Cos(A0) * R, CY + FMath::Sin(A0) * R, CX + FMath::Cos(A1) * R, CY + FMath::Sin(A1) * R, T * Taper, Col);
+			}
+		}
+	}
+}
+
+void AZSHUD::DrawRunnerWarning(float Scale)
+{
+	const APlayerController* PC = GetOwningPlayerController();
+	const UZSPackSubsystem* Pack = GetWorld()->GetSubsystem<UZSPackSubsystem>();
+	if (!PC || !PC->PlayerCameraManager || !PC->GetPawn() || !Pack)
+	{
+		return;
+	}
+	const FVector Cam = PC->PlayerCameraManager->GetCameraLocation();
+	const FRotator CamRot = PC->PlayerCameraManager->GetCameraRotation();
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	UFont* Font = ZSFonts::Condensed();
+	const float M = 70.f * Scale;
+	int32 Shown = 0;
+	for (const UZSPackSubsystem::FIncoming& In : Pack->GetIncoming())
+	{
+		const AZSZombieBase* Z = In.Zombie.Get();
+		if (!Z || Z->IsDead() || Shown >= 3)
+		{
+			continue;
+		}
+		const FVector At = Z->GetActorLocation();
+		const float Dist = FVector::Dist2D(At, PC->GetPawn()->GetActorLocation());
+		if (Dist > 3200.f || Dist < 150.f)
+		{
+			continue;
+		}
+		// On screen already: you can see it coming, no warning.
+		FVector2D P;
+		const bool bOnScreen = PC->ProjectWorldLocationToScreen(At, P, false) && P.X > M && P.X < Canvas->ClipX - M && P.Y > M && P.Y < Canvas->ClipY - M
+			&& FVector::DotProduct(At - Cam, CamRot.Vector()) > 0.f;
+		if (bOnScreen)
+		{
+			continue;
+		}
+		// A chevron on an ellipse inside the screen edge, on the side to turn to (ahead = top, behind = bottom).
+		const FVector Local = FRotator(0.f, CamRot.Yaw, 0.f).UnrotateVector(At - Cam);
+		const float Ang = FMath::Atan2(Local.Y, Local.X);   // 0 ahead, +right
+		if (FMath::Abs(Ang) < FMath::DegreesToRadians(42.f))
+		{
+			continue;   // ahead of you (behind cover, or you are looking at your feet): the warning is for your flanks and back
+		}
+		const FVector2D Mid(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f);
+		const FVector2D Dir(FMath::Sin(Ang), -FMath::Cos(Ang));
+		const FVector2D Pos = Mid + FVector2D(Dir.X * (Canvas->ClipX * 0.5f - M), Dir.Y * (Canvas->ClipY * 0.5f - M * 1.3f));
+		const float Urgency = FMath::Clamp(1.f - Dist / 3200.f, 0.f, 1.f);
+		const float Pulse = 0.55f + 0.45f * FMath::Sin(Now * (6.f + 8.f * Urgency));
+		const float A = 0.55f + 0.45f * Pulse;
+		const float S = (14.f + 10.f * Urgency) * Scale;
+		const FVector2D Out = Dir, Side(-Dir.Y, Dir.X);
+		const FLinearColor Red(1.f, 0.14f, 0.1f, A);
+		const FLinearColor Dark(0.f, 0.f, 0.f, 0.7f * A);
+		// Outline, then the chevron: a wedge pointing outward.
+		DrawTri(Pos + Out * (S * 1.25f), Pos - Out * (S * 0.35f) + Side * (S * 1.2f), Pos - Out * (S * 0.35f) - Side * (S * 1.2f), Dark);
+		DrawTri(Pos + Out * S, Pos - Out * (S * 0.2f) + Side * (S * 0.9f), Pos - Out * (S * 0.2f) - Side * (S * 0.9f), Red);
+		DrawTri(Pos - Out * (S * 0.15f), Pos - Out * (S * 0.2f) + Side * (S * 0.9f), Pos - Out * (S * 0.2f) - Side * (S * 0.9f), Dark);
+		// Label inward of the chevron.
+		const FString Text = FString::Printf(TEXT("RUNNER  %.0f m"), Dist / 100.f);
+		float TW, TH;
+		GetTextSize(Text, TW, TH, Font, 1.f * Scale);
+		const FVector2D TP = Pos - Out * (S + 10.f * Scale + (FMath::Abs(Dir.Y) > 0.5f ? TH * 0.5f : 0.f)) - FVector2D(TW * 0.5f, TH * 0.5f);
+		const float TX = FMath::Clamp(TP.X, 8.f, Canvas->ClipX - TW - 8.f), TY = FMath::Clamp(TP.Y, 8.f, Canvas->ClipY - TH - 8.f);
+		DrawText(Text, FLinearColor(0.f, 0.f, 0.f, 0.7f * A), TX + 2.f, TY + 2.f, Font, 1.f * Scale);
+		DrawText(Text, FLinearColor(1.f, 0.35f, 0.3f, A), TX, TY, Font, 1.f * Scale);
+		++Shown;
+	}
 }
 
 void AZSHUD::DrawText(const FString& Text, FLinearColor TextColor, float ScreenX, float ScreenY, UFont* Font, float Scale, bool bScalePosition)

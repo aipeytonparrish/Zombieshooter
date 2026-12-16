@@ -1,4 +1,5 @@
 #include "Player/ZSPlayerCharacter.h"
+#include "Zombies/ZSPackSubsystem.h"
 #include "Core/ZSGearCatalog.h"
 #include "Rounds/ZSGameMode_Survival.h"
 #include "Zombies/ZSZombieBase.h"
@@ -862,16 +863,24 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 		const float Target = HC->IsDead() ? 0.f : (Frac < 0.3f ? FMath::Lerp(0.15f, 1.f, Frac / 0.3f) : 1.f);
 		LowHealthSaturation = FMath::FInterpTo(LowHealthSaturation, Target, DeltaSeconds, 3.f);
 		FPostProcessSettings& PP = FirstPersonCamera->PostProcessSettings;
-		PP.bOverride_ColorSaturation = LowHealthSaturation < 0.995f;
-		PP.ColorSaturation = FVector4(LowHealthSaturation, LowHealthSaturation, LowHealthSaturation, 1.f);
+		// Dread: bodies on top of you that you cannot see. The edges close in, a little colour bleeds out, the lens
+		// smears, and the heartbeat comes up under it. It rises fast and lets go slowly.
+		const UZSPackSubsystem* Pack = GetWorld()->GetSubsystem<UZSPackSubsystem>();
+		const float DreadTarget = (Pack && !HC->IsDead()) ? Pack->GetDread() : 0.f;
+		DreadAlpha = FMath::FInterpTo(DreadAlpha, DreadTarget, DeltaSeconds, DreadTarget > DreadAlpha ? 3.f : 0.9f);
+		const float Sat = LowHealthSaturation * (1.f - 0.25f * DreadAlpha);
+		PP.bOverride_ColorSaturation = Sat < 0.995f;
+		PP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+		PP.bOverride_SceneFringeIntensity = DreadAlpha > 0.02f;
+		PP.SceneFringeIntensity = 1.8f * DreadAlpha;
 		// Aiming down the sights narrows the world a little: the edges darken as the sight comes up.
 		const float Ads = WeaponComponent ? WeaponComponent->GetADSAlpha() : 0.f;
 		const float AdsVignette = FMath::Lerp(0.4f, 0.75f, Ads);
-		PP.bOverride_VignetteIntensity = LowHealthSaturation < 0.995f || Ads > 0.01f;
-		PP.VignetteIntensity = FMath::Max(FMath::Lerp(0.9f, 0.4f, LowHealthSaturation), AdsVignette);
+		PP.bOverride_VignetteIntensity = LowHealthSaturation < 0.995f || Ads > 0.01f || DreadAlpha > 0.02f;
+		PP.VignetteIntensity = FMath::Max3(FMath::Lerp(0.9f, 0.4f, LowHealthSaturation), AdsVignette, FMath::Lerp(0.4f, 0.88f, DreadAlpha));
 
 		// And a heartbeat in your ears, louder and quicker the closer you are to going down.
-		const float Danger = HC->IsDead() ? 0.f : FMath::Clamp((1.f - LowHealthSaturation) / 0.85f, 0.f, 1.f);
+		const float Danger = HC->IsDead() ? 0.f : FMath::Max(FMath::Clamp((1.f - LowHealthSaturation) / 0.85f, 0.f, 1.f), 0.5f * DreadAlpha);
 		if (Danger > 0.02f && IsLocallyControlled())
 		{
 			if (!HeartbeatComp && !bTriedHeartbeat)
@@ -1588,6 +1597,10 @@ void AZSPlayerCharacter::HandleDamaged(UZSHealthComponent* InHealth, float Damag
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		PC->PlayDynamicForceFeedback(0.7f, 0.2f, true, true, true, true);
+	}
+	if (DamageCauser && DamageCauser != this)
+	{
+		AZSHUD::NotifyDamageFrom(this, DamageCauser->GetActorLocation(), Damage);   // the red arc that says which way
 	}
 	// A zombie's swipe drags you for half a second.
 	if (DamageCauser && DamageCauser->IsA<AZSZombieBase>())

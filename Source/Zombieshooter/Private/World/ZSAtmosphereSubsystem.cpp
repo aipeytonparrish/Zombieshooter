@@ -165,6 +165,58 @@ void UZSAtmosphereSubsystem::SetBlackout(float Target, bool bFlicker)
 	}
 }
 
+void UZSAtmosphereSubsystem::PulseFog(float Mult, float Seconds)
+{
+	UWorld* World = GetWorld();
+	if (!World || Seconds <= 0.5f)
+	{
+		return;
+	}
+	if (!PulseFogComp.IsValid())
+	{
+		for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
+		{
+			PulseFogComp = It->GetComponent();
+			break;
+		}
+		if (!PulseFogComp.IsValid())
+		{
+			return;
+		}
+		FogBaseDensity = PulseFogComp->FogDensity;   // after ApplyFog: the mood's value
+	}
+	// A pulse on top of a live one carries on from where the air already is (no pop back to clear).
+	const bool bLive = World->GetTimerManager().IsTimerActive(FogPulseTimer);
+	FogPulseStart = World->GetTimeSeconds() - (bLive ? FMath::Min(World->GetTimeSeconds() - FogPulseStart, 3.f) : 0.f);
+	FogPulseLen = Seconds;
+	FogPulseMult = FMath::Clamp(Mult, 1.f, 3.f);
+	if (!World->GetTimerManager().IsTimerActive(FogPulseTimer))
+	{
+		World->GetTimerManager().SetTimer(FogPulseTimer, this, &UZSAtmosphereSubsystem::TickFogPulse, 0.1f, true);
+	}
+}
+
+void UZSAtmosphereSubsystem::TickFogPulse()
+{
+	UWorld* World = GetWorld();
+	if (!World || !PulseFogComp.IsValid() || FogBaseDensity < 0.f)
+	{
+		if (World) { World->GetTimerManager().ClearTimer(FogPulseTimer); }
+		return;
+	}
+	const float T = World->GetTimeSeconds() - FogPulseStart;
+	// Up over 3 s, hold, down over the last third.
+	const float Up = FMath::Clamp(T / 3.f, 0.f, 1.f);
+	const float Down = FMath::Clamp((FogPulseLen - T) / (FogPulseLen / 3.f), 0.f, 1.f);
+	const float Env = FMath::SmoothStep(0.f, 1.f, FMath::Min(Up, Down));
+	PulseFogComp->SetFogDensity(FogBaseDensity * (1.f + (FogPulseMult - 1.f) * Env));
+	if (T >= FogPulseLen)
+	{
+		PulseFogComp->SetFogDensity(FogBaseDensity);
+		World->GetTimerManager().ClearTimer(FogPulseTimer);
+	}
+}
+
 void UZSAtmosphereSubsystem::TickBlackout()
 {
 	UWorld* World = GetWorld();

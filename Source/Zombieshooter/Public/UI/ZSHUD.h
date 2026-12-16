@@ -26,6 +26,10 @@ public:
 	/** Blood splattered on the screen (gore nearby). Amount ~0.3 small .. 1 huge. */
 	static void AddScreenBlood(const APawn* Player, float Amount);
 
+	/** You were hit from somewhere: a red arc round the crosshair points the way for a second. */
+	static void NotifyDamageFrom(const APawn* Player, const FVector& From, float Damage);
+	void AddDamageDirection(const FVector& From, float Damage);
+
 private:
 	void DrawSurvival(const class AZSGameState_Survival* GS, const class AZSPlayerCharacter* Char, float Scale);
 	void DrawInteractPrompt(const AZSPlayerCharacter* Char, float Scale);
@@ -131,6 +135,12 @@ private:
 	float LastBarTime = 0.f;
 	void DrawCrosshair(class UZSWeaponComponent* Weapons, float Scale);
 	void DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale);
+	/** Where the last hits came from (arcs round the crosshair). */
+	void DrawDamageDirections(float Scale);
+	struct FDamageDir { FVector From = FVector::ZeroVector; float Time = -10.f; float Strength = 1.f; };
+	TArray<FDamageDir> DamageDirs;
+	/** Runners closing in from outside your view: chevrons on the screen edge, the way to turn. */
+	void DrawRunnerWarning(float Scale);
 	void DrawDamageNumbers(UZSWeaponComponent* Weapons, float Scale);
 	void DrawAmmo(UZSWeaponComponent* Weapons, float Scale);
 	void DrawHealth(const class AZSPlayerCharacter* Char, float Scale);

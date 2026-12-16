@@ -1,4 +1,5 @@
 #include "Zombies/ZSZombieBase.h"
+#include "Zombies/ZSPackSubsystem.h"
 #include "Missions/ZSMissionSubsystem.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "Combat/ZSForgedRounds.h"
@@ -1113,6 +1114,17 @@ void AZSZombieBase::UpdateChase(float DeltaSeconds)
 
 	// Stragglers: no real progress towards the player for a while (stuck on debris, lost behind a wall) -> the round
 	// manager moves them to a fresh spawn point out of view.
+	UZSPackSubsystem* Pack = (!bCrawling && !IsBoss()) ? GetWorld()->GetSubsystem<UZSPackSubsystem>() : nullptr;
+	if (Pack && Pack->IsStalking(this))
+	{
+		// Hanging back on purpose is not "stuck": the straggler rescue must not move it. Standing, it watches you.
+		ProgressTimer = 0.f;
+		ProgressStartDist = Dist2D;
+		if (GetVelocity().SizeSquared2D() < FMath::Square(25.f))
+		{
+			FaceTarget(DeltaSeconds, 4.f);
+		}
+	}
 	ProgressTimer += DeltaSeconds;
 	if (ProgressTimer >= 8.f)
 	{
@@ -1183,7 +1195,23 @@ void AZSZombieBase::UpdateChase(float DeltaSeconds)
 	{
 		RepathTimer = ZombieType == EZSZombieType::Runner ? 0.25f : 0.45f;
 		AZSZombieAIController* AI = Cast<AZSZombieAIController>(GetController());
-		bDirectChase = !(AI && AI->ChaseActor(Target, AttackRange * 0.5f));
+		// The pack may hand this one an approach slot beside the player (or a stalking spot) instead of the player's
+		// feet; a slot the NavMesh cannot reach falls back to the plain chase.
+		FVector PackGoal = FVector::ZeroVector;
+		float PackAccept = 0.f;
+		bPackGoal = Pack && Pack->GetChaseGoal(this, Target, PackGoal, PackAccept);
+		bool bPathed = false;
+		if (bPackGoal)
+		{
+			PackGoalLoc = PackGoal;
+			bPathed = AI && AI->ChaseLocation(PackGoal, PackAccept);
+			bPackGoal = bPathed;
+		}
+		if (!bPathed)
+		{
+			bPathed = AI && AI->ChaseActor(Target, AttackRange * 0.5f);
+		}
+		bDirectChase = !bPathed;   // no NavMesh here: steer straight at the player (bPackGoal is false by now)
 	}
 
 	// No NavMesh in this level (or no path): steer straight at the player, sliding along walls when blocked.
@@ -1625,6 +1653,7 @@ float AZSZombieBase::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 	}
 	LastHitDamage = DamageAmount;
 	LastHitTime = GetWorld()->GetTimeSeconds();
+	if (UZSPackSubsystem* HurtPack = GetWorld()->GetSubsystem<UZSPackSubsystem>()) { HurtPack->Commit(this); }   // shot while hanging back: it comes
 	// Ammo: armour-piercing rounds bite a plate harder, hollow points flatten on it.
 	if (bPlateHit && !bMeleeHit)   // the knife ignores the gun's ammo
 	{

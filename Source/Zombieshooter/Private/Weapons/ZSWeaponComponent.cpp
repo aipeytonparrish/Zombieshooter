@@ -1,5 +1,6 @@
 #include "Weapons/ZSWeaponComponent.h"
 #include "Combat/ZSTracerSubsystem.h"
+#include "Zombies/ZSPackSubsystem.h"
 #include "EngineUtils.h"
 #include "Bunker/ZSBunkerGameMode.h"
 #include "Weapons/ZSWeaponCatalog.h"
@@ -857,6 +858,8 @@ void UZSWeaponComponent::BeginReload()
 		MagDropSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Weapons/ZS_Mag_Drop.ZS_Mag_Drop"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 	State = EZSWeaponState::Reloading;
+	// The pack reads a reload as an opening: the ones hanging back commit.
+	if (UZSPackSubsystem* Pack = GetWorld()->GetSubsystem<UZSPackSubsystem>()) { Pack->NotifyOpening(); }
 	StateTime = 0.f;
 	StateDuration = (bReloadWasEmpty ? W->Stats.EmptyReloadTime : W->Stats.TacticalReloadTime) *
 		(AZSGameState_Survival::HasPerkIn(GetWorld(), EZSPerk::QuickHands) ? 0.6f : 1.f);

@@ -167,6 +167,7 @@ public:
 	/** In the beam of a weapon light: takes +10 % damage until then (game time). */
 	float LitUntil = -1.f;
 	bool IsLurking() const { return State == EZSZombieState::Lurking; }
+	bool IsCrawling() const { return bCrawling; }
 
 	/** Body on the UE4 mannequin skeleton: the shared mocap set (Mocap_Zombie) plays on it - varied walks, runs and
 	 *  sprints, ten more swings, directional hit reactions, knock-backs and directional falls. */
@@ -375,6 +376,9 @@ private:
 	float StateTime = 0.f;
 	float StateDuration = 0.f;
 	float RepathTimer = 0.f;
+	/** The pack gave it somewhere other than the player's feet to path to (an approach slot, a stalking spot). */
+	bool bPackGoal = false;
+	FVector PackGoalLoc = FVector::ZeroVector;
 	bool bDirectChase = false;
 	float StuckTime = 0.f;
 	/** Straggler check: distance to the player at the start of the current window. */

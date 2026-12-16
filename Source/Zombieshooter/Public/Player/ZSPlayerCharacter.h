@@ -316,6 +316,8 @@ private:
 	void SandboxRespawn();
 
 	float LastDamageTime = -10.f;
+	/** 0..1, eased: how much is on top of you out of sight (UZSPackSubsystem::GetDread). Drives the camera's dread. */
+	float DreadAlpha = 0.f;
 
 	float GamepadFullDeflectionTime = 0.f;
 	float CurrentEyeHeight = 0.f;

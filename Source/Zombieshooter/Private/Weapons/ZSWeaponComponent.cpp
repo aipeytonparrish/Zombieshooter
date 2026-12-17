@@ -1259,6 +1259,11 @@ void UZSWeaponComponent::FireShot()
 		return;
 	}
 	StopInspect();
+	if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>())
+	{
+		const FVector AimDir = Char->GetControlRotation().Vector();
+		Raid->NotifyPlayerRound(Char->GetAimRayStart(AimDir), AimDir);
+	}
 	// Gunfire carries: lurking zombies within 32 m come to it. Checked a few times a second.
 	if (const double Now = GetWorld()->GetTimeSeconds(); Now - LastNoiseTime > 0.3)
 	{

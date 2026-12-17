@@ -14,6 +14,7 @@
 #include "AIController.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
+#include "NavigationPath.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -458,6 +459,19 @@ void AZSRaidSoldier::Suppress(float Seconds)
 	}
 }
 
+bool AZSRaidSoldier::CoverHides(const FVector& Feet, const FVector& EnemyChest) const
+{
+	// A man kneeling at Feet (his head about a metre up) against an enemy looking from his own eye height: hidden
+	// only if something close stands in that line. (A far wall is not cover; it is just a wall.)
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidCoverHides), false, this);
+	if (const AActor* Enemy = Target.Get())
+	{
+		Q.AddIgnoredActor(Enemy);
+	}
+	FHitResult Low;
+	return GetWorld()->LineTraceSingleByChannel(Low, Feet + FVector(0.f, 0.f, 100.f), EnemyChest + FVector(0.f, 0.f, 36.f), ECC_Visibility, Q) && Low.Distance < 190.f;
+}
+
 bool AZSRaidSoldier::FindCover(const FVector& EnemyChest, const FVector& Centre, float MaxRadius, FVector& OutSpot) const
 {
 	UWorld* World = GetWorld();
@@ -482,10 +496,10 @@ bool AZSRaidSoldier::FindCover(const FVector& EnemyChest, const FVector& Centre,
 		{
 			break;
 		}
-		const int32 Count = R < 1.f ? 1 : 10;
+		const int32 Count = R < 1.f ? 1 : 12;
 		for (int32 i = 0; i < Count; ++i)
 		{
-			const FVector Offset = FRotator(0.f, Phase + i * 36.f, 0.f).Vector() * R;
+			const FVector Offset = FRotator(0.f, Phase + i * 30.f, 0.f).Vector() * R;
 			FNavLocation On;
 			if (!Nav->ProjectPointToNavigation(Centre + Offset, On, FVector(90.f, 90.f, 180.f)))
 			{
@@ -498,9 +512,13 @@ bool AZSRaidSoldier::FindCover(const FVector& EnemyChest, const FVector& Centre,
 			{
 				continue;
 			}
+			// Not the one he could not get to last time.
+			if (!BadCoverSpot.IsZero() && FVector::DistSquared2D(BadCoverSpot, Feet) < FMath::Square(160.f))
+			{
+				continue;
+			}
 			// Kneeling there he is hidden by something close; standing there he can shoot.
-			FHitResult Low;
-			if (!World->LineTraceSingleByChannel(Low, Feet + FVector(0.f, 0.f, 62.f), EnemyChest, ECC_Visibility, Q) || Low.Distance > 230.f)
+			if (!CoverHides(Feet, EnemyChest))
 			{
 				continue;
 			}
@@ -538,6 +556,17 @@ bool AZSRaidSoldier::FindCover(const FVector& EnemyChest, const FVector& Centre,
 		if (bFound)
 		{
 			break;   // the nearest ring that has one
+		}
+	}
+	if (bFound && FVector::DistSquared2D(Me, OutSpot) > FMath::Square(110.f))
+	{
+		// He has to be able to walk there, and not by way of the far side of the building.
+		const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World, Me, OutSpot, const_cast<AZSRaidSoldier*>(this));
+		const float Straight = FVector::Dist2D(Me, OutSpot);
+		if (!Path || !Path->IsValid() || Path->IsPartial() || Path->GetPathLength() > FMath::Max(Straight * 2.f, 600.f))
+		{
+			BadCoverSpot = OutSpot;
+			return false;
 		}
 	}
 	return bFound;
@@ -613,6 +642,11 @@ void AZSRaidSoldier::HandleDamaged(UZSHealthComponent* HealthComp, float Damage,
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	SuppressedUntil = Now + 1.6;
+	if (Team == EZSRaidTeam::Seal && Raid.IsValid() && Now - LastHitCallout > 9.0 && Raid->Callout(this, HealthComp && HealthComp->GetHealth() < HealthComp->MaxHealth * 0.45f
+		? TEXT("I'm hit! I'm hit bad!") : TEXT("I'm hit! Still in it."), 2))
+	{
+		LastHitCallout = Now;
+	}
 	if (BodyAnim && Now - LastHitReactTime > 0.45)
 	{
 		LastHitReactTime = Now;
@@ -649,6 +683,7 @@ void AZSRaidSoldier::Die(AController* Killer)
 	DeathTime = GetWorld()->GetTimeSeconds();
 	bTargetVisible = false;
 	Target = nullptr;
+	bGoingToCover = bInCover = bDucked = bChasing = bRejoining = false;
 	if (LastHitLocation.IsNearlyZero())
 	{
 		LastHitLocation = GetChestLocation();   // killed without a bullet (a script, a fall)
@@ -754,7 +789,7 @@ void AZSRaidSoldier::EnterState(EZSRaidState NewState)
 	{
 		BurstLeft = 0;
 		bGoingToCover = bInCover = bDucked = false;
-		bRejoining = false;
+		bRejoining = bChasing = false;
 		if (bAlerted)
 		{
 			Notice = 0.f;   // (only an unalerted guard's "is that someone?" look uses it)
@@ -906,7 +941,24 @@ void AZSRaidSoldier::Perceive(float Dt)
 		{
 			continue;
 		}
-		const float Score = D - (Enemy == Target.Get() ? 500.f : 0.f);
+		float Score = D - (Enemy == Target.Get() ? 500.f : 0.f);
+		if (Team == EZSRaidTeam::Seal)
+		{
+			// The team shares the work: first whoever is shooting at the team leader, and not three rifles on one man
+			// while another is left alone.
+			const AZSRaidSoldier* Guard = Cast<AZSRaidSoldier>(Enemy);
+			if (Guard && Leader.IsValid() && Guard->bTargetVisible && Guard->Target.Get() == Leader.Get())
+			{
+				Score -= 700.f;
+			}
+			for (const AZSRaidSoldier* Mate : Raid->GetSquad())
+			{
+				if (Mate && Mate != this && Mate->IsFit() && Mate->bTargetVisible && Mate->Target.Get() == Enemy)
+				{
+					Score += 450.f;
+				}
+			}
+		}
 		if (Score < BestScore)
 		{
 			BestScore = Score;
@@ -1069,6 +1121,10 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 	const bool bGuard = Team == EZSRaidTeam::Hostile;
 	// A guard fights for his own ground: he does not run off across the desert after anyone.
 	const bool bHome = !bGuard || !bHasPost || FVector::DistSquared2D(GetActorLocation(), PostLocation) < FMath::Square(2800.f);
+	const bool bWasChasing = bChasing;
+	bChasing = false;
+	// One of Kestrel: he fights from cover like anyone with sense, but close to his team leader.
+	const bool bSquadMan = !bGuard && StartState == EZSRaidState::Follow && Leader.IsValid();
 	// Up again after ducking (a reload, rounds going past, a breather behind cover).
 	if (bDucked && Now >= DuckUntil && Now >= ReloadUntil && Now >= SuppressedUntil - 0.4)
 	{
@@ -1108,7 +1164,7 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 			{
 				StopMoving();   // long shots from where he is
 			}
-			else
+			else if (Now >= DuckUntil)   // (not while he is keeping his head down)
 			{
 				// Too far to hit much: close in.
 				if (bIsCrouched) { UnCrouch(); bDucked = false; }
@@ -1116,7 +1172,7 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 				return;
 			}
 		}
-		if (bGuard)
+		if (bGuard || bSquadMan)
 		{
 			// ---- Cover: get to something he can kneel behind and shoot over, then work from it ----
 			if (bGoingToCover)
@@ -1129,10 +1185,26 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 					NextDuckTime = Now + FMath::FRandRange(1.5f, 3.5f);
 					StopMoving();
 				}
+				else if (MoveToward(CoverSpot, true, 40.f))
+				{
+					return;
+				}
 				else
 				{
-					MoveToward(CoverSpot, true, 40.f);
-					return;
+					bGoingToCover = false;   // no way there: not that one again
+					BadCoverSpot = CoverSpot;
+				}
+			}
+			if (bInCover && Now >= NextCoverSearch)
+			{
+				// Is it still cover? The man he is hiding from may have walked round it, or be a different man now.
+				NextCoverSearch = Now + FMath::FRandRange(2.f, 3.5f);
+				FVector Chest, Head;
+				if (GetTargetPoints(Enemy, Chest, Head) && !CoverHides(CoverSpot, Chest))
+				{
+					bInCover = bDucked = false;
+					if (bIsCrouched) { UnCrouch(); }
+					NextCoverSearch = Now;   // (and look for something better at once, below)
 				}
 			}
 			if (!bInCover && Now >= NextCoverSearch)
@@ -1140,21 +1212,27 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 				NextCoverSearch = Now + FMath::FRandRange(4.f, 7.f);
 				FVector Chest, Head, Spot;
 				if (GetTargetPoints(Enemy, Chest, Head) && FindCover(Chest, bHoldsPost && bHasPost ? PostLocation + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) : GetActorLocation(),
-					bHoldsPost ? 380.f : 900.f, Spot))
+					bHoldsPost ? 380.f : (bGuard ? 900.f : 600.f), Spot)
+					&& (!bSquadMan || FVector::DistSquared2D(Spot, Leader->GetActorLocation()) < FMath::Square(1100.f)))
 				{
 					CoverSpot = Spot;
 					CoverRunStart = StateTime;
 					if (FVector::Dist2D(GetActorLocation(), Spot) < 110.f)
 					{
-						bInCover = true;   // already behind something
+						bInCover = true;   // already behind something: he stays put and stands to shoot over it
 						NextDuckTime = Now + FMath::FRandRange(1.5f, 3.5f);
+						StopMoving();
+						if (bIsCrouched && !bDucked) { UnCrouch(); }
 					}
 					else
 					{
-						bGoingToCover = true;
 						if (bIsCrouched) { UnCrouch(); bDucked = false; }
-						MoveToward(Spot, true, 40.f);
-						return;
+						if (MoveToward(Spot, true, 40.f))
+						{
+							bGoingToCover = true;
+							return;
+						}
+						BadCoverSpot = Spot;
 					}
 				}
 			}
@@ -1208,7 +1286,7 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 		if (FVector::Dist2D(GetActorLocation(), CoverSpot) < 110.f || StateTime - CoverRunStart > 7.f)
 		{
 			bGoingToCover = false;
-			bInCover = true;
+			bInCover = FVector::Dist2D(GetActorLocation(), CoverSpot) < 170.f;
 			NextDuckTime = Now + FMath::FRandRange(1.f, 2.f);
 			StopMoving();
 		}
@@ -1218,7 +1296,7 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 		}
 		return;
 	}
-	if (bInCover && TimeSinceSeen < 9.f)
+	if (bInCover && TimeSinceSeen < (bGuard ? 9.f : 4.f))
 	{
 		return;   // behind his wall, coming up for another look (above)
 	}
@@ -1236,9 +1314,15 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 		}
 		return;
 	}
+	if (Now < DuckUntil)
+	{
+		return;   // keeping his head down: he does not bob up between rounds
+	}
 	if (bIsCrouched) { UnCrouch(); bDucked = false; }
-	// Only a guard with no post to hold goes after him, and only on his own ground.
-	const bool bChase = !bHoldsPost && (!bHasPost || FVector::DistSquared2D(LastKnown, PostLocation) < FMath::Square(4500.f));
+	// Only a guard with no post to hold goes after him, only on his own ground, and only a few at a time: the rest
+	// stay and watch for him.
+	const bool bChase = !bHoldsPost && (!bHasPost || FVector::DistSquared2D(LastKnown, PostLocation) < FMath::Square(4500.f))
+		&& (bWasChasing || !Raid.IsValid() || Raid->CountLooking() < 5);
 	if (!bChase)
 	{
 		if (TimeSinceSeen > 10.f)
@@ -1253,6 +1337,7 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 	const float D2 = FVector::DistSquared2D(GetActorLocation(), LastKnown);
 	if (D2 > FMath::Square(260.f) && TimeSinceSeen < 30.f)
 	{
+		bChasing = true;
 		MoveToward(LastKnown, true, 180.f);
 		return;
 	}
@@ -1419,6 +1504,10 @@ void AZSRaidSoldier::UpdateFire(float Dt)
 			RoundsInMag = Gun ? FMath::Max(Gun->Stats.MagSize, 5) : 30;
 			NextBurstTime = Now + FMath::FRandRange(2.4f, 3.2f);
 			ReloadUntil = NextBurstTime - 0.3;
+			if (Team == EZSRaidTeam::Seal && Raid.IsValid())
+			{
+				Raid->Callout(this, FMath::RandBool() ? TEXT("Reloading!") : TEXT("Changing mags, cover me."), 0);
+			}
 			if (BodyAnim)
 			{
 				BodyAnim->PlayAction(UZSPlayerBodyAnimInstance::EAction::Reload, 2.3f);

@@ -251,7 +251,14 @@ bool AZSGameMode_Raid::HandlePlayerDeath(AZSPlayerCharacter* Player)
 			GS->EndReason = LOCTEXT("FailDeadUnconfirmed", "Kestrel One is down. The Broker was hit, but nobody confirmed him.");
 		}
 		SetPhase(EZSRaidPhase::Failed);
-		Radio(SquadVoice(), TEXT("Anchor, Kestrel. Kestrel One is down. I say again, One is down."));
+		if (CountFit(EZSRaidTeam::Seal) > 0)
+		{
+			Radio(SquadVoice(), TEXT("Anchor, Kestrel. Kestrel One is down. I say again, One is down."));
+		}
+		else
+		{
+			Radio(TEXT("ANCHOR"), TEXT("Kestrel, Anchor. Radio check. Kestrel, respond. ... Nothing heard."));
+		}
 	}
 	return true;   // no respawn: this is the end of the mission
 }

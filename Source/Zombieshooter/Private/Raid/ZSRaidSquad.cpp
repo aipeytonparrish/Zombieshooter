@@ -6,6 +6,7 @@
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSRaidSoldier.h"
 #include "Player/ZSPlayerCharacter.h"
+#include "Combat/ZSHealthComponent.h"
 #include "Movement/ZSMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -44,6 +45,18 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 	bSquadLeaderStill = Now - SquadStillSince > 2.5;
 	bSquadLeaderCrouched = Me->bIsCrouched;
 	bSquadRun = Speed > 330.f;
+
+	// The team leader takes a round: somebody says so.
+	if (const UZSHealthComponent* Health = Me->GetHealthComponent())
+	{
+		const float Hp = Health->IsDead() ? 0.f : Health->GetHealth();
+		if (Hp < SquadLeaderHp - 0.5f && Hp > 0.f && Now - LastYouHitCallout > 10.0
+			&& Callout(NearestOfSquad(Lead), Hp < Health->MaxHealth * 0.45f ? TEXT("One, you're hit bad! Get behind something!") : TEXT("One's hit! Covering!"), 2))
+		{
+			LastYouHitCallout = Now;
+		}
+		SquadLeaderHp = Hp;
+	}
 
 	// Open ground: a wedge behind the leader, a few metres apart. Among the buildings: a file, close up, that will go
 	// through a door one after another.
@@ -115,6 +128,24 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 		if (!bOk)
 		{
 			SquadSlots[i] = LeadFeet + Heading.RotateVector(FVector(-140.f * (P + 1), 0.f, 0.f));
+		}
+	}
+
+	// When the shooting has stopped for a while, somebody says so.
+	for (const AZSRaidSoldier* S : Squad)
+	{
+		if (IsValid(S) && S->IsFit() && S->HasTargetInSight())
+		{
+			LastFightTime = Now;
+			bCalledClear = false;
+		}
+	}
+	if (!bCalledClear && Now - LastFightTime > 7.0 && !IsMissionOver())
+	{
+		static const TCHAR* Lines[] = { TEXT("Clear."), TEXT("No movement."), TEXT("We're clear, One."), TEXT("Clear here.") };
+		if (Callout(NearestOfSquad(Lead), Lines[FMath::RandRange(0, 3)], 1))
+		{
+			bCalledClear = true;
 		}
 	}
 
@@ -228,5 +259,71 @@ void AZSGameMode_Raid::CalloutContact(const AZSRaidSoldier* Spotter, const AActo
 	if (Callout(Spotter, FString(Many) + DescribeBearing(Where) + TEXT("."), 2))
 	{
 		LastContactCallout = Now;
+	}
+	bCalledClear = false;
+	LastFightTime = Now;
+}
+
+const AZSRaidSoldier* AZSGameMode_Raid::NearestOfSquad(const FVector& Where, const AZSRaidSoldier* Not) const
+{
+	const AZSRaidSoldier* Best = nullptr;
+	float BestD = 1.e12f;
+	for (const AZSRaidSoldier* S : Squad)
+	{
+		if (IsValid(S) && S != Not && S->IsFit())
+		{
+			const float D = FVector::DistSquared(S->GetActorLocation(), Where);
+			if (D < BestD)
+			{
+				BestD = D;
+				Best = S;
+			}
+		}
+	}
+	return Best;
+}
+
+void AZSGameMode_Raid::CalloutDeath(const AZSRaidSoldier* Soldier, const AController* Killer)
+{
+	if (!Soldier || IsMissionOver())
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Soldier->Team == EZSRaidTeam::Seal)
+	{
+		// The worst news there is: it cuts in over anything.
+		if (const AZSRaidSoldier* Mate = NearestOfSquad(Soldier->GetActorLocation(), Soldier))
+		{
+			Callout(Mate, FString::Printf(TEXT("%s is down! Man down!"), *Soldier->CallSign.ToString()), 3);
+		}
+		return;
+	}
+	LastFightTime = Now;
+	bCalledClear = false;
+	if (Soldier == Broker)
+	{
+		return;   // (the mission says that one itself)
+	}
+	const AZSRaidSoldier* Shooter = Killer ? Cast<AZSRaidSoldier>(Killer->GetPawn()) : nullptr;
+	if (Shooter && Shooter->Team == EZSRaidTeam::Seal)
+	{
+		if (Now - LastKillCallout > 5.0)
+		{
+			static const TCHAR* Lines[] = { TEXT("Tango down."), TEXT("He's down."), TEXT("Got him."), TEXT("One down.") };
+			if (Callout(Shooter, Lines[FMath::RandRange(0, 3)], 1))
+			{
+				LastKillCallout = Now;
+			}
+		}
+	}
+	else if (Killer && Killer->IsPlayerController() && Now - LastKillCallout > 14.0 && FMath::FRand() < 0.4f)
+	{
+		// Now and then, a word for the team leader's shooting.
+		static const TCHAR* Lines[] = { TEXT("Good kill, One."), TEXT("He's down, One."), TEXT("Nice shot.") };
+		if (Callout(NearestOfSquad(Soldier->GetActorLocation()), Lines[FMath::RandRange(0, 2)], 0))
+		{
+			LastKillCallout = Now;
+		}
 	}
 }

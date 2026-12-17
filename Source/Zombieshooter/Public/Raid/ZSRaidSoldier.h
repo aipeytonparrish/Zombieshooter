@@ -119,6 +119,9 @@ public:
 	/** Rounds going past him: head down, and his own shooting suffers. */
 	void Suppress(float Seconds);
 	bool IsInCover() const { return bInCover; }
+	bool IsChasing() const { return bChasing; }
+	/** In a fight with a man he can see right now. */
+	bool HasTargetInSight() const { return State == EZSRaidState::Combat && bTargetVisible; }
 
 	// Whose turn it is to shoot to hit (AZSGameMode_Raid::ClaimAimedShot keeps these).
 	TWeakObjectPtr<AActor> AimedAt;
@@ -164,6 +167,8 @@ protected:
 	 * hides a kneeling man and lets a standing one shoot over it (a low wall, a crate, a parapet, a window sill).
 	 */
 	bool FindCover(const FVector& EnemyChest, const FVector& Centre, float MaxRadius, FVector& OutSpot) const;
+	/** A man kneeling at Feet is hidden from that enemy by something close. */
+	bool CoverHides(const FVector& Feet, const FVector& EnemyChest) const;
 	/** Seen for sure: go loud and tell the others near by. */
 	void Spot(AActor* Enemy, const FVector& Where);
 	void Shout(AActor* Enemy, const FVector& Where);
@@ -225,6 +230,10 @@ protected:
 	bool bWatching = false;
 	// Cover (in a fight).
 	FVector CoverSpot = FVector::ZeroVector;
+	/** The last cover he picked and could not reach (not picked again). */
+	mutable FVector BadCoverSpot = FVector::ZeroVector;
+	/** Out after an enemy he has lost sight of (the game mode lets only a few do it at once). */
+	bool bChasing = false;
 	bool bGoingToCover = false;
 	bool bInCover = false;
 	bool bDucked = false;
@@ -238,6 +247,7 @@ protected:
 	FVector2D FollowOffset = FVector2D::ZeroVector;
 	/** When he started being a long way from the leader (0 = he is not). */
 	double FarSince = 0.0;
+	double LastHitCallout = -100.0;
 	/** In a fight, but the leader has moved off: coming after him. */
 	bool bRejoining = false;
 

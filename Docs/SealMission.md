@@ -119,7 +119,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 6 | The mission end to end: phases, 35 guards and the Broker, confirm, extraction, success / failure, test bot | done |
 | 7 | Guards that fight: cover, noise, alarm, search | done |
 | 8 | The squad: three partners who follow in formation | done |
-| 9 | The squad fights: cover, fire, contact calls | |
+| 9 | The squad fights: cover, fire, contact calls | done |
 | 10 | Orders: follow, hold, move up, breach; out of your doorways and your line of fire | |
 | 11 | HUD: squad plates, objectives, compass, radio line | |
 | 12 | The briefing from Anchor | |
@@ -219,6 +219,19 @@ this build the same run had them a mean 13.7 m away and up to 46.6 m. At a walk 
 of his place and kneeling when the leader stopped. A partner stood in the leader's line of fire 1.15% of the time
 (Build 10 is about that and doorways). Not proven by test: how the formation looks and feels from over the
 shoulder; that is the owner's to judge.
+
+**Build 9 - the squad fights and talks.** In a fight the partners now use cover the way the guards do (kept
+close to you), share out the targets instead of all shooting the same man, and go first for a guard who is shooting
+at you. They talk on the radio line: contacts with a count, a direction off the way you are facing and a distance
+("Two, front, 60 metres", "up high" for the roofs and towers), kills, reloads, being hit, you being hit, a man
+down, and "Clear" when it has gone quiet. One voice at a time; urgent lines cut in. Tested with a bot-played
+mission (god mode): 22 radio lines in 140 s, of every kind except "man down" (nobody went down), a partner seen in
+cover in the fighter dump, team a mean 7.2 m from the leader, mission complete. The lines are text only: there are
+no voice recordings in the project. This build also carries the fixes from Build 7's review (cover is re-checked as
+you move round it, a truer test of what hides a kneeling man, suppression per round and not through walls, a real
+cap on how many guards come looking). Those made the compound deadlier: the same bot without god mode, which got
+through in Build 7, was killed at the gate in 38 s (five hits in eight seconds, standing in the open). Whether that
+is right for a person is the owner's call; Build 19 tunes it.
 
 ## 5. Sources read for section 1
 

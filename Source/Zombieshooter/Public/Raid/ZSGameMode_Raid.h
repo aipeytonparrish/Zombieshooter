@@ -112,6 +112,9 @@ public:
 	/** "Contact front left, 40 metres": where Where is from the leader, as a man would say it. */
 	FString DescribeBearing(const FVector& Where) const;
 	void CalloutContact(const AZSRaidSoldier* Spotter, const AActor* Enemy, const FVector& Where);
+	void CalloutDeath(const AZSRaidSoldier* Soldier, const AController* Killer);
+	/** The partner nearest a place who can still talk (null: none). */
+	const AZSRaidSoldier* NearestOfSquad(const FVector& Where, const AZSRaidSoldier* Not = nullptr) const;
 
 	/** The guns of the player's active loadout (with attachments), read without starting a run: nothing is at risk. */
 	TArray<FZSInventoryWeapon> GetLoadoutWeapons() const;
@@ -134,6 +137,10 @@ public:
 	void NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Killer);
 	/** The player fired a shot (from the weapon component): heard, and felt by anyone it passes close to. */
 	void NotifyPlayerShot(const FVector& From, const FVector& Direction, bool bSuppressed);
+	/** Every round the player fires (not rate limited): the guards it passes close to get their heads down. */
+	void NotifyPlayerRound(const FVector& From, const FVector& Direction);
+	/** Guards out looking for somebody (investigating a noise, or after a man they lost sight of). */
+	int32 CountLooking() const;
 	/** The compound knows it is under attack: a few seconds later every guard is standing to. */
 	void RaiseAlarm(const FVector& Where);
 	bool IsAlarmRaised() const { return bAlarm; }
@@ -173,10 +180,14 @@ private:
 	bool bSquadLeaderCrouched = false;
 	double SquadStillSince = 0.0;
 	double SquadNextSlots = 0.0;
+	TWeakObjectPtr<AActor> AimedRefusedTarget;
+	double AimedRefusedTime = -100.0;
 	double LastCalloutTime = -100.0;
 	int32 LastCalloutPriority = 0;
 	double LastContactCallout = -100.0;
 	double LastKillCallout = -100.0;
+	double LastYouHitCallout = -100.0;
+	float SquadLeaderHp = 0.f;
 	double LastFightTime = -100.0;
 	bool bCalledClear = true;
 	// (Tests.)

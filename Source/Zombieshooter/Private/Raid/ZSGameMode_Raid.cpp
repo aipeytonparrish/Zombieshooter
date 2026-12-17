@@ -98,6 +98,25 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	{
 		TickBot(DeltaSeconds);
 	}
+	if (bDevQuitWhenOver && IsMissionOver())
+	{
+		const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+		APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		const float Since = GS ? GetWorld()->GetTimeSeconds() - GS->EndTime : 0.f;
+		if (PC && DevQuitStage == 0 && Since > 4.f)
+		{
+			DevQuitStage = 1;
+			UE_LOG(LogZS, Log, TEXT("Raid result: %s after %.0f s; guards down %d of %d (you %d, the squad %d); Broker %s; squad %d of %d up"),
+				GS->Phase == EZSRaidPhase::Success ? TEXT("SUCCESS") : TEXT("FAILED"), GS->MissionTime, GS->GuardsDown, GS->GuardsTotal, GS->KillsByYou, GS->KillsBySquad,
+				GS->bConfirmed ? TEXT("confirmed") : (GS->bBrokerDown ? TEXT("down") : TEXT("alive")), GS->SquadUp, GS->SquadTotal);
+			PC->ConsoleCommand(TEXT("shot"));
+		}
+		else if (PC && DevQuitStage == 1 && Since > 6.f)
+		{
+			DevQuitStage = 2;
+			PC->ConsoleCommand(TEXT("quit"));
+		}
+	}
 	if (DevTurnLeft != 0.f)
 	{
 		// "ZSRaid turn": swing the first player's view.
@@ -176,6 +195,48 @@ AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& 
 	return S;
 }
 
+static TAutoConsoleVariable<int32> CVarRaidAimedShooters(TEXT("zs.Raid.AimedShooters"), 3,
+	TEXT("Raid: how many guards at once shoot to hit any one man (the rest fire wide). 0 = all of them."));
+
+bool AZSGameMode_Raid::ClaimAimedShot(AZSRaidSoldier* Shooter, AActor* Target)
+{
+	const int32 Max = CVarRaidAimedShooters.GetValueOnGameThread();
+	if (!Shooter || !Target || Max <= 0 || Shooter->Team != EZSRaidTeam::Hostile)
+	{
+		return true;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Shooter->AimedAt.Get() == Target && Now < Shooter->AimedUntil)
+	{
+		// His turn: it lasts while he keeps at it, up to six seconds, then somebody else's.
+		if (Now - Shooter->AimedSince > 6.0)
+		{
+			Shooter->AimedUntil = 0.0;
+			Shooter->AimedRestUntil = Now + 4.0;
+			return false;
+		}
+		Shooter->AimedUntil = Now + 2.5;
+		return true;
+	}
+	if (Now < Shooter->AimedRestUntil)
+	{
+		return false;
+	}
+	int32 Others = 0;
+	for (const AZSRaidSoldier* S : Soldiers)
+	{
+		Others += S && S != Shooter && S->IsFit() && S->AimedAt.Get() == Target && Now < S->AimedUntil ? 1 : 0;
+	}
+	if (Others >= Max)
+	{
+		return false;
+	}
+	Shooter->AimedAt = Target;
+	Shooter->AimedSince = Now;
+	Shooter->AimedUntil = Now + 2.5;
+	return true;
+}
+
 int32 AZSGameMode_Raid::CountFit(EZSRaidTeam Team) const
 {
 	int32 N = 0;
@@ -189,13 +250,63 @@ int32 AZSGameMode_Raid::CountFit(EZSRaidTeam Team) const
 void AZSGameMode_Raid::ReportNoise(const FVector& About, const FVector& From, float Radius, EZSRaidTeam Maker, bool bGunfire)
 {
 	// (Hearing never adds or removes a soldier, so the list is walked as it stands.)
+	const FVector Where = Maker == EZSRaidTeam::Hostile ? About : From;
+	// Everyone in earshot knows; only a handful go to look (nearest first), and the rest stand to where they are. A
+	// compound that empties itself out of the gate at the first shot is not a defended compound.
+	TArray<TPair<float, AZSRaidSoldier*>, TInlineAllocator<48>> Hearers;
+	int32 Looking = 0;
 	for (AZSRaidSoldier* S : Soldiers)
 	{
-		if (S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && FVector::DistSquared(S->GetActorLocation(), From) < FMath::Square(Radius))
+		if (!S || S->Team != EZSRaidTeam::Hostile || !S->IsFit())
 		{
-			S->HearNoise(Maker == EZSRaidTeam::Hostile ? About : From, bGunfire);
+			continue;
+		}
+		Looking += S->GetState() == EZSRaidState::Investigate ? 1 : 0;
+		if (FVector::DistSquared(S->GetActorLocation(), From) < FMath::Square(Radius))
+		{
+			Hearers.Emplace(FVector::DistSquared(S->GetActorLocation(), Where), S);
 		}
 	}
+	if (Hearers.Num() == 0)
+	{
+		return;
+	}
+	if (bGunfire && Maker == EZSRaidTeam::Seal)
+	{
+		RaiseAlarm(Where);
+	}
+	Hearers.Sort([](const TPair<float, AZSRaidSoldier*>& L, const TPair<float, AZSRaidSoldier*>& R) { return L.Key < R.Key; });
+	int32 Send = FMath::Max(0, 5 - Looking);
+	for (const TPair<float, AZSRaidSoldier*>& H : Hearers)
+	{
+		AZSRaidSoldier* S = H.Value;
+		const EZSRaidState St = S->GetState();
+		if (St == EZSRaidState::Investigate || St == EZSRaidState::Combat)
+		{
+			S->HearNoise(Where, bGunfire);   // already about it: he corrects where
+		}
+		else if (!S->bHoldsPost && Send > 0 && H.Key < FMath::Square(5500.f))
+		{
+			S->HearNoise(Where, bGunfire);
+			--Send;
+		}
+		else
+		{
+			S->StandTo(Where, bGunfire);
+		}
+	}
+}
+
+void AZSGameMode_Raid::RaiseAlarm(const FVector& Where)
+{
+	if (bAlarm)
+	{
+		return;
+	}
+	bAlarm = true;
+	AlarmTime = GetWorld()->GetTimeSeconds();
+	AlarmWhere = Where;
+	UE_LOG(LogZS, Log, TEXT("Raid alarm: the compound knows (%d guards fit)."), CountFit(EZSRaidTeam::Hostile));
 }
 
 void AZSGameMode_Raid::ReportContact(AZSRaidSoldier* Spotter, AActor* Enemy, const FVector& Where)
@@ -203,6 +314,10 @@ void AZSGameMode_Raid::ReportContact(AZSRaidSoldier* Spotter, AActor* Enemy, con
 	if (!Spotter)
 	{
 		return;
+	}
+	if (Spotter->Team == EZSRaidTeam::Hostile)
+	{
+		RaiseAlarm(Where);   // a guard who has seen them is shouting about it
 	}
 	// A shout carries 30 m; the SEALs are on a radio and all hear it.
 	const float Reach = Spotter->Team == EZSRaidTeam::Seal ? 1.e7f : 3000.f;
@@ -221,8 +336,16 @@ void AZSGameMode_Raid::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 	{
 		return;
 	}
-	UE_LOG(LogZS, Log, TEXT("Raid: %s %s down (%d guards, %d of the squad still up)"), Soldier->Team == EZSRaidTeam::Seal ? TEXT("SEAL") : TEXT("guard"),
-		*Soldier->CallSign.ToString(), CountFit(EZSRaidTeam::Hostile), CountFit(EZSRaidTeam::Seal));
+	const FVector At = Soldier->GetActorLocation();
+	const bool bInside = FMath::Abs(At.X) < ZSRaidLayout::CompoundHalfX && FMath::Abs(At.Y) < ZSRaidLayout::CompoundHalfY;
+	const bool bByYou = Killer && Killer->IsPlayerController();
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && Soldier->Team == EZSRaidTeam::Hostile && !IsMissionOver())
+	{
+		(bByYou ? GS->KillsByYou : GS->KillsBySquad) += 1;
+	}
+	UE_LOG(LogZS, Log, TEXT("Raid: %s %s down %s, by %s (%d guards, %d of the squad still up)"), Soldier->Team == EZSRaidTeam::Seal ? TEXT("SEAL") : TEXT("guard"),
+		*Soldier->CallSign.ToString(), bInside ? TEXT("inside the wall") : TEXT("outside the wall"),
+		bByYou ? TEXT("you") : (Soldier->Team == EZSRaidTeam::Seal ? TEXT("the guards") : TEXT("the squad")), CountFit(EZSRaidTeam::Hostile), CountFit(EZSRaidTeam::Seal));
 	// A man going down is heard and seen by those close to him.
 	if (Soldier->Team == EZSRaidTeam::Hostile)
 	{
@@ -237,10 +360,30 @@ void AZSGameMode_Raid::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 	}
 }
 
-void AZSGameMode_Raid::NotifyPlayerShot(const FVector& From, bool bSuppressed)
+void AZSGameMode_Raid::NotifyPlayerShot(const FVector& From, const FVector& Direction, bool bSuppressed)
 {
-	// A rifle carries a long way over open sand; a suppressed one is only heard close by.
-	ReportNoise(From, From, bSuppressed ? 1800.f : 9000.f, EZSRaidTeam::Seal, true);
+	// A rifle carries a long way over open sand; a suppressed one is only heard close by, and as a noise to go and
+	// look at, not as gunfire (no alarm).
+	ReportNoise(From, From, bSuppressed ? 1800.f : 9000.f, EZSRaidTeam::Seal, !bSuppressed);
+	// Rounds going past a man's head: he gets down, whatever he was doing.
+	const FVector Dir = Direction.GetSafeNormal();
+	for (AZSRaidSoldier* S : Soldiers)
+	{
+		if (!S || S->Team != EZSRaidTeam::Hostile || !S->IsFit())
+		{
+			continue;
+		}
+		const FVector To = S->GetChestLocation() - From;
+		const float Along = FVector::DotProduct(To, Dir);
+		if (Along > 150.f && Along < 9000.f && (To - Dir * Along).SizeSquared() < FMath::Square(170.f))
+		{
+			S->Suppress(1.6f);
+			if (!S->IsAlerted())
+			{
+				S->HearNoise(From, false);
+			}
+		}
+	}
 }
 
 void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, float A, float B, float C)
@@ -297,6 +440,10 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 				bSeal ? FName(TEXT("AR_M4")) : FName(TEXT("AR_RD704")), FText::FromString(FString::Printf(TEXT("%s %d"), bSeal ? TEXT("Test SEAL") : TEXT("Test guard"), i + 1)));
 		}
 	}
+	else if (What == TEXT("quitwhenover"))
+	{
+		bDevQuitWhenOver = true;   // (a bot run: no need to sit on the end screen until the launcher's clock runs out)
+	}
 	else if (What == TEXT("hurt"))
 	{
 		// A rounds' worth of guard fire into the player (default 1), through the real damage path: the death test.
@@ -333,8 +480,9 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			Nav && Nav->IsNavigationBuildInProgress() ? TEXT(" (the NavMesh is still building: ask again)") : TEXT(""));
 		// The three ways in, each walked through its own opening: a path that goes round by another way is a fail.
 		struct FWayIn { const TCHAR* Name; FVector Outside; FVector Inside; };
-		const FWayIn Ways[] = { { TEXT("gate"), FVector(-3950.f, 0.f, 0.f), FVector(-3250.f, 0.f, 0.f) }, { TEXT("back door"), FVector(3750.f, 1575.f, 0.f), FVector(3300.f, 1575.f, 0.f) },
-			{ TEXT("breach"), FVector(-1330.f, -3350.f, 0.f), FVector(-1330.f, -2700.f, 0.f) } };
+		const FWayIn Ways[] = { { TEXT("gate"), AZSRaidTerrain::OnGround(FVector2D(-3950.f, 0.f)), FVector(-3250.f, 0.f, 0.f) },
+			{ TEXT("back door"), AZSRaidTerrain::OnGround(FVector2D(3750.f, 1575.f)), FVector(3300.f, 1575.f, 0.f) },
+			{ TEXT("breach"), AZSRaidTerrain::OnGround(FVector2D(-1330.f, -3350.f)), FVector(-1330.f, -2700.f, 0.f) } };
 		int32 WaysOk = 0;
 		for (const FWayIn& W : Ways)
 		{
@@ -355,8 +503,8 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		{
 			if (S)
 			{
-				UE_LOG(LogZS, Log, TEXT("Raid soldier: %s [%s] %s hp %.0f alerted %d sees %d notice %.2f fired %d, %.0f cm from you, feet %.0f above ground, speed %.0f"),
-					*S->CallSign.ToString(), S->Team == EZSRaidTeam::Seal ? TEXT("SEAL") : TEXT("hostile"), Names[int32(S->GetState())], S->GetHealth()->GetHealth(),
+				UE_LOG(LogZS, Log, TEXT("Raid soldier: %s [%s] %s%s%s hp %.0f alerted %d sees %d notice %.2f fired %d, %.0f cm from you, feet %.0f above ground, speed %.0f"),
+					*S->CallSign.ToString(), S->Team == EZSRaidTeam::Seal ? TEXT("SEAL") : TEXT("hostile"), Names[int32(S->GetState())], S->IsInCover() ? TEXT(" in-cover") : TEXT(""), S->IsDucked() ? TEXT(" ducked") : TEXT(""), S->GetHealth()->GetHealth(),
 					S->IsAlerted() ? 1 : 0, S->SeesTarget() ? 1 : 0, S->GetNotice(), S->GetShotsFired(), FVector::Dist(S->GetActorLocation(), Char->GetActorLocation()),
 					S->GetFeetLocation().Z - AZSRaidTerrain::HeightAt(S->GetActorLocation().X, S->GetActorLocation().Y), S->GetVelocity().Size2D());
 			}

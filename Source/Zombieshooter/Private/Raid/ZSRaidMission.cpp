@@ -26,7 +26,7 @@
 
 namespace
 {
-	const TCHAR* PhaseName(EZSRaidPhase P)
+	[[maybe_unused]] const TCHAR* PhaseName(EZSRaidPhase P)
 	{
 		switch (P)
 		{
@@ -51,6 +51,7 @@ void AZSGameMode_Raid::StartMission()
 	}
 	GS->MissionTime = 0.f;
 	// (Tests of one thing at a time want an empty desert.)
+#if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("ZSRaidEmpty")))
 	{
 		bMissionOff = true;
@@ -58,6 +59,7 @@ void AZSGameMode_Raid::StartMission()
 		UE_LOG(LogZS, Log, TEXT("Raid: empty desert (no garrison, no squad, no mission)."));
 		return;
 	}
+#endif
 
 	// ---- The Sarab Network's men: 35 at their posts, and the Broker in his room ----
 	const TArray<FZSRaidPost>& Posts = AZSRaidCompound::GuardPosts();
@@ -69,6 +71,9 @@ void AZSGameMode_Raid::StartMission()
 			P.bInner ? LOCTEXT("Bodyguard", "Bodyguard") : LOCTEXT("Guard", "Guard")))
 		{
 			S->SetGuardPost(S->GetFeetLocation(), P.Yaw);
+			Garrison.Add(S);
+			// The towers, the roofs and the Broker's own men stay where they are, whatever they hear.
+			S->bHoldsPost = P.bHigh || P.bInner;
 		}
 	}
 	const FVector BrokerAt = AZSRaidCompound::BrokerSpot();
@@ -76,8 +81,14 @@ void AZSGameMode_Raid::StartMission()
 	if (Broker)
 	{
 		Broker->SetGuardPost(Broker->GetFeetLocation(), 180.f);
+		Broker->bHoldsPost = true;   // he stays in his room behind his men
 	}
-	GS->GuardsTotal = CountFit(EZSRaidTeam::Hostile);
+	else
+	{
+		UE_LOG(LogZS, Error, TEXT("Raid: the Broker could not be placed in his room."));
+	}
+	BrokerLastSpot = BrokerAt;
+	GS->GuardsTotal = Garrison.Num();
 
 	// ---- Kestrel: three partners round the team leader ----
 	struct FMate { const TCHAR* Name; int32 Body; FName Gun; FVector2D Offset; };
@@ -94,7 +105,7 @@ void AZSGameMode_Raid::StartMission()
 		}
 	}
 	GS->SquadTotal = Squad.Num();
-	UE_LOG(LogZS, Log, TEXT("Raid: %d of the Sarab Network in the compound (the Broker %s); Kestrel is %d and you."), GS->GuardsTotal, Broker ? TEXT("in his room") : TEXT("MISSING"), Squad.Num());
+	UE_LOG(LogZS, Log, TEXT("Raid: %d guards of the Sarab Network in the compound (and the Broker %s); Kestrel is %d and you."), GS->GuardsTotal, Broker ? TEXT("in his room") : TEXT("MISSING"), Squad.Num());
 
 	SetPhase(EZSRaidPhase::Approach);
 	Radio(TEXT("ANCHOR"), TEXT("Kestrel, Anchor. The Broker is in the main house. You are clear to move."));
@@ -166,16 +177,53 @@ void AZSGameMode_Raid::CodeWord(const TCHAR* Word, const TCHAR* Meaning)
 
 FVector AZSGameMode_Raid::GetBrokerLocation() const
 {
-	if (!Broker)
+	if (!IsValid(Broker))
 	{
-		return AZSRaidCompound::BrokerSpot();
+		return BrokerLastSpot;   // (gone altogether: where he last was)
 	}
-	// (A dead man is a ragdoll: the body is where its hips are, not where he was standing.)
+	// (A dead man is a ragdoll: the body is where its hips are, not where he was standing. Unless the ragdoll has
+	// gone somewhere silly, through the floor or off the map: then where he fell.)
 	if (!Broker->IsAlive() && Broker->GetMesh())
 	{
-		return Broker->GetMesh()->GetBoneLocation(TEXT("pelvis"));
+		const FVector Hips = Broker->GetMesh()->GetBoneLocation(TEXT("pelvis"));
+		if (!Hips.ContainsNaN() && !Hips.IsNearlyZero(1.f) && Hips.Z > AZSRaidTerrain::HeightAt(Hips.X, Hips.Y) - 60.f && FVector::Dist(Hips, Broker->GetActorLocation()) < 1500.f)
+		{
+			return Hips;
+		}
 	}
 	return Broker->GetActorLocation();
+}
+
+const TCHAR* AZSGameMode_Raid::SquadVoice() const
+{
+	for (const AZSRaidSoldier* S : Squad)
+	{
+		if (IsValid(S) && S->IsFit())
+		{
+			const FString Name = S->CallSign.ToString();
+			return Name == TEXT("Mako") ? TEXT("MAKO") : (Name == TEXT("Brick") ? TEXT("BRICK") : TEXT("DOC"));
+		}
+	}
+	return TEXT("ANCHOR");
+}
+
+void AZSGameMode_Raid::LeaveEndScreen(bool bAgain)
+{
+	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (!GS || !IsMissionOver() || bLeaving || GetWorld()->GetTimeSeconds() - GS->EndTime < 2.5f)
+	{
+		return;
+	}
+	bLeaving = true;
+	const FString Bunker = ZSLevelCatalog::BunkerURL();
+	if (!bAgain && FPackageName::DoesPackageExist(Bunker))
+	{
+		UGameplayStatics::OpenLevel(this, FName(*Bunker));
+	}
+	else
+	{
+		GetWorld()->ServerTravel(TEXT("?Restart"), false);
+	}
 }
 
 bool AZSGameMode_Raid::IsMissionOver() const
@@ -194,12 +242,16 @@ bool AZSGameMode_Raid::HandlePlayerDeath(AZSPlayerCharacter* Player)
 	if (GS && !IsMissionOver())
 	{
 		GS->EndReason = LOCTEXT("FailDead", "Kestrel One is down. The team pulled out without the Broker.");
-		if (GS->Phase == EZSRaidPhase::Exfil)
+		if (GS->bConfirmed)
 		{
-			GS->EndReason = LOCTEXT("FailDeadExfil", "Kestrel One went down on the way out. The Broker is confirmed; the team carried their leader home.");
+			GS->EndReason = LOCTEXT("FailDeadExfil", "Kestrel One went down on the way out. The Broker is confirmed.");
+		}
+		else if (GS->bBrokerDown)
+		{
+			GS->EndReason = LOCTEXT("FailDeadUnconfirmed", "Kestrel One is down. The Broker was hit, but nobody confirmed him.");
 		}
 		SetPhase(EZSRaidPhase::Failed);
-		Radio(TEXT("MAKO"), TEXT("Anchor, Kestrel Two. Kestrel One is down. I say again, One is down."));
+		Radio(SquadVoice(), TEXT("Anchor, Kestrel. Kestrel One is down. I say again, One is down."));
 	}
 	return true;   // no respawn: this is the end of the mission
 }
@@ -207,8 +259,24 @@ bool AZSGameMode_Raid::HandlePlayerDeath(AZSPlayerCharacter* Player)
 void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 {
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (!GS)
+	{
+		return;
+	}
+	if (IsMissionOver())
+	{
+		// The end screen: ENTER / A (the controller's menu-confirm) is back to the bunker; R / Y is again. Nothing
+		// else moves any more (the tally stays as it was at the end).
+		APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		const AZSPlayerController* ZPC = Cast<AZSPlayerController>(PC);
+		if (PC && !(ZPC && ZPC->IsMenuOpen()) && (PC->WasInputKeyJustPressed(EKeys::R) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)))
+		{
+			LeaveEndScreen(true);
+		}
+		return;
+	}
 	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
-	if (!GS || !Me)
+	if (!Me)
 	{
 		return;
 	}
@@ -224,19 +292,57 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 	{
 		return;
 	}
-	GS->GuardsDown = GS->GuardsTotal - CountFit(EZSRaidTeam::Hostile);
-	GS->SquadUp = CountFit(EZSRaidTeam::Seal);
+	// Off the edge of the world (the desert has no fence): that is the end of him.
+	if (Me->GetActorLocation().Z < AZSRaidTerrain::HeightAt(Me->GetActorLocation().X, Me->GetActorLocation().Y) - 3000.f && Me->GetHealthComponent() && !Me->GetHealthComponent()->IsDead())
+	{
+		Me->GetHealthComponent()->Kill(nullptr, nullptr);
+		return;
+	}
+	// The alarm takes a few seconds to get round: then every guard is standing to, facing the trouble.
+	if (bAlarm && !bAlarmPassed && GetWorld()->GetTimeSeconds() - AlarmTime > 3.5)
+	{
+		bAlarmPassed = true;
+		GS->bAlarm = true;
+		for (AZSRaidSoldier* S : Soldiers)
+		{
+			if (S && S->Team == EZSRaidTeam::Hostile)
+			{
+				S->StandTo(AlarmWhere, true);
+			}
+		}
+		if (!IsMissionOver())
+		{
+			Radio(SquadVoice(), TEXT("They know we're here. Whole compound is standing to."));
+		}
+	}
+	int32 Down = 0, Up = 0;
+	for (const AZSRaidSoldier* S : Garrison)
+	{
+		Down += IsValid(S) && S->IsFit() ? 0 : 1;
+	}
+	for (const AZSRaidSoldier* S : Squad)
+	{
+		Up += IsValid(S) && S->IsFit() ? 1 : 0;
+	}
+	GS->GuardsDown = Down;
+	GS->SquadUp = Up;
+	if (IsValid(Broker) && Broker->IsAlive())
+	{
+		BrokerLastSpot = Broker->GetActorLocation();
+	}
 	const FVector P = Me->GetActorLocation();
 	const bool bAlive = Me->GetHealthComponent() && !Me->GetHealthComponent()->IsDead();
 
 	// The Broker going down is what the whole thing turns on, whenever it happens.
-	if (!GS->bBrokerDown && Broker && !Broker->IsAlive())
+	// (A Broker who is gone altogether, however that happened, counts as down where he last was: never a mission
+	// that cannot end.)
+	if (!GS->bBrokerDown && (!IsValid(Broker) || !Broker->IsAlive()))
 	{
 		GS->bBrokerDown = true;
 		if (GS->Phase == EZSRaidPhase::Approach || GS->Phase == EZSRaidPhase::Assault)
 		{
 			SetPhase(EZSRaidPhase::Confirm);
-			Radio(TEXT("MAKO"), TEXT("That's him. Broker is down. Get eyes on and confirm."));
+			Radio(SquadVoice(), TEXT("That's him. Broker is down. Get eyes on and confirm."));
 		}
 	}
 
@@ -264,7 +370,9 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 		// Stand over him for a moment: the face against the picture you were given.
 		const FVector Body = GetBrokerLocation();
 		GS->ObjectivePoint = Body + FVector(0.f, 0.f, 60.f);
-		const bool bOver = bAlive && FVector::Dist2D(P, Body) < 240.f && FMath::Abs(P.Z - Body.Z) < 220.f;
+		// (Over the body, or over where he fell if the body has ended up somewhere a man cannot stand.)
+		const FVector Fell = IsValid(Broker) ? Broker->GetActorLocation() : BrokerLastSpot;
+		const bool bOver = bAlive && ((FVector::Dist2D(P, Body) < 240.f && FMath::Abs(P.Z - Body.Z) < 220.f) || (FVector::Dist2D(P, Fell) < 200.f && FMath::Abs(P.Z - Fell.Z) < 220.f));
 		ConfirmHeld = bOver ? ConfirmHeld + DeltaSeconds : FMath::Max(0.f, ConfirmHeld - DeltaSeconds * 2.f);
 		GS->ConfirmProgress = FMath::Clamp(ConfirmHeld / 1.6f, 0.f, 1.f);
 		if (GS->ConfirmProgress >= 1.f)
@@ -305,34 +413,6 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 		}
 		break;
 	}
-	case EZSRaidPhase::Success:
-	case EZSRaidPhase::Failed:
-	{
-		// The end screen: back to the bunker, or again.
-		APlayerController* PC = GetWorld()->GetFirstPlayerController();
-		if (PC && GetWorld()->GetTimeSeconds() - GS->EndTime > 2.5f && !bLeaving)
-		{
-			if (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
-			{
-				bLeaving = true;
-				const FString Bunker = ZSLevelCatalog::BunkerURL();
-				if (FPackageName::DoesPackageExist(Bunker))
-				{
-					UGameplayStatics::OpenLevel(this, FName(*Bunker));
-				}
-				else
-				{
-					GetWorld()->ServerTravel(TEXT("?Restart"), false);
-				}
-			}
-			else if (PC->WasInputKeyJustPressed(EKeys::R) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))
-			{
-				bLeaving = true;
-				GetWorld()->ServerTravel(TEXT("?Restart"), false);
-			}
-		}
-		break;
-	}
 	default:
 		break;
 	}
@@ -365,8 +445,14 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	const FVector Dir = PC->GetControlRotation().Vector();
 	const FVector From = Char->GetAimRayStart(Dir);
 	const AZSRaidSoldier* Best = nullptr;
+	FVector BestAt = FVector::ZeroVector;
 	float BestD = 1.e9f;
 	const float Reach = bMission ? 7000.f : 12000.f;
+	FCollisionQueryParams SquadQ(SCENE_QUERY_STAT(ZSRaidBot), false, Char);
+	for (const AZSRaidSoldier* Mate : Squad)
+	{
+		SquadQ.AddIgnoredActor(Mate);
+	}
 	for (const AZSRaidSoldier* S : Soldiers)
 	{
 		if (!S || S->Team != EZSRaidTeam::Hostile || !S->IsFit() || (S == BotSkip.Get() && Now < BotSkipUntil))
@@ -379,18 +465,36 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 			continue;
 		}
 		FHitResult Hit;
-		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidBot), false, Char);
+		FCollisionQueryParams Q = SquadQ;
 		Q.AddIgnoredActor(S);
-		for (const AZSRaidSoldier* Mate : Squad)
+		// The chest if it shows; the head if he is behind something (as a person would aim).
+		FVector At = S->GetChestLocation();
+		if (GetWorld()->LineTraceSingleByChannel(Hit, From, At, ECC_Visibility, Q))
 		{
-			Q.AddIgnoredActor(Mate);
-		}
-		if (GetWorld()->LineTraceSingleByChannel(Hit, From, S->GetChestLocation(), ECC_Visibility, Q))
-		{
-			continue;
+			At = S->GetEyeLocation() + FVector(0.f, 0.f, 4.f);
+			if (GetWorld()->LineTraceSingleByChannel(Hit, From, At, ECC_Visibility, Q))
+			{
+				continue;
+			}
 		}
 		Best = S;
 		BestD = D;
+		BestAt = At;
+	}
+	// Playing the mission: a fight that is going nowhere (nobody dropped for a while) is not a reason to stand in the
+	// open for ever: move on for a few seconds, then look again.
+	if (bMission && GS->GuardsDown != BotLastDown)
+	{
+		BotLastDown = GS->GuardsDown;
+		BotLastKill = Now;
+	}
+	if (bMission && Best && Now >= BotAdvanceUntil && Now - FMath::Max(BotLastKill, BotAdvanceUntil) > 8.0)
+	{
+		BotAdvanceUntil = Now + 4.0;
+	}
+	if (bMission && Now < BotAdvanceUntil)
+	{
+		Best = nullptr;
 	}
 	if (Best)
 	{
@@ -405,9 +509,9 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 			BotSkip = Best;
 			BotSkipUntil = Now + 6.0;
 		}
-		const FRotator Want = (Best->GetChestLocation() - From).Rotation();
+		const FRotator Want = (BestAt - From).Rotation();
 		PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, DeltaSeconds, 14.f));
-		const float Off = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Dir, Want.Vector())));
+		const float Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, Want.Vector()), -1.0, 1.0)));
 		Weapons->SetADSHeld(BestD > 1200.f);
 		// Short bursts, as a person would.
 		Weapons->SetTriggerHeld(Off < 1.0f && FMath::Fmod(Now, 0.5) < 0.3);

@@ -73,6 +73,8 @@ public:
 	/** The target of the raid: the mission watches for his death. */
 	bool bLeader = false;
 	EZSRaidState StartState = EZSRaidState::Guard;
+	/** A guard who does not leave his post to go and look, or to chase: a tower, a roof, the Broker's own men. */
+	bool bHoldsPost = false;
 
 	// ---- Tuning (per team defaults are applied in BeginPlay unless bCustomTuning) ----
 	bool bCustomTuning = false;
@@ -112,6 +114,18 @@ public:
 	void HearNoise(const FVector& Where, bool bGunfire);
 	/** Told (or shown, by being shot) where the enemy is. */
 	void AlertTo(const FVector& Where, AActor* Enemy);
+	/** The alarm, or a noise somebody else has gone to look at: stay where he is, weapon up, watching that way. */
+	void StandTo(const FVector& Where, bool bGunfire);
+	/** Rounds going past him: head down, and his own shooting suffers. */
+	void Suppress(float Seconds);
+	bool IsInCover() const { return bInCover; }
+
+	// Whose turn it is to shoot to hit (AZSGameMode_Raid::ClaimAimedShot keeps these).
+	TWeakObjectPtr<AActor> AimedAt;
+	double AimedSince = 0.0;
+	double AimedUntil = 0.0;
+	double AimedRestUntil = 0.0;
+	bool IsDucked() const { return bDucked; }
 	void SetGuardPost(const FVector& Post, float FaceYaw);
 	void SetPatrol(const TArray<FVector>& Route);
 	/** Squad: stay with this actor, at this offset in its facing frame (x forward, y right). */
@@ -145,6 +159,11 @@ protected:
 	void ThinkInvestigate(float Dt);
 	void ThinkCombat(float Dt);
 	void ThinkFollow(float Dt);
+	/**
+	 * Somewhere within MaxRadius of Centre to fight EnemyChest from: something low between him and the enemy that
+	 * hides a kneeling man and lets a standing one shoot over it (a low wall, a crate, a parapet, a window sill).
+	 */
+	bool FindCover(const FVector& EnemyChest, const FVector& Centre, float MaxRadius, FVector& OutSpot) const;
 	/** Seen for sure: go loud and tell the others near by. */
 	void Spot(AActor* Enemy, const FVector& Where);
 	void Shout(AActor* Enemy, const FVector& Where);
@@ -201,6 +220,19 @@ protected:
 	/** How long this one waits before pushing on a target he has lost (each differs, so they do not all rush at once). */
 	float PushDelay = 2.5f;
 	double NextSidestepTime = 0.0;
+	/** Standing to: the way the trouble is. */
+	float WatchYaw = 0.f;
+	bool bWatching = false;
+	// Cover (in a fight).
+	FVector CoverSpot = FVector::ZeroVector;
+	bool bGoingToCover = false;
+	bool bInCover = false;
+	bool bDucked = false;
+	double NextCoverSearch = 0.0;
+	double DuckUntil = 0.0;
+	double NextDuckTime = 0.0;
+	double ReloadUntil = 0.0;
+	float CoverRunStart = 0.f;
 
 	TWeakObjectPtr<AActor> Leader;
 	FVector2D FollowOffset = FVector2D::ZeroVector;

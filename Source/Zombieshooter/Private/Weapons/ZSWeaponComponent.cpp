@@ -1266,7 +1266,7 @@ void UZSWeaponComponent::FireShot()
 		AZSZombieBase::AlertNoise(GetWorld(), Char->GetActorLocation(), 3200.f);
 		if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>())
 		{
-			Raid->NotifyPlayerShot(Char->GetActorLocation(), W->Attachments.Contains(FName(TEXT("MUZ_SUPPRESSOR"))));
+			Raid->NotifyPlayerShot(Char->GetActorLocation(), Char->GetControlRotation().Vector(), W->Attachments.Contains(FName(TEXT("MUZ_SUPPRESSOR"))));
 		}
 	}
 	// Running dry: the last few rounds of a mag each give a light mechanical tick that rises in pitch, so you hear the

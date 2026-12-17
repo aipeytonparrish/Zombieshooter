@@ -52,7 +52,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		const FString Lines[] = {
 			FString::Printf(TEXT("TIME ON THE GROUND     %d:%02d"), Secs / 60, Secs % 60),
 			FString::Printf(TEXT("THE BROKER     %s"), GS->bConfirmed ? TEXT("CONFIRMED DOWN") : (GS->bBrokerDown ? TEXT("DOWN, NOT CONFIRMED") : TEXT("ALIVE"))),
-			FString::Printf(TEXT("SARAB NETWORK DOWN     %d OF %d"), GS->GuardsDown, GS->GuardsTotal),
+			FString::Printf(TEXT("GUARDS DOWN     %d OF %d"), GS->GuardsDown, GS->GuardsTotal),
 			FString::Printf(TEXT("KESTREL STILL UP     %d OF %d"), GS->SquadUp + (bWon ? 1 : 0), GS->SquadTotal + 1) };
 		float Y = H * 0.52f;
 		for (const FString& L : Lines)

@@ -1542,7 +1542,8 @@ void AZSPlayerController::ApplyMenuInputMode()
 		else
 		{
 			const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
-			const bool bRunOver = GS && GS->bShowResults;
+			const AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>();
+			const bool bRunOver = (GS && GS->bShowResults) || (Raid && Raid->IsMissionOver());
 			if (!bRunOver) { P->EnableInput(this); }
 		}
 	}
@@ -1598,6 +1599,10 @@ void AZSPlayerController::Input_Pause(const FInputActionValue& Value)
 	{
 		return;
 	}
+	if (const AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); Raid && Raid->IsMissionOver() && !IsMenuOpen())
+	{
+		return;   // the SEAL mission's end screen has the screen (its own keys leave it)
+	}
 	if (IsFrontEnd())
 	{
 		// The main menu is the front-end: Start/Esc steps back to it, never past it.
@@ -1616,6 +1621,12 @@ void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
 		{
 			GM->RestartRun();
 		}
+		return;
+	}
+	// The SEAL mission's end screen: back to the bunker.
+	if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); Raid && Raid->IsMissionOver() && !IsMenuOpen())
+	{
+		Raid->LeaveEndScreen(false);
 		return;
 	}
 	if (MenuStack.Num() == 0)

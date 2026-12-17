@@ -117,7 +117,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 4 | Armed human fighters who shoot back; lethality both ways | done |
 | 5 | The compound: walls, gate, houses, towers, cover | done |
 | 6 | The mission end to end: phases, 35 guards and the Broker, confirm, extraction, success / failure, test bot | done |
-| 7 | Guards that fight: cover, noise, alarm, search | |
+| 7 | Guards that fight: cover, noise, alarm, search | done |
 | 8 | The squad: three partners who follow in formation | |
 | 9 | The squad fights: cover, fire, contact calls | |
 | 10 | Orders: follow, hold, move up, breach; out of your doorways and your line of fire | |
@@ -195,6 +195,19 @@ has to fix: at the first shot every guard in the compound, the Broker included, 
 and was shot down in the open in about 30 seconds, so the mission as it stands in this build is far too easy and
 the Broker was confirmed outside his own wall. Not in this build: the briefing, the drive-in and the truck at the
 extraction point (Builds 12-14); the squad only follows and shoots (Builds 8-10).
+
+**Build 7 - guards that defend the place.** The guards no longer pour out of the gate. A noise sends only the
+nearest few to look; the rest stand to at their posts facing it; the towers, the roofs, the bodyguards and the Broker
+never leave; and nobody chases across the desert. Gunfire (or a guard who sees the team) raises an alarm that reaches
+the whole compound a few seconds later; a suppressed shot is only a noise to investigate. In a fight a guard looks for
+something to kneel behind and shoot over (a low wall, a crate, a parapet, a window sill), runs to it and works from
+it, ducks when your rounds go past him, and only three guards at a time shoot to hit any one man while the rest fire
+wide. Tested with the mission bot: before this build all 36 died outside the gate in about 30 s; now 34 of 38 deaths
+were inside the wall, the dump shows guards "in-cover" and "ducked", the Broker was killed in his own room, and the
+mission still completes (146 s with god mode; 142 s without it, the bot taking three hits). That last number says the
+compound is now too easy for a bot that never misses and aims in a tenth of a second; it says nothing about a person.
+Difficulty is Build 19's job (`zs.Raid.AimedShooters`, `zs.Raid.EnemyAccuracy`, `zs.Raid.EnemyDamage`), and it needs
+the owner's play to judge. Patrol routes are laid out but not walked yet (Build 15).
 
 ## 5. Sources read for section 1
 

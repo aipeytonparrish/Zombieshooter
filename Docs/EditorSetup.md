@@ -1610,3 +1610,30 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   shoot any guard it can see within 70 m (leaving one it cannot hit after 6 s), stands over the Broker, and runs to
   the extraction point. It logs "Raid bot: ..." every 5 s; the mission logs "Raid phase: ...", "Raid code word: ..."
   and "Raid radio: ...".
+
+### Build 7: guards that defend the place
+
+- **Who goes, who stays** (`AZSGameMode_Raid::ReportNoise`): a noise is heard by every guard in earshot, but only the
+  nearest few go to look (never more than five out looking at once, and only from within 55 m); the rest **stand to**
+  where they are, facing it (`AZSRaidSoldier::StandTo`). Guards with `bHoldsPost` (the towers, the roofs, the Broker's
+  bodyguards, the Broker) never leave their post. Nobody chases more than 45 m from his post, or closes on a man who
+  is far outside his own ground: they shoot from where they are.
+- **The alarm** (`RaiseAlarm`): unsuppressed gunfire that any guard hears, or a guard who sees the team, raises it;
+  3.5 s later every guard in the compound is standing to (alerted: they see farther). A suppressed shot is heard only
+  within 18 m, as a noise to go and look at, and raises no alarm.
+- **Cover** (`AZSRaidSoldier::FindCover`, in `ThinkCombat`): a guard in a fight looks (every 4-7 s until he has one)
+  for a spot within 9 m (3.8 m of his post for a post holder) where something close hides a kneeling man from the
+  enemy and a standing man can shoot over it: a low wall, a crate, a parapet, a window sill. He runs to it, then
+  works from it: up to shoot, down to reload and for a breather. No such spot: he drops to a knee or shifts sideways
+  as before.
+- **Rounds going past** (`NotifyPlayerShot` -> `Suppress`): a guard within 1.7 m of the line of one of your shots
+  ducks for a second and a half and shoots worse while he does.
+- **Whose turn** (`ClaimAimedShot`, `zs.Raid.AimedShooters` 3): at most three guards at a time shoot to hit any one
+  man (each for up to 6 s, then a 4 s rest while another takes it); everyone else's rounds are fired at where he is
+  and go wide. 0 = everybody shoots to hit (thirty rifles: nobody survives showing himself).
+- Tests: `ZSRaid soldiers` now marks guards `in-cover` and `ducked`; the death log says `inside the wall` or
+  `outside the wall`; "Raid alarm: ..." is logged when it goes up.
+- Also here (from the review of Build 6): the end screen keeps the controls (no pause menu over it; ENTER / A goes
+  through the controller's menu-confirm), `-ZSRaidEmpty` is compiled out of shipping builds, the tally counts the 35
+  guards apart from the Broker, the mission cannot hang if the Broker's body ends up somewhere unreachable or he is
+  removed, and falling off the edge of the map kills.

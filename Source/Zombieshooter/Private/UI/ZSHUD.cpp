@@ -109,7 +109,9 @@ void AZSHUD::DrawHUD()
 	// While the insertion's cinematic bars are down, only the title card shows (no panels peeking under the bars).
 	const float SinceInsertion = GS ? GetWorld()->GetTimeSeconds() - GS->InsertionTime : -1.f;
 	const bool bInsertionBars = GS && GS->bExpedition && SinceInsertion >= 0.f && SinceInsertion < 4.5f;
-	if (Char && !Bunker && !(GS && GS->bShowResults) && !bInsertionBars)   // the debrief owns the screen
+	const AZSGameState_Raid* RaidState = GetWorld()->GetGameState<AZSGameState_Raid>();
+	const bool bRaidOver = RaidState && (RaidState->Phase == EZSRaidPhase::Success || RaidState->Phase == EZSRaidPhase::Failed);
+	if (Char && !Bunker && !(GS && GS->bShowResults) && !bInsertionBars && !bRaidOver)   // the debrief owns the screen
 	{
 		DrawHealth(Char, Scale);
 	}
@@ -182,7 +184,10 @@ void AZSHUD::DrawHUD()
 	DrawMomentum(Char, Scale);
 	DrawHitMarkers(Weapons, Scale);
 	DrawDamageDirections(Scale);
-	DrawDamageNumbers(Weapons, Scale);
+	if (!RaidState)   // (no arcade numbers over a man you have shot in the SEAL mission)
+	{
+		DrawDamageNumbers(Weapons, Scale);
+	}
 	DrawAmmo(Weapons, Scale);
 }
 
@@ -1510,7 +1515,7 @@ void AZSHUD::DrawHealth(const AZSPlayerCharacter* Char, float Scale)
 		}
 	}
 
-	if (Health->IsDead() && !GetWorld()->GetGameState<AZSGameState_Survival>())
+	if (Health->IsDead() && !GetWorld()->GetGameState<AZSGameState_Survival>() && !GetWorld()->GetGameState<AZSGameState_Raid>())   // (the raid has its own end screen)
 	{
 		DrawRect(FLinearColor(0.15f, 0.f, 0.f, 0.45f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 		const FString Text = TEXT("YOU WERE KILLED");

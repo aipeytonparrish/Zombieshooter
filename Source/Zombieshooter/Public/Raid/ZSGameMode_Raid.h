@@ -50,6 +50,11 @@ public:
 	int32 SquadUp = 0;
 	bool bBrokerDown = false;
 	bool bConfirmed = false;
+	/** Who put the Sarab Network's men down: the team leader, or his partners. */
+	int32 KillsByYou = 0;
+	int32 KillsBySquad = 0;
+	/** The compound has been stood to (gunfire, or a guard who saw the team). */
+	bool bAlarm = false;
 	/** 0..1 while standing over the Broker. */
 	float ConfirmProgress = 0.f;
 	/** The last thing said on the radio, and when (world seconds). */
@@ -88,6 +93,8 @@ public:
 
 	// ---- The mission ----
 	bool IsMissionOver() const;
+	/** From the end screen: back to the bunker, or (bAgain) the mission again. Ignored until the screen is up. */
+	void LeaveEndScreen(bool bAgain);
 	/** Where the Broker is (alive: where he stands; dead: where his body lies). */
 	FVector GetBrokerLocation() const;
 	const TArray<TObjectPtr<AZSRaidSoldier>>& GetSquad() const { return Squad; }
@@ -111,9 +118,18 @@ public:
 	/** Spotter has seen (or been shot by) Enemy: his side near by is told. */
 	void ReportContact(AZSRaidSoldier* Spotter, AActor* Enemy, const FVector& Where);
 	void NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Killer);
-	/** The player fired a shot (from the weapon component). */
-	void NotifyPlayerShot(const FVector& From, bool bSuppressed);
+	/** The player fired a shot (from the weapon component): heard, and felt by anyone it passes close to. */
+	void NotifyPlayerShot(const FVector& From, const FVector& Direction, bool bSuppressed);
+	/** The compound knows it is under attack: a few seconds later every guard is standing to. */
+	void RaiseAlarm(const FVector& Where);
+	bool IsAlarmRaised() const { return bAlarm; }
 	int32 CountFit(EZSRaidTeam Team) const;
+	/**
+	 * Only a few guards at a time shoot to hit any one man; the rest are shooting at where he is (their rounds go
+	 * wide: noise, tracers and chips off the wall). Without this, thirty rifles kill anyone who shows himself in a
+	 * second, which is neither fair nor how it goes. True: this guard's round is an aimed one.
+	 */
+	bool ClaimAimedShot(AZSRaidSoldier* Shooter, AActor* Target);
 
 	/** Dev / tests ("ZSRaid <what> [a] [b] [c]" in the console): see the .cpp for the list. */
 	void DevCommand(class AZSPlayerController* PC, const FString& What, float A, float B, float C);
@@ -125,6 +141,11 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Soldiers;
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Squad;
 	UPROPERTY(Transient) TObjectPtr<AZSRaidSoldier> Broker;
+	/** The 35 (not the Broker, not anyone a test spawned). */
+	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Garrison;
+	FVector BrokerLastSpot = FVector::ZeroVector;
+	/** The call sign of a partner who is still up (for a line on the radio), else the commander's. */
+	const TCHAR* SquadVoice() const;
 
 	void StartMission();
 	void TickMission(float DeltaSeconds);
@@ -132,6 +153,10 @@ private:
 	/** A line on the team's radio (shown by the HUD). */
 	void Radio(const TCHAR* Who, const FString& Line);
 	void CodeWord(const TCHAR* Word, const TCHAR* Meaning);
+	bool bAlarm = false;
+	bool bAlarmPassed = false;
+	double AlarmTime = 0.0;
+	FVector AlarmWhere = FVector::ZeroVector;
 	bool bMissionStarted = false;
 	/** "-ZSRaidEmpty": an empty desert for tests of one thing. */
 	bool bMissionOff = false;
@@ -146,6 +171,9 @@ private:
 	double BotSkipUntil = 0.0;
 	double BotNextPath = 0.0;
 	double BotNextLog = 0.0;
+	double BotLastKill = 0.0;
+	double BotAdvanceUntil = 0.0;
+	int32 BotLastDown = 0;
 	TArray<FVector> BotPath;
 	int32 BotPathIndex = 0;
 	/** Dev / tests: "ZSRaid bot": 0 off, 1 = aim at and shoot the nearest guard in view, 2 = play the mission. */
@@ -157,4 +185,7 @@ private:
 	float DevTurnLeft = 0.f;
 	float DevTurnRate = 0.f;
 	bool bNavChecked = false;
+	/** "ZSRaid quitwhenover": a test run ends itself a few seconds after the end screen (a picture first). */
+	bool bDevQuitWhenOver = false;
+	int32 DevQuitStage = 0;
 };

@@ -42,6 +42,17 @@ enum class EZSRaidOrder : uint8
 	Breach,
 };
 
+/** One partner, as the HUD shows him. */
+struct FZSRaidMate
+{
+	enum EStatus : uint8 { OnYou, Holding, Moving, Contact, InCover, Reloading, Down };
+	FString Name;
+	FVector Where = FVector::ZeroVector;
+	float Health = 1.f;
+	uint8 Status = OnYou;
+	bool bUp = true;
+};
+
 /** What the raid's HUD and tests read. Filled in by AZSGameMode_Raid. */
 UCLASS()
 class ZOMBIESHOOTER_API AZSGameState_Raid : public AGameStateBase
@@ -86,6 +97,10 @@ public:
 	EZSRaidOrder SquadOrder = EZSRaidOrder::Follow;
 	FVector OrderPoint = FVector::ZeroVector;
 	float OrderTime = -100.f;
+	/** The three partners, for the HUD's squad panel and the tags over their heads. */
+	TArray<FZSRaidMate> Mates;
+	/** When the compound's alarm went up (seconds; below zero: it has not). */
+	float AlarmTime = -100.f;
 };
 
 /**
@@ -226,12 +241,12 @@ private:
 	bool bSquadLeaderCrouched = false;
 	double SquadStillSince = 0.0;
 	double SquadNextSlots = 0.0;
-	TWeakObjectPtr<AActor> AimedRefusedTarget;
-	double AimedRefusedTime = -100.0;
 	double LastCalloutTime = -100.0;
 	bool bInCallout = false;
 	int32 LastCalloutPriority = 0;
 	double LastContactCallout = -100.0;
+	FVector LastContactWhere = FVector::ZeroVector;
+	double LastAimedYield = -100.0;
 	double LastKillCallout = -100.0;
 	double LastYouHitCallout = -100.0;
 	float SquadLeaderHp = 0.f;

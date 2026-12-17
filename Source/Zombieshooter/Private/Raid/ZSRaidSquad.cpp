@@ -196,13 +196,14 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 		SquadSlotOk[i] = true;
 	}
 
-	// When the shooting has stopped for a while, somebody says so.
-	for (const AZSRaidSoldier* S : Squad)
+	// When the shooting has stopped for a while, somebody says so. (Not while anyone on either side still has a man
+	// in his sights, and not while the leader is shooting: see NotifyPlayerRound.)
+	for (const AZSRaidSoldier* S : Soldiers)
 	{
 		if (IsValid(S) && S->IsFit() && S->HasTargetInSight())
 		{
 			LastFightTime = Now;
-			bCalledClear = false;
+			bCalledClear = bCalledClear && S->Team != EZSRaidTeam::Seal;
 		}
 	}
 	if (!bCalledClear && Now - LastFightTime > 7.0 && !IsMissionOver())
@@ -211,6 +212,31 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 		if (Callout(NearestOfSquad(Lead), Lines[FMath::RandRange(0, 3)], 1))
 		{
 			bCalledClear = true;
+		}
+	}
+
+	// What the HUD shows of each man.
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
+	{
+		GS->Mates.SetNum(Squad.Num());
+		for (int32 i = 0; i < Squad.Num(); ++i)
+		{
+			const AZSRaidSoldier* S = Squad[i];
+			FZSRaidMate& Mate = GS->Mates[i];
+			if (!IsValid(S))
+			{
+				Mate.bUp = false;
+				Mate.Status = FZSRaidMate::Down;
+				Mate.Health = 0.f;
+				continue;
+			}
+			Mate.Name = S->CallSign.ToString().ToUpper();
+			Mate.bUp = S->IsFit();
+			Mate.Where = S->GetActorLocation();
+			const UZSHealthComponent* Hp = S->GetHealth();
+			Mate.Health = Mate.bUp && Hp ? FMath::Clamp(Hp->GetHealth() / FMath::Max(Hp->MaxHealth, 1.f), 0.f, 1.f) : 0.f;
+			Mate.Status = !Mate.bUp ? FZSRaidMate::Down : (S->IsReloading() ? FZSRaidMate::Reloading : (S->HasTargetInSight() ? (S->IsInCover() ? FZSRaidMate::InCover : FZSRaidMate::Contact)
+				: (S->GetVelocity().SizeSquared2D() > FMath::Square(60.f) ? FZSRaidMate::Moving : (SquadOrder == EZSRaidOrder::Follow ? FZSRaidMate::OnYou : FZSRaidMate::Holding))));
 		}
 	}
 
@@ -290,7 +316,9 @@ FString AZSGameMode_Raid::DescribeBearing(const FVector& Where) const
 	const TCHAR* Side = FMath::Abs(Yaw) < 25.f ? TEXT("front") : (FMath::Abs(Yaw) > 150.f ? TEXT("behind us") : (FMath::Abs(Yaw) < 65.f ? (Yaw < 0.f ? TEXT("front left") : TEXT("front right"))
 		: (FMath::Abs(Yaw) > 115.f ? (Yaw < 0.f ? TEXT("back left") : TEXT("back right")) : (Yaw < 0.f ? TEXT("left") : TEXT("right")))));
 	const int32 Metres = FMath::Max(5, FMath::RoundToInt32(To.Size2D() / 500.f) * 5);
-	return FString::Printf(TEXT("%s, %d metres%s"), Side, Metres, To.Z > 250.f ? TEXT(", up high") : TEXT(""));
+	// (Up high: on a roof or a tower, not merely on higher ground than the leader.)
+	const bool bHigh = Where.Z - 90.f - AZSRaidTerrain::HeightAt(Where.X, Where.Y) > 200.f;
+	return FString::Printf(TEXT("%s, %d metres%s"), Side, Metres, bHigh ? TEXT(", up high") : TEXT(""));
 }
 
 bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Line, int32 Priority)
@@ -301,7 +329,8 @@ bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Lin
 	{
 		return false;
 	}
-	if (Now - LastCalloutTime < (Priority > LastCalloutPriority ? 0.8 : 3.2))
+	// (A man down is always said. A line from the mission itself is left on screen longer than the team's chatter.)
+	if (Priority < 6 && Now - LastCalloutTime < (Priority > LastCalloutPriority ? 0.8 : (LastCalloutPriority >= 5 ? 5.0 : 3.2)))
 	{
 		return false;
 	}
@@ -316,9 +345,12 @@ bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Lin
 void AZSGameMode_Raid::CalloutContact(const AZSRaidSoldier* Spotter, const AActor* Enemy, const FVector& Where)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (Now - LastContactCallout < 6.0)
+	LastFightTime = Now;
+	bCalledClear = false;
+	// Not every man he sees: the first of a group, and not the same group again because somebody changed target.
+	if (Now - LastContactCallout < 6.0 || (Now - LastContactCallout < 25.0 && FVector::DistSquared(Where, LastContactWhere) < FMath::Square(1500.f)))
 	{
-		return;   // (not every man he sees: the first of a group)
+		return;
 	}
 	// How many of them are about there.
 	int32 Count = 0;
@@ -337,9 +369,8 @@ void AZSGameMode_Raid::CalloutContact(const AZSRaidSoldier* Spotter, const AActo
 	if (Callout(Spotter, FString(Many) + DescribeBearing(Where) + TEXT("."), 2))
 	{
 		LastContactCallout = Now;
+		LastContactWhere = Where;
 	}
-	bCalledClear = false;
-	LastFightTime = Now;
 }
 
 const AZSRaidSoldier* AZSGameMode_Raid::NearestOfSquad(const FVector& Where, const AZSRaidSoldier* Not) const
@@ -373,7 +404,7 @@ void AZSGameMode_Raid::CalloutDeath(const AZSRaidSoldier* Soldier, const AContro
 		// The worst news there is: it cuts in over anything.
 		if (const AZSRaidSoldier* Mate = NearestOfSquad(Soldier->GetActorLocation(), Soldier))
 		{
-			Callout(Mate, FString::Printf(TEXT("%s is down! Man down!"), *Soldier->CallSign.ToString()), 3);
+			Callout(Mate, FString::Printf(TEXT("%s is down! Man down!"), *Soldier->CallSign.ToString()), 6);
 		}
 		return;
 	}

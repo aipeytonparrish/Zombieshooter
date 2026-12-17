@@ -122,12 +122,17 @@ public:
 	bool IsChasing() const { return bChasing; }
 	/** In a fight with a man he can see right now. */
 	bool HasTargetInSight() const { return State == EZSRaidState::Combat && bTargetVisible; }
+	bool IsReloading() const { return GetWorld() && GetWorld()->GetTimeSeconds() < ReloadUntil; }
 
 	// Whose turn it is to shoot to hit (AZSGameMode_Raid::ClaimAimedShot keeps these).
 	TWeakObjectPtr<AActor> AimedAt;
 	double AimedSince = 0.0;
 	double AimedUntil = 0.0;
 	double AimedRestUntil = 0.0;
+	/** Waiting for a turn to shoot to hit this man (the game mode lets a holder step down for him). */
+	TWeakObjectPtr<AActor> AimedWaitTarget;
+	double AimedWaitTime = -100.0;
+	int32 CoverFails = 0;
 	bool IsDucked() const { return bDucked; }
 	void SetGuardPost(const FVector& Post, float FaceYaw);
 	void SetPatrol(const TArray<FVector>& Route);

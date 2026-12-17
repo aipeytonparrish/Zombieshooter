@@ -121,7 +121,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 8 | The squad: three partners who follow in formation | done |
 | 9 | The squad fights: cover, fire, contact calls | done |
 | 10 | Orders: follow, hold, move up, breach; out of your doorways and your line of fire | done |
-| 11 | HUD: squad plates, objectives, compass, radio line | |
+| 11 | HUD: squad plates, objectives, compass, radio line | done |
 | 12 | The briefing from Anchor | |
 | 13 | The drive in: vehicle cinematic and dismount | |
 | 14 | Extraction: the truck returns, the fight to it | |
@@ -250,6 +250,18 @@ fixes: no stop-and-start behind a walking leader (they hold his pace), they crou
 leader instead of bobbing down at every halt, backing away from a contact no longer swings the team in front of
 your rifle, formation places stick instead of jumping along a wall, the stair no longer breaks the formation, and
 a man who is brought up to the team arrives out of your sight at a place known to be clear.
+
+**Build 11 - the mission's HUD.** The screen now tells you what a team leader needs and no more: under the
+objective, the squad's standing order and a row for each man (how hurt he is and what he is doing: on you, holding,
+moving, in contact, in cover, reloading, down) with the four order keys; call signs over your partners' heads when
+they are near and a marker where a man is down; a compass tape across the top with the objective and the squad's
+order marked on it; UNDETECTED or COMPOUND ALERTED under it; and a small body-camera stamp top right (REC, KESTREL 1
+CAM 04, a clock that starts at 18:40 and runs with the mission). No guard count and no enemy markers: you find them
+with your eyes and your team's callouts. Checked in pictures at 1600x900 on the approach, with the squad sent
+forward, in a fight (rows showing IN CONTACT and RELOADING, the alarm word) and on the failure screen, which is now
+clean (the old death text is gone). The first pass was too small to read; the text was enlarged. Not proven: how it
+reads on the owner's screen and at 4K; the size and look are his to judge (the menus' look is not chosen yet, so
+this is plain and in the game's existing fonts).
 
 ## 5. Sources read for section 1
 

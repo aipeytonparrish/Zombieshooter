@@ -8,6 +8,11 @@
 #include "Combat/ZSHealthComponent.h"
 #include "Engine/Canvas.h"
 
+static TAutoConsoleVariable<int32> CVarRaidBodyCamOverlay(TEXT("zs.Raid.BodyCamOverlay"), 1,
+	TEXT("Raid: the small body-camera stamp top right (REC, call sign, clock). 0 = off."));
+static TAutoConsoleVariable<int32> CVarRaidSquadTags(TEXT("zs.Raid.SquadTags"), 1,
+	TEXT("Raid: call signs over your partners' heads when they are near. 0 = off."));
+
 void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Char, float Scale)
 {
 	if (!GS || !Canvas)
@@ -86,18 +91,143 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		DrawWorldMarker(GS->ObjectivePoint, GS->ObjectiveLabel.ToString(), Amber, Scale, true);
 	}
 
-	// ---- The squad's standing order (a line under the objective; a marker where they were sent) ----
-	if (GS->SquadTotal > 0 && GS->SquadUp > 0)
+	// ---- The squad: its standing order, each man, and a marker where they were sent ----
+	const FLinearColor Red(FColor(206, 70, 54));
+	const APlayerController* CamPC = GetOwningPlayerController();
+	const FVector CamAt = CamPC && CamPC->PlayerCameraManager ? CamPC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+	const FRotator CamRot = CamPC && CamPC->PlayerCameraManager ? CamPC->PlayerCameraManager->GetCameraRotation() : FRotator::ZeroRotator;
+	if (GS->SquadTotal > 0)
 	{
-		const TCHAR* OrderName = GS->SquadOrder == EZSRaidOrder::Follow ? TEXT("ON YOU") : (GS->SquadOrder == EZSRaidOrder::Hold ? TEXT("HOLDING")
-			: (GS->SquadOrder == EZSRaidOrder::MoveUp ? TEXT("MOVING UP") : TEXT("BREACHING")));
-		const bool bFresh = Now - GS->OrderTime < 2.5f;
-		Text(FString::Printf(TEXT("KESTREL   %s"), OrderName), X0 + 14.f * Scale, Y + 58.f * Scale, Cond, 0.95f * Scale, bFresh ? Amber : Dim);
-		Text(TEXT("1 FOLLOW   2 HOLD   3 MOVE UP   4 BREACH"), X0 + 14.f * Scale, Y + 78.f * Scale, Cond, 0.7f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, 0.55f));
-		if (GS->SquadOrder == EZSRaidOrder::MoveUp || GS->SquadOrder == EZSRaidOrder::Breach)
+		float SY = Y + 62.f * Scale;
+		if (GS->SquadUp > 0)
 		{
-			DrawWorldMarker(GS->OrderPoint + FVector(0.f, 0.f, 60.f), GS->SquadOrder == EZSRaidOrder::Breach ? TEXT("BREACH") : TEXT("MOVE"), Bone, Scale * 0.8f, false);
+			const TCHAR* OrderName = GS->SquadOrder == EZSRaidOrder::Follow ? TEXT("ON YOU") : (GS->SquadOrder == EZSRaidOrder::Hold ? TEXT("HOLDING")
+				: (GS->SquadOrder == EZSRaidOrder::MoveUp ? TEXT("MOVING UP") : TEXT("BREACHING")));
+			const bool bFresh = Now - GS->OrderTime < 2.5f;
+			Text(TEXT("K E S T R E L"), X0 + 14.f * Scale, SY + 2.f * Scale, Cond, 0.9f * Scale, Dim);
+			Text(OrderName, X0 + 132.f * Scale, SY - 2.f * Scale, Cond, 1.15f * Scale, bFresh ? Amber : Bone);
 		}
+		else
+		{
+			Text(TEXT("K E S T R E L   -   NOBODY LEFT"), X0 + 14.f * Scale, SY, Cond, 0.95f * Scale, Red);
+		}
+		SY += 30.f * Scale;
+		static const TCHAR* StatusNames[] = { TEXT("ON YOU"), TEXT("HOLDING"), TEXT("MOVING"), TEXT("IN CONTACT"), TEXT("IN COVER"), TEXT("RELOADING"), TEXT("DOWN") };
+		for (const FZSRaidMate& Mate : GS->Mates)
+		{
+			const bool bHot = Mate.Status == FZSRaidMate::Contact || Mate.Status == FZSRaidMate::InCover || Mate.Status == FZSRaidMate::Reloading;
+			const FLinearColor Pip = !Mate.bUp ? Red : (bHot ? Amber : Bone);
+			DrawRect(Pip, X0 + 14.f * Scale, SY + 8.f * Scale, 7.f * Scale, 7.f * Scale);
+			Text(Mate.Name, X0 + 30.f * Scale, SY, Cond, 1.1f * Scale, Mate.bUp ? Bone : FLinearColor(Red.R, Red.G, Red.B, 0.9f));
+			// (How hurt he is: a short bar that empties.)
+			const float BX = X0 + 100.f * Scale, BW = 64.f * Scale;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), BX, SY + 9.f * Scale, BW, 5.f * Scale);
+			DrawRect(Mate.Health < 0.4f ? Red : Bone, BX, SY + 9.f * Scale, BW * Mate.Health, 5.f * Scale);
+			Text(StatusNames[FMath::Min<int32>(Mate.Status, FZSRaidMate::Down)], BX + BW + 12.f * Scale, SY + 1.f * Scale, Cond, 0.95f * Scale, !Mate.bUp ? Red : (bHot ? Amber : Dim));
+			SY += 25.f * Scale;
+
+			// Over his head, when he is near: who that is. Down: where he lies.
+			if (CamPC && CVarRaidSquadTags.GetValueOnGameThread() != 0)
+			{
+				const float Dist = FVector::Dist(CamAt, Mate.Where);
+				FVector2D P;
+				if (!Mate.bUp)
+				{
+					DrawWorldMarker(Mate.Where, Mate.Name + TEXT(" DOWN"), Red, Scale * 0.8f, false);
+				}
+				else if (Dist > 250.f && Dist < 4500.f && FVector::DotProduct(Mate.Where - CamAt, CamRot.Vector()) > 0.f
+					&& CamPC->ProjectWorldLocationToScreen(Mate.Where + FVector(0.f, 0.f, 118.f), P, false))
+				{
+					const float A = FMath::Clamp((4500.f - Dist) / 1500.f, 0.f, 1.f) * 0.8f;
+					float TW, TH;
+					GetTextSize(Mate.Name, TW, TH, Cond, 0.95f * Scale);
+					Text(Mate.Name, P.X - TW * 0.5f, P.Y - TH - 8.f * Scale, Cond, 0.95f * Scale, FLinearColor(Bone.R, Bone.G, Bone.B, A));
+					DrawTri(FVector2D(P.X - 5.f * Scale, P.Y - 7.f * Scale), FVector2D(P.X + 5.f * Scale, P.Y - 7.f * Scale), FVector2D(P.X, P.Y), FLinearColor(Bone.R, Bone.G, Bone.B, A));
+				}
+			}
+		}
+		if (GS->SquadUp > 0)
+		{
+			Text(TEXT("1 FOLLOW    2 HOLD    3 MOVE UP    4 BREACH"), X0 + 14.f * Scale, SY + 8.f * Scale, Cond, 0.9f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, 0.7f));
+			if (GS->SquadOrder == EZSRaidOrder::MoveUp || GS->SquadOrder == EZSRaidOrder::Breach)
+			{
+				DrawWorldMarker(GS->OrderPoint + FVector(0.f, 0.f, 60.f), GS->SquadOrder == EZSRaidOrder::Breach ? TEXT("BREACH") : TEXT("MOVE"), Bone, Scale * 0.8f, false);
+			}
+		}
+	}
+
+	// ---- The compass: a tape across the top, with the objective and the squad's order on it ----
+	if (CamPC)
+	{
+		const float CX = W * 0.5f, CY = 30.f * Scale, Half = 290.f * Scale, Span = 70.f;   // (70 degrees each side)
+		const float Heading = FRotator::NormalizeAxis(CamRot.Yaw);   // world yaw 0 is north (+X), 90 east (+Y)
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.28f), CX - Half - 12.f * Scale, CY - 6.f * Scale, Half * 2.f + 24.f * Scale, 38.f * Scale);
+		static const TCHAR* Points[] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW") };
+		for (int32 Deg = 0; Deg < 360; Deg += 15)
+		{
+			const float Off = FMath::FindDeltaAngleDegrees(Heading, static_cast<float>(Deg));
+			if (FMath::Abs(Off) > Span)
+			{
+				continue;
+			}
+			const float X = CX + Off / Span * Half;
+			const float A = 1.f - FMath::Square(FMath::Abs(Off) / Span);
+			const bool bPoint = Deg % 45 == 0;
+			DrawRect(FLinearColor(Bone.R, Bone.G, Bone.B, A * (bPoint ? 0.9f : 0.5f)), X - 1.f, CY, 2.f, (bPoint ? 9.f : 5.f) * Scale);
+			if (bPoint)
+			{
+				const FString Label = Points[Deg / 45];
+				float TW, TH;
+				GetTextSize(Label, TW, TH, Cond, 1.05f * Scale);
+				Text(Label, X - TW * 0.5f, CY + 9.f * Scale, Cond, 1.05f * Scale, FLinearColor(Bone.R, Bone.G, Bone.B, A));
+			}
+		}
+		// Where he is facing, as a number, and a caret.
+		DrawTri(FVector2D(CX - 5.f * Scale, CY - 7.f * Scale), FVector2D(CX + 5.f * Scale, CY - 7.f * Scale), FVector2D(CX, CY - 1.f * Scale), Amber);
+		// The objective and the order, as marks on the tape (held at its ends when they are off to one side).
+		auto Mark = [&](const FVector& World, const FLinearColor& Colour)
+		{
+			const float Off = FMath::Clamp(FMath::FindDeltaAngleDegrees(Heading, (World - CamAt).Rotation().Yaw), -Span, Span);
+			const float X = CX + Off / Span * Half, D = 6.f * Scale;
+			DrawQuad(FVector2D(X, CY - D), FVector2D(X + D, CY), FVector2D(X, CY + D), FVector2D(X - D, CY), Colour);
+		};
+		if (GS->bObjectivePoint)
+		{
+			Mark(GS->ObjectivePoint, Amber);
+		}
+		if (GS->SquadUp > 0 && GS->SquadOrder != EZSRaidOrder::Follow)
+		{
+			Mark(GS->OrderPoint, Bone);
+		}
+		// Does the compound know? (A word under the tape; loud for a few seconds when the alarm goes up.)
+		const float SinceAlarm = Now - GS->AlarmTime;
+		if (GS->bAlarm)
+		{
+			const float Flash = SinceAlarm < 5.f ? 0.6f + 0.4f * FMath::Abs(FMath::Sin(SinceAlarm * 5.f)) : 0.75f;
+			DrawCentered(SinceAlarm < 5.f ? TEXT("C O M P O U N D   A L E R T E D") : TEXT("A L E R T E D"), CY + 40.f * Scale, Cond, (SinceAlarm < 5.f ? 1.2f : 0.95f) * Scale, FLinearColor(Red.R, Red.G, Red.B, Flash));
+		}
+		else if (GS->Phase == EZSRaidPhase::Approach)
+		{
+			DrawCentered(TEXT("U N D E T E C T E D"), CY + 40.f * Scale, Cond, 0.95f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, 0.8f));
+		}
+	}
+
+	// ---- The body camera's stamp, top right ----
+	if (CVarRaidBodyCamOverlay.GetValueOnGameThread() != 0)
+	{
+		// (The team went in at 18:40 local; the clock runs with the mission.)
+		const int32 Clock = 18 * 3600 + 40 * 60 + FMath::FloorToInt32(GS->MissionTime);
+		const FString Stamp = FString::Printf(TEXT("KESTREL 1   CAM 04   %02d:%02d:%02d L"), (Clock / 3600) % 24, (Clock / 60) % 60, Clock % 60);
+		float TW, TH;
+		GetTextSize(Stamp, TW, TH, Cond, 1.0f * Scale);
+		const float RX = W - 48.f * Scale - TW, RY = 44.f * Scale;
+		Text(Stamp, RX, RY, Cond, 1.0f * Scale, FLinearColor(Bone.R, Bone.G, Bone.B, 0.75f));
+		const bool bDot = FMath::Fmod(GetWorld()->GetRealTimeSeconds(), 1.2f) < 0.8f;
+		if (bDot)
+		{
+			DrawRect(FLinearColor(Red.R, Red.G, Red.B, 0.9f), RX - 74.f * Scale, RY + 7.f * Scale, 9.f * Scale, 9.f * Scale);
+		}
+		Text(TEXT("REC"), RX - 58.f * Scale, RY, Cond, 1.0f * Scale, FLinearColor(Bone.R, Bone.G, Bone.B, 0.75f));
 	}
 
 	// ---- Standing over the Broker ----

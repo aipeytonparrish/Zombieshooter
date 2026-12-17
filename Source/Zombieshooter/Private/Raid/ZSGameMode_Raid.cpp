@@ -211,8 +211,18 @@ bool AZSGameMode_Raid::ClaimAimedShot(AZSRaidSoldier* Shooter, AActor* Target)
 	if (Shooter->AimedAt.Get() == Target && Now < Shooter->AimedUntil)
 	{
 		// His turn: it lasts while he keeps at it, up to six seconds, then somebody else's, if somebody is waiting.
-		if (Now - Shooter->AimedSince > 6.0 && AimedRefusedTarget.Get() == Target && Now - AimedRefusedTime < 2.0)
+		bool bWaiter = false;
+		if (Now - Shooter->AimedSince > 6.0)
 		{
+			for (const AZSRaidSoldier* S : Soldiers)
+			{
+				// (One holder steps down for one man waiting: not all of them at once.)
+				bWaiter |= S && S != Shooter && S->IsFit() && S->AimedWaitTarget.Get() == Target && Now - S->AimedWaitTime < 2.0 && S->AimedWaitTime > LastAimedYield;
+			}
+		}
+		if (bWaiter)
+		{
+			LastAimedYield = Now;
 			Shooter->AimedUntil = 0.0;
 			Shooter->AimedRestUntil = Now + 4.0;
 			return false;
@@ -220,9 +230,9 @@ bool AZSGameMode_Raid::ClaimAimedShot(AZSRaidSoldier* Shooter, AActor* Target)
 		Shooter->AimedUntil = Now + 2.5;
 		return true;
 	}
-	if (Now < Shooter->AimedRestUntil && AimedRefusedTarget.Get() == Target && Now - AimedRefusedTime < 2.0)
+	if (Now < Shooter->AimedRestUntil)
 	{
-		return false;   // (resting only while there is somebody else to take the turn)
+		return false;   // (he stepped down for a man who was waiting)
 	}
 	int32 Others = 0;
 	for (const AZSRaidSoldier* S : Soldiers)
@@ -231,8 +241,8 @@ bool AZSGameMode_Raid::ClaimAimedShot(AZSRaidSoldier* Shooter, AActor* Target)
 	}
 	if (Others >= Max)
 	{
-		AimedRefusedTarget = Target;
-		AimedRefusedTime = Now;
+		Shooter->AimedWaitTarget = Target;
+		Shooter->AimedWaitTime = Now;
 		return false;
 	}
 	Shooter->AimedAt = Target;
@@ -357,7 +367,7 @@ void AZSGameMode_Raid::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 	const FVector At = Soldier->GetActorLocation();
 	const bool bInside = FMath::Abs(At.X) < ZSRaidLayout::CompoundHalfX && FMath::Abs(At.Y) < ZSRaidLayout::CompoundHalfY;
 	const bool bByYou = Killer && Killer->IsPlayerController();
-	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && Garrison.Contains(Soldier) && !IsMissionOver())
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && (Garrison.Contains(Soldier) || Soldier == Broker) && !IsMissionOver())
 	{
 		(bByYou ? GS->KillsByYou : GS->KillsBySquad) += 1;
 	}
@@ -390,13 +400,14 @@ void AZSGameMode_Raid::NotifyPlayerRound(const FVector& From, const FVector& Dir
 {
 	// Rounds going past a man's head: he gets down, whatever he was doing. Only as far as the round goes: not the
 	// men on the other side of the wall it hit.
+	LastFightTime = GetWorld()->GetTimeSeconds();
 	const FVector Dir = Direction.GetSafeNormal();
 	float Reach = 9000.f;
 	FHitResult Wall;
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidRound), false, UGameplayStatics::GetPlayerPawn(this, 0));
 	if (GetWorld()->LineTraceSingleByChannel(Wall, From, From + Dir * Reach, ECC_Visibility, Q))
 	{
-		Reach = Wall.Distance + 100.f;
+		Reach = Wall.Distance + 280.f;   // (the man kneeling behind the crate the round hit: that is how he is kept down)
 	}
 	for (AZSRaidSoldier* S : Soldiers)
 	{

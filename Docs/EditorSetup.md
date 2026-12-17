@@ -1696,3 +1696,25 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
 - HUD: "KESTREL  ON YOU / HOLDING / MOVING UP / BREACHING" under the objective with the four keys, and a marker
   where they were sent.
 - Tests: `ZSRaid order <0 follow | 1 hold | 2 move up | 3 breach>` gives the order from where the player looks.
+
+### Build 11: the mission's HUD
+
+- `AZSHUD::DrawRaid` (`UI/ZSHUD_Raid.cpp`) now draws, on top of the objective and the radio line:
+  - the squad panel under the objective: the standing order, then one row a man (a pip, call sign, a bar for how
+    hurt he is, and ON YOU / HOLDING / MOVING / IN CONTACT / IN COVER / RELOADING / DOWN), then the four order keys;
+  - call signs over your partners' heads within 45 m, and a marker where a man is down (`zs.Raid.SquadTags` 1);
+  - a compass tape across the top (world +X is north) with the objective (amber) and the squad's order (white)
+    marked on it;
+  - under the tape: UNDETECTED on the approach, COMPOUND ALERTED (loud for five seconds, then small) once the alarm
+    is up;
+  - a body-camera stamp top right: REC, "KESTREL 1  CAM 04" and a clock that starts at 18:40 local and runs with
+    the mission (`zs.Raid.BodyCamOverlay` 1; 0 hides it).
+- The squad rows come from `AZSGameState_Raid::Mates` (`FZSRaidMate`), filled five times a second in `TickSquad`.
+- From Build 9's review: "man down" is always said (it could be swallowed by the line before it); mission lines
+  stay up 5 s before chatter may replace them; the cover search tries its three best spots for one he can walk to
+  (FindPathSync, no garbage); a kneeling man's cover is tested from 88 cm; a spot he could not reach in time is
+  not picked again; cover is dropped only after two failed checks running; rounds suppress the man 2.8 m behind
+  what they hit; one aimed-fire holder steps down per man waiting; partners do not take the leader's crate, duck
+  only to reload or when hit, and shoot the man in their face first; the same contact is not called twice;
+  "Clear" waits until no one on either side has a man in sight and the leader has stopped shooting; "up high"
+  means on a roof or tower.

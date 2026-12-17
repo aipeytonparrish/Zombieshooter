@@ -323,6 +323,7 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 	{
 		bAlarmPassed = true;
 		GS->bAlarm = true;
+		GS->AlarmTime = GetWorld()->GetTimeSeconds();
 		for (AZSRaidSoldier* S : Soldiers)
 		{
 			if (S && S->Team == EZSRaidTeam::Hostile)

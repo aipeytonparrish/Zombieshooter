@@ -1,0 +1,51 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Core/ZSGameMode_Sandbox.h"
+#include "GameFramework/GameStateBase.h"
+#include "Profile/ZSProfileTypes.h"
+#include "ZSGameMode_Raid.generated.h"
+
+class AZSRaidTerrain;
+class APlayerStart;
+
+/** What the raid's HUD and tests read. Filled in by AZSGameMode_Raid. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSGameState_Raid : public AGameStateBase
+{
+	GENERATED_BODY()
+
+public:
+	/** Seconds since the team's boots hit the sand. */
+	UPROPERTY(BlueprintReadOnly, Category = "ZS|Raid") float MissionTime = 0.f;
+};
+
+/**
+ * Operation Ember Tide: the Navy SEAL team's one mission (Docs/SealMission.md). Third person, close over the shoulder.
+ *
+ * Built on the sandbox mode, not on survival: no rounds, no zombies, and no deployed "at risk" run - the guns come from
+ * the player's active loadout and nothing is lost on death. Select it with "?game=Raid" on /Game/ZS/Maps/L_Raid.
+ * The desert, the dusk and (later builds) the compound and everyone in it are built in code when the level starts.
+ */
+UCLASS()
+class ZOMBIESHOOTER_API AZSGameMode_Raid : public AZSGameMode_Sandbox
+{
+	GENERATED_BODY()
+
+public:
+	AZSGameMode_Raid();
+
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** The guns of the player's active loadout (with attachments), read without starting a run: nothing is at risk. */
+	TArray<FZSInventoryWeapon> GetLoadoutWeapons() const;
+
+	AZSRaidTerrain* GetTerrain() const { return Terrain; }
+
+private:
+	UPROPERTY(Transient) TObjectPtr<AZSRaidTerrain> Terrain;
+	UPROPERTY(Transient) TObjectPtr<APlayerStart> RaidStart;
+	bool bNavChecked = false;
+};

@@ -91,6 +91,8 @@ public:
 
 	/** First person (the game's view): eye camera, arms and gun on screen, body only in the shadow. zs.ThirdPerson 1 = old shoulder cam. */
 	bool IsFirstPerson() const { return bFirstPerson; }
+	/** The SEAL mission (AZSGameMode_Raid): always the close over-the-shoulder camera, feet on the ground. */
+	bool IsRaid() const { return bRaid; }
 	/**
 	 * Where a point on the held gun is actually seen: the arms and gun are drawn with their own FOV and pulled toward
 	 * the eye, so world-space effects (muzzle flash) must be moved to match. Returns the point unchanged in third person.
@@ -244,6 +246,7 @@ private:
 	void ApplyViewMode();
 
 	bool bFirstPerson = true;
+	bool bRaid = false;
 	bool bRightShoulder = true;
 	float ShoulderSide = 1.f;
 	float AimAlpha = 0.f;

@@ -10,6 +10,7 @@
 #include "Weapons/ZSWeapon_TacticalAR.h"
 #include "Weapons/ZSFPAnimInstance.h"
 #include "Rounds/ZSGameMode_Survival.h"
+#include "Raid/ZSGameMode_Raid.h"
 #include "Rounds/ZSGameState_Survival.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -174,6 +175,35 @@ void UZSWeaponComponent::SpawnDefaultWeapons()
 					ToSpawnIds.Add(W.ItemId);
 					ToSpawnLoot.Add(W);
 				}
+			}
+		}
+	}
+	else if (const AZSGameMode_Raid* Raid = World->GetAuthGameMode<AZSGameMode_Raid>())
+	{
+		// The SEAL mission: the active loadout's guns, read without deploying (nothing is at risk there).
+		ToSpawn.Reset();
+		ToSpawnIds.Reset();
+		auto Carry = [&](const FZSInventoryWeapon& W)
+		{
+			if (const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(W.ItemId))
+			{
+				ToSpawn.Emplace(E->Class, W.Attachments);
+				ToSpawnIds.Add(W.ItemId);
+				ToSpawnLoot.Add(W);
+			}
+		};
+		for (const FZSInventoryWeapon& W : Raid->GetLoadoutWeapons())
+		{
+			Carry(W);
+		}
+		// Nothing usable in the loadout (empty, or guns this PC's catalog doesn't have): a carbine and a sidearm.
+		if (ToSpawn.Num() == 0)
+		{
+			for (const TCHAR* Id : { TEXT("AR_M4"), TEXT("PST_P9") })
+			{
+				FZSInventoryWeapon W;
+				W.ItemId = FName(Id);
+				Carry(W);
 			}
 		}
 	}

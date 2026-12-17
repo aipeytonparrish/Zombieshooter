@@ -46,6 +46,7 @@
 #include "NavigationInvokerComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Rounds/ZSGameMode_Expedition.h"
+#include "Raid/ZSGameMode_Raid.h"
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarZSCamInspect(TEXT("zs.CamInspect"), 0,
@@ -54,6 +55,14 @@ static TAutoConsoleVariable<int32> CVarZSThirdPerson(TEXT("zs.ThirdPerson"), 0,
 	TEXT("Dev: 1 = the retired over-the-shoulder camera (read when the player spawns). 0 = first person (the game)."));
 static TAutoConsoleVariable<float> CVarZSCamInspectDist(TEXT("zs.CamInspectDist"), 75.f, TEXT("Dev: zs.CamInspect distance (cm)."));
 #endif
+// The raid's camera: very close over the shoulder, closer still when aiming. Read every frame, so they tune live.
+static TAutoConsoleVariable<float> CVarRaidCamDist(TEXT("zs.Raid.CamDist"), 112.f, TEXT("Raid camera: distance behind the shoulder (cm)."));
+static TAutoConsoleVariable<float> CVarRaidCamSide(TEXT("zs.Raid.CamSide"), 52.f, TEXT("Raid camera: how far out to the side of the head (cm)."));
+static TAutoConsoleVariable<float> CVarRaidCamUp(TEXT("zs.Raid.CamUp"), 12.f, TEXT("Raid camera: height above the eye line (cm)."));
+static TAutoConsoleVariable<float> CVarRaidCamAimDist(TEXT("zs.Raid.CamAimDist"), 58.f, TEXT("Raid camera: distance behind the shoulder while aiming (cm)."));
+static TAutoConsoleVariable<float> CVarRaidCamAimSide(TEXT("zs.Raid.CamAimSide"), 47.f, TEXT("Raid camera: side offset while aiming (cm)."));
+static TAutoConsoleVariable<float> CVarRaidCamAimUp(TEXT("zs.Raid.CamAimUp"), 8.f, TEXT("Raid camera: height while aiming (cm)."));
+static TAutoConsoleVariable<float> CVarRaidCamFOV(TEXT("zs.Raid.CamFOV"), -6.f, TEXT("Raid camera: field of view added to the settings FOV (degrees)."));
 static TAutoConsoleVariable<float> CVarZSViewModelFOV(TEXT("zs.ViewModelFOV"), 80.f,
 	TEXT("Field of view the arms and held gun are drawn with (the world uses the settings FOV). 0 = same as the world."));
 static TAutoConsoleVariable<float> CVarZSViewModelScale(TEXT("zs.ViewModelScale"), 0.6f,
@@ -270,7 +279,18 @@ void AZSPlayerCharacter::BeginPlay()
 			FirstPersonArms->ArmsMesh = Arms;
 		}
 	}
-	bFirstPerson = ZSWantsFirstPerson();
+	// The SEAL mission: over the shoulder always, and feet on the ground (one jump, no wall-run or air dash).
+	bRaid = GetWorld() && GetWorld()->GetAuthGameMode<AZSGameMode_Raid>() != nullptr;
+	if (bRaid)
+	{
+		JumpMaxCount = 1;
+		if (UZSMovementComponent* RaidMove = GetZSMovement())
+		{
+			RaidMove->bSurvivalMoveset = true;
+			RaidMove->MaxAirDashes = 0;
+		}
+	}
+	bFirstPerson = ZSWantsFirstPerson() && !bRaid;
 	Super::BeginPlay();
 	CurrentEyeHeight = BaseEyeHeight;
 	ApplyViewMode();   // (bFirstPerson itself is read before Super::BeginPlay, so the weapons spawn in the right mode)
@@ -506,7 +526,7 @@ void AZSPlayerCharacter::UpdateFacing(float DeltaSeconds)
 
 void AZSPlayerCharacter::ApplyViewMode()
 {
-	bFirstPerson = ZSWantsFirstPerson();
+	bFirstPerson = ZSWantsFirstPerson() && !bRaid;
 	if (!bFirstPerson)
 	{
 		return;
@@ -573,12 +593,28 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 
 	float Arm = ArmLength;
 	FVector Offset = ShoulderOffset;
-	Arm = FMath::Lerp(Arm, SprintArmLength, RigSprint);
-	Offset = FMath::Lerp(Offset, SprintShoulderOffset, RigSprint);
-	Arm = FMath::Lerp(Arm, CoverArmLength, RigCover);
-	Offset = FMath::Lerp(Offset, CoverShoulderOffset, RigCover);
-	Arm = FMath::Lerp(Arm, AimArmLength, AdsEase);
-	Offset = FMath::Lerp(Offset, AimShoulderOffset, AdsEase);
+	if (bRaid)
+	{
+		// Very close: the head and shoulder fill the near side of the frame; aiming pushes in over the shoulder.
+		const float Dist = FMath::Clamp(CVarRaidCamDist.GetValueOnGameThread(), 40.f, 400.f);
+		const FVector Hip(0.f, CVarRaidCamSide.GetValueOnGameThread(), CVarRaidCamUp.GetValueOnGameThread());
+		Arm = FMath::Lerp(Dist, Dist * 0.9f, RigSprint);
+		Offset = FMath::Lerp(Hip, FVector(0.f, Hip.Y * 0.82f, Hip.Z - 8.f), RigSprint);
+		Arm = FMath::Lerp(Arm, Dist * 1.08f, RigCover);
+		Offset = FMath::Lerp(Offset, FVector(0.f, Hip.Y + 10.f, Hip.Z + 16.f), RigCover);
+		Arm = FMath::Lerp(Arm, FMath::Clamp(CVarRaidCamAimDist.GetValueOnGameThread(), 20.f, 400.f), AdsEase);
+		Offset = FMath::Lerp(Offset, FVector(0.f, CVarRaidCamAimSide.GetValueOnGameThread(), CVarRaidCamAimUp.GetValueOnGameThread()), AdsEase);
+		FirstPersonCamera->BaseFOVOffset = CVarRaidCamFOV.GetValueOnGameThread();
+	}
+	else
+	{
+		Arm = FMath::Lerp(Arm, SprintArmLength, RigSprint);
+		Offset = FMath::Lerp(Offset, SprintShoulderOffset, RigSprint);
+		Arm = FMath::Lerp(Arm, CoverArmLength, RigCover);
+		Offset = FMath::Lerp(Offset, CoverShoulderOffset, RigCover);
+		Arm = FMath::Lerp(Arm, AimArmLength, AdsEase);
+		Offset = FMath::Lerp(Offset, AimShoulderOffset, AdsEase);
+	}
 
 	// High-power scopes: fully in, the view moves to the eye (the HUD draws the scope picture).
 	const bool bScoped = W && W->bScopeOverlay && W->IsScopedView();

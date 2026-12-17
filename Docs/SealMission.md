@@ -1,0 +1,160 @@
+# The raid: a Navy SEAL squad mission (Operation Ember Tide)
+
+Started 2026-12-16 20:12, built overnight as one round of 20 builds. In the code the mode is called **Raid**
+(`Source/Zombieshooter/*/Raid`, classes `ZSRaid*`, map `/Game/ZS/Maps/L_Raid`, URL option `?game=Raid`).
+The zombie modes, their maps and menus are untouched and still reachable; the raid is the first thing PLAY offers.
+
+---
+
+## 1. What we took from how SEAL teams work
+
+Public sources only (Wikipedia, US Army battle-drill handouts, the SOF reference manual, a declassified patrol
+leader's handbook, defence journalism; list at the end). This is game flavour, not a manual.
+
+**The four-man element.** A SEAL platoon is 16 men, split into two squads or four elements. The jobs are skills,
+and one man can hold two:
+- **Point man (#1)**: navigates, leads the movement, first through the door.
+- **Team leader (#2)**: second in the stack because he makes the first decision inside; carries the radio; calls the
+  room clear. *This is the player.*
+- **Breacher (#3)**: tools or charges, shotgun or launcher; opens the door.
+- **Automatic weapons / rear security (#4)**: suppressive fire, last in the stack, watches the back. The corpsman
+  (medic) and communicator duties ride on one of the four.
+
+**Formations.** The wedge is the basic one (leader at the apex, about 10 m between men, tightening with the terrain).
+The file is for night, alleys and wall lines: easy to control, fast, weak to the front. The line puts every gun
+forward for the assault. Security is always all-round: at a halt each man takes a knee facing out and owns a slice of
+the clock that overlaps his neighbour's. The more likely contact is, the slower and more careful the movement:
+travelling, travelling overwatch, then bounding overwatch (one pair covers, one pair moves, never both at once,
+rushes of three to five seconds from cover to cover).
+
+**Doors and rooms.** The stack forms quickly and only for a moment; each man signals ready. The doorway is the
+"fatal funnel": nobody stops in it. Breaches are mechanical, ballistic or explosive. Through the door #1 takes the
+easiest corner, #2 the opposite one, #3 and #4 alternate; each stops at his "point of domination" within a metre of a
+wall, never in front of a door or window, and owns a sector that stops short of his teammate. "Frag out", "short
+room", and finally "clear" from the team leader. A man whose weapon stops takes a knee to stay out of the line of
+fire. "Slow is smooth, smooth is fast."
+
+**Under fire.** Return fire, take cover, call direction and distance ("contact, three o'clock, one hundred metres").
+Breaking contact is bounding in reverse: a base of fire suppresses while the others move back.
+
+**Words.** Prowords: roger, wilco, say again, standby, out. Common calls: contact, moving / set / covering,
+reloading, last man, tango down. Raid words: every step of the plan has a code word on an execution checklist;
+"jackpot" is the generic word for the target being found; "dry hole" means he was not there; "squirter" is someone
+running from the objective; EKIA is enemy killed in action; PID is positive identification.
+
+**Hand signals.** Halt (open palm, the team kneels facing out), freeze (raised fist), take cover (arm swept down),
+rally (arm circling overhead), enemy in sight (weapon shouldered and pointed).
+
+**The phases of a raid.** Warning order and the five-paragraph order (situation, mission, execution, sustainment,
+command and signal) with a brief-back; insertion by helicopter or vehicle to an offset drop-off; movement on foot to
+the objective by rally points; isolation (blocking positions and overwatch seal the target); the assault, usually 30
+to 45 minutes on target; site exploitation and positive identification of the target (photo match, then evidence is
+taken); exfiltration to a primary or alternate extraction point; debrief. Plans carry a turn-around time, a lost-comms
+plan and a quick reaction force.
+
+**Kit.** Suppressed short carbines with a reflex sight, laser, light and foregrip; a 9 mm sidearm; night vision;
+fragmentation and stun grenades; plate carrier, helmet, headset radio, medical kit. In the desert the teams have used
+patrol buggies, modified trucks and ATVs as well as helicopters.
+
+**Tone and names.** "The only easy day was yesterday." Operations get two-word names, objectives come in themed sets,
+blocking positions are numbered, call signs are a word and a number.
+
+### How that shapes the game
+
+| From the research | In the game |
+|---|---|
+| Four-man element, leader is #2 | You are the team leader with three AI partners: point, breacher, rear security / corpsman |
+| Wedge in the open, file along walls | The squad follows in a wedge on open sand and closes to a file inside the compound |
+| All-round security at a halt | When you stop, partners take a knee facing outward in their own sectors |
+| Never stop in the fatal funnel | Partners never idle in a doorway or in your line of fire; they sidestep out of both |
+| Stack, breach, points of domination | The BREACH order stacks the team on the door you point at, then they flow to opposite corners |
+| Contact report: direction and distance | Partners call contacts by clock direction and range on the radio line of the HUD |
+| Bounding overwatch | MOVE UP sends them forward to cover while you cover; they fire while you move |
+| Execution checklist with code words | Mission phases each have a code word spoken by the commander |
+| Jackpot, PID, site exploitation | Killing the leader is not enough: you confirm him at the body before "jackpot" is called |
+| Offset drop-off, primary extraction point | The truck drops the team short of the compound; extraction is a different point |
+| Suppressed carbines, dusk raid | Your own loadout and gunsmith stay; enemies hear unsuppressed fire from much further |
+
+---
+
+## 2. The mission
+
+**Operation Ember Tide.** Afghanistan, the southern desert, dusk. (Chosen over Iraq, Iran and Kuwait because a
+high-walled mud-brick compound standing alone on open sand is the picture of that war, and it is a compound that plain
+original geometry can build honestly; night and dusk raids on such compounds are what SEAL teams were known for there.)
+
+- **Your side:** a Navy SEAL team, call sign **Kestrel**. You are **Kestrel One**. Partners: **Mako** (point man),
+  **Brick** (breacher), **Doc** (corpsman, rear security). The commander on the radio is **Anchor**. The truck is
+  **Mule**.
+- **The enemy:** an invented arms-trafficking militia, the **Sarab Network**. Its leader is known only by his
+  alias, **the Broker** (objective name GARNET). 35 guards hold his compound. Everything about them is fictional; no
+  real people, organisations, nationality or religion are depicted.
+- **Code words (execution checklist):** AMBER (dismounted), BRASS (at the wall), COPPER (inside the compound),
+  JACKPOT (the Broker confirmed), DELTA (moving to extraction), EMBER (extracted).
+
+**Flow.** Briefing from Anchor, then the drive in at dusk and the dismount 240 m short of the compound, the approach
+on foot, the assault on the compound, confirming the Broker at his body, and the move to the extraction point where
+Mule picks the team up. Success and failure screens. You die after four to five hits; ordinary guards die to three
+or four rifle rounds; headshots kill.
+
+**Defaults chosen for the owner (all easy to change):**
+- The raid does not put your guns at risk: dying fails the mission but takes nothing from the armory.
+- The old zombie modes stay in the game, below the raid on the PLAY page.
+- Squad mates who go down can be helped up; the mission only fails when you die.
+
+---
+
+## 3. The 20 builds
+
+Ordered so the game is playable end to end early (build 6), then deepened. Each build: code, compile, a real launch
+with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes, a local commit.
+
+| # | Build | State |
+|---|---|---|
+| 1 | The ground to stand on: raid game mode, desert at dusk, close over-shoulder camera with aim zoom | done |
+| 2 | Body-cam feel: sway, step bob, turn weight (cvars), and lighter, quicker movement | |
+| 3 | Lean and peek: look and shoot round corners | |
+| 4 | Armed human fighters who shoot back; lethality both ways | |
+| 5 | The compound: walls, gate, houses, towers, cover | |
+| 6 | The mission end to end: phases, 35 guards and the Broker, confirm, extraction, success / failure, test bot | |
+| 7 | Guards that fight: cover, noise, alarm, search | |
+| 8 | The squad: three partners who follow in formation | |
+| 9 | The squad fights: cover, fire, contact calls | |
+| 10 | Orders: follow, hold, move up, breach; out of your doorways and your line of fire | |
+| 11 | HUD: squad plates, objectives, compass, radio line | |
+| 12 | The briefing from Anchor | |
+| 13 | The drive in: vehicle cinematic and dismount | |
+| 14 | Extraction: the truck returns, the fight to it | |
+| 15 | The garrison: posts, patrols, tower sentries, the Broker's bodyguard, the alarm's stages | |
+| 16 | Sound: radio voices, gunfire in the open desert, wind | |
+| 17 | Men down: partners can be dropped and helped up; friendly fire rules; grenades | |
+| 18 | Front end: PLAY offers the raid first; loadout and gunsmith with the new camera; debrief | |
+| 19 | Balance from real-damage bot runs; frame rate | |
+| 20 | Polish, full run-through, documents | |
+
+(What each build actually did is filled in below as it lands.)
+
+## 4. Build notes
+
+Proof pictures for every build are in the shared notes folder (`proof/bNN_*.png`). "Tested" below means an
+automated launch with `-ZSNoSave`, no errors in the log, and the save file's hash unchanged afterwards.
+
+**Build 1 - the ground to stand on.** `AZSGameMode_Raid` (on the sandbox mode: no rounds, no zombies, nothing at
+risk), the map shell `L_Raid`, and `AZSRaidTerrain`: a 1.3 km square of desert built in code from one height
+function - dunes, a ridge between the drop-off and the compound, a flat pad for the compound, a track in from the
+south, hills round the rim - with the sun 2.5 degrees up in the south-west, sky, clouds, dust haze and a grade.
+Our own sand and mud-plaster textures and materials. The player is forced into third person with a much closer
+shoulder camera that pushes in further on aim, keeps one jump and loses the wall-run and air dash, and carries the
+active loadout without deploying it. Tested: spawns on the sand at the drop-off, NavMesh under all four probe
+points, sprint 576 cm/s across the ridge, warps to the ridge and the extraction point land on the ground.
+Not proven by test: how the camera distance feels in the hand.
+
+## 5. Sources read for section 1
+
+en.wikipedia.org: Fireteam, Bounding overwatch, Close-quarters battle, Five paragraph order, United States Navy
+SEALs, Door breaching, Procedure word, Multiservice tactical brevity code, Military call sign, Raid (military),
+Sensitive site exploitation, SOPMOD, Desert Patrol Vehicle, Battle of Mogadishu (1993), Operation Red Dawn, Killing of
+Osama bin Laden. irp.fas.org SOF reference manual chapter 4. US Army ROTC handouts on room clearing, movement
+formations and common battle drills (boisestate.edu, elon.edu, uakron.edu). The US Navy SEAL Patrol Leader's Handbook
+(archive.org). arsof-history.org on Objective Beaver. pewpewtactical.com on hand signals. wearethemighty.com on room
+clearing. hppr.org on military slang.

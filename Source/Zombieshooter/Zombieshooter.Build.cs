@@ -24,7 +24,8 @@ public class Zombieshooter : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"Niagara",
-			"PhysicsCore", "AnimationCore"
+			"PhysicsCore", "AnimationCore",
+			"ProceduralMeshComponent"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

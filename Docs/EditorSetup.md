@@ -1502,3 +1502,30 @@ survivor's own hands - at the locker, in the menu, and in a match (your shadow, 
   body's mesh (hidden bones are per mesh). Used by `AZSPlayerCharacter::ApplyLook` and `AZSStation::RefreshPreview`.
 - `zs.BodyGloves 0` turns it off (bare hands again). The camp's other survivors (`AZSSurvivorNPC`) are unchanged.
 - To look at it in a match: launch with `-dpcvars=zs.ThirdPerson=1`, then `zs.CamInspect 1` (2, 4: other sides).
+
+## The SEAL mission: Operation Ember Tide (2026-12-16, twenty builds)
+
+A third-person, close over-the-shoulder squad mission in a desert at dusk, added beside the zombie modes (which are
+untouched). The design, the research behind it and what each of the twenty builds did are in `Docs/SealMission.md`.
+Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name is **Raid**.
+
+- **Launch:** `UnrealEditor.exe Zombieshooter.uproject "/Game/ZS/Maps/L_Raid?game=Raid" -game`. The map is an empty
+  shell (a PlayerStart, a NavMesh volume, the game mode); everything else is built in code when the level starts, so
+  the map never needs re-saving. Rebuild the shell and our own sand / mud materials with
+  `Tools/Art/gen_raid_textures.py` (plain Python) then `Tools/Import/create_raid_assets.py` (headless editor).
+- **Nothing is at risk in this mode.** `AZSGameMode_Raid` derives from the sandbox mode, not survival: it never
+  calls `BeginRun`, so the guns of the active loadout are carried but cannot be lost.
+- **Safe test launches:** `powershell -ExecutionPolicy Bypass -File Tools\Test\raid_test.ps1 -Name <label> -Shot <seconds> -Extra '<flags>' -Out <folder>`
+  always adds `-ZSNoSave -ZSAutoShot`, refuses to start while the owner's own game or editor is open, checks the
+  save's hash before and after, and copies the new screenshots to the folder.
+
+### Build 1: the ground, the dusk, the camera
+
+- `AZSRaidTerrain` builds the desert as a procedural mesh: one analytic height function (`HeightAt(X, Y)`), so
+  anything can be placed on the ground without a trace. +X is north. The compound's flat pad is at the origin; the
+  team is dropped 240 m south behind a low ridge; the extraction point is 200 m east (`Raid/ZSRaidLayout.h`).
+  The same actor carries the sun (cascaded shadows only), sky, sky light, dust haze, clouds and the grade.
+- The player is always in third person here (`AZSPlayerCharacter::IsRaid()`), with one jump and no wall-run or dash.
+- cvars (all live): camera `zs.Raid.CamDist` 112, `zs.Raid.CamSide` 52, `zs.Raid.CamUp` 12, `zs.Raid.CamAimDist` 58,
+  `zs.Raid.CamAimSide` 47, `zs.Raid.CamAimUp` 8, `zs.Raid.CamFOV` -6; light `zs.Raid.SunPitch` 2.5, `zs.Raid.SunYaw` 58,
+  `zs.Raid.SunLux` 7, `zs.Raid.SkyLight` 1.15, `zs.Raid.Haze` 0.011, `zs.Raid.Clouds` 1, `zs.Raid.Exposure` -0.5.

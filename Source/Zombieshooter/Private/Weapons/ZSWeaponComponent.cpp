@@ -11,6 +11,7 @@
 #include "Weapons/ZSFPAnimInstance.h"
 #include "Rounds/ZSGameMode_Survival.h"
 #include "Raid/ZSGameMode_Raid.h"
+#include "Raid/ZSRaidSoldier.h"
 #include "Rounds/ZSGameState_Survival.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -1826,6 +1827,15 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 		AActor* HitActor = Hit.GetActor();
 		UZSHealthComponent* Health = UZSHealthComponent::FindOn(HitActor);
 
+		if (const AZSRaidSoldier* Mate = Cast<AZSRaidSoldier>(HitActor); Mate && Mate->Team == EZSRaidTeam::Seal)
+		{
+			// The SEAL mission: your own squad takes nothing from your rifle (no friendly fire yet), so the round is
+			// not theirs to stop: it carries on to whoever is behind them, and there is no hit marker.
+			Params.AddIgnoredActor(HitActor);
+			Passed.Add(HitActor);
+			SegmentStart = Hit.ImpactPoint + Direction * 1.f;
+			continue;
+		}
 		if (Health && Health->IsDead() && HitActor->IsA<AZSZombieBase>())
 		{
 			// A corpse (or a body still falling): a splash of blood, and the bullet carries on at full strength. Corpses

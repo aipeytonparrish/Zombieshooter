@@ -147,15 +147,18 @@ protected:
 	void ThinkFollow(float Dt);
 	/** Seen for sure: go loud and tell the others near by. */
 	void Spot(AActor* Enemy, const FVector& Where);
+	void Shout(AActor* Enemy, const FVector& Where);
 
 	// ---- Acting (every frame) ----
 	void UpdateFacing(float Dt);
 	void UpdateFire(float Dt);
-	void FireOneShot();
+	/** False: he held the round (a friend on the line). */
+	bool FireOneShot();
 	void UpdateGunAndAnim(float Dt);
 	bool MoveToward(const FVector& Goal, bool bRun, float Acceptance = 80.f);
 	void StopMoving();
 	void SpawnGun();
+	void SetGunAwake(bool bAwake);
 	void Die(AController* Killer);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UZSHealthComponent> Health;
@@ -214,6 +217,9 @@ protected:
 	float KickBack = 0.f;
 	double SuppressedUntil = 0.0;
 	double LastHitReactTime = -100.0;
+	double LastShoutTime = -100.0;
+	int32 ScanCounter = 0;
+	bool bLastMoveOk = true;
 
 	// The last hit taken (for blood, the ragdoll's shove).
 	FVector LastHitLocation = FVector::ZeroVector;
@@ -232,4 +238,5 @@ protected:
 	float LastYaw = 0.f;
 	double DeathTime = 0.0;
 	bool bSettled = false;
+	bool bGunAwake = true;
 };

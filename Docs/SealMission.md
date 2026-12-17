@@ -114,7 +114,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 1 | The ground to stand on: raid game mode, desert at dusk, close over-shoulder camera with aim zoom | done |
 | 2 | Body-cam feel: sway, step bob, turn weight (cvars), and lighter, quicker movement | done |
 | 3 | Lean and peek: look and shoot round corners | done |
-| 4 | Armed human fighters who shoot back; lethality both ways | |
+| 4 | Armed human fighters who shoot back; lethality both ways | done |
 | 5 | The compound: walls, gate, houses, towers, cover | |
 | 6 | The mission end to end: phases, 35 guards and the Broker, confirm, extraction, success / failure, test bot | |
 | 7 | Guards that fight: cover, noise, alarm, search | |
@@ -164,6 +164,15 @@ shuffle. Tested against a wall placed in front of the player: standing square th
 leaning (either side) the same aim lands 200 m downrange, i.e. you can look and shoot round a corner with only your
 head and gun out. Not proven by test: how it feels on the stick, and whether E doubling as interact ever gets in the
 way (it interacts whenever a prompt is showing).
+
+**Build 4 - armed fighters and lethality.** Human fighters with rifles now exist: they stand a post, notice you
+(slower at range, from behind not at all unless you are within a few metres), shout to each other, shoot in bursts
+with tracers and muzzle flash, miss realistically, reload, shift position and drop to a knee, and go down as
+ragdolls. Tested: three guards 12 m ahead with their backs turned never noticed a still player in 9 s; the test bot
+then killed all three in about 3 s with 14 rounds (3-4 body hits each). Without god mode two guards at 15 m killed a
+standing player in 2-4 s, five times out of five on exactly the fifth hit (100 -> 78 -> 56 -> 34 -> 12 -> dead).
+Not proven by test: whether that pace is fair or just punishing once there are 35 of them (Build 19 tunes it;
+`zs.Raid.EnemyAccuracy` is the dial), and the guards look like the survivors because no soldier models exist.
 
 ## 5. Sources read for section 1
 

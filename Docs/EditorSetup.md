@@ -1555,3 +1555,21 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   `zs.Raid.LeanRoll` 6 (degrees the picture tilts; 0 = level).
 - Dev / tests: `ZSRaid lean -1|0|1` (hold a lean), `ZSRaid wall -1|1` (a 3 m test wall in front, covering your left
   or right), `ZSRaid aim` (logs where the shot would land).
+
+### Build 4: armed fighters, and how fast everyone dies
+
+- `AZSRaidSoldier` (`Raid/ZSRaidSoldier.*`): one class for the guards and the squad. A survivor body on the player's
+  own rifle animation, a real catalog gun in its hands (IK), an `AAIController` on the NavMesh, all behaviour in Tick.
+  Sight = range + cone + a line-of-sight trace, with a build-up before an unalerted guard is sure (`GetNotice`);
+  hearing = `AZSGameMode_Raid::ReportNoise` (the player's shots carry 90 m, 18 m suppressed); a guard who spots you
+  shouts to those within 30 m (`ReportContact`). Shots are rolled against an accuracy model (range, movement, being
+  shot at, hurried first rounds), misses are real traces into the scenery, and nobody fires through a friend.
+  Deaths are ragdolls (the rifle set has no death clip).
+- Lethality: guards do `zs.Raid.EnemyDamage` 22 a round against your 100 health with no armor (the fifth hit kills);
+  guards have `zs.Raid.EnemyHealth` 100 against rifles that do 32-34 (three or four rounds; a head shot is one).
+  Your health only starts back after `zs.Raid.RegenDelay` 7 s, at `zs.Raid.RegenRate` 9 a second.
+  `zs.Raid.EnemyAccuracy` 1 scales how often the guards hit.
+- Tests: `zs.Raid.AIFire 0` (nobody but you shoots), `zs.Raid.AISight 0` (the guards see nothing);
+  `ZSRaid spawn <0 squad|1 guards> <metres> <count>` (facing you) / `spawnback` (facing away), `ZSRaid soldiers`
+  (logs everyone's state), `ZSRaid bot 1|0` (the view tracks and shoots the nearest guard in sight). The log line
+  "Raid: you are hit (N since last healthy)" counts the hits it takes to kill you.

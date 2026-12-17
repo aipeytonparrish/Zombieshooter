@@ -31,6 +31,15 @@ struct FZSRaidOpening
 };
 
 /** Somewhere a guard stands. */
+/** A building as the briefing's map draws it (world X/Y; Kind 1 building, 2 the main house, 3 a tower). */
+struct FZSRaidMapShape
+{
+	FVector2D Min = FVector2D::ZeroVector;
+	FVector2D Max = FVector2D::ZeroVector;
+	int32 Kind = 1;
+	FString Label;
+};
+
 struct FZSRaidPost
 {
 	FVector Where = FVector::ZeroVector;
@@ -68,6 +77,8 @@ public:
 	static const TArray<TArray<FVector>>& PatrolRoutes();
 	/** The Broker's upper room: where he is found. */
 	static FVector BrokerSpot();
+	/** The compound's buildings from above, for the briefing's map. (Kept beside the code that builds them.) */
+	static const TArray<FZSRaidMapShape>& MapShapes();
 	/** Points worth testing for a way in (tests): name -> place. */
 	static const TArray<TPair<FString, FVector>>& NavProbes();
 

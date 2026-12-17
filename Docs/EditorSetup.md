@@ -1685,7 +1685,7 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   not through the input set: they are not rebindable yet.) A partner answers each order on the radio.
 - Hold: each man stays where he is (moved off a doorway if he was in one), kneeling, and fights from there.
   Move up: a line abreast at the place, at a run, and they keep going through a fight until they are there.
-  Breach: they stack short of the place, either side; when all are set (or after 7 s) they go through and fan out
+  Breach: they stack short of the place, either side; when all are set (or after 12 s) they go through and fan out
   5-8 m past it to both sides, then hold what they took. There are no doors to open in the compound, so a breach is
   a stack and an entry, at any gap: the gate, the hole in the wall, a house door.
 - Nobody stops in a doorway: a place with something solid within 1.25 m on both sides (`IsNarrowPlace`) is never
@@ -1718,3 +1718,34 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   only to reload or when hit, and shoot the man in their face first; the same contact is not called twice;
   "Clear" waits until no one on either side has a man in sight and the leader has stopped shooting; "up high"
   means on a roof or tower.
+
+### Build 12: the briefing from Anchor
+
+- The mission now opens on the commander's briefing (`Raid/ZSRaidIntro.cpp`, `UI/ZSHUD_RaidBriefing.cpp`): three
+  pages (SITUATION, MISSION, YOUR TEAM) read out a line at a time beside a map of the compound drawn from the
+  compound's own numbers (`AZSRaidCompound::MapShapes`: change it together with the `Building()` calls). ENTER / A
+  finishes the page being read out, then turns it; after the last page the mission starts (a fade up from black
+  for now; Build 13 puts the drive in here). The player cannot move or shoot during it; ESC still pauses.
+- Two new phases in front of the others: `EZSRaidPhase::Briefing` and `Insertion`. The garrison and the squad are
+  spawned when they end, as before.
+- "Go again" from the end screen skips the briefing (`AZSGameMode_Raid::SkipIntroNextTime`).
+- Tests: any launch with a `-ZSAuto...` flag skips the briefing; add `-ZSRaidIntro` to see it, and turn its pages
+  with `ZSRaid next` (`ZSRaid next 1` skips the rest). `-ZSRaidNoIntro` skips it without automation.
+- From Build 10's review: a refused order no longer wipes the standing one; MOVE UP ends in HOLD once the men are
+  there (or after 30 s), and a man who has arrived fights from cover as he sees fit instead of being pulled back
+  to his exact place; the place you point at is dropped to the floor and must be somewhere the men can walk to;
+  order places are never the far side of a wall; BREACH finds the first doorway or gap on your line of sight
+  (sampled every 25 cm on the NavMesh, a gap up to 6.4 m wide, not the middle of a small room) and starts from
+  your feet; a man whose order place is in front of your rifle stands beside it while you aim; partners are only
+  moved out of your line of fire when you could actually hit them (same floor, nothing between) and a man in
+  cover more than 5 m off is left there; a partner standing inside you steps out; no kneel-stand bobbing at a
+  halt, no crouching when you slide; the follow goal leads further so a man behind a walking leader does not
+  stop and start; cover on HOLD / MOVE UP stays within 7 m of the man's place; the pad's View button is forgotten
+  when a menu opens.
+- From Build 11's review: call signs over partners follow them every frame (they were stepping five times a
+  second); SPOTTED shows from the moment a guard sees you (it said UNDETECTED for the 3.5 s before the alarm); an
+  order's answer is never held back by the last radio line; contacts are remembered by man, not by place, so new
+  men coming round the same corner are called, and "Clear" resets it; "up high" only when he is above you; a
+  partner's status reads IN CONTACT for 3 s after his man ducks instead of flickering; a failed cover check is
+  repeated after 0.8 s, and a new cover starts with a clean count; your rounds only keep down men behind what
+  they hit if those men are in cover or ducked (not anyone standing behind a wall).

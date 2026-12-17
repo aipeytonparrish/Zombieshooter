@@ -110,7 +110,8 @@ void AZSHUD::DrawHUD()
 	const float SinceInsertion = GS ? GetWorld()->GetTimeSeconds() - GS->InsertionTime : -1.f;
 	const bool bInsertionBars = GS && GS->bExpedition && SinceInsertion >= 0.f && SinceInsertion < 4.5f;
 	const AZSGameState_Raid* RaidState = GetWorld()->GetGameState<AZSGameState_Raid>();
-	const bool bRaidOver = RaidState && (RaidState->Phase == EZSRaidPhase::Success || RaidState->Phase == EZSRaidPhase::Failed);
+	const bool bRaidIntro = RaidState && (RaidState->Phase == EZSRaidPhase::Briefing || RaidState->Phase == EZSRaidPhase::Insertion);
+	const bool bRaidOver = bRaidIntro || (RaidState && (RaidState->Phase == EZSRaidPhase::Success || RaidState->Phase == EZSRaidPhase::Failed));
 	if (Char && !Bunker && !(GS && GS->bShowResults) && !bInsertionBars && !bRaidOver)   // the debrief owns the screen
 	{
 		DrawHealth(Char, Scale);
@@ -156,9 +157,9 @@ void AZSHUD::DrawHUD()
 	if (const AZSGameState_Raid* RaidGS = GetWorld()->GetGameState<AZSGameState_Raid>())
 	{
 		DrawRaid(RaidGS, Char, Scale);
-		if (RaidGS->Phase == EZSRaidPhase::Success || RaidGS->Phase == EZSRaidPhase::Failed)
+		if (RaidGS->Phase == EZSRaidPhase::Success || RaidGS->Phase == EZSRaidPhase::Failed || bRaidIntro)
 		{
-			return;   // the end screen has it
+			return;   // the end screen / the briefing has it
 		}
 	}
 	UZSWeaponComponent* Weapons = Char ? Char->GetWeaponComponent() : nullptr;

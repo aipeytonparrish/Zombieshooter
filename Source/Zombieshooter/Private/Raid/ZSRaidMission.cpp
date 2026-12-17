@@ -228,6 +228,10 @@ void AZSGameMode_Raid::LeaveEndScreen(bool bAgain)
 		return;
 	}
 	bLeaving = true;
+	if (bAgain)
+	{
+		SkipIntroNextTime();   // (he has heard the briefing)
+	}
 	const FString Bunker = ZSLevelCatalog::BunkerURL();
 	if (!bAgain && FPackageName::DoesPackageExist(Bunker))
 	{
@@ -302,7 +306,7 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 	}
 	if (!bMissionStarted)
 	{
-		if (GetWorld()->GetTimeSeconds() > 0.4f)
+		if (!TickIntro(DeltaSeconds) && GetWorld()->GetTimeSeconds() > 0.4f)
 		{
 			StartMission();
 		}

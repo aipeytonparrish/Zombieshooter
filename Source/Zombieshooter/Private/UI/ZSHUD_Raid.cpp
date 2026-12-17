@@ -3,6 +3,7 @@
 #include "UI/ZSHUD.h"
 #include "UI/ZSFonts.h"
 #include "Raid/ZSGameMode_Raid.h"
+#include "Raid/ZSRaidSoldier.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Player/ZSPlayerController.h"
 #include "Combat/ZSHealthComponent.h"
@@ -23,8 +24,19 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	{
 		return;
 	}
+	if (GS->Phase == EZSRaidPhase::Briefing)
+	{
+		DrawRaidBriefing(GS, Scale);
+		return;
+	}
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const float Now = GetWorld()->GetTimeSeconds();
+	if (GS->Phase == EZSRaidPhase::Insertion)
+	{
+		// (Until the ride in is built: up from black.)
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, FMath::Clamp(1.f - (Now - GS->InsertionTime - 0.6f) / 1.f, 0.f, 1.f)), 0.f, 0.f, W, H);
+		return;
+	}
 	const FLinearColor Amber(FColor(232, 176, 82));
 	const FLinearColor Bone(FColor(226, 221, 208));
 	const FLinearColor Dim(0.72f, 0.70f, 0.66f, 0.9f);
@@ -129,14 +141,16 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			// Over his head, when he is near: who that is. Down: where he lies.
 			if (CamPC && CVarRaidSquadTags.GetValueOnGameThread() != 0)
 			{
-				const float Dist = FVector::Dist(CamAt, Mate.Where);
+				// (Where he is this frame: the squad's own record is only refreshed five times a second.)
+				const FVector MateAt = Mate.bUp && Mate.Man.IsValid() ? Mate.Man->GetActorLocation() : Mate.Where;
+				const float Dist = FVector::Dist(CamAt, MateAt);
 				FVector2D P;
 				if (!Mate.bUp)
 				{
-					DrawWorldMarker(Mate.Where, Mate.Name + TEXT(" DOWN"), Red, Scale * 0.8f, false);
+					DrawWorldMarker(MateAt, Mate.Name + TEXT(" DOWN"), Red, Scale * 0.8f, false);
 				}
-				else if (Dist > 250.f && Dist < 4500.f && FVector::DotProduct(Mate.Where - CamAt, CamRot.Vector()) > 0.f
-					&& CamPC->ProjectWorldLocationToScreen(Mate.Where + FVector(0.f, 0.f, 118.f), P, false))
+				else if (Dist > 250.f && Dist < 4500.f && FVector::DotProduct(MateAt - CamAt, CamRot.Vector()) > 0.f
+					&& CamPC->ProjectWorldLocationToScreen(MateAt + FVector(0.f, 0.f, 118.f), P, false))
 				{
 					const float A = FMath::Clamp((4500.f - Dist) / 1500.f, 0.f, 1.f) * 0.8f;
 					float TW, TH;
@@ -205,6 +219,10 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		{
 			const float Flash = SinceAlarm < 5.f ? 0.6f + 0.4f * FMath::Abs(FMath::Sin(SinceAlarm * 5.f)) : 0.75f;
 			DrawCentered(SinceAlarm < 5.f ? TEXT("C O M P O U N D   A L E R T E D") : TEXT("A L E R T E D"), CY + 40.f * Scale, Cond, (SinceAlarm < 5.f ? 1.2f : 0.95f) * Scale, FLinearColor(Red.R, Red.G, Red.B, Flash));
+		}
+		else if (GS->bSpotted)
+		{
+			DrawCentered(TEXT("S P O T T E D"), CY + 40.f * Scale, Cond, 0.95f * Scale, FLinearColor(Amber.R, Amber.G, Amber.B, 0.9f));
 		}
 		else if (GS->Phase == EZSRaidPhase::Approach)
 		{

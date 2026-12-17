@@ -521,3 +521,27 @@ const TArray<TPair<FString, FVector>>& AZSRaidCompound::NavProbes()
 	}
 	return Probes;
 }
+
+const TArray<FZSRaidMapShape>& AZSRaidCompound::MapShapes()
+{
+	// (The same numbers as the Building() and Tower() calls in BuildCompound: change both together.)
+	auto Shape = [](float CX, float CY, float SizeX, float SizeY, int32 Kind, const TCHAR* Label)
+	{
+		FZSRaidMapShape S;
+		S.Min = FVector2D(CX - SizeX * 0.5f, CY - SizeY * 0.5f);
+		S.Max = FVector2D(CX + SizeX * 0.5f, CY + SizeY * 0.5f);
+		S.Kind = Kind;
+		S.Label = Label;
+		return S;
+	};
+	static const TArray<FZSRaidMapShape> Shapes = {
+		Shape(-2950.f, -700.f, 700.f, 600.f, 1, TEXT("GATEHOUSE")),
+		Shape(200.f, -2250.f, 2000.f, 700.f, 1, TEXT("BARRACKS")),
+		Shape(-1700.f, 2150.f, 1300.f, 900.f, 1, TEXT("GARAGE")),
+		Shape(-500.f, 900.f, 650.f, 550.f, 1, TEXT("KITCHEN")),
+		Shape(2600.f, -1900.f, 650.f, 650.f, 1, TEXT("STORE")),
+		Shape(1900.f, 500.f, 1700.f, 1300.f, 2, TEXT("MAIN HOUSE")),
+		Shape(-3150.f, 2650.f, 340.f, 340.f, 3, TEXT("")),
+		Shape(3150.f, -2650.f, 340.f, 340.f, 3, TEXT("")) };
+	return Shapes;
+}

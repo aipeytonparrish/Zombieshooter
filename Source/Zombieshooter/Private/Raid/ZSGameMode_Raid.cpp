@@ -329,6 +329,10 @@ void AZSGameMode_Raid::RaiseAlarm(const FVector& Where)
 	}
 	bAlarm = true;
 	AlarmTime = GetWorld()->GetTimeSeconds();
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
+	{
+		GS->bSpotted = true;
+	}
 	AlarmWhere = Where;
 	UE_LOG(LogZS, Log, TEXT("Raid alarm: the compound knows (%d guards fit)."), CountFit(EZSRaidTeam::Hostile));
 }
@@ -399,7 +403,7 @@ void AZSGameMode_Raid::NotifyPlayerShot(const FVector& From, const FVector& Dire
 void AZSGameMode_Raid::NotifyPlayerRound(const FVector& From, const FVector& Direction)
 {
 	// Rounds going past a man's head: he gets down, whatever he was doing. Only as far as the round goes: not the
-	// men on the other side of the wall it hit.
+	// men on the other side of the wall it hit (but the man kneeling behind the crate it hit is kept down).
 	LastFightTime = GetWorld()->GetTimeSeconds();
 	const FVector Dir = Direction.GetSafeNormal();
 	float Reach = 9000.f;
@@ -407,7 +411,7 @@ void AZSGameMode_Raid::NotifyPlayerRound(const FVector& From, const FVector& Dir
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidRound), false, UGameplayStatics::GetPlayerPawn(this, 0));
 	if (GetWorld()->LineTraceSingleByChannel(Wall, From, From + Dir * Reach, ECC_Visibility, Q))
 	{
-		Reach = Wall.Distance + 280.f;   // (the man kneeling behind the crate the round hit: that is how he is kept down)
+		Reach = Wall.Distance;
 	}
 	for (AZSRaidSoldier* S : Soldiers)
 	{
@@ -417,7 +421,7 @@ void AZSGameMode_Raid::NotifyPlayerRound(const FVector& From, const FVector& Dir
 		}
 		const FVector To = S->GetChestLocation() - From;
 		const float Along = FVector::DotProduct(To, Dir);
-		if (Along > 150.f && Along < Reach && (To - Dir * Along).SizeSquared() < FMath::Square(170.f))
+		if (Along > 150.f && (Along < Reach || ((S->IsInCover() || S->IsDucked()) && Along < Reach + 280.f)) && (To - Dir * Along).SizeSquared() < FMath::Square(170.f))
 		{
 			S->Suppress(1.6f);
 			if (!S->IsAlerted())
@@ -504,6 +508,10 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	else if (What == TEXT("order"))
 	{
 		GiveOrder(static_cast<EZSRaidOrder>(FMath::Clamp(FMath::RoundToInt32(A), 0, 3)));
+	}
+	else if (What == TEXT("next"))
+	{
+		AdvanceBriefing(A > 0.5f);   // (a test turning the briefing's pages; "next 1" skips it)
 	}
 	else if (What == TEXT("quitwhenover"))
 	{

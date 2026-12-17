@@ -122,7 +122,11 @@ public:
 	bool IsChasing() const { return bChasing; }
 	/** In a fight with a man he can see right now. */
 	bool HasTargetInSight() const { return State == EZSRaidState::Combat && bTargetVisible; }
+	/** In a fight: a target in sight, or one that ducked out of it in the last few seconds. */
+	bool IsFighting() const { return State == EZSRaidState::Combat && (bTargetVisible || TimeSinceSeen < 3.f); }
 	bool IsReloading() const { return GetWorld() && GetWorld()->GetTimeSeconds() < ReloadUntil; }
+	/** He has reached the place that order sent him to (after that he fights from it as he sees fit). */
+	bool HasArrived(int32 OrderSerial) const { return ArrivedSerial == OrderSerial; }
 
 	// Whose turn it is to shoot to hit (AZSGameMode_Raid::ClaimAimedShot keeps these).
 	TWeakObjectPtr<AActor> AimedAt;
@@ -253,6 +257,11 @@ protected:
 	/** When he started being a long way from the leader (0 = he is not). */
 	double FarSince = 0.0;
 	double LastHitCallout = -100.0;
+public:
+	/** When the team last called this man out on the radio (so he is not called twice). */
+	mutable double ContactCalledAt = -100.0;
+protected:
+	int32 ArrivedSerial = -1;
 	/** In a fight, but the leader has moved off: coming after him. */
 	bool bRejoining = false;
 

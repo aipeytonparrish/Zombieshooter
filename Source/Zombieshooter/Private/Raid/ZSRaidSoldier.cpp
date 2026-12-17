@@ -1132,7 +1132,10 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 	const bool bWasChasing = bChasing;
 	bChasing = false;
 	// One of Kestrel: he fights from cover like anyone with sense, but close to his team leader.
-	const bool bSquadMan = !bGuard && StartState == EZSRaidState::Follow && Leader.IsValid();
+	const bool bSquadMan = !bGuard && StartState == EZSRaidState::Follow && Leader.IsValid() && Raid.IsValid();
+	// (Where his cover has to stay near: the team leader when following, the place he was sent or told to hold.)
+	FVector SquadAnchor = GetActorLocation();
+	float SquadLeash = 1100.f;
 	// Up again after ducking (a reload, rounds going past, a breather behind cover).
 	if (bDucked && Now >= DuckUntil && Now >= ReloadUntil && Now >= SuppressedUntil - 0.4)
 	{
@@ -1154,10 +1157,13 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 		{
 			if (bIsCrouched) { UnCrouch(); bDucked = false; }
 			bGoingToCover = bInCover = false;
+			NextCoverSearch = Now;   // (and something to get behind, from where he ends up)
 			MoveToward(Step, true, 25.f);
 			return;
 		}
 		const float ToLead = FVector::Dist2D(GetActorLocation(), Leader->GetActorLocation());
+		SquadAnchor = bFollowing || !bSlot ? Leader->GetActorLocation() : Slot;
+		SquadLeash = bFollowing || !bSlot ? 1100.f : 700.f;
 		if (bFollowing)
 		{
 			if (ToLead > 1300.f) { bRejoining = true; }
@@ -1166,17 +1172,24 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 		else
 		{
 			// Sent somewhere: he keeps going through the fight until he is there. Told to hold: he fights from there.
+			// (Once he has got there he fights from it as he sees fit, cover and all: the push is over for him.)
 			const float ToSlot = FVector::Dist2D(GetFeetLocation(), Slot);
 			const bool bWas = bRejoining;
-			bRejoining = bSlot && Raid->IsSquadPushing() && ToSlot > (bRejoining ? 110.f : 260.f);
+			if (bSlot && ToSlot < 130.f)
+			{
+				ArrivedSerial = Raid->GetOrderSerial();
+			}
+			bRejoining = bSlot && Raid->IsSquadPushing() && !HasArrived(Raid->GetOrderSerial());
 			if (bWas && !bRejoining) { StopMoving(); }
 		}
-		// Nobody fights from a doorway: on to his place.
+		// Nobody fights from a doorway: on to the cover he was making for, or to his place.
 		if (!bRejoining && !bMoving && bSlot && Raid->IsNarrowPlace(GetFeetLocation()) && FVector::DistSquared2D(GetFeetLocation(), Slot) > FMath::Square(120.f))
 		{
 			if (bIsCrouched) { UnCrouch(); bDucked = false; }
-			bGoingToCover = bInCover = false;
-			MoveToward(Slot, true, 60.f);
+			const bool bOn = bGoingToCover && FVector::DistSquared2D(GetFeetLocation(), CoverSpot) > FMath::Square(60.f);
+			bInCover = false;
+			bGoingToCover = bOn;
+			MoveToward(bOn ? CoverSpot : Slot, true, bOn ? 40.f : 60.f);
 			return;
 		}
 		if (bRejoining)
@@ -1243,6 +1256,10 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 				FVector Chest, Head;
 				// (Twice running: one look at a different man for a moment does not send him running.)
 				CoverFails = GetTargetPoints(Enemy, Chest, Head) && !CoverHides(CoverSpot, Chest) ? CoverFails + 1 : 0;
+				if (CoverFails == 1)
+				{
+					NextCoverSearch = Now + 0.8f;   // (but he does not kneel in the open for long finding out)
+				}
 				if (CoverFails >= 2)
 				{
 					CoverFails = 0;
@@ -1257,10 +1274,11 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 				FVector Chest, Head, Spot;
 				if (GetTargetPoints(Enemy, Chest, Head) && FindCover(Chest, bHoldsPost && bHasPost ? PostLocation + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) : GetActorLocation(),
 					bHoldsPost ? 380.f : (bGuard ? 900.f : 600.f), Spot)
-					&& (!bSquadMan || FVector::DistSquared2D(Spot, Leader->GetActorLocation()) < FMath::Square(1100.f) || !Raid->IsSquadFollowing())
-					&& (!bSquadMan || !Raid->IsNarrowPlace(Spot)))
+					&& (!bSquadMan || FVector::DistSquared2D(Spot, SquadAnchor) < FMath::Square(SquadLeash))
+					&& (!bSquadMan || !Raid->IsNarrowPlace(Spot) || (BadCoverSpot = Spot, false)))
 				{
 					CoverSpot = Spot;
+					CoverFails = 0;
 					CoverRunStart = StateTime;
 					if (FVector::Dist2D(GetActorLocation(), Spot) < 110.f)
 					{
@@ -1431,11 +1449,16 @@ void AZSRaidSoldier::ThinkFollow(float Dt)
 	const float ToLead = bFollowing ? FVector::Dist2D(GetActorLocation(), Lead->GetActorLocation()) : 0.f;
 	// Behind a moving leader he keeps moving at the leader's pace (he does not stop and start every second);
 	// otherwise he walks to his place and stops there.
-	const bool bGo = bLeadMoving ? D > (bMoving ? 25.f : 110.f) : D > (bMoving ? 90.f : 190.f);
+	const bool bGo = bLeadMoving ? D > 25.f : D > (bMoving ? 90.f : 190.f);
+	if (!bFollowing && D < 130.f && Raid.IsValid())
+	{
+		ArrivedSerial = Raid->GetOrderSerial();
+	}
+	bKneel = bKneel || bLeadLow;   // (low while the leader is low, moving or not: no bobbing up at each halt)
 	if (bGo)
 	{
-		// A crouch-walking leader is followed at a crouch-walk.
-		if (bLeadLow && bLeadMoving)
+		// A crouching leader is followed at a crouch-walk.
+		if (bLeadLow)
 		{
 			if (!bIsCrouched) { Crouch(); }
 		}
@@ -1449,7 +1472,7 @@ void AZSRaidSoldier::ThinkFollow(float Dt)
 		{
 			FNavLocation Ahead;
 			UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
-			if (Nav && Nav->ProjectPointToNavigation(Slot + FVector(LeadVel.X, LeadVel.Y, 0.f) * 0.4f, Ahead, FVector(60.f, 60.f, 200.f)))
+			if (Nav && Nav->ProjectPointToNavigation(Slot + FVector(LeadVel.X, LeadVel.Y, 0.f) * 0.4f + LeadVel.GetSafeNormal2D() * 150.f, Ahead, FVector(60.f, 60.f, 200.f)))
 			{
 				Goal = Ahead.Location;
 			}

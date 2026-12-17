@@ -16,6 +16,10 @@ enum class EZSRaidTeam : uint8;
 UENUM()
 enum class EZSRaidPhase : uint8
 {
+	/** The commander's briefing, before anything. */
+	Briefing,
+	/** The ride in and the dismount. */
+	Insertion,
 	/** On foot from the drop-off to the compound. */
 	Approach,
 	/** Inside the wall: find the Broker. */
@@ -47,6 +51,8 @@ struct FZSRaidMate
 {
 	enum EStatus : uint8 { OnYou, Holding, Moving, Contact, InCover, Reloading, Down };
 	FString Name;
+	/** The man himself (for where he is this frame), and where he was at the last squad think. */
+	TWeakObjectPtr<const AZSRaidSoldier> Man;
 	FVector Where = FVector::ZeroVector;
 	float Health = 1.f;
 	uint8 Status = OnYou;
@@ -93,6 +99,13 @@ public:
 	/** When the mission ended (world seconds), and the line under the result. */
 	float EndTime = -1.f;
 	FText EndReason;
+	/** The briefing: which page, when it was turned to, and how long it takes to read out. */
+	static constexpr int32 BriefingPages = 3;
+	int32 BriefingPage = 0;
+	float BriefingPageTime = 0.f;
+	float BriefingPageReadTime = 0.f;
+	/** When the ride in began. */
+	float InsertionTime = -100.f;
 	/** The squad's standing order, where it points, and when it was given. */
 	EZSRaidOrder SquadOrder = EZSRaidOrder::Follow;
 	FVector OrderPoint = FVector::ZeroVector;
@@ -101,6 +114,8 @@ public:
 	TArray<FZSRaidMate> Mates;
 	/** When the compound's alarm went up (seconds; below zero: it has not). */
 	float AlarmTime = -100.f;
+	/** A guard has seen the team (the alarm proper follows a few seconds later). */
+	bool bSpotted = false;
 };
 
 /**
@@ -141,6 +156,12 @@ public:
 	bool IsSquadRunning() const { return bSquadRun || SquadOrder == EZSRaidOrder::MoveUp || SquadOrder == EZSRaidOrder::Breach; }
 	/** The leader has stopped for a few seconds (the team takes a knee), or is crouched himself; or they are holding. */
 	bool IsSquadKneeling() const { return SquadOrder == EZSRaidOrder::Follow ? (bSquadLeaderStill || bSquadLeaderCrouched) : SquadOrder != EZSRaidOrder::Breach; }
+	// ---- Before the mission (ZSRaidIntro.cpp) ----
+	bool IsBriefing() const;
+	/** ENTER / A on the briefing: finish the page being read out, then the next page, then mount up. bAll: skip it. */
+	void AdvanceBriefing(bool bAll = false);
+	/** The next start of this mode goes straight to the mission ("go again"). */
+	static void SkipIntroNextTime();
 	// ---- Orders ----
 	/** The team leader gives an order (move up and breach go to the place he is looking at). */
 	void GiveOrder(EZSRaidOrder Order);
@@ -150,6 +171,9 @@ public:
 	bool IsSquadPushing() const { return SquadOrder == EZSRaidOrder::MoveUp || SquadOrder == EZSRaidOrder::Breach; }
 	/** A doorway or a gap in a wall: nobody stops there. */
 	bool IsNarrowPlace(const FVector& Feet, float Reach = 125.f) const;
+	bool IsGapDeep(const FVector& Feet, const FVector& Axis) const;
+	/** Goes up with every order (and when a breach goes in): a man knows whether he has got where this one sent him. */
+	int32 GetOrderSerial() const { return OrderSerial; }
 	/** That place is in front of the leader's rifle while he is aiming or shooting. OutSide: the way out of it. */
 	bool InLeadersLine(const FVector& Point, FVector& OutSide, float& OutLateral) const;
 	/** This partner is in the leader's line of fire or in his way: where to step to get out of it. */
@@ -216,6 +240,9 @@ private:
 	/** The call sign of a partner who is still up (for a line on the radio), else the commander's. */
 	const TCHAR* SquadVoice() const;
 
+	bool TickIntro(float DeltaSeconds);
+	/** 0 not decided, 1 briefing, 2 the ride in, 3 done. */
+	int32 IntroStage = 0;
 	void TickSquad(float DeltaSeconds);
 	void TickOrders(float DeltaSeconds);
 	EZSRaidOrder SquadOrder = EZSRaidOrder::Follow;
@@ -223,6 +250,7 @@ private:
 	FVector OrderPoint = FVector::ZeroVector;
 	FVector OrderDir = FVector::ForwardVector;
 	int32 BreachStage = 0;
+	int32 OrderSerial = 0;
 	double BreachStageSince = 0.0;
 	double PadOrderDown = 0.0;
 	void LogSquadStats() const;

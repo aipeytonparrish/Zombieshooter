@@ -87,6 +87,11 @@ private:
 	void DrawMissionTracker(float Scale);
 	/** The SEAL mission: objective, radio, code words, the end screens. */
 	void DrawRaid(const class AZSGameState_Raid* GS, const class AZSPlayerCharacter* Char, float Scale);
+	void DrawRaidBriefing(const class AZSGameState_Raid* GS, float Scale);
+public:
+	/** Seconds it takes to read out a page of the raid's briefing (the game mode times the pages by it). */
+	static float RaidBriefingPageLength(int32 PageIndex);
+private:
 	void DrawCentered(const FString& Text, float Y, class UFont* Font, float TextScale, const FLinearColor& Color);
 	/** AHUD's text calls, corrected for the HUD fonts' large raster size (see ZSFonts::ScaleFor). Hides the base ones. */
 	void DrawText(const FString& Text, FLinearColor TextColor, float ScreenX, float ScreenY, class UFont* Font = nullptr, float Scale = 1.f, bool bScalePosition = false);

@@ -1623,6 +1623,12 @@ void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
 		}
 		return;
 	}
+	// The SEAL mission's briefing: the next page.
+	if (AZSGameMode_Raid* Brief = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); Brief && Brief->IsBriefing() && !IsMenuOpen())
+	{
+		Brief->AdvanceBriefing();
+		return;
+	}
 	// The SEAL mission's end screen: back to the bunker.
 	if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); Raid && Raid->IsMissionOver() && !IsMenuOpen())
 	{

@@ -122,7 +122,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 9 | The squad fights: cover, fire, contact calls | done |
 | 10 | Orders: follow, hold, move up, breach; out of your doorways and your line of fire | done |
 | 11 | HUD: squad plates, objectives, compass, radio line | done |
-| 12 | The briefing from Anchor | |
+| 12 | The briefing from Anchor | done |
 | 13 | The drive in: vehicle cinematic and dismount | |
 | 14 | Extraction: the truck returns, the fight to it | |
 | 15 | The garrison: posts, patrols, tower sentries, the Broker's bodyguard, the alarm's stages | |
@@ -262,6 +262,20 @@ forward, in a fight (rows showing IN CONTACT and RELOADING, the alarm word) and 
 clean (the old death text is gone). The first pass was too small to read; the text was enlarged. Not proven: how it
 reads on the owner's screen and at 4K; the size and look are his to judge (the menus' look is not chosen yet, so
 this is plain and in the game's existing fonts).
+
+**Build 12 - the briefing from Anchor.** Pressing play on the mission now opens on the commander. Three pages,
+read out a line at a time: SITUATION (the Sarab Network, the Broker, a walled compound, about thirty-five men),
+MISSION (in, find him, confirm, out; where Mule drops you; the three ways through the wall; where he will be; the
+extraction point; the code words) and YOUR TEAM (who they are, the four orders, how fast everyone dies, use the
+walls and lean). Beside the text is a map of the compound from above, north up, drawn from the same numbers the
+compound is built from: the wall, each building named, the main house in amber, the two towers in red, the three
+ways in, the drop-off and the extraction. ENTER or A finishes the page, then turns it; after the last one the
+mission begins. "Go again" from the end screen skips it. Checked: pictures of all three pages, then the mission
+starting behind it; a normal test launch skips it. Carries the fixes from the reviews of Builds 10 and 11 (listed
+in `Docs/EditorSetup.md`); after them, a move up order ended in a hold with all three men within 0.9 m of their
+places, a breach ordered 35 m from the gate was placed at the gate, "man down" was said, and a full bot mission
+still completes. Not proven: whether the briefing is the right length and tone (it is the owner's to read), and
+there is no voice for Anchor, only text.
 
 ## 5. Sources read for section 1
 

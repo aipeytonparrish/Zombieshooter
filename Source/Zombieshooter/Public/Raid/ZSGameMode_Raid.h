@@ -59,6 +59,27 @@ struct FZSRaidMate
 	bool bUp = true;
 	/** Down but not lost: the seconds he has left. */
 	float BleedLeft = 0.f;
+	/** How many times he has been shot down. */
+	int32 TimesDown = 0;
+};
+
+/** What the debrief reads: how the mission went, counted as it happened. Times are mission seconds (below zero: never). */
+struct FZSRaidTally
+{
+	float GateTime = -1.f;       // inside the wall
+	float JackpotTime = -1.f;    // the Broker confirmed
+	float AlarmAt = -1.f;        // the compound stood to
+	int32 Rounds = 0;            // fired by the team leader
+	int32 RoundsOnTarget = 0;    // ...that hit one of theirs
+	int32 HitsTaken = 0;
+	int32 OwnFire = 0;           // his rounds and grenades into his own men
+	int32 MenDown = 0;           // times a partner was shot down
+	int32 HelpedByYou = 0;
+	int32 HelpedByTeam = 0;
+	int32 YourGrenades = 0;
+	int32 TheirGrenades = 0;
+	int32 PatrolTotal = 0;       // the men who came back in off the desert
+	int32 PatrolDown = 0;
 };
 
 /** What the raid's HUD and tests read. Filled in by AZSGameMode_Raid. */
@@ -137,6 +158,9 @@ public:
 	bool bSpotted = false;
 	/** 0 quiet, 1 suspicious (someone has gone to look), 2 spotted, 3 alerted (everyone stands to), 4 lockdown. */
 	int32 AlarmStage = 0;
+	/** The debrief: the count, and the commander's last word. */
+	FZSRaidTally Tally;
+	FString Verdict;
 };
 
 /**
@@ -203,6 +227,12 @@ public:
 	bool IsGapDeep(const FVector& Feet, const FVector& Axis) const;
 	/** Goes up with every order (and when a breach goes in): a man knows whether he has got where this one sent him. */
 	int32 GetOrderSerial() const { return OrderSerial; }
+	/** The debrief's count: one of the leader's rounds hit one of theirs; one hit one of his own; a man was helped up. */
+	void NotePlayerHit();
+	void NoteOwnFire();
+	void NoteHelped(bool bByYou);
+	/** From the pause menu: start the mission again, or go back to the bunker. Nothing is lost either way. */
+	void AbandonMission(bool bRestart);
 	/** That place is in front of the leader's rifle while he is aiming or shooting. OutSide: the way out of it. */
 	bool InLeadersLine(const FVector& Point, FVector& OutSide, float& OutLateral) const;
 	/** This partner is in the leader's line of fire or in his way: where to step to get out of it. */
@@ -311,6 +341,9 @@ private:
 	double NextRoofCheck = 0.0;
 	double LastCrack = -10.0;
 	bool bUnderRoof = false;
+	bool bRoofLast = false;
+	/** The squad's places were last worked out under this order. */
+	int32 SquadSlotsSerial = -1;
 	int32 RadioClicks = 0;
 	int32 NearMisses = 0;
 	// ---- The garrison (ZSRaidGarrison.cpp) ----
@@ -355,6 +388,11 @@ private:
 	FVector OrderDir = FVector::ForwardVector;
 	int32 BreachStage = 0;
 	int32 OrderSerial = 0;
+	TWeakObjectPtr<AZSRaidSoldier> HelpCalledFor;
+	int32 HelpCalledTime = 0;
+	float TallyLastHealth = -1.f;
+	uint64 TallyHitFrame = 0;
+	FString MakeVerdict() const;
 	double BreachStageSince = 0.0;
 	double PadOrderDown = 0.0;
 	void LogSquadStats() const;

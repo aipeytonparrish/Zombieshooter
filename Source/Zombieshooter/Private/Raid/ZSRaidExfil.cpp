@@ -81,6 +81,10 @@ void AZSGameMode_Raid::SpawnPursuit(const FVector& PlayerAt)
 				S->AlertTo(PlayerAt, Me);
 				Pursuit.Add(S);
 				++Made;
+				if (AZSGameState_Raid* TallyGS = GetGameState<AZSGameState_Raid>())
+				{
+					++TallyGS->Tally.PatrolTotal;
+				}
 			}
 		}
 		UE_LOG(LogZS, Log, TEXT("Raid: a patrol group of %d at %s, %.0f m from you, %s."), Men, *Picks[g].At.ToCompactString(), Picks[g].Dist / 100.f, Picks[g].bUnseen ? TEXT("out of sight") : TEXT("IN SIGHT"));

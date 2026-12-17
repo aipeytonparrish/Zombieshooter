@@ -82,6 +82,17 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	TickCasualties(DeltaSeconds);
 	TickAudio(DeltaSeconds);
 	TickSquad(DeltaSeconds);
+	// The debrief's count of the hits the leader took.
+	if (const AZSPlayerCharacter* Mine = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)); Mine && Mine->GetHealthComponent())
+	{
+		const float Hp = Mine->GetHealthComponent()->IsDead() ? 0.f : Mine->GetHealthComponent()->GetHealth();
+		AZSGameState_Raid* TallyGS = GetGameState<AZSGameState_Raid>();
+		if (TallyGS && bMissionStarted && !bMissionOff && !IsMissionOver() && TallyLastHealth >= 0.f && Hp < TallyLastHealth - 0.5f)
+		{
+			++TallyGS->Tally.HitsTaken;
+		}
+		TallyLastHealth = Hp;
+	}
 #if !UE_BUILD_SHIPPING
 	// Tests: every hit the player takes, and how many it took to kill.
 	if (const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)); Me && Me->GetHealthComponent())
@@ -379,6 +390,10 @@ void AZSGameMode_Raid::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && (Garrison.Contains(Soldier) || Soldier == Broker || Pursuit.Contains(Soldier)) && !IsMissionOver())
 	{
 		(bByYou ? GS->KillsByYou : GS->KillsBySquad) += 1;
+		if (Pursuit.Contains(Soldier))
+		{
+			++GS->Tally.PatrolDown;
+		}
 	}
 	UE_LOG(LogZS, Log, TEXT("Raid: %s %s down %s, by %s (%d guards, %d of the squad still up)"), Soldier->Team == EZSRaidTeam::Seal ? TEXT("SEAL") : TEXT("guard"),
 		*Soldier->CallSign.ToString(), bInside ? TEXT("inside the wall") : TEXT("outside the wall"),
@@ -410,6 +425,10 @@ void AZSGameMode_Raid::NotifyPlayerRound(const FVector& From, const FVector& Dir
 	// Rounds going past a man's head: he gets down, whatever he was doing. Only as far as the round goes: not the
 	// men on the other side of the wall it hit (but the man kneeling behind the crate it hit is kept down).
 	LastFightTime = GetWorld()->GetTimeSeconds();
+	if (AZSGameState_Raid* TallyGS = GetGameState<AZSGameState_Raid>(); TallyGS && bMissionStarted && !IsMissionOver())
+	{
+		++TallyGS->Tally.Rounds;
+	}
 	const FVector Dir = Direction.GetSafeNormal();
 	float Reach = 9000.f;
 	FHitResult Wall;
@@ -553,11 +572,65 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	{
 		// One of your rifle rounds into a partner (0-2): the friendly-fire rule.
 		const int32 i = FMath::Clamp(FMath::RoundToInt32(A), 0, FMath::Max(Squad.Num() - 1, 0));
-		if (Squad.IsValidIndex(i) && Squad[i])
+		if (Squad.IsValidIndex(i) && Squad[i] && B > 0.5f)
+		{
+			// The real thing: look at him, pull the trigger for a moment (the rifle's own trace and damage).
+			TWeakObjectPtr<AZSRaidSoldier> Him(Squad[i]);
+			TWeakObjectPtr<AZSPlayerCharacter> Me(Char);
+			const float Before = Squad[i]->GetHealth()->GetHealth();
+			auto LookAtHim = [Him, Me]()
+			{
+				APlayerController* PC = Me.IsValid() ? Cast<APlayerController>(Me->GetController()) : nullptr;
+				if (PC && Him.IsValid() && PC->PlayerCameraManager)
+				{
+					PC->SetControlRotation((Him->GetChestLocation() - PC->PlayerCameraManager->GetCameraLocation()).Rotation());
+				}
+			};
+			LookAtHim();
+			FTimerHandle T1, T2, T3;
+			GetWorldTimerManager().SetTimer(T1, FTimerDelegate::CreateWeakLambda(this, LookAtHim), 0.25f, false);
+			GetWorldTimerManager().SetTimer(T2, FTimerDelegate::CreateWeakLambda(this, [Me, LookAtHim]()
+			{
+				LookAtHim();
+				if (Me.IsValid() && Me->GetWeaponComponent()) { Me->GetWeaponComponent()->SetTriggerHeld(true); }
+			}), 0.5f, false);
+			GetWorldTimerManager().SetTimer(T3, FTimerDelegate::CreateWeakLambda(this, [this, Me, Him, Before]()
+			{
+				if (Me.IsValid() && Me->GetWeaponComponent()) { Me->GetWeaponComponent()->SetTriggerHeld(false); }
+				const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+				UE_LOG(LogZS, Log, TEXT("Raid friendly fire (real rounds): %.1f off %s; the debrief counts %d of your hits on your own men, %d rounds fired."),
+					Him.IsValid() ? Before - Him->GetHealth()->GetHealth() : -1.f, Him.IsValid() ? *Him->CallSign.ToString() : TEXT("?"), GS ? GS->Tally.OwnFire : 0, GS ? GS->Tally.Rounds : 0);
+			}), 0.8f, false);
+		}
+		else if (Squad.IsValidIndex(i) && Squad[i])
 		{
 			const float Before = Squad[i]->GetHealth()->GetHealth();
 			UGameplayStatics::ApplyPointDamage(Squad[i], 34.f, Char->GetActorForwardVector(), FHitResult(), Char->GetController(), Char, nullptr);
 			UE_LOG(LogZS, Log, TEXT("Raid friendly fire: a 34 round of yours took %.1f off %s (zs.Raid.FriendlyFire %.2f)."), Before - Squad[i]->GetHealth()->GetHealth(), *Squad[i]->CallSign.ToString(), FriendlyFireScale());
+		}
+	}
+	else if (What == TEXT("restart") || What == TEXT("leave"))
+	{
+		// The pause menu's two ways out. (Once a launch: the test's steps start again with the level.)
+		static bool bDone = false;
+		if (!bDone)
+		{
+			bDone = true;
+			AbandonMission(What == TEXT("restart"));
+		}
+		else
+		{
+			UE_LOG(LogZS, Log, TEXT("Raid %s: already done once this launch."), *What);
+		}
+	}
+	else if (What == TEXT("debrief"))
+	{
+		if (const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
+		{
+			const FZSRaidTally& T = GS->Tally;
+			UE_LOG(LogZS, Log, TEXT("Raid debrief: gate %.0f s, jackpot %.0f s, alarm %.0f s; rounds %d, on target %d; hits taken %d; own fire %d; men down %d, helped by you %d, by the team %d; grenades yours %d, theirs %d; patrol %d of %d; verdict: %s"),
+				T.GateTime, T.JackpotTime, T.AlarmAt, T.Rounds, T.RoundsOnTarget, T.HitsTaken, T.OwnFire, T.MenDown, T.HelpedByYou, T.HelpedByTeam, T.YourGrenades, T.TheirGrenades,
+				T.PatrolDown, T.PatrolTotal, *GS->Verdict);
 		}
 	}
 	else if (What == TEXT("frag"))

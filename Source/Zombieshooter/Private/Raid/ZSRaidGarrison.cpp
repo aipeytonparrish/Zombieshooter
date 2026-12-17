@@ -118,6 +118,10 @@ void AZSGameMode_Raid::TickGarrison(float DeltaSeconds)
 	}
 	if (GS->Phase >= EZSRaidPhase::Confirm)
 	{
+		if (GS->AlarmStage == 1)
+		{
+			GS->AlarmStage = 0;   // (nobody is left looking: not SUSPICIOUS for the rest of the night)
+		}
 		return;   // (the Broker is down: what the garrison does now is the fight out, not the alarm going up)
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -196,7 +200,7 @@ void AZSGameMode_Raid::TickGarrison(float DeltaSeconds)
 	// ---- Stage 4: lockdown. The team is inside the wall (or the alarm is old): the gate guards fall back behind the
 	// yard wall, the men outside come in, and the Broker goes to ground in the corner of his room. ----
 	const bool bInside = FMath::Abs(P.X) < ZSRaidLayout::CompoundHalfX && FMath::Abs(P.Y) < ZSRaidLayout::CompoundHalfY;
-	if (GS->AlarmStage == 3 && Now - AlarmTime > AlarmDelay + (bInside ? 6.0 : 25.0))
+	if (GS->AlarmStage == 3 && Now - AlarmTime > AlarmDelay + (bInside ? 11.0 : 25.0))
 	{
 		GS->AlarmStage = 4;
 		static const FVector2D Behind[] = { FVector2D(-1810.f, 380.f), FVector2D(-1810.f, 760.f) };

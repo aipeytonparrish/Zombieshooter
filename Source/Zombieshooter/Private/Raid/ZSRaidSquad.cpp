@@ -92,6 +92,7 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 		return;
 	}
 	SquadNextSlots = Now + 0.2;
+	SquadSlotsSerial = OrderSerial;
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World);
 	const FRotator Heading(0.f, SquadHeading, 0.f);
 	SquadSlots.SetNum(Squad.Num());
@@ -264,11 +265,12 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 			}
 			Mate.Name = S->CallSign.ToString().ToUpper();
 			Mate.bUp = S->IsFit();
-			Mate.Where = S->GetActorLocation();
+			Mate.Where = S->IsDown() ? S->GetDownLocation() : S->GetActorLocation();
 			Mate.Man = S;
 			const UZSHealthComponent* Hp = S->GetHealth();
 			Mate.Health = Mate.bUp && Hp ? FMath::Clamp(Hp->GetHealth() / FMath::Max(Hp->MaxHealth, 1.f), 0.f, 1.f) : 0.f;
 			Mate.BleedLeft = S->GetBleedLeft();
+			Mate.TimesDown = S->GetTimesDown();
 			Mate.Status = !Mate.bUp ? (S->IsDown() ? FZSRaidMate::Down : FZSRaidMate::Lost) : (S->IsReloading() ? FZSRaidMate::Reloading : (S->IsFighting() ? (S->IsInCover() ? FZSRaidMate::InCover : FZSRaidMate::Contact)
 				: (S->GetVelocity().SizeSquared2D() > FMath::Square(60.f) ? FZSRaidMate::Moving : (SquadOrder == EZSRaidOrder::Follow ? FZSRaidMate::OnYou : FZSRaidMate::Holding))));
 		}
@@ -736,7 +738,7 @@ void AZSGameMode_Raid::TickOrders(float DeltaSeconds)
 				// (Or the place beside it he was moved to, out of the leader's line of fire.)
 				const FVector Feet = Squad[i]->GetFeetLocation();
 				const bool bAtOrder = FVector::DistSquared2D(Feet, OrderSlots[i]) < FMath::Square(240.f) && FMath::Abs(Feet.Z - OrderSlots[i].Z) < 200.f;
-				const bool bAtSlot = SquadSlots.IsValidIndex(i) && !SquadSlots[i].IsZero() && FVector::DistSquared2D(SquadSlots[i], OrderSlots[i]) < FMath::Square(420.f)
+				const bool bAtSlot = SquadSlotsSerial == OrderSerial && SquadSlots.IsValidIndex(i) && !SquadSlots[i].IsZero() && FVector::DistSquared2D(SquadSlots[i], OrderSlots[i]) < FMath::Square(420.f)
 					&& FVector::DistSquared2D(Feet, SquadSlots[i]) < FMath::Square(200.f) && FMath::Abs(Feet.Z - SquadSlots[i].Z) < 200.f;
 				if (bAtOrder || bAtSlot)
 				{

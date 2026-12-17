@@ -111,9 +111,13 @@ void AZSRaidTruck::Tick(float DeltaSeconds)
 		const FVector To = Man->GetActorLocation() - GetActorLocation();
 		const float Ahead = FVector::DotProduct(To, GetActorForwardVector());
 		const float Aside = FMath::Abs(FVector::DotProduct(To, GetActorRightVector()));
-		if (Aside < Size.Y * 0.5f + 90.f && Ahead > 0.f && Ahead < Size.X * 0.5f + StopIn + 260.f)
+		const bool bInLane = Aside < Size.Y * 0.5f + 90.f && Ahead > 0.f && Ahead < Size.X * 0.5f + StopIn + 260.f;
+		YieldHeld = bInLane ? YieldHeld + DeltaSeconds : 0.f;
+		if (YieldHeld > 0.3f)
 		{
-			PathLength = FMath::Min(PathLength, Distance + FMath::Max(Ahead - Size.X * 0.5f - 200.f, 0.f));
+			// (Standing there, not crossing; and it brakes as hard as it can, it does not stop dead.)
+			const float Hard = Speed * Speed / (2.f * Brake * 1.3f);
+			PathLength = FMath::Min(PathLength, Distance + FMath::Max(Ahead - Size.X * 0.5f - 200.f, Hard));
 		}
 	}
 	const float Left = PathLength - Distance;

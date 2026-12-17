@@ -138,6 +138,7 @@ void AZSGameMode_Raid::SetPhase(EZSRaidPhase NewPhase)
 		GS->Objective = LOCTEXT("ObjAssault", "Find the Broker and take him down");
 		GS->ObjectiveLabel = LOCTEXT("LblHouse", "MAIN HOUSE");
 		GS->ObjectivePoint = FVector(1050.f, 500.f, 200.f);
+		if (GS->Tally.GateTime < 0.f) { GS->Tally.GateTime = GS->MissionTime; }
 		break;
 	case EZSRaidPhase::Confirm:
 		GS->Objective = LOCTEXT("ObjConfirm", "Confirm the Broker is down");
@@ -148,11 +149,27 @@ void AZSGameMode_Raid::SetPhase(EZSRaidPhase NewPhase)
 		GS->Objective = LOCTEXT("ObjExfil", "Get the team to the extraction point");
 		GS->ObjectiveLabel = LOCTEXT("LblExfil", "EXTRACTION");
 		GS->ObjectivePoint = AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction, 150.f);
+		if (GS->Tally.JackpotTime < 0.f) { GS->Tally.JackpotTime = GS->MissionTime; }
 		break;
 	default:
 		GS->Objective = FText::GetEmpty();
 		GS->bObjectivePoint = false;
 		GS->EndTime = GetWorld()->GetTimeSeconds();
+		if (NewPhase == EZSRaidPhase::Success || NewPhase == EZSRaidPhase::Failed)
+		{
+			// (The squad panel is a fifth of a second behind: the debrief wants each man as he is now.)
+			for (int32 i = 0; i < Squad.Num() && i < GS->Mates.Num(); ++i)
+			{
+				if (IsValid(Squad[i]))
+				{
+					GS->Mates[i].TimesDown = Squad[i]->GetTimesDown();
+					GS->Mates[i].bUp = Squad[i]->IsFit();
+					GS->Mates[i].Status = Squad[i]->IsFit() ? GS->Mates[i].Status : (Squad[i]->IsDown() ? FZSRaidMate::Down : FZSRaidMate::Lost);
+				}
+			}
+			GS->Verdict = MakeVerdict();
+			UE_LOG(LogZS, Log, TEXT("Raid debrief: %s"), *GS->Verdict);
+		}
 		break;
 	}
 	UE_LOG(LogZS, Log, TEXT("Raid phase: %s (%.0f s in; %d of %d guards down; squad %d of %d up)"), PhaseName(NewPhase), GS->MissionTime, GS->GuardsDown, GS->GuardsTotal,
@@ -241,6 +258,99 @@ void AZSGameMode_Raid::LeaveEndScreen(bool bAgain)
 	{
 		GetWorld()->ServerTravel(TEXT("?Restart"), false);
 	}
+}
+
+void AZSGameMode_Raid::AbandonMission(bool bRestart)
+{
+	if (bLeaving)
+	{
+		return;
+	}
+	bLeaving = true;
+	UE_LOG(LogZS, Log, TEXT("Raid: %s (from the pause menu). Nothing is kept and nothing is lost."), bRestart ? TEXT("starting the mission again") : TEXT("leaving for the bunker"));
+	const FString Bunker = ZSLevelCatalog::BunkerURL();
+	if (!bRestart && FPackageName::DoesPackageExist(Bunker))
+	{
+		UGameplayStatics::OpenLevel(this, FName(*Bunker));
+	}
+	else
+	{
+		SkipIntroNextTime();   // (he has heard the briefing)
+		GetWorld()->ServerTravel(TEXT("?Restart"), false);
+	}
+}
+
+void AZSGameMode_Raid::NotePlayerHit()
+{
+	// (A shotgun's pellets are one pull of the trigger: once a frame.)
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && !IsMissionOver() && TallyHitFrame != GFrameCounter)
+	{
+		TallyHitFrame = GFrameCounter;
+		GS->Tally.RoundsOnTarget = FMath::Min(GS->Tally.RoundsOnTarget + 1, GS->Tally.Rounds);
+	}
+}
+
+void AZSGameMode_Raid::NoteOwnFire()
+{
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && !IsMissionOver())
+	{
+		++GS->Tally.OwnFire;
+	}
+}
+
+void AZSGameMode_Raid::NoteHelped(bool bByYou)
+{
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && !IsMissionOver())
+	{
+		++(bByYou ? GS->Tally.HelpedByYou : GS->Tally.HelpedByTeam);
+	}
+}
+
+FString AZSGameMode_Raid::MakeVerdict() const
+{
+	// The commander's last word: what it cost, said plainly.
+	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (!GS)
+	{
+		return FString();
+	}
+	TArray<FString> Lost;
+	int32 Hurt = 0;
+	for (const FZSRaidMate& Mate : GS->Mates)
+	{
+		if (Mate.Status == FZSRaidMate::Lost)
+		{
+			Lost.Add(Mate.Name.Left(1) + Mate.Name.Mid(1).ToLower());
+		}
+		else if (Mate.TimesDown > 0)
+		{
+			++Hurt;
+		}
+	}
+	const FString LostNames = Lost.Num() == 0 ? FString() : (Lost.Num() == 1 ? Lost[0] : (Lost.Num() == 2 ? Lost[0] + TEXT(" and ") + Lost[1] : Lost[0] + TEXT(", ") + Lost[1] + TEXT(" and ") + Lost[2]));
+	if (GS->Phase != EZSRaidPhase::Success)
+	{
+		if (GS->bConfirmed)
+		{
+			return TEXT("The Broker is finished. Kestrel One did not come back. The team is bringing him home.");
+		}
+		return Lost.Num() > 0
+			? FString::Printf(TEXT("Kestrel One and %s. The Broker is still out there. We go again."), *LostNames)
+			: FString(TEXT("Kestrel One is down and the Broker is still out there. We go again."));
+	}
+	if (Lost.Num() > 0)
+	{
+		return FString::Printf(TEXT("The Broker is finished, and it cost us %s. Bring the rest of them home."), *LostNames);
+	}
+	if (Hurt > 0)
+	{
+		return TEXT("Everybody came home, and not everybody walked to the truck. The Broker is finished. Good work, Kestrel.");
+	}
+	if (GS->Tally.AlarmAt < 0.f || (GS->Tally.GateTime >= 0.f && GS->Tally.AlarmAt > GS->Tally.GateTime))
+	{
+		return TEXT("Inside the wall before they knew it. Four out, four back, the Broker confirmed. Textbook, Kestrel.");
+	}
+	return TEXT("Four out, four back, and the Broker confirmed. Good work, Kestrel.");
 }
 
 bool AZSGameMode_Raid::IsMissionOver() const
@@ -336,6 +446,7 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 		bAlarmPassed = true;
 		GS->bAlarm = true;
 		GS->AlarmTime = GetWorld()->GetTimeSeconds();
+		if (GS->Tally.AlarmAt < 0.f) { GS->Tally.AlarmAt = GS->MissionTime; }
 		for (AZSRaidSoldier* S : Soldiers)
 		{
 			if (S && S->Team == EZSRaidTeam::Hostile)

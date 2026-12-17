@@ -646,6 +646,10 @@ float AZSRaidSoldier::TakeDamage(float Damage, const FDamageEvent& DamageEvent, 
 			return 0.f;
 		}
 		Damage *= Share;
+		if (Raid.IsValid() && IsFit())
+		{
+			Raid->NoteOwnFire();
+		}
 		LastHitCallout = HitNow;   // ("check your fire" says it: not "I'm hit" as well)
 		if (Raid.IsValid() && HitNow - LastCheckFire > 6.0)
 		{
@@ -655,6 +659,10 @@ float AZSRaidSoldier::TakeDamage(float Damage, const FDamageEvent& DamageEvent, 
 	}
 	if (DamageEvent.IsOfType(FPointDamageEvent::ClassID))
 	{
+		if (Team == EZSRaidTeam::Hostile && EventInstigator && EventInstigator->IsPlayerController() && Raid.IsValid() && IsFit())
+		{
+			Raid->NotePlayerHit();
+		}
 		const FPointDamageEvent& Point = static_cast<const FPointDamageEvent&>(DamageEvent);
 		LastHitLocation = Point.HitInfo.ImpactPoint;
 		LastHitDirection = Point.ShotDirection.GetSafeNormal();
@@ -1741,7 +1749,7 @@ bool AZSRaidSoldier::FireOneShot()
 	{
 		for (AZSRaidSoldier* Friend : Raid->GetSoldiers())
 		{
-			if (Friend && Friend != this && Friend->Team == Team && Friend->IsAlive() &&
+			if (Friend && Friend != this && Friend->Team == Team && Friend->IsFit() &&
 				DistPointToSegment(Friend->GetChestLocation(), Muzzle, At) < 55.f)
 			{
 				return false;

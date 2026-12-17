@@ -37,6 +37,7 @@ struct FZSRaidSynth
 	std::atomic<int32> CrackSerial{ 0 };
 	std::atomic<float> CrackL{ 0.f };
 	std::atomic<float> CrackR{ 0.f };
+	std::atomic<int32> Beat{ 0 };          // counts the game's frames: when it stops, the game is paused
 	// ---- Read by the game thread (for the log) ----
 	std::atomic<int64> Frames{ 0 };
 	std::atomic<float> Peak{ 0.f };
@@ -56,6 +57,9 @@ struct FZSRaidSynth
 	int32 CrackSeen = 0;
 	int32 CrackAt = -1;
 	float CrkL = 0.f, CrkR = 0.f, CrackHp = 0.f;
+	float EngPhaseHalf = 0.f;
+	int32 BeatSeen = 0, SinceBeat = 0;
+	float Duck = 1.f;
 
 	FORCEINLINE float Noise()
 	{
@@ -84,12 +88,27 @@ struct FZSRaidSynth
 			CrkL = CrackL.load(std::memory_order_relaxed);
 			CrkR = CrackR.load(std::memory_order_relaxed);
 		}
+		// (No word from the game for a fifth of a second: it is paused. Everything comes down to a quarter.)
+		if (const int32 Now = Beat.load(std::memory_order_relaxed); Now != BeatSeen)
+		{
+			BeatSeen = Now;
+			SinceBeat = 0;
+		}
+		else
+		{
+			SinceBeat = FMath::Min(SinceBeat + NumFrames, Rate * 60);
+		}
+		const float DuckAim = SinceBeat > Rate / 5 ? 0.25f : 1.f;
 		float Loudest = 0.f;
 		for (int32 i = 0; i < NumFrames; ++i)
 		{
+			Duck += (DuckAim - Duck) * 0.0006f;
 			// (Everything eases to where the game wants it: no clicks when a number jumps.)
 			WindNow += (WindAim - WindNow) * 0.0004f;
-			DullNow += (DullAim - DullNow) * 0.0004f;
+			DullNow += (DullAim - DullNow) * 0.00008f;
+			if (WindAim <= 0.f && WindNow < 1.e-5f) { WindNow = 0.f; }   // (not left creeping towards nothing for ever)
+			if (EngLAim <= 0.f && EngL < 1.e-5f) { EngL = 0.f; }
+			if (EngRAim <= 0.f && EngR < 1.e-5f) { EngR = 0.f; }
 			EngL += (EngLAim - EngL) * 0.0008f;
 			EngR += (EngRAim - EngR) * 0.0008f;
 			EngHz += (HzAim - EngHz) * 0.0005f;
@@ -118,7 +137,10 @@ struct FZSRaidSynth
 				EngPhase += EngHz / Rate;
 				EngPhase -= FMath::FloorToFloat(EngPhase);
 				const float P = EngPhase * 2.f * PI;
-				float E = FMath::Sin(P) * 0.55f + FMath::Sin(P * 2.f + 0.6f) * 0.3f + FMath::Sin(P * 3.f + 1.1f) * 0.16f + FMath::Sin(P * 0.5f) * 0.28f;
+				// (The half-order lope has its own phase: half of a wrapped phase is a rectified sine, with a steady offset.)
+				EngPhaseHalf += EngHz * 0.5f / Rate;
+				EngPhaseHalf -= FMath::FloorToFloat(EngPhaseHalf);
+				float E = FMath::Sin(P) * 0.55f + FMath::Sin(P * 2.f + 0.6f) * 0.3f + FMath::Sin(P * 3.f + 1.1f) * 0.16f + FMath::Sin(EngPhaseHalf * 2.f * PI) * 0.28f;
 				EngLp += (Noise() - EngLp) * 0.06f;
 				E += EngLp * 0.5f * (0.6f + 0.4f * FMath::Sin(P));
 				Out[0] += E * EngL * 0.42f;
@@ -173,7 +195,8 @@ struct FZSRaidSynth
 			for (int32 c = 0; c < 2; ++c)
 			{
 				// (A soft ceiling, so a crack over a gust over the engine never wraps round.)
-				const float S = Out[c] / (1.f + FMath::Abs(Out[c]) * 0.6f);
+				const float Ducked = Out[c] * Duck;
+				const float S = Ducked / (1.f + FMath::Abs(Ducked) * 0.6f);
 				Loudest = FMath::Max(Loudest, FMath::Abs(S));
 				Buffer[i * 2 + c] = static_cast<int16>(FMath::Clamp(S, -1.f, 1.f) * 32000.f);
 			}
@@ -228,10 +251,11 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 	}
 	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	if (!GS || !PC || !PC->PlayerCameraManager)
+	if (!GS || !PC || !PC->PlayerCameraManager || !RaidBed)
 	{
 		return;
 	}
+	Synth->Beat.fetch_add(1, std::memory_order_relaxed);
 	const FVector Ear = PC->PlayerCameraManager->GetCameraLocation();
 	const FRotator Facing = PC->PlayerCameraManager->GetCameraRotation();
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -241,11 +265,20 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 	const float Scene = !bOn || GS->bIntroPending ? 0.f : (bMenu ? 0.25f : (GS->Phase == EZSRaidPhase::Briefing ? 0.35f : 1.f));
 
 	// ---- Wind: less under a roof, more in the back of a moving truck ----
-	if (Now >= NextRoofCheck)
+	if (bOn && Now >= NextRoofCheck)
 	{
+		// (Not the truck he is riding in, nor himself; and twice running before it counts: a lintel is not a room.)
 		NextRoofCheck = Now + 0.3;
 		FHitResult Hit;
-		bUnderRoof = GetWorld()->LineTraceSingleByChannel(Hit, Ear, Ear + FVector(0.f, 0.f, 900.f), ECC_Visibility);
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidRoof), false, PC->GetViewTarget());
+		Q.AddIgnoredActor(Truck);
+		Q.AddIgnoredActor(PC->GetPawn());
+		const bool bRoof = GetWorld()->LineTraceSingleByChannel(Hit, Ear, Ear + FVector(0.f, 0.f, 900.f), ECC_Visibility, Q);
+		if (bRoof == bRoofLast)
+		{
+			bUnderRoof = bRoof;
+		}
+		bRoofLast = bRoof;
 	}
 	float Wind = 0.55f;
 	float EngL = 0.f, EngR = 0.f, Hz = 30.f;

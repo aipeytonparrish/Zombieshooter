@@ -1579,6 +1579,30 @@ void AZSPlayerController::OpenPauseMenu()
 				},
 				FText::GetEmpty(), NSLOCTEXT("ZS", "Pause_AbandonDetail", "Counts as a failed run: your deployed gear and everything earned this run are lost."));
 		}
+		// The SEAL mission keeps no record: starting again or walking away costs nothing. Asked twice all the same.
+		if (AZSGameMode_Raid* Raid = PC->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); Raid && !Raid->IsMissionOver())
+		{
+			P.Items.Emplace(PC->bConfirmRestart ? NSLOCTEXT("ZS", "Pause_RaidRestartConfirm", "CONFIRM RESTART") : NSLOCTEXT("ZS", "Pause_RaidRestart", "RESTART MISSION"),
+				[WeakThis]()
+				{
+					AZSPlayerController* Me = WeakThis.Get();
+					if (!Me) { return; }
+					if (!Me->bConfirmRestart) { Me->bConfirmRestart = true; Me->bConfirmAbandon = false; return; }
+					Me->CloseAllMenus();
+					if (AZSGameMode_Raid* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { M->AbandonMission(true); }
+				},
+				FText::GetEmpty(), NSLOCTEXT("ZS", "Pause_RaidRestartDetail", "Start Operation Ember Tide again from the drop-off, without the briefing. Nothing is lost."));
+			P.Items.Emplace(PC->bConfirmAbandon ? NSLOCTEXT("ZS", "Pause_RaidLeaveConfirm", "CONFIRM: LEAVE THE MISSION") : NSLOCTEXT("ZS", "Pause_RaidLeave", "BACK TO THE BUNKER"),
+				[WeakThis]()
+				{
+					AZSPlayerController* Me = WeakThis.Get();
+					if (!Me) { return; }
+					if (!Me->bConfirmAbandon) { Me->bConfirmAbandon = true; Me->bConfirmRestart = false; return; }
+					Me->CloseAllMenus();
+					if (AZSGameMode_Raid* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { M->AbandonMission(false); }
+				},
+				FText::GetEmpty(), NSLOCTEXT("ZS", "Pause_RaidLeaveDetail", "Leave the mission and go back to the bunker. Nothing is lost: this mission takes nothing from your profile, and gives nothing."));
+		}
 		P.Items.Emplace(NSLOCTEXT("ZS", "Pause_Quit", "QUIT GAME"), [WeakThis]()
 		{
 			AZSPlayerController* Me = WeakThis.Get();
@@ -1589,6 +1613,7 @@ void AZSPlayerController::OpenPauseMenu()
 		});
 	};
 	bConfirmAbandon = false;
+	bConfirmRestart = false;
 	PushMenu(Page);
 }
 

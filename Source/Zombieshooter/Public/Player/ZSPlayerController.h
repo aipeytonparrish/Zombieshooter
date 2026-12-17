@@ -447,6 +447,7 @@ private:
 
 	TArray<FZSMenuPage> MenuStack;
 	bool bConfirmAbandon = false;
+	bool bConfirmRestart = false;
 	uint32 MenuGeneration = 0;
 	FString LastFocusKey;
 	FString PendingFocusKey;

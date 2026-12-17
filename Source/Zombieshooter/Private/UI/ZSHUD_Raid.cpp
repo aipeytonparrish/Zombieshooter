@@ -118,25 +118,82 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			return;
 		}
 		const FLinearColor Head = bWon ? Amber : FLinearColor(FColor(196, 62, 48));
-		DrawRect(FLinearColor(Head.R, Head.G, Head.B, A), W * 0.5f - 220.f * Scale, H * 0.29f, 440.f * Scale, 3.f * Scale);
-		DrawCentered(TEXT("O P E R A T I O N   E M B E R   T I D E"), H * 0.235f, Cond, 1.1f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, A));
-		DrawCentered(bWon ? TEXT("MISSION COMPLETE") : TEXT("MISSION FAILED"), H * 0.31f, Display, 3.0f * Scale, FLinearColor(Head.R, Head.G, Head.B, A));
-		DrawCentered(GS->EndReason.ToString(), H * 0.43f, Body, 1.25f * Scale, FLinearColor(Bone.R, Bone.G, Bone.B, A));
-		const int32 Secs = FMath::RoundToInt32(GS->MissionTime);
-		const FString Lines[] = {
-			FString::Printf(TEXT("TIME ON THE GROUND     %d:%02d"), Secs / 60, Secs % 60),
-			FString::Printf(TEXT("THE BROKER     %s"), GS->bConfirmed ? TEXT("CONFIRMED DOWN") : (GS->bBrokerDown ? TEXT("DOWN, NOT CONFIRMED") : TEXT("ALIVE"))),
-			FString::Printf(TEXT("GUARDS DOWN     %d OF %d"), GS->GuardsDown, GS->GuardsTotal),
-			FString::Printf(TEXT("KESTREL STILL UP     %d OF %d"), GS->SquadUp + (bWon ? 1 : 0), GS->SquadTotal + 1) };
-		float Y = H * 0.52f;
-		for (const FString& L : Lines)
+		DrawRect(FLinearColor(Head.R, Head.G, Head.B, A), W * 0.5f - 220.f * Scale, H * 0.165f, 440.f * Scale, 3.f * Scale);
+		DrawCentered(TEXT("O P E R A T I O N   E M B E R   T I D E"), H * 0.11f, Cond, 1.1f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, A));
+		DrawCentered(bWon ? TEXT("MISSION COMPLETE") : TEXT("MISSION FAILED"), H * 0.18f, Display, 3.0f * Scale, FLinearColor(Head.R, Head.G, Head.B, A));
+		DrawCentered(GS->EndReason.ToString(), H * 0.305f, Body, 1.25f * Scale, FLinearColor(Bone.R, Bone.G, Bone.B, A));
+
+		// The debrief: what happened to the mission on the left, what happened to the team on the right.
+		const FZSRaidTally& Ty = GS->Tally;
+		auto Clock = [](float Seconds)
 		{
-			DrawCentered(L, Y, Cond, 1.25f * Scale, FLinearColor(Bone.R, Bone.G, Bone.B, A));
-			Y += 40.f * Scale;
+			const int32 S = FMath::Max(FMath::RoundToInt32(Seconds), 0);
+			return FString::Printf(TEXT("%d:%02d"), S / 60, S % 60);
+		};
+		TArray<TPair<FString, FString>> Left, Right;
+		Left.Emplace(TEXT("TIME ON THE GROUND"), Clock(GS->MissionTime));
+		Left.Emplace(TEXT("INSIDE THE WALL"), Ty.GateTime >= 0.f ? TEXT("AT ") + Clock(Ty.GateTime) : FString(TEXT("NEVER")));
+		Left.Emplace(TEXT("THE BROKER"), GS->bConfirmed ? (Ty.JackpotTime >= 0.f ? TEXT("CONFIRMED AT ") + Clock(Ty.JackpotTime) : FString(TEXT("CONFIRMED DOWN")))
+			: FString(GS->bBrokerDown ? TEXT("DOWN, NOT CONFIRMED") : TEXT("ALIVE")));
+		Left.Emplace(TEXT("HIS GARRISON"), FString::Printf(TEXT("%d OF %d DOWN"), GS->GuardsDown, GS->GuardsTotal));
+		if (Ty.PatrolTotal > 0)
+		{
+			Left.Emplace(TEXT("THE PATROL OFF THE DESERT"), FString::Printf(TEXT("%d OF %d DOWN"), Ty.PatrolDown, Ty.PatrolTotal));
+		}
+		Left.Emplace(TEXT("THE ALARM"), Ty.AlarmAt >= 0.f ? TEXT("RAISED AT ") + Clock(Ty.AlarmAt) : FString(TEXT("NEVER RAISED")));
+		Left.Emplace(TEXT("DOWN TO YOU  /  TO THE TEAM"), FString::Printf(TEXT("%d  /  %d"), GS->KillsByYou, GS->KillsBySquad));
+
+		Right.Emplace(TEXT("KESTREL ONE"), !bWon ? FString(TEXT("DOWN")) : (Ty.HitsTaken == 0 ? FString(TEXT("HOME, NOT A SCRATCH"))
+			: FString::Printf(TEXT("HOME, HIT %d TIME%s"), Ty.HitsTaken, Ty.HitsTaken == 1 ? TEXT("") : TEXT("S"))));
+		for (const FZSRaidMate& Mate : GS->Mates)
+		{
+			const TCHAR* Fine = bWon ? TEXT("HOME") : TEXT("STILL UP");
+			Right.Emplace(Mate.Name, Mate.Status == FZSRaidMate::Lost ? FString(TEXT("LOST")) : (Mate.Status == FZSRaidMate::Down ? FString(TEXT("DOWN, CARRIED OUT"))
+				: (Mate.TimesDown == 0 ? FString(Fine) : FString::Printf(TEXT("%s, SHOT DOWN %s"), Fine, Mate.TimesDown == 1 ? TEXT("ONCE") : TEXT("TWICE")))));
+		}
+		Right.Emplace(TEXT("ROUNDS FIRED"), Ty.Rounds > 0 ? FString::Printf(TEXT("%d,  %d%% ON TARGET"), Ty.Rounds, FMath::RoundToInt32(100.f * Ty.RoundsOnTarget / float(Ty.Rounds))) : FString(TEXT("NONE")));
+		if (Ty.HelpedByYou + Ty.HelpedByTeam > 0)
+		{
+			Right.Emplace(TEXT("MEN HELPED UP"), FString::Printf(TEXT("%d,  %d BY YOU"), Ty.HelpedByYou + Ty.HelpedByTeam, Ty.HelpedByYou));
+		}
+		if (Ty.YourGrenades + Ty.TheirGrenades > 0)
+		{
+			Right.Emplace(TEXT("GRENADES"), FString::Printf(TEXT("YOURS %d,  THEIRS %d"), Ty.YourGrenades, Ty.TheirGrenades));
+		}
+		if (Ty.OwnFire > 0)
+		{
+			Right.Emplace(TEXT("YOUR FIRE INTO YOUR OWN MEN"), FString::Printf(TEXT("%d HIT%s"), Ty.OwnFire, Ty.OwnFire == 1 ? TEXT("") : TEXT("S")));
+		}
+		const float ColW = FMath::Min(W * 0.36f, 620.f * Scale), Gap = 70.f * Scale, RowH = 41.f * Scale, Top = H * 0.385f;
+		auto Column = [&](const TCHAR* Heading, const TArray<TPair<FString, FString>>& Rows, float X)
+		{
+			DrawText(Heading, FLinearColor(Head.R, Head.G, Head.B, A), X, Top, Cond, 1.1f * Scale);
+			DrawRect(FLinearColor(Dim.R, Dim.G, Dim.B, 0.35f * A), X, Top + 30.f * Scale, ColW, 1.f);
+			float Y = Top + 44.f * Scale;
+			for (const TPair<FString, FString>& Row : Rows)
+			{
+				float VW, VH;
+				GetTextSize(Row.Value, VW, VH, Cond, 1.35f * Scale);
+				DrawText(Row.Key, FLinearColor(Dim.R, Dim.G, Dim.B, A * 0.9f), X, Y, Cond, 1.15f * Scale);
+				DrawText(Row.Value, FLinearColor(Bone.R, Bone.G, Bone.B, A), X + ColW - VW, Y - 3.f * Scale, Cond, 1.35f * Scale);
+				Y += RowH;
+			}
+		};
+		Column(TEXT("THE MISSION"), Left, W * 0.5f - Gap * 0.5f - ColW);
+		Column(TEXT("KESTREL"), Right, W * 0.5f + Gap * 0.5f);
+		if (!GS->Verdict.IsEmpty())
+		{
+			const float VY = Top + 44.f * Scale + FMath::Max(Left.Num(), Right.Num()) * RowH + 26.f * Scale;
+			float WW, WH, LW, LH;
+			GetTextSize(TEXT("ANCHOR:  "), WW, WH, Cond, 1.3f * Scale);
+			GetTextSize(GS->Verdict, LW, LH, Body, 1.3f * Scale);
+			const float VA = A * FMath::Clamp((Now - GS->EndTime - 2.2f) / 0.8f, 0.f, 1.f);
+			DrawText(TEXT("ANCHOR:  "), FLinearColor(Amber.R, Amber.G, Amber.B, VA), W * 0.5f - (WW + LW) * 0.5f, VY, Cond, 1.3f * Scale);
+			DrawText(GS->Verdict, FLinearColor(Bone.R, Bone.G, Bone.B, VA), W * 0.5f - (WW + LW) * 0.5f + WW, VY, Body, 1.3f * Scale);
 		}
 		if (Now - GS->EndTime > 2.5f)
 		{
-			DrawCentered(TEXT("ENTER / A   back to the bunker          R / Y   go again"), H * 0.8f, Cond, 1.1f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, A));
+			DrawCentered(TEXT("ENTER / A   back to the bunker          R / Y   go again"), H * 0.9f, Cond, 1.1f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, A));
 		}
 		return;
 	}
@@ -175,7 +232,12 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	if (GS->SquadTotal > 0)
 	{
 		float SY = Y + 62.f * Scale;
-		if (GS->SquadUp > 0)
+		bool bAnyLeft = GS->SquadUp > 0;
+		for (const FZSRaidMate& Mate : GS->Mates)
+		{
+			bAnyLeft |= Mate.Status == FZSRaidMate::Down;   // (lying wounded: he can still be helped up)
+		}
+		if (bAnyLeft)
 		{
 			const TCHAR* OrderName = GS->SquadOrder == EZSRaidOrder::Follow ? TEXT("ON YOU") : (GS->SquadOrder == EZSRaidOrder::Hold ? TEXT("HOLDING")
 				: (GS->SquadOrder == EZSRaidOrder::MoveUp ? TEXT("MOVING UP") : TEXT("BREACHING")));

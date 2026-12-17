@@ -58,6 +58,7 @@ protected:
 	bool bRunning = false;
 	bool bHideWhenStopped = false;
 	TWeakObjectPtr<const class ACharacter> YieldTo;
+	float YieldHeld = 0.f;
 	FRotator Lean = FRotator::ZeroRotator;
 	/** The mesh's size as placed: length (along the truck's forward), width, height. */
 	FVector Size = FVector(420.f, 170.f, 150.f);

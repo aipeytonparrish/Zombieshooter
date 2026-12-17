@@ -9,6 +9,10 @@ namespace ZSLevelCatalog
 		{
 			// One operation for now (the round-based New York and bunker maps are still in the project, off the table).
 			TArray<FEntry> E;
+			// The SEAL team mission comes first: it is what PLAY offers. (The zombie operations follow it, untouched.)
+			E.Add({ TEXT("EmberTide"), NSLOCTEXT("ZS", "Lvl_EmberTide", "Operation Ember Tide"),
+				NSLOCTEXT("ZS", "Lvl_EmberTideDesc", "Southern Afghanistan, dusk. You lead Kestrel, a four-man Navy SEAL team, against a desert compound: thirty-five guards, one target, one truck out.\n\nTHIRD PERSON, close over the shoulder. Four or five hits and you are dead.\nNOTHING AT RISK: your guns come home."),
+				TEXT("/Game/ZS/Maps/L_Raid?game=Raid"), 1, TEXT("/Game/ZS/UI/Thumbs/T_Map_EmberTide.T_Map_EmberTide") });
 			E.Add({ TEXT("DeadCity"), NSLOCTEXT("ZS", "Lvl_DeadCity", "Operation Dead City - Ashford"),
 				// The targets come from the operation itself, so this text can't drift from the game.
 				FText::Format(NSLOCTEXT("ZS", "Lvl_DeadCityDesc2", "A ruined valley city, a square kilometre of it, overrun. The helicopter drops you at the LZ on the edge of town. Kill {0} infected or recover ${1} in valuables, then call the exfil on the roof of the LZ building and hold it for {2} seconds. Die and you lose everything you brought and found."),

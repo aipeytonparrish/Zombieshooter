@@ -1732,19 +1732,20 @@ void AZSPlayerCharacter::Input_Lethal(const FInputActionValue& Value)
 
 void AZSPlayerCharacter::ThrowGrenade()
 {
-	if (!GetWorld()->GetAuthGameMode<AZSGameMode_Survival>())
+	if (!GetWorld()->GetAuthGameMode<AZSGameMode_Survival>() && !bRaid)
 	{
-		return;   // no charges in the safe house
+		return;   // no charges in the safe house (the SEAL mission has them: two grenades)
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	const UZSHealthComponent* HC = GetHealthComponent();
 	if (Grenades <= 0 || Now < NextGrenadeTime || (HC && HC->IsDead()) || !Controller)
 	{
-		if (Grenades <= 0) { AZSHUD::Toast(this, NSLOCTEXT("ZS", "NoCharges", "No pipe charges")); }
+		if (Grenades <= 0) { AZSHUD::Toast(this, bRaid ? NSLOCTEXT("ZS", "NoGrenades", "No grenades left") : NSLOCTEXT("ZS", "NoCharges", "No pipe charges")); }
 		return;
 	}
 	const FRotator Aim = Controller->GetControlRotation();
-	const FVector Eye = FirstPersonCamera->GetComponentLocation();
+	// (Over the shoulder the camera is behind him: it leaves his hand, not the lens.)
+	const FVector Eye = bRaid ? GetActorLocation() + FVector(0.f, 0.f, 58.f) : FirstPersonCamera->GetComponentLocation();
 	const FVector Fwd = Aim.Vector();
 	const FVector Right = FRotationMatrix(Aim).GetUnitAxis(EAxis::Y);
 	FVector Start = Eye + Fwd * 45.f + Right * 18.f - FVector(0.f, 0.f, 12.f);

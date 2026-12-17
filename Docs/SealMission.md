@@ -128,7 +128,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 15 | The garrison: posts, patrols, tower sentries, the Broker's bodyguard, the alarm's stages | done |
 | 16 | Sound: radio voices, gunfire in the open desert, wind | done |
 | 17 | Men down: partners can be dropped and helped up; friendly fire rules; grenades | done |
-| 18 | Front end: PLAY offers the raid first; loadout and gunsmith with the new camera; debrief | |
+| 18 | Front end: PLAY offers the raid first; loadout and gunsmith with the new camera; debrief | done |
 | 19 | Balance from real-damage bot runs; frame rate | |
 | 20 | Polish, full run-through, documents | |
 
@@ -347,6 +347,22 @@ the player (he was invulnerable for the test); pictures `b17b_01` (a man down, a
 grenades are the right numbers, and a fall-and-get-up that has no animation (he drops like a rag doll and is then
 simply standing again). Defaults taken for the owner: friendly fire on at 35%; partners can be revived twice;
 enemies have three grenades. Each is one console variable to change.
+
+**Build 18 - the front end.** The mission can now be reached the way a player reaches it: PLAY on the main menu
+shows Operation Ember Tide with its own picture, the map table lists it first (the zombie operations follow,
+untouched), and its deploy page says plainly that nothing is at risk. In the mission the pause menu can restart it
+or go back to the bunker. The end screen became a debrief: two columns, the mission and the team, and a last line
+from Anchor that changes with what it cost ("Four out, four back..." down to "it cost us Mako"). Other guns were
+tried with the close camera (pistol, SMG, scoped rifle, SCAR). The independent review of Build 17 found two things
+its own tests had missed because they called the rules directly instead of playing them: the player's rifle rounds
+passed straight through his partners, so friendly fire never happened in real play, and the grenade key did nothing
+in this mode. Both are fixed and were then proven the real way: four real rounds took 44.8 off Brick with his
+"Watch your fire, One!", and a thrown grenade went off as the player's. Checked by launches: the real menu path
+(PLAY, Operation Ember Tide, DEPLOY NOW) into the briefing; the pause menu picture; restart; back to the bunker; a
+full mission with the briefing and the ride ending on the debrief. Pictures `b18play_02` (map table), `b18play_03`
+(deploy page), `b18pause_01`, `b18guns_02/05/06`, and the debrief at the end of `b18run`. Not proven: how the
+debrief reads after a bad mission in real play (the verdict lines for lost men were not reached by the bot), and
+whether the owner wants this mission to pay cash and XP (it pays nothing: a default taken for the owner).
 
 ## 5. Sources read for section 1
 

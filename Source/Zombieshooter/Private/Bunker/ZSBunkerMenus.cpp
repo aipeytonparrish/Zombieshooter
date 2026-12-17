@@ -259,6 +259,17 @@ namespace ZSBunkerMenus
 					{
 						const UZSProfileSubsystem* Pr = ProfileOf(WeakPC);
 						if (!Pr) { return; }
+						if (Id == TEXT("EmberTide"))
+						{
+							// The SEAL mission reads the loadout and writes nothing: there is nothing to lose.
+							C.Subtitle = FText::Format(NSLOCTEXT("ZS", "TakingInLine", "TAKING IN: {0}"), LoadoutSummary(Pr));
+							C.Items.Reset();
+							C.Items.Emplace(NSLOCTEXT("ZS", "DeployNow", "DEPLOY NOW"), [WeakPC, Id]() { if (WeakPC.IsValid()) { Deploy(WeakPC.Get(), Id); } }, FText::GetEmpty(),
+								NSLOCTEXT("ZS", "DeployDetailRaid", "Anchor briefs you, Mule drives you in, and Mako, Brick and Doc follow you through the gate. Keys 1 to 4 give the team its orders: follow, hold, move up, breach. Q and E lean round a corner.\n\nNothing is at risk. The guns you take come home whatever happens, and this mission pays no cash or XP yet."));
+							C.Items.Emplace(NSLOCTEXT("ZS", "ChangeLoadout", "CHANGE LOADOUT (ARMORY)"), [WeakPC]() { if (WeakPC.IsValid()) { OpenArmory(WeakPC.Get()); } });
+							C.Items.Add(BackItem(WeakPC));
+							return;
+						}
 						FText AtRisk = LoadoutSummary(Pr);
 						if (Id == TEXT("DeadCity"))
 						{
@@ -1493,9 +1504,10 @@ namespace ZSBunkerMenus
 			// The numbers come from the operation itself, so the card can't drift from the game.
 			const AZSGameMode_Expedition* OpCDO = GetDefault<AZSGameMode_Expedition>();
 			FZSMenuItem& Play = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "MmPlay", "PLAY"), [WeakPC]() { OpenMapTable(WeakPC.Get()); }, FText::GetEmpty(),
-				FText::Format(NSLOCTEXT("ZS", "MmPlayD2", "OPERATION DEAD CITY\nFly into Ashford. Kill {0} infected or recover {1} in valuables, then call the exfil on the LZ roof and hold it for {2} seconds.\nDie out there and you lose everything you took in."),
+				FText::Format(NSLOCTEXT("ZS", "MmPlayD3", "OPERATION EMBER TIDE\nLead Kestrel, a four-man SEAL team, against a desert compound at dusk: thirty-five guards, one target, one truck out.\nAlso on the table: Operation Dead City (kill {0} infected or recover {1}, then hold the exfil for {2} seconds)."),
 					FText::AsNumber(OpCDO->KillTarget), Money(OpCDO->ValueTarget), FText::AsNumber(FMath::RoundToInt(OpCDO->ExfilHold))));
-			Play.Image = Op ? Op->Thumbnail : FString();
+			const ZSLevelCatalog::FEntry* First = ZSLevelCatalog::Find(TEXT("EmberTide"));   // what PLAY offers first
+			Play.Image = First ? First->Thumbnail : (Op ? Op->Thumbnail : FString());
 			P.Items.Emplace(NSLOCTEXT("ZS", "MmLoadout", "LOADOUT"), [WeakPC]() { OpenArmory(WeakPC.Get()); }, FText::Format(NSLOCTEXT("ZS", "MmLoadoutV", "LOADOUT {0}"), FText::AsNumber(Profile->GetActiveLoadoutIndex() + 1)),
 				FText::Format(NSLOCTEXT("ZS", "MmLoadoutD", "WHAT YOU TAKE IN\n{0}\nChoose the guns for each of your loadouts."), LoadoutSummary(Profile)));
 			P.Items.Emplace(NSLOCTEXT("ZS", "MmGunsmith", "GUNSMITH"), [WeakPC]() { OpenGunsmith(WeakPC.Get()); }, FText::Format(NSLOCTEXT("ZS", "MmGunsV", "{0} GUNS"), FText::AsNumber(Profile->GetWeapons().Num())),

@@ -142,12 +142,14 @@ void AZSGrenade::Explode()
 		It->TakeDamage(Ev.Damage, Ev, By, this);
 	}
 	// The raid's men (guards, partners, and you when it is theirs): the mission's own rules.
-	if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>())
+	AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>();
+	if (Raid)
 	{
 		Raid->GrenadeBlast(C, Radius, By, this);
 	}
-	// The thrower: it stings if you stand on it.
-	if (APawn* P = By ? By->GetPawn().Get() : UGameplayStatics::GetPlayerPawn(this, 0))
+	// The thrower: it stings if you stand on it. (In the raid a grenade with nobody behind it was a guard's who has
+	// since been shot: the mission has already dealt with what it does to you.)
+	if (APawn* P = By ? By->GetPawn().Get() : (Raid ? nullptr : UGameplayStatics::GetPlayerPawn(this, 0)))
 	{
 		const float D = FVector::Dist(P->GetActorLocation(), C);
 		if (D < Radius * 0.6f)

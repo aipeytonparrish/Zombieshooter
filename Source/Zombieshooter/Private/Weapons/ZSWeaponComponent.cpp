@@ -1834,8 +1834,15 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 
 		if (const AZSRaidSoldier* Mate = Cast<AZSRaidSoldier>(HitActor); Mate && Mate->Team == EZSRaidTeam::Seal)
 		{
-			// The SEAL mission: your own squad takes nothing from your rifle (no friendly fire yet), so the round is
-			// not theirs to stop: it carries on to whoever is behind them, and there is no hit marker.
+			// The SEAL mission: a round of yours that hits one of your own men stops in him and hurts him
+			// (zs.Raid.FriendlyFire of its damage: his TakeDamage takes the share and he tells you). No hit marker and
+			// no kill credit. With friendly fire off, or a man already lying wounded, the round is not his to stop: it
+			// carries on to whoever is behind him.
+			if (AZSGameMode_Raid::FriendlyFireScale() > 0.f && Mate->IsFit())
+			{
+				UGameplayStatics::ApplyPointDamage(HitActor, Damage * RangeMultiplier, Direction, Hit, GetPC(), W, UDamageType::StaticClass());
+				break;
+			}
 			Params.AddIgnoredActor(HitActor);
 			Passed.Add(HitActor);
 			SegmentStart = Hit.ImpactPoint + Direction * 1.f;

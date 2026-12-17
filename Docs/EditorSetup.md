@@ -1878,3 +1878,44 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   trouble instead of walking back to bed, and does not use up the "five men looking" allowance; walkers and men
   moving to a post run once the alarm is up; the two walkers who come in from outside are half a lap apart; the
   garrison can only ever be placed once.
+
+### Build 18: the front end - PLAY, the pause menu, the debrief
+
+- **PLAY offers the mission first.** `ZSLevelCatalog` has a new first entry, `EmberTide` ("Operation Ember Tide",
+  `/Game/ZS/Maps/L_Raid?game=Raid`, thumbnail `/Game/ZS/UI/Thumbs/T_Map_EmberTide`, shot in the game with `ZSThumb`
+  and imported by `import_map_thumbs.py`). The main menu's PLAY card describes it and shows its picture; the map
+  table lists it first, above Dead City, Last Light and the Training Yard, which are untouched. Its deploy page says
+  what you are taking in and that nothing is at risk (the mission reads the active loadout and writes nothing).
+  Nothing else in the menus was restyled.
+- **Pause menu in the mission:** RESUME, RESTART MISSION, BACK TO THE BUNKER, QUIT GAME. The two middle ones ask
+  twice and cost nothing (`AZSGameMode_Raid::AbandonMission`). A restart skips the briefing and the ride.
+- **The debrief** (the end screen, `ZSHUD_Raid.cpp`, fed by `FZSRaidTally` on the game state): result and reason;
+  THE MISSION (time on the ground, when you got inside the wall, when the Broker was confirmed, the garrison and the
+  patrol down, when the alarm went up, kills by you and by the team); KESTREL (you: hits taken; each partner: home,
+  shot down once or twice, carried out, lost; rounds fired and the share on target; men helped up; grenades; your
+  fire into your own men); and one line from Anchor that depends on what it cost. ENTER / A back to the bunker,
+  R / Y go again.
+- **Guns with the over-the-shoulder camera:** checked with a pistol (P9), an SMG with a red dot and suppressor
+  (MP7), a scoped rifle (SR-25: the scope picture takes over the screen as in the other modes) and a SCAR-H with a
+  holo sight and grip, hip and aimed, as well as the M4 the mission was built with. The mission takes whatever the
+  active loadout holds; the gunsmith's attachments show on the gun in the hand.
+- **Grenades in the mission:** G / RB now throws in the raid too (it was only allowed in the zombie modes), from
+  the hand, not from the camera behind the shoulder; the "none left" message says grenades.
+- **Your rifle and your own men:** rounds used to pass through partners. Now a round that hits a partner who is on
+  his feet stops in him and takes `zs.Raid.FriendlyFire` of its damage (about 11 of his 320 for an M4 round); with
+  the cvar at 0, or a man lying wounded, it passes through as before. No hit marker, no kill credit.
+- Test commands: `ZSRaid ff <0-2> 1` (look at a partner and fire real rounds), `ZSRaid debrief` (the tally to the
+  log), `ZSRaid restart` and `ZSRaid leave` (the pause menu's two ways out; once a launch), `ZSThrow` (throw one).
+  A front-end test: launch `/Game/ZS/Maps/L_Rooftop?game=Bunker` with steps `ZSMenuPick 0` three times (PLAY,
+  Operation Ember Tide, DEPLOY NOW).
+- From Build 16's review: the made sounds drop to a quarter while the game is paused (the audio thread notices the
+  game has stopped talking to it; the game mode does not tick while paused); an order's "there" is no longer
+  judged by the places worked out for the order before it (a breach could start with nobody at the door); the roof
+  check ignores the truck and wants two readings; the engine's half-speed lope has its own phase (no steady
+  offset); Mule stops only for a man who stays in its way, and brakes rather than stops dead.
+- From Build 17's review: the three above (rifle rounds, G key, and a dead guard's grenade no longer hitting you
+  twice), and: a man lying wounded no longer blocks his partners' fire; a helper gets up and runs to the casualty,
+  gives the job back if pinned for six seconds, and cannot help through a floor; "Moving to Mako" is said once;
+  LOCKDOWN is called 11 s after the alarm inside the wall (it talked over the reserve's line); SUSPICIOUS no
+  longer sticks after the Broker is down; three men lying wounded is not "NOBODY LEFT", and a wounded man's
+  marker is on his body.

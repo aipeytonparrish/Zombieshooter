@@ -57,6 +57,7 @@ void AZSRaidSoldier::SetHelping(AZSRaidSoldier* Mate)
 {
 	HelpMate = Mate;
 	HelpTime = 0.f;
+	HelpTravel = 0.f;
 }
 
 void AZSRaidSoldier::GoDown(AController* By)
@@ -135,6 +136,7 @@ void AZSRaidSoldier::GetUp(float HealthShare)
 	// The body back from physics to the animation, as the constructor made it.
 	Body->SetAllBodiesSimulatePhysics(false);
 	Body->SetSimulatePhysics(false);
+	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 	Body->SetAllBodiesPhysicsBlendWeight(0.f);
 	Body->bBlendPhysics = false;
 	Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -194,14 +196,27 @@ bool AZSRaidSoldier::ThinkHelp(float Dt)
 	// Not with a guard in his sights, or rounds coming in: the fight first.
 	if (bTargetVisible || Now < SuppressedUntil)
 	{
+		// (Pinned for six seconds: the job goes back, for somebody who is not.)
 		HelpTime = FMath::Max(HelpTime - Dt, 0.f);
+		HelpTravel += Dt * 4.f;
+		if (HelpTravel > 25.f)
+		{
+			HelpMate = nullptr;
+			HelpTravel = 0.f;
+		}
 		return false;
 	}
 	const FVector There = Mate->GetDownLocation();
-	if (FVector::DistSquared2D(GetActorLocation(), There) > FMath::Square(200.f))
+	if (FVector::DistSquared2D(GetActorLocation(), There) > FMath::Square(200.f) || FMath::Abs(GetActorLocation().Z - There.Z) > 230.f)
 	{
 		HelpTime = 0.f;
 		HelpTravel += Dt;
+		// (On his feet and out of his cover: he runs to him.)
+		if (bIsCrouched)
+		{
+			UnCrouch();
+		}
+		bGoingToCover = bInCover = bDucked = false;
 		if ((!MoveToward(There, true, 110.f) && !bMoving) || HelpTravel > 25.f)
 		{
 			// No way to him, or too long getting there: somebody else, or the leader.
@@ -226,6 +241,7 @@ bool AZSRaidSoldier::ThinkHelp(float Dt)
 		HelpTime = 0.f;
 		if (Raid.IsValid())
 		{
+			Raid->NoteHelped(false);
 			Raid->Callout(this, FString::Printf(TEXT("%s is back up."), *Mate->CallSign.ToString()), 4);
 		}
 	}
@@ -239,6 +255,10 @@ void AZSGameMode_Raid::NotifySoldierDown(AZSRaidSoldier* Soldier)
 	if (!Soldier)
 	{
 		return;
+	}
+	if (AZSGameState_Raid* TallyGS = GetGameState<AZSGameState_Raid>(); TallyGS && !IsMissionOver())
+	{
+		++TallyGS->Tally.MenDown;
 	}
 	UE_LOG(LogZS, Log, TEXT("Raid: SEAL %s is down and can be helped up (%.0f s; time %d)."), *Soldier->CallSign.ToString(), Soldier->GetBleedLeft(), Soldier->GetTimesDown());
 	if (const AZSRaidSoldier* Mate = NearestOfSquad(Soldier->GetActorLocation(), Soldier))
@@ -293,6 +313,7 @@ void AZSGameMode_Raid::TickCasualties(float DeltaSeconds)
 		if (HelpHeld >= 3.f)
 		{
 			Near->GetUp(0.5f);
+			NoteHelped(true);
 			Callout(Near, TEXT("I'm up. Thanks, One."), 4);
 			HelpHeld = 0.f;
 			HelpWho = nullptr;
@@ -340,7 +361,13 @@ void AZSGameMode_Raid::TickCasualties(float DeltaSeconds)
 			{
 				NextHelperPick = Now + 3.0;
 				Helper->SetHelping(Down);
-				Callout(Helper, FString::Printf(TEXT("Moving to %s."), *Down->CallSign.ToString()), 3);
+				// (Said once each time a man goes down, not every time the job changes hands.)
+				if (HelpCalledFor != Down || HelpCalledTime != Down->GetTimesDown())
+				{
+					HelpCalledFor = Down;
+					HelpCalledTime = Down->GetTimesDown();
+					Callout(Helper, FString::Printf(TEXT("Moving to %s."), *Down->CallSign.ToString()), 3);
+				}
 			}
 		}
 	}
@@ -425,6 +452,7 @@ bool AZSGameMode_Raid::ThrowEnemyGrenade(AZSRaidSoldier* Thrower, const FVector&
 	GS->LiveGrenade = Grenade;
 	TheirGrenades.RemoveAll([](const TWeakObjectPtr<AActor>& G) { return !G.IsValid(); });
 	TheirGrenades.Add(Grenade);
+	++GS->Tally.TheirGrenades;
 	--EnemyGrenadesLeft;
 	LastEnemyGrenade = GetWorld()->GetTimeSeconds();
 	UE_LOG(LogZS, Log, TEXT("Raid: a guard throws a grenade from %.0f m (%d left in the garrison)."), D.Size2D() / 100.f, EnemyGrenadesLeft);
@@ -502,6 +530,10 @@ void AZSGameMode_Raid::GrenadeBlast(const FVector& Where, float Radius, AControl
 		{
 			S->Suppress(3.f);
 		}
+	}
+	if (AZSGameState_Raid* TallyGS = GetGameState<AZSGameState_Raid>(); TallyGS && ByTeam == EZSRaidTeam::Seal && !IsMissionOver())
+	{
+		++TallyGS->Tally.YourGrenades;
 	}
 	UE_LOG(LogZS, Log, TEXT("Raid grenade: %s, at %s: %d guards and %d of the squad caught in it; %.0f to you."), ByTeam == EZSRaidTeam::Hostile ? TEXT("theirs") : TEXT("yours"),
 		*Where.ToCompactString(), HurtHostile, HurtSquad, Mine);

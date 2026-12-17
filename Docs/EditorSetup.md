@@ -1655,3 +1655,44 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
 - Tests: `ZSRaid squad` logs each partner's distance from you and from his place, and the running "Raid squad
   stats" (mean and furthest distance from the leader, share of time more than 15 m away, share of time a partner
   stood in the leader's line of fire). The stats are logged again with "Raid result".
+
+### Build 9: the squad fights and talks
+
+- In a fight a partner now uses the same cover search as the guards (`AZSRaidSoldier::FindCover`), kept within 11 m
+  of the team leader: he runs to something he can kneel behind and shoot over, comes up to shoot and goes down to
+  reload. He still breaks off and follows when the leader moves on (Build 8).
+- Who a partner shoots at (`Perceive`): first a guard who is shooting at the team leader, and not a guard two other
+  partners are already on.
+- Radio callouts (`ZSRaidSquad.cpp`: `Callout`, `CalloutContact`, `CalloutDeath`), shown on the HUD's radio line and
+  logged as "Raid radio: NAME: line". One voice at a time; a more urgent line may cut in after 0.8 s, otherwise 3.2 s
+  apart. Contact with a count, a direction off the way you face and a distance ("Two, front left, 35 metres", "up
+  high" for roofs and towers); a kill ("Tango down."); a word now and then for your own kills; "Reloading!"; "I'm
+  hit!"; "One's hit! Covering!" when you take a round; "<name> is down! Man down!"; "Clear." when nobody on the team
+  has seen a guard for 7 s.
+- No voices: the lines are text (there are no voice recordings in the project; see the missing-assets list).
+- From Build 7's review: a guard's cover is checked again every 2-3.5 s against the man he is fighting (he leaves
+  it when you walk round it); cover must hide a kneeling man's head from the enemy's eye height and be something
+  close (under 1.9 m); a spot he cannot path to is not picked again; suppression is tested for every round and
+  stops at the first wall; at most five guards are out looking for you at once (`CountLooking`, investigating or
+  chasing); a guard keeping his head down no longer bobs up between rounds; the aimed-fire turn is given up only
+  when another guard is waiting for it.
+
+### Build 10: orders, doorways and the line of fire
+
+- Orders (`AZSGameMode_Raid::GiveOrder`, `TickOrders` in `ZSRaidSquad.cpp`). Keyboard: **1** follow me, **2** hold
+  here, **3** move up to the place you are looking at, **4** breach at the place you are looking at. Pad: **View**
+  tapped switches follow/hold; held 0.35 s it is move up, or breach if you are aiming. (Read straight from the keys,
+  not through the input set: they are not rebindable yet.) A partner answers each order on the radio.
+- Hold: each man stays where he is (moved off a doorway if he was in one), kneeling, and fights from there.
+  Move up: a line abreast at the place, at a run, and they keep going through a fight until they are there.
+  Breach: they stack short of the place, either side; when all are set (or after 7 s) they go through and fan out
+  5-8 m past it to both sides, then hold what they took. There are no doors to open in the compound, so a breach is
+  a stack and an entry, at any gap: the gate, the hole in the wall, a house door.
+- Nobody stops in a doorway: a place with something solid within 1.25 m on both sides (`IsNarrowPlace`) is never
+  a formation place, an order place or cover, and a partner who finds himself fighting from one moves on.
+- Line of fire: while you aim or shoot, a partner standing within a metre of the line in front of your rifle steps
+  out of it (`MakeWay`), and formation places in that line are moved beside it. Walking into a partner makes him
+  step aside; and you and your partners pass through each other, so a partner can never block a doorway.
+- HUD: "KESTREL  ON YOU / HOLDING / MOVING UP / BREACHING" under the objective with the four keys, and a marker
+  where they were sent.
+- Tests: `ZSRaid order <0 follow | 1 hold | 2 move up | 3 breach>` gives the order from where the player looks.

@@ -490,6 +490,10 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		UE_LOG(LogZS, Log, TEXT("Raid squad: %s, heading %.0f, leader %s"), bSquadFile ? TEXT("file") : TEXT("wedge"), SquadHeading, bSquadLeaderStill ? TEXT("stopped") : TEXT("moving"));
 		LogSquadStats();
 	}
+	else if (What == TEXT("order"))
+	{
+		GiveOrder(static_cast<EZSRaidOrder>(FMath::Clamp(FMath::RoundToInt32(A), 0, 3)));
+	}
 	else if (What == TEXT("quitwhenover"))
 	{
 		bDevQuitWhenOver = true;   // (a bot run: no need to sit on the end screen until the launcher's clock runs out)

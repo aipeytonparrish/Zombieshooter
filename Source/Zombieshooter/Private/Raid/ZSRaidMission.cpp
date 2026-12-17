@@ -92,8 +92,8 @@ void AZSGameMode_Raid::StartMission()
 
 	// ---- Kestrel: three partners round the team leader ----
 	struct FMate { const TCHAR* Name; int32 Body; FName Gun; FVector2D Offset; };
-	const FMate Mates[] = { { TEXT("Mako"), 4, TEXT("AR_M4"), FVector2D(210.f, -230.f) }, { TEXT("Brick"), 0, TEXT("AR_M4A1"), FVector2D(-150.f, 210.f) },
-		{ TEXT("Doc"), 4, TEXT("AR_M4"), FVector2D(-310.f, -130.f) } };
+	const FMate Mates[] = { { TEXT("Mako"), 4, TEXT("AR_M4"), FVector2D(-230.f, -270.f) }, { TEXT("Brick"), 0, TEXT("AR_M4A1"), FVector2D(-230.f, 270.f) },
+		{ TEXT("Doc"), 4, TEXT("AR_M4"), FVector2D(-480.f, 0.f) } };
 	const FRotator Facing(0.f, Me->GetActorRotation().Yaw, 0.f);
 	for (const FMate& M : Mates)
 	{
@@ -101,6 +101,13 @@ void AZSGameMode_Raid::StartMission()
 		if (AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Seal, FVector(At.X, At.Y, AZSRaidTerrain::HeightAt(At.X, At.Y) + 50.f), Facing.Yaw, M.Body, M.Gun, FText::FromString(M.Name)))
 		{
 			S->SetFollow(Me, M.Offset);
+			// The team leader is never body-blocked by his own men (a doorway with a partner in it is the worst
+			// thing a squad game can do): they pass through each other, and the partner steps aside anyway.
+			if (Me)
+			{
+				Me->GetCapsuleComponent()->IgnoreActorWhenMoving(S, true);
+				S->GetCapsuleComponent()->IgnoreActorWhenMoving(Me, true);
+			}
 			Squad.Add(S);
 		}
 	}
@@ -160,6 +167,12 @@ void AZSGameMode_Raid::Radio(const TCHAR* Who, const FString& Line)
 		GS->RadioWho = Who;
 		GS->RadioLine = Line;
 		GS->RadioTime = GetWorld()->GetTimeSeconds();
+	}
+	if (!bInCallout)
+	{
+		// A line from the mission itself (Anchor, a code word, the Broker): the team's chatter waits for it.
+		LastCalloutTime = GetWorld()->GetTimeSeconds();
+		LastCalloutPriority = 5;
 	}
 	UE_LOG(LogZS, Log, TEXT("Raid radio: %s: %s"), Who, *Line);
 }

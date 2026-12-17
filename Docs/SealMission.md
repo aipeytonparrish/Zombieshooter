@@ -120,7 +120,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 7 | Guards that fight: cover, noise, alarm, search | done |
 | 8 | The squad: three partners who follow in formation | done |
 | 9 | The squad fights: cover, fire, contact calls | done |
-| 10 | Orders: follow, hold, move up, breach; out of your doorways and your line of fire | |
+| 10 | Orders: follow, hold, move up, breach; out of your doorways and your line of fire | done |
 | 11 | HUD: squad plates, objectives, compass, radio line | |
 | 12 | The briefing from Anchor | |
 | 13 | The drive in: vehicle cinematic and dismount | |
@@ -232,6 +232,24 @@ you move round it, a truer test of what hides a kneeling man, suppression per ro
 cap on how many guards come looking). Those made the compound deadlier: the same bot without god mode, which got
 through in Build 7, was killed at the gate in 38 s (five hits in eight seconds, standing in the open). Whether that
 is right for a person is the owner's call; Build 19 tunes it.
+
+**Build 10 - orders, doorways and the line of fire.** You can now tell the team what to do: 1 follow me, 2 hold
+here, 3 move up to where I am looking, 4 breach where I am looking (pad: View tapped for follow/hold, held for move
+up, held while aiming for breach). A partner answers on the radio and the HUD shows the standing order and a marker
+where they were sent. A breach finds the way in between you and the place you pointed at (look through the gate and
+it is the gate), stacks the team short of it, sends them through and out to both sides, and has them hold what they
+took. Nobody is ever placed in a doorway, a partner who ends up fighting from one moves on, partners step out of
+your line of fire while you aim or shoot and out of your way when you walk into them, and you and they pass through
+each other so a partner can never block a door. Tested by script: hold (team stayed 26 m back, kneeling, 0.0 m from
+their places), follow (back to within a metre of formation), move up (in place 24 m ahead, "Set."), a man 22 m
+ahead in the line of fire stepped out of it when the leader aimed, and a breach at the gate (stacked, "Breaching!",
+through, held). The three of them breaching a 35-man compound alone, with the leader standing back, were all
+killed inside a minute: sending them in without you is a way to lose them, as it should be, but how survivable the
+partners ought to be is a balance question for Build 19 and the owner. This build also carries Build 8's review
+fixes: no stop-and-start behind a walking leader (they hold his pace), they crouch-walk with a crouch-walking
+leader instead of bobbing down at every halt, backing away from a contact no longer swings the team in front of
+your rifle, formation places stick instead of jumping along a wall, the stair no longer breaks the formation, and
+a man who is brought up to the team arrives out of your sight at a place known to be clear.
 
 ## 5. Sources read for section 1
 

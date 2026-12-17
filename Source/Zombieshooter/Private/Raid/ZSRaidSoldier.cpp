@@ -790,6 +790,7 @@ void AZSRaidSoldier::EnterState(EZSRaidState NewState)
 		BurstLeft = 0;
 		bGoingToCover = bInCover = bDucked = false;
 		bRejoining = bChasing = false;
+		FarSince = 0.0;
 		if (bAlerted)
 		{
 			Notice = 0.f;   // (only an unalerted guard's "is that someone?" look uses it)
@@ -1136,17 +1137,49 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 	// shooting as he goes if he still has a target.
 	if (!bGuard && StartState == EZSRaidState::Follow && Leader.IsValid())
 	{
+		const bool bFollowing = !Raid.IsValid() || Raid->IsSquadFollowing();
+		FVector Slot = Leader->GetActorLocation();
+		float Yaw = 0.f;
+		const bool bSlot = Raid.IsValid() && Raid->GetSquadSlot(this, Slot, Yaw);
+		// Out of the leader's line of fire and out of his way (he keeps shooting as he steps).
+		FVector Step;
+		if (Raid.IsValid() && Raid->MakeWay(this, Step))
+		{
+			if (bIsCrouched) { UnCrouch(); bDucked = false; }
+			bGoingToCover = bInCover = false;
+			MoveToward(Step, true, 25.f);
+			return;
+		}
 		const float ToLead = FVector::Dist2D(GetActorLocation(), Leader->GetActorLocation());
-		if (ToLead > 1300.f) { bRejoining = true; }
-		else if (ToLead < 550.f && bRejoining) { bRejoining = false; StopMoving(); }
+		if (bFollowing)
+		{
+			if (ToLead > 1300.f) { bRejoining = true; }
+			else if (bRejoining && (ToLead < 550.f || FVector::DistSquared2D(GetFeetLocation(), Slot) < FMath::Square(150.f))) { bRejoining = false; StopMoving(); }
+		}
+		else
+		{
+			// Sent somewhere: he keeps going through the fight until he is there. Told to hold: he fights from there.
+			const float ToSlot = FVector::Dist2D(GetFeetLocation(), Slot);
+			const bool bWas = bRejoining;
+			bRejoining = bSlot && Raid->IsSquadPushing() && ToSlot > (bRejoining ? 110.f : 260.f);
+			if (bWas && !bRejoining) { StopMoving(); }
+		}
+		// Nobody fights from a doorway: on to his place.
+		if (!bRejoining && !bMoving && bSlot && Raid->IsNarrowPlace(GetFeetLocation()) && FVector::DistSquared2D(GetFeetLocation(), Slot) > FMath::Square(120.f))
+		{
+			if (bIsCrouched) { UnCrouch(); bDucked = false; }
+			bGoingToCover = bInCover = false;
+			MoveToward(Slot, true, 60.f);
+			return;
+		}
 		if (bRejoining)
 		{
-			FVector Slot = Leader->GetActorLocation();
-			float Yaw = 0.f;
-			if (Raid.IsValid()) { Raid->GetSquadSlot(this, Slot, Yaw); }
 			if (bIsCrouched) { UnCrouch(); }
+			bGoingToCover = bInCover = bDucked = false;
 			MoveToward(Slot, true, 60.f);
-			GetCharacterMovement()->MaxWalkSpeed = FMath::Clamp(Leader->GetVelocity().Size2D() + (ToLead - 200.f) * 1.1f, RunSpeed, RunSpeed * 1.6f);
+			// (With a man in his sights he is facing him and shooting: a fast walk, not a sprint backwards.)
+			GetCharacterMovement()->MaxWalkSpeed = bTargetVisible && ToLead < 1700.f ? 380.f
+				: (bFollowing ? FMath::Clamp(Leader->GetVelocity().Size2D() + (ToLead - 200.f) * 1.1f, RunSpeed, RunSpeed * 1.6f) : RunSpeed * 1.15f);
 			if (!bTargetVisible && TimeSinceSeen > 3.f)
 			{
 				EnterState(StartState);
@@ -1213,7 +1246,8 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 				FVector Chest, Head, Spot;
 				if (GetTargetPoints(Enemy, Chest, Head) && FindCover(Chest, bHoldsPost && bHasPost ? PostLocation + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) : GetActorLocation(),
 					bHoldsPost ? 380.f : (bGuard ? 900.f : 600.f), Spot)
-					&& (!bSquadMan || FVector::DistSquared2D(Spot, Leader->GetActorLocation()) < FMath::Square(1100.f)))
+					&& (!bSquadMan || FVector::DistSquared2D(Spot, Leader->GetActorLocation()) < FMath::Square(1100.f) || !Raid->IsSquadFollowing())
+					&& (!bSquadMan || !Raid->IsNarrowPlace(Spot)))
 				{
 					CoverSpot = Spot;
 					CoverRunStart = StateTime;
@@ -1361,28 +1395,74 @@ void AZSRaidSoldier::ThinkFollow(float Dt)
 	float FaceYaw = LeadYaw.Yaw + (FollowOffset.Y >= 0.f ? 1.f : -1.f) * (FollowOffset.X < -250.f ? 150.f : 55.f);
 	bool bTeamRuns = Lead->GetVelocity().SizeSquared2D() > FMath::Square(330.f);
 	bool bKneel = false;
-	if (Raid.IsValid() && Raid->GetSquadSlot(this, Slot, FaceYaw))
+	bool bGoodSlot = false;
+	if (Raid.IsValid() && Raid->GetSquadSlot(this, Slot, FaceYaw, &bGoodSlot))
 	{
 		bTeamRuns = Raid->IsSquadRunning();
 		bKneel = Raid->IsSquadKneeling();
 	}
-	const float D = FVector::Dist2D(GetFeetLocation(), Slot);
-	const float ToLead = FVector::Dist2D(GetActorLocation(), Lead->GetActorLocation());
-	if (D > (bMoving ? 90.f : 190.f))
+	const bool bFollowing = !Raid.IsValid() || Raid->IsSquadFollowing();
+	// Out of the leader's line of fire and out of his way, before anything else.
+	FVector Step;
+	if (Raid.IsValid() && Raid->MakeWay(this, Step))
 	{
 		if (bIsCrouched) { UnCrouch(); }
-		// The leader's own pace, and faster the farther the man has dropped behind (so he closes up rather than
-		// trailing ten metres back when the leader sprints).
-		MoveToward(Slot, bTeamRuns || D > 450.f, 45.f);
-		GetCharacterMovement()->MaxWalkSpeed = FMath::Clamp(Lead->GetVelocity().Size2D() + (D - 60.f) * 1.1f, WalkSpeed, RunSpeed * 1.6f);
+		MoveToward(Step, true, 25.f);
+		return;
+	}
+	const FVector LeadVel = Lead->GetVelocity();
+	const float LeadSpeed = LeadVel.Size2D();
+	const bool bLeadMoving = bFollowing && LeadSpeed > 60.f;
+	const bool bLeadLow = bFollowing && Raid.IsValid() && Raid->IsLeaderLow();
+	const float D = FVector::Dist2D(GetFeetLocation(), Slot);
+	const float ToLead = bFollowing ? FVector::Dist2D(GetActorLocation(), Lead->GetActorLocation()) : 0.f;
+	// Behind a moving leader he keeps moving at the leader's pace (he does not stop and start every second);
+	// otherwise he walks to his place and stops there.
+	const bool bGo = bLeadMoving ? D > (bMoving ? 25.f : 110.f) : D > (bMoving ? 90.f : 190.f);
+	if (bGo)
+	{
+		// A crouch-walking leader is followed at a crouch-walk.
+		if (bLeadLow && bLeadMoving)
+		{
+			if (!bIsCrouched) { Crouch(); }
+		}
+		else if (bIsCrouched)
+		{
+			UnCrouch();
+		}
+		// Aim a little ahead of a moving place, so he is walking to where it will be.
+		FVector Goal = Slot;
+		if (bLeadMoving)
+		{
+			FNavLocation Ahead;
+			UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+			if (Nav && Nav->ProjectPointToNavigation(Slot + FVector(LeadVel.X, LeadVel.Y, 0.f) * 0.4f, Ahead, FVector(60.f, 60.f, 200.f)))
+			{
+				Goal = Ahead.Location;
+			}
+		}
+		MoveToward(Goal, bTeamRuns || D > 450.f, 45.f);
+		if (bFollowing)
+		{
+			// The leader's own pace, and faster the farther the man has dropped behind (so he closes up rather than
+			// trailing ten metres back when the leader sprints).
+			const float Pace = FMath::Clamp(LeadSpeed + (D - 60.f) * 1.1f, FMath::Clamp(LeadSpeed * 0.6f, 70.f, WalkSpeed), RunSpeed * 1.6f);
+			GetCharacterMovement()->MaxWalkSpeed = Pace;
+			GetCharacterMovement()->MaxWalkSpeedCrouched = FMath::Min(Pace, 330.f);
+		}
 		LookYaw = GetActorRotation().Yaw;
 		FarSince = ToLead > 4500.f ? (FarSince > 0.0 ? FarSince : Now) : 0.0;
-		// Left behind for good (stuck, a path that does not exist): he is brought up to the team rather than lost.
-		if (FarSince > 0.0 && Now - FarSince > 12.0)
+		// Left behind for good (stuck, a path that does not exist): he is brought up to the team rather than lost,
+		// to a place that is known to be good, and not in front of the leader's eyes.
+		const APawn* LeadPawn = Cast<APawn>(Lead);
+		if (FarSince > 0.0 && Now - FarSince > 12.0 && bGoodSlot && LeadPawn
+			&& FVector::DotProduct((Slot - Lead->GetActorLocation()).GetSafeNormal(), LeadPawn->GetControlRotation().Vector()) < 0.3f)
 		{
-			FarSince = 0.0;
-			UE_LOG(LogZS, Log, TEXT("Raid squad: %s was left behind (%.0f m) and is brought up."), *CallSign.ToString(), ToLead / 100.f);
-			TeleportTo(Slot + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4.f), GetActorRotation(), false, true);
+			if (TeleportTo(Slot + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4.f), GetActorRotation(), false, false))
+			{
+				FarSince = 0.0;
+				UE_LOG(LogZS, Log, TEXT("Raid squad: %s was left behind (%.0f m) and is brought up."), *CallSign.ToString(), ToLead / 100.f);
+			}
 		}
 	}
 	else

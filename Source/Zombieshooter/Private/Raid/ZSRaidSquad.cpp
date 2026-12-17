@@ -11,6 +11,8 @@
 #include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "NavigationSystem.h"
+#include "Player/ZSPlayerController.h"
+#include "Weapons/ZSWeaponComponent.h"
 #include "Zombieshooter.h"
 
 static TAutoConsoleVariable<float> CVarRaidSquadSpacing(TEXT("zs.Raid.SquadSpacing"), 1.f,
@@ -30,20 +32,33 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 	const FVector Vel = Me->GetVelocity();
 	const float Speed = Vel.Size2D();
 
+	TickOrders(DeltaSeconds);
+
 	// The team's heading is the way the leader is walking, not the way he is looking: the formation does not swing
 	// round him every time he turns his head. Standing still, it keeps the last one.
 	if (!bSquadHeadingSet)
 	{
 		SquadHeading = Me->GetActorRotation().Yaw;
 		bSquadHeadingSet = true;
+		SquadStillSince = SquadMovedAt = Now;
 	}
 	if (Speed > 120.f)
 	{
-		SquadHeading = FMath::RInterpTo(FRotator(0.f, SquadHeading, 0.f), FRotator(0.f, Vel.Rotation().Yaw, 0.f), DeltaSeconds, 2.5f).Yaw;
+		// Backing away from something he is facing does not turn the team round: "behind him" stays behind his back,
+		// not between him and what he is shooting at.
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Me->GetControlRotation().Yaw, Vel.Rotation().Yaw)) < 110.f)
+		{
+			SquadHeading = FMath::RInterpTo(FRotator(0.f, SquadHeading, 0.f), FRotator(0.f, Vel.Rotation().Yaw, 0.f), DeltaSeconds, 2.5f).Yaw;
+		}
 		SquadStillSince = Now;
 	}
+	if (Speed > 60.f)
+	{
+		SquadMovedAt = Now;
+	}
 	bSquadLeaderStill = Now - SquadStillSince > 2.5;
-	bSquadLeaderCrouched = Me->bIsCrouched;
+	bSquadLeaderCrouched = Me->bIsCrouched && Now - SquadMovedAt > 0.6;   // (crouched and stopped: a crouch-walk is followed at a crouch-walk)
+	bSquadLeaderLow = Me->bIsCrouched;
 	bSquadRun = Speed > 330.f;
 
 	// The team leader takes a round: somebody says so.
@@ -60,7 +75,8 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 
 	// Open ground: a wedge behind the leader, a few metres apart. Among the buildings: a file, close up, that will go
 	// through a door one after another.
-	const bool bInside = FMath::Abs(Lead.X) < ZSRaidLayout::CompoundHalfX + 300.f && FMath::Abs(Lead.Y) < ZSRaidLayout::CompoundHalfY + 300.f;
+	const float Edge = bSquadFile ? 600.f : 300.f;   // (in at 3 m from the wall, out at 6: no re-forming along the line)
+	const bool bInside = FMath::Abs(Lead.X) < ZSRaidLayout::CompoundHalfX + Edge && FMath::Abs(Lead.Y) < ZSRaidLayout::CompoundHalfY + Edge;
 	if (bInside != bSquadFile)
 	{
 		bSquadFile = bInside;
@@ -80,6 +96,7 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 	const FRotator Heading(0.f, SquadHeading, 0.f);
 	SquadSlots.SetNum(Squad.Num());
 	SquadSlotYaw.SetNum(Squad.Num());
+	SquadSlotOk.SetNumZeroed(Squad.Num());
 	int32 Place = 0;   // the men still on their feet close up the formation
 	for (int32 i = 0; i < Squad.Num(); ++i)
 	{
@@ -90,45 +107,93 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 			continue;
 		}
 		const int32 P = FMath::Min(Place++, 2);
+		if (SquadOrder != EZSRaidOrder::Follow && OrderSlots.IsValidIndex(i) && !OrderSlots[i].IsZero())
+		{
+			// Sent somewhere, or told to stay: that is his place, watching the way the order pointed.
+			SquadSlots[i] = OrderSlots[i];
+			SquadSlotYaw[i] = OrderDir.Rotation().Yaw + (P == 0 ? -40.f : (P == 1 ? 40.f : 0.f));
+			SquadSlotOk[i] = true;
+			continue;
+		}
 		const FVector2D Off = (bSquadFile ? File[P] : Wedge[P] * Spacing);
 		// Stopped, each man covers his own arc: left man left, right man right, the last man the way they came.
 		SquadSlotYaw[i] = SquadHeading + (P == 2 ? 180.f : (Off.Y < 0.f ? -65.f : 65.f));
-		FVector Want = LeadFeet + Heading.RotateVector(FVector(Off.X, Off.Y, 0.f));
-		bool bOk = false;
-		for (int32 Try = 0; Try < 3 && !bOk; ++Try)
+		// Three shapes, best first: his place in the formation; straight behind the leader, one after another (no
+		// room: a wall, a drop); close beside and behind him (backed into a corner). Never in front of him.
+		auto Eval = [&](int32 Try, FVector& Out) -> bool
 		{
-			if (Try == 1)
-			{
-				// No room there (a wall, a drop): straight behind the leader instead, one after another.
-				Want = LeadFeet + Heading.RotateVector(FVector(-150.f * (P + 1), 0.f, 0.f));
-			}
-			else if (Try == 2)
-			{
-				Want = LeadFeet + Heading.RotateVector(FVector(120.f * (P + 1), (P % 2 ? 90.f : -90.f), 0.f));   // backed into a corner: beside him
-			}
+			const FVector Local = Try == 0 ? FVector(Off.X, Off.Y, 0.f) : (Try == 1 ? FVector(-150.f * (P + 1), 0.f, 0.f) : FVector(-50.f - 30.f * P, (P % 2 ? 1.f : -1.f) * (120.f + 50.f * P), 0.f));
+			const FVector Want = LeadFeet + Heading.RotateVector(Local);
 			FNavLocation On;
-			if (!Nav || !Nav->ProjectPointToNavigation(Want, On, FVector(120.f, 120.f, 160.f)))
+			if (!Nav || !Nav->ProjectPointToNavigation(Want, On, FVector(120.f, 120.f, 300.f)))
 			{
-				continue;
+				return false;
 			}
-			// Not on the other side of a wall from him, and on his level.
-			if (FMath::Abs(On.Location.Z - LeadFeet.Z) > 150.f)
+			// On his level (a stair is a slope, not another floor), not on top of him, not the other side of a wall.
+			const float Flat = FVector::Dist2D(On.Location, LeadFeet);
+			if (FMath::Abs(On.Location.Z - LeadFeet.Z) > 150.f + 0.7f * Flat || Flat < 110.f)
 			{
-				continue;
+				return false;
 			}
 			FHitResult Hit;
 			FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidSlot), false, Me);
-			if (World->LineTraceSingleByChannel(Hit, Lead, On.Location + FVector(0.f, 0.f, 100.f), ECC_Visibility, Q))
+			if (World->LineTraceSingleByChannel(Hit, LeadFeet + FVector(0.f, 0.f, 150.f), On.Location + FVector(0.f, 0.f, 150.f), ECC_Visibility, Q))
 			{
-				continue;
+				return false;
 			}
-			SquadSlots[i] = On.Location;
-			bOk = true;
-		}
-		if (!bOk)
+			// Not in a doorway, and not in front of his rifle.
+			if (IsNarrowPlace(On.Location))
+			{
+				return false;
+			}
+			FVector Side;
+			float Lateral = 0.f;
+			if (InLeadersLine(On.Location, Side, Lateral))
+			{
+				FNavLocation Beside;
+				if (!Nav->ProjectPointToNavigation(On.Location + Side * (200.f - Lateral), Beside, FVector(60.f, 60.f, 150.f)))
+				{
+					return false;
+				}
+				On = Beside;
+			}
+			Out = On.Location;
+			return true;
+		};
+		SquadSlotTry.SetNumZeroed(Squad.Num());
+		SquadSlotBetterSince.SetNumZeroed(Squad.Num());
+		FVector Found = FVector::ZeroVector;
+		int32 First = -1;
+		for (int32 Try = 0; Try < 3 && First < 0; ++Try)
 		{
-			SquadSlots[i] = LeadFeet + Heading.RotateVector(FVector(-140.f * (P + 1), 0.f, 0.f));
+			First = Eval(Try, Found) ? Try : -1;
 		}
+		if (First < 0)
+		{
+			// Nowhere good: where he is, if that is near the leader, else close behind him.
+			SquadSlots[i] = FVector::DistSquared2D(S->GetFeetLocation(), LeadFeet) < FMath::Square(500.f) ? S->GetFeetLocation() : LeadFeet + Heading.RotateVector(FVector(-140.f * (P + 1), 0.f, 0.f));
+			SquadSlotOk[i] = false;
+			continue;
+		}
+		// A shape is kept until it fails; a better one is taken back only once it has been good for a second (so a man
+		// walking along a wall is not thrown from one place to another five times a second).
+		FVector Kept;
+		if (First < SquadSlotTry[i] && Eval(SquadSlotTry[i], Kept))
+		{
+			SquadSlotBetterSince[i] = SquadSlotBetterSince[i] > 0.0 ? SquadSlotBetterSince[i] : Now;
+			if (Now - SquadSlotBetterSince[i] < 1.0)
+			{
+				Found = Kept;
+				First = SquadSlotTry[i];
+			}
+		}
+		if (First != SquadSlotTry[i] || First == 0)
+		{
+			SquadSlotBetterSince[i] = 0.0;
+		}
+		SquadSlotTry[i] = First;
+		SquadSlots[i] = Found;
+		SquadSlotOk[i] = true;
 	}
 
 	// When the shooting has stopped for a while, somebody says so.
@@ -174,7 +239,7 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 #endif
 }
 
-bool AZSGameMode_Raid::GetSquadSlot(const AZSRaidSoldier* Soldier, FVector& OutSlot, float& OutFaceYaw) const
+bool AZSGameMode_Raid::GetSquadSlot(const AZSRaidSoldier* Soldier, FVector& OutSlot, float& OutFaceYaw, bool* bOutGood) const
 {
 	const int32 i = Squad.IndexOfByKey(Soldier);
 	if (!SquadSlots.IsValidIndex(i) || SquadSlots[i].IsZero())
@@ -183,6 +248,10 @@ bool AZSGameMode_Raid::GetSquadSlot(const AZSRaidSoldier* Soldier, FVector& OutS
 	}
 	OutSlot = SquadSlots[i];
 	OutFaceYaw = SquadSlotYaw[i];
+	if (bOutGood)
+	{
+		*bOutGood = SquadSlotOk.IsValidIndex(i) && SquadSlotOk[i];
+	}
 	return true;
 }
 
@@ -236,9 +305,11 @@ bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Lin
 	{
 		return false;
 	}
+	bInCallout = true;
+	Radio(Upper(Speaker), Line);
+	bInCallout = false;
 	LastCalloutTime = Now;
 	LastCalloutPriority = Priority;
-	Radio(Upper(Speaker), Line);
 	return true;
 }
 
@@ -253,8 +324,15 @@ void AZSGameMode_Raid::CalloutContact(const AZSRaidSoldier* Spotter, const AActo
 	int32 Count = 0;
 	for (const AZSRaidSoldier* S : Soldiers)
 	{
-		Count += S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && FVector::DistSquared(S->GetActorLocation(), Where) < FMath::Square(900.f) ? 1 : 0;
+		if (S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && FVector::DistSquared(S->GetActorLocation(), Where) < FMath::Square(900.f))
+		{
+			// (Only the ones he can see: not a man on the other side of the wall.)
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidCount), false, Spotter);
+			Count += Spotter && !GetWorld()->LineTraceSingleByChannel(Hit, Spotter->GetEyeLocation(), S->GetChestLocation(), ECC_Visibility, Q) ? 1 : 0;
+		}
 	}
+	Count = FMath::Max(Count, 1);
 	const TCHAR* Many = Count >= 4 ? TEXT("Contact, several of them, ") : (Count == 3 ? TEXT("Three, ") : (Count == 2 ? TEXT("Two, ") : TEXT("Contact ")));
 	if (Callout(Spotter, FString(Many) + DescribeBearing(Where) + TEXT("."), 2))
 	{
@@ -326,4 +404,346 @@ void AZSGameMode_Raid::CalloutDeath(const AZSRaidSoldier* Soldier, const AContro
 			LastKillCallout = Now;
 		}
 	}
+}
+
+// ---- Orders: follow me, hold here, move up there, breach that ----------------------------------------------------
+
+void AZSGameMode_Raid::GiveOrder(EZSRaidOrder Order)
+{
+	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	UWorld* World = GetWorld();
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (!Me || !GS || !bMissionStarted || bMissionOff || IsMissionOver() || (Me->GetHealthComponent() && Me->GetHealthComponent()->IsDead()))
+	{
+		return;
+	}
+	const FVector Lead = Me->GetActorLocation();
+	const FVector LeadFeet = Lead - FVector(0.f, 0.f, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const AZSRaidSoldier* Voice = NearestOfSquad(Lead);
+	if (!Voice)
+	{
+		return;   // nobody left to order
+	}
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World);
+	const double Now = World->GetTimeSeconds();
+	OrderSlots.Init(FVector::ZeroVector, Squad.Num());
+	// A place a man can stand that is not a doorway (nobody is parked in a door).
+	auto Place = [&](const FVector& Want, const FVector& Along, FVector& Out) -> bool
+	{
+		for (const float Shift : { 0.f, 170.f, -170.f, 340.f })
+		{
+			FNavLocation On;
+			if (Nav && Nav->ProjectPointToNavigation(Want + Along * Shift, On, FVector(150.f, 150.f, 220.f)) && !IsNarrowPlace(On.Location))
+			{
+				Out = On.Location;
+				return true;
+			}
+		}
+		return false;
+	};
+
+	if (Order == EZSRaidOrder::Follow)
+	{
+		Callout(Voice, FMath::RandBool() ? TEXT("On you.") : TEXT("Roger, moving with you."), 4);
+	}
+	else if (Order == EZSRaidOrder::Hold)
+	{
+		OrderDir = FRotator(0.f, Me->GetControlRotation().Yaw, 0.f).Vector();
+		OrderPoint = LeadFeet;
+		for (int32 i = 0; i < Squad.Num(); ++i)
+		{
+			if (IsValid(Squad[i]) && Squad[i]->IsFit())
+			{
+				const FVector Feet = Squad[i]->GetFeetLocation();
+				if (!Place(Feet, OrderDir, OrderSlots[i]))
+				{
+					OrderSlots[i] = Feet;
+				}
+			}
+		}
+		Callout(Voice, FMath::RandBool() ? TEXT("Holding here.") : TEXT("Roger, holding."), 4);
+	}
+	else
+	{
+		// The place he is looking at.
+		const FVector Aim = Me->GetControlRotation().Vector();
+		const FVector Start = Me->GetAimRayStart(Aim);
+		FHitResult Hit;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidOrder), false, Me);
+		FVector P = Start + Aim * 2500.f;
+		if (World->LineTraceSingleByChannel(Hit, Start, Start + Aim * 6000.f, ECC_Visibility, Q))
+		{
+			P = Hit.ImpactPoint - Aim * 70.f;   // (a step back off the wall he pointed at)
+		}
+		FNavLocation On;
+		if (!Nav || !Nav->ProjectPointToNavigation(P, On, FVector(220.f, 220.f, 500.f)))
+		{
+			Callout(Voice, TEXT("Can't get there, One."), 4);
+			return;
+		}
+		P = On.Location;
+		FVector Dir = (P - LeadFeet).GetSafeNormal2D();
+		if (Dir.IsNearlyZero())
+		{
+			Dir = FRotator(0.f, Me->GetControlRotation().Yaw, 0.f).Vector();
+		}
+		if (Order == EZSRaidOrder::Breach)
+		{
+			// A breach is at a way in: the first gap (a door, the gate, the hole in the wall) between him and the
+			// place he pointed at. Looking through the gate at the yard beyond means the gate.
+			const float Len = FVector::Dist2D(P, LeadFeet);
+			float First = -1.f, Last = -1.f;
+			for (float D = 120.f; D < Len + 250.f; D += 70.f)
+			{
+				FVector At = LeadFeet + Dir * D;
+				At.Z = FMath::Lerp(LeadFeet.Z, P.Z, FMath::Clamp(D / FMath::Max(Len, 1.f), 0.f, 1.f));
+				FHitResult Floor;
+				if (!World->LineTraceSingleByChannel(Floor, At + FVector(0.f, 0.f, 250.f), At - FVector(0.f, 0.f, 600.f), ECC_Visibility, Q))
+				{
+					continue;
+				}
+				At = Floor.ImpactPoint;
+				if (IsNarrowPlace(At, 330.f))
+				{
+					First = First < 0.f ? D : First;
+					Last = D;
+				}
+				else if (First >= 0.f)
+				{
+					break;
+				}
+			}
+			FNavLocation Gap;
+			if (First >= 0.f && Nav->ProjectPointToNavigation(LeadFeet + Dir * (First + Last) * 0.5f, Gap, FVector(150.f, 150.f, 400.f)))
+			{
+				P = Gap.Location;
+			}
+		}
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Dir);
+		OrderPoint = P;
+		OrderDir = Dir;
+		// Move up: a line abreast at the place. Breach: stacked short of it, either side of the way in.
+		static const FVector2D Up[] = { FVector2D(0.f, -180.f), FVector2D(0.f, 180.f), FVector2D(-200.f, 0.f) };
+		static const FVector2D Stack[] = { FVector2D(-150.f, -140.f), FVector2D(-150.f, 140.f), FVector2D(-330.f, -140.f) };
+		int32 Slot = 0;
+		for (int32 i = 0; i < Squad.Num(); ++i)
+		{
+			if (IsValid(Squad[i]) && Squad[i]->IsFit())
+			{
+				const FVector2D Off = (Order == EZSRaidOrder::Breach ? Stack : Up)[FMath::Min(Slot++, 2)];
+				if (!Place(P + Dir * Off.X + Right * Off.Y, -Dir, OrderSlots[i]))
+				{
+					OrderSlots[i] = P;
+				}
+			}
+		}
+		BreachStage = 0;
+		BreachStageSince = Now;
+		Callout(Voice, Order == EZSRaidOrder::Breach ? TEXT("Stacking up.") : (FMath::RandBool() ? TEXT("Moving.") : TEXT("Roger, moving up.")), 4);
+	}
+	SquadOrder = Order;
+	GS->SquadOrder = Order;
+	GS->OrderPoint = OrderPoint;
+	GS->OrderTime = Now;
+	UE_LOG(LogZS, Log, TEXT("Raid order: %s%s"), Order == EZSRaidOrder::Follow ? TEXT("follow me") : (Order == EZSRaidOrder::Hold ? TEXT("hold here") : (Order == EZSRaidOrder::MoveUp ? TEXT("move up to ") : TEXT("breach at "))),
+		Order == EZSRaidOrder::MoveUp || Order == EZSRaidOrder::Breach ? *OrderPoint.ToCompactString() : TEXT(""));
+}
+
+void AZSGameMode_Raid::TickOrders(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	const double Now = World->GetTimeSeconds();
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	AZSPlayerController* PC = Cast<AZSPlayerController>(World->GetFirstPlayerController());
+	if (!GS || !PC || !bMissionStarted || bMissionOff || IsMissionOver())
+	{
+		return;
+	}
+	// ---- The keys: 1 follow, 2 hold, 3 move up, 4 breach. Pad: View tapped = follow/hold, held = move up (breach
+	// while aiming). ----
+	if (!PC->IsMenuOpen())
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::One)) { GiveOrder(EZSRaidOrder::Follow); }
+		else if (PC->WasInputKeyJustPressed(EKeys::Two)) { GiveOrder(EZSRaidOrder::Hold); }
+		else if (PC->WasInputKeyJustPressed(EKeys::Three)) { GiveOrder(EZSRaidOrder::MoveUp); }
+		else if (PC->WasInputKeyJustPressed(EKeys::Four)) { GiveOrder(EZSRaidOrder::Breach); }
+		if (PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Left))
+		{
+			PadOrderDown = Now;
+		}
+		else if (PadOrderDown > 0.0 && PC->IsInputKeyDown(EKeys::Gamepad_Special_Left) && Now - PadOrderDown > 0.35)
+		{
+			PadOrderDown = 0.0;
+			const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(PC->GetPawn());
+			GiveOrder(Me && Me->GetWeaponComponent() && Me->GetWeaponComponent()->IsADSHeld() ? EZSRaidOrder::Breach : EZSRaidOrder::MoveUp);
+		}
+		else if (PadOrderDown > 0.0 && !PC->IsInputKeyDown(EKeys::Gamepad_Special_Left))
+		{
+			PadOrderDown = 0.0;
+			GiveOrder(SquadOrder == EZSRaidOrder::Follow ? EZSRaidOrder::Hold : EZSRaidOrder::Follow);
+		}
+	}
+
+	// ---- A breach in two beats: stack, then in and fan out ----
+	if (SquadOrder == EZSRaidOrder::Breach || SquadOrder == EZSRaidOrder::MoveUp)
+	{
+		bool bAllThere = true;
+		bool bAnyone = false;
+		bool bContact = false;
+		for (int32 i = 0; i < Squad.Num(); ++i)
+		{
+			if (IsValid(Squad[i]) && Squad[i]->IsFit() && OrderSlots.IsValidIndex(i))
+			{
+				bAnyone = true;
+				bAllThere &= FVector::DistSquared2D(Squad[i]->GetFeetLocation(), OrderSlots[i]) < FMath::Square(190.f);
+				bContact |= Squad[i]->HasTargetInSight();
+			}
+		}
+		if (!bAnyone)
+		{
+			return;
+		}
+		if (SquadOrder == EZSRaidOrder::MoveUp)
+		{
+			if (bAllThere && BreachStage == 0)
+			{
+				BreachStage = 1;   // (said once)
+				Callout(NearestOfSquad(OrderPoint), TEXT("Set."), 1);
+			}
+		}
+		else if (BreachStage == 0 && (bAllThere || Now - BreachStageSince > 12.0))
+		{
+			BreachStage = 1;
+			BreachStageSince = Now;
+			// In: past the way in and out to both sides of it, so nobody stops in the door.
+			const FVector Right = FVector::CrossProduct(FVector::UpVector, OrderDir);
+			static const FVector2D In[] = { FVector2D(520.f, -240.f), FVector2D(520.f, 240.f), FVector2D(780.f, 0.f) };
+			UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World);
+			int32 Slot = 0;
+			for (int32 i = 0; i < Squad.Num(); ++i)
+			{
+				if (IsValid(Squad[i]) && Squad[i]->IsFit() && OrderSlots.IsValidIndex(i))
+				{
+					const FVector2D Off = In[FMath::Min(Slot++, 2)];
+					FNavLocation On;
+					for (const float Scale : { 1.f, 0.65f, 0.4f })
+					{
+						if (Nav && Nav->ProjectPointToNavigation(OrderPoint + OrderDir * Off.X * Scale + Right * Off.Y * Scale, On, FVector(120.f, 120.f, 220.f))
+							&& FMath::Abs(On.Location.Z - OrderPoint.Z) < 150.f && !IsNarrowPlace(On.Location))
+						{
+							OrderSlots[i] = On.Location;
+							break;
+						}
+					}
+				}
+			}
+			Callout(NearestOfSquad(OrderPoint), TEXT("Breaching!"), 4);
+			UE_LOG(LogZS, Log, TEXT("Raid order: breach - going in"));
+		}
+		else if (BreachStage == 1 && (bAllThere || Now - BreachStageSince > 9.0))
+		{
+			// In: they hold what they have taken until told otherwise. (Anyone still on his way keeps coming.)
+			SquadOrder = bAllThere ? EZSRaidOrder::Hold : EZSRaidOrder::MoveUp;
+			GS->SquadOrder = SquadOrder;
+			UE_LOG(LogZS, Log, TEXT("Raid order: breach - in%s"), bAllThere ? TEXT("") : TEXT(" (not everyone made it to his place)"));
+			if (!bContact)
+			{
+				Callout(NearestOfSquad(OrderPoint), TEXT("We're in. Clear."), 2);
+			}
+		}
+	}
+}
+
+bool AZSGameMode_Raid::IsNarrowPlace(const FVector& Feet, float Reach) const
+{
+	// A doorway or a gap in a wall: something solid close on both sides. (The compound is built square to the
+	// compass, so two pairs of traces find every door in it.)
+	const UWorld* World = GetWorld();
+	const FVector C = Feet + FVector(0.f, 0.f, 110.f);
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidNarrow), false);
+	auto Blocked = [&](const FVector& D)
+	{
+		FHitResult Hit;
+		// (A wall, not the side of a dune.)
+		return World->LineTraceSingleByChannel(Hit, C, C + D * Reach, ECC_Visibility, Q) && FMath::Abs(Hit.ImpactNormal.Z) < 0.4f;
+	};
+	return (Blocked(FVector::ForwardVector) && Blocked(-FVector::ForwardVector)) || (Blocked(FVector::RightVector) && Blocked(-FVector::RightVector));
+}
+
+bool AZSGameMode_Raid::InLeadersLine(const FVector& Point, FVector& OutSide, float& OutLateral) const
+{
+	// The leader is aiming or shooting, and that place is in front of his rifle.
+	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	const UZSWeaponComponent* Weapon = Me ? Me->GetWeaponComponent() : nullptr;
+	if (!Weapon || !(Weapon->IsADSHeld() || Weapon->IsTriggerHeld()))
+	{
+		return false;
+	}
+	FVector Aim = Me->GetControlRotation().Vector();
+	Aim.Z = 0.f;
+	Aim.Normalize();
+	FVector To = Point - Me->GetActorLocation();
+	To.Z = 0.f;
+	const float Along = FVector::DotProduct(To, Aim);
+	const FVector Lateral = To - Aim * Along;
+	OutLateral = Lateral.Size();
+	if (Along < 40.f || Along > 2200.f || OutLateral > 100.f)
+	{
+		return false;
+	}
+	OutSide = OutLateral > 5.f ? Lateral / OutLateral : FVector::CrossProduct(FVector::UpVector, Aim);
+	return true;
+}
+
+bool AZSGameMode_Raid::MakeWay(const AZSRaidSoldier* Soldier, FVector& OutStep) const
+{
+	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	if (!Me || !Soldier)
+	{
+		return false;
+	}
+	FVector Side = FVector::ZeroVector;
+	float Step = 0.f;
+	float Lateral = 0.f;
+	if (InLeadersLine(Soldier->GetActorLocation(), Side, Lateral))
+	{
+		Step = 200.f - Lateral;   // out of his line of fire
+	}
+	else
+	{
+		// In his way: he is walking into the man.
+		FVector To = Soldier->GetActorLocation() - Me->GetActorLocation();
+		To.Z = 0.f;
+		FVector Vel = Me->GetVelocity();
+		Vel.Z = 0.f;
+		const float D = To.Size();
+		if (D < 150.f && D > 1.f && Vel.SizeSquared() > FMath::Square(90.f) && FVector::DotProduct(Vel.GetSafeNormal(), To / D) > 0.55f)
+		{
+			const FVector Way = Vel.GetSafeNormal();
+			const FVector Lat = To - Way * FVector::DotProduct(To, Way);
+			Side = Lat.SizeSquared() > 25.f ? Lat.GetSafeNormal() : FVector::CrossProduct(FVector::UpVector, Way);
+			Step = 180.f;
+		}
+	}
+	if (Step <= 0.f)
+	{
+		return false;
+	}
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	const FVector Feet = Soldier->GetFeetLocation();
+	for (const float Sign : { 1.f, -1.f })
+	{
+		// (The other side is further: across the line and out of it.)
+		const FVector Want = Feet + Side * (Sign > 0.f ? Step : -(Step + 2.f * Lateral));
+		FNavLocation On;
+		FHitResult Hit;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidMakeWay), false, Soldier);
+		if (Nav && Nav->ProjectPointToNavigation(Want, On, FVector(60.f, 60.f, 150.f))
+			&& !GetWorld()->LineTraceSingleByChannel(Hit, Feet + FVector(0.f, 0.f, 100.f), On.Location + FVector(0.f, 0.f, 100.f), ECC_Visibility, Q))
+		{
+			OutStep = On.Location;
+			return true;
+		}
+	}
+	return false;
 }

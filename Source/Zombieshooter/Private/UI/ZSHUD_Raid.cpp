@@ -86,6 +86,20 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		DrawWorldMarker(GS->ObjectivePoint, GS->ObjectiveLabel.ToString(), Amber, Scale, true);
 	}
 
+	// ---- The squad's standing order (a line under the objective; a marker where they were sent) ----
+	if (GS->SquadTotal > 0 && GS->SquadUp > 0)
+	{
+		const TCHAR* OrderName = GS->SquadOrder == EZSRaidOrder::Follow ? TEXT("ON YOU") : (GS->SquadOrder == EZSRaidOrder::Hold ? TEXT("HOLDING")
+			: (GS->SquadOrder == EZSRaidOrder::MoveUp ? TEXT("MOVING UP") : TEXT("BREACHING")));
+		const bool bFresh = Now - GS->OrderTime < 2.5f;
+		Text(FString::Printf(TEXT("KESTREL   %s"), OrderName), X0 + 14.f * Scale, Y + 58.f * Scale, Cond, 0.95f * Scale, bFresh ? Amber : Dim);
+		Text(TEXT("1 FOLLOW   2 HOLD   3 MOVE UP   4 BREACH"), X0 + 14.f * Scale, Y + 78.f * Scale, Cond, 0.7f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, 0.55f));
+		if (GS->SquadOrder == EZSRaidOrder::MoveUp || GS->SquadOrder == EZSRaidOrder::Breach)
+		{
+			DrawWorldMarker(GS->OrderPoint + FVector(0.f, 0.f, 60.f), GS->SquadOrder == EZSRaidOrder::Breach ? TEXT("BREACH") : TEXT("MOVE"), Bone, Scale * 0.8f, false);
+		}
+	}
+
 	// ---- Standing over the Broker ----
 	if (GS->Phase == EZSRaidPhase::Confirm && GS->ConfirmProgress > 0.f)
 	{

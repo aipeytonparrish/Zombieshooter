@@ -28,6 +28,20 @@ enum class EZSRaidPhase : uint8
 	Failed,
 };
 
+/** What the team leader has told his three partners to do. */
+UENUM()
+enum class EZSRaidOrder : uint8
+{
+	/** Move with me, in formation. */
+	Follow,
+	/** Stay where you are. */
+	Hold,
+	/** Go to the place I am looking at and hold it. */
+	MoveUp,
+	/** Stack on the way in I am looking at, then go through it and take what is on the other side. */
+	Breach,
+};
+
 /** What the raid's HUD and tests read. Filled in by AZSGameMode_Raid. */
 UCLASS()
 class ZOMBIESHOOTER_API AZSGameState_Raid : public AGameStateBase
@@ -68,6 +82,10 @@ public:
 	/** When the mission ended (world seconds), and the line under the result. */
 	float EndTime = -1.f;
 	FText EndReason;
+	/** The squad's standing order, where it points, and when it was given. */
+	EZSRaidOrder SquadOrder = EZSRaidOrder::Follow;
+	FVector OrderPoint = FVector::ZeroVector;
+	float OrderTime = -100.f;
 };
 
 /**
@@ -101,11 +119,26 @@ public:
 
 	// ---- The squad as a team (ZSRaidSquad.cpp) ----
 	/** Where this partner belongs right now, and the way he watches when the team has stopped. False: not placed. */
-	bool GetSquadSlot(const AZSRaidSoldier* Soldier, FVector& OutSlot, float& OutFaceYaw) const;
+	bool GetSquadSlot(const AZSRaidSoldier* Soldier, FVector& OutSlot, float& OutFaceYaw, bool* bOutGood = nullptr) const;
+	/** The team leader is crouch-walking: so do they. */
+	bool IsLeaderLow() const { return bSquadLeaderLow; }
 	/** The leader is moving at more than a walk: the team runs. */
-	bool IsSquadRunning() const { return bSquadRun; }
-	/** The leader has stopped for a few seconds (the team takes a knee), or is crouched himself. */
-	bool IsSquadKneeling() const { return bSquadLeaderStill || bSquadLeaderCrouched; }
+	bool IsSquadRunning() const { return bSquadRun || SquadOrder == EZSRaidOrder::MoveUp || SquadOrder == EZSRaidOrder::Breach; }
+	/** The leader has stopped for a few seconds (the team takes a knee), or is crouched himself; or they are holding. */
+	bool IsSquadKneeling() const { return SquadOrder == EZSRaidOrder::Follow ? (bSquadLeaderStill || bSquadLeaderCrouched) : SquadOrder != EZSRaidOrder::Breach; }
+	// ---- Orders ----
+	/** The team leader gives an order (move up and breach go to the place he is looking at). */
+	void GiveOrder(EZSRaidOrder Order);
+	EZSRaidOrder GetSquadOrder() const { return SquadOrder; }
+	bool IsSquadFollowing() const { return SquadOrder == EZSRaidOrder::Follow; }
+	/** On the way somewhere they were sent (they keep going through a fight). */
+	bool IsSquadPushing() const { return SquadOrder == EZSRaidOrder::MoveUp || SquadOrder == EZSRaidOrder::Breach; }
+	/** A doorway or a gap in a wall: nobody stops there. */
+	bool IsNarrowPlace(const FVector& Feet, float Reach = 125.f) const;
+	/** That place is in front of the leader's rifle while he is aiming or shooting. OutSide: the way out of it. */
+	bool InLeadersLine(const FVector& Point, FVector& OutSide, float& OutLateral) const;
+	/** This partner is in the leader's line of fire or in his way: where to step to get out of it. */
+	bool MakeWay(const AZSRaidSoldier* Soldier, FVector& OutStep) const;
 	bool IsSquadInFile() const { return bSquadFile; }
 	/** A partner says something on the team's radio (rate limited; a higher Priority may cut in). False: not said. */
 	bool Callout(const AZSRaidSoldier* Speaker, const FString& Line, int32 Priority = 1);
@@ -169,9 +202,22 @@ private:
 	const TCHAR* SquadVoice() const;
 
 	void TickSquad(float DeltaSeconds);
+	void TickOrders(float DeltaSeconds);
+	EZSRaidOrder SquadOrder = EZSRaidOrder::Follow;
+	TArray<FVector> OrderSlots;
+	FVector OrderPoint = FVector::ZeroVector;
+	FVector OrderDir = FVector::ForwardVector;
+	int32 BreachStage = 0;
+	double BreachStageSince = 0.0;
+	double PadOrderDown = 0.0;
 	void LogSquadStats() const;
 	TArray<FVector> SquadSlots;
 	TArray<float> SquadSlotYaw;
+	TArray<bool> SquadSlotOk;
+	TArray<int32> SquadSlotTry;
+	TArray<double> SquadSlotBetterSince;
+	double SquadMovedAt = 0.0;
+	bool bSquadLeaderLow = false;
 	float SquadHeading = 0.f;
 	bool bSquadHeadingSet = false;
 	bool bSquadFile = false;
@@ -183,6 +229,7 @@ private:
 	TWeakObjectPtr<AActor> AimedRefusedTarget;
 	double AimedRefusedTime = -100.0;
 	double LastCalloutTime = -100.0;
+	bool bInCallout = false;
 	int32 LastCalloutPriority = 0;
 	double LastContactCallout = -100.0;
 	double LastKillCallout = -100.0;

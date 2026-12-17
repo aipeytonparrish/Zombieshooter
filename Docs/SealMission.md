@@ -130,9 +130,9 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 17 | Men down: partners can be dropped and helped up; friendly fire rules; grenades | done |
 | 18 | Front end: PLAY offers the raid first; loadout and gunsmith with the new camera; debrief | done |
 | 19 | Balance from real-damage bot runs; frame rate | done |
-| 20 | Polish, full run-through, documents | |
+| 20 | Polish, full run-through, documents | done |
 
-(What each build actually did is filled in below as it lands.)
+(What each build actually did is in section 4; where it all stands is in section 6.)
 
 ## 4. Build notes
 
@@ -364,9 +364,7 @@ full mission with the briefing and the ride ending on the debrief. Pictures `b18
 debrief reads after a bad mission in real play (the verdict lines for lost men were not reached by the bot), and
 whether the owner wants this mission to pay cash and XP (it pays nothing: a default taken for the owner).
 
-### Build 19: balance, ammunition, frame rate
-
-Measured first, then changed. The bot with real damage died on the approach twice running (29 s, 32 s), shot five
+**Build 19 - balance, ammunition, frame rate.** Measured first, then changed. The bot with real damage died on the approach twice running (29 s, 32 s), shot five
 times in a few seconds from 60 m and more: the owner's rule is that four or five hits kill, not that the walk to the
 gate cannot be made. So the rule stayed and the long shots changed: a guard's aim now falls away faster with distance
 (`zs.Raid.RangeFalloff`), and there is a least time between two hits on the leader that grows with the shooter's
@@ -385,6 +383,20 @@ Frame rate with the cap off was 129 to 156 a second with up to 39 soldiers: noth
 changes: real damage, run one SUCCESS in 152 s (hit five times in all, 34 of 35, squad 3 of 3); run two FAILED at
 99 s inside the wall with 29 of 35 down and no ammunition left. Build 18's review fixes are in this build's commit.
 
+**Build 20 - the last pass.** No new feature: the run a player makes, the last two reviews, and the papers. One
+launch now starts in the bunker and presses PLAY, Operation Ember Tide and DEPLOY NOW, sits through the briefing
+and the ride, plays the mission and reads the debrief: SUCCESS in 158 s, 34 of 35 down, the squad three of three
+(pictures `b20final_*`). The test bot learned to fetch ammunition from the garrison's tins when it runs dry, which
+is what a person would do, so the real-damage runs measure the fight and not the magazine count: with the final
+code, one run FAILED at 89 s inside the wall (seven hits taken in all), one was a SUCCESS in 174 s (four hits,
+filled up twice), and a third FAILED at 111 s with 34 of the 35 down. One in three for a bot that stands in the
+open is about where a hard mission should be; a person's own number is for the owner to find. Dead City was also
+deployed from the map table in a test, to see that the zombie operations still start as they did. From Build 19's review: the three-shooter rule now holds at long range too (a guard out of turn
+has a floor of 4 in 1000 on his chance, not 2 in 100), the mission's frame-rate line starts at the dismount, and
+the round flag is taken at the top of the damage function. The debrief's last line shrinks to fit a narrow screen.
+Build 20's own review was done before its commit (no must-fix; two points about the test bot's dry state, applied).
+Section 6 below is where the whole thing stands.
+
 ## 5. Sources read for section 1
 
 en.wikipedia.org: Fireteam, Bounding overwatch, Close-quarters battle, Five paragraph order, United States Navy
@@ -394,3 +406,96 @@ Osama bin Laden. irp.fas.org SOF reference manual chapter 4. US Army ROTC handou
 formations and common battle drills (boisestate.edu, elon.edu, uakron.edu). The US Navy SEAL Patrol Leader's Handbook
 (archive.org). arsof-history.org on Objective Beaver. pewpewtactical.com on hand signals. wearethemighty.com on room
 clearing. hppr.org on military slang.
+
+---
+
+## 6. Where it stands after the 20 builds
+
+### How to play it
+PLAY on the main menu, then **Operation Ember Tide** (first on the map table), then DEPLOY NOW. Anchor briefs you
+(three pages and a drawn map; ENTER / A to go on), Mule drives you in (about 21 s; ENTER / A skips it), and you get out
+240 m short of the gate with Mako, Brick and Doc.
+
+| | Keyboard | Pad |
+|---|---|---|
+| Lean left / right | Q / E (E leans when there is nothing to use) | D-pad left / right |
+| Aim (the camera comes in tighter) | right mouse | LT |
+| Orders: follow, hold, move up, breach | 1, 2, 3, 4 | View: tap = follow / hold; hold = move up (breach while aiming) |
+| Grenade (two; more at the ammunition tins) | G | RB |
+| Help a man up | stand by him three seconds | the same |
+| Ammunition | stand at the pale tins two seconds | the same |
+| Pause: resume, restart, back to the bunker | Esc | Start |
+
+### Proven by test (automated launches; the save file's hash unchanged after every one)
+- Every build compiled with no errors and ran with no log errors, crashes or falls through the map.
+- The whole path in one launch: PLAY, the map table, DEPLOY NOW, the briefing, the ride, the dismount, the approach,
+  the assault, the Broker confirmed at his body, the move to extraction, the ride out, the debrief.
+- With real damage the test bot has both finished the mission and died in it; with damage off it finishes every time
+  (35 guards, usually 33 to 35 down, the squad three of three).
+- Lethality: the fifth guard hit kills you; a guard takes 3.2 to 3.6 of your rounds on average (bodyguards up to five).
+- The squad: follows in a wedge or a file (about 7 m from you on average), takes cover, shoots, calls contacts,
+  obeys the four orders, clears doorways for you, and was in your line of fire 0.2% of the time in a bot run.
+- Partners go down, are helped up by you or by each other, and are lost the third time or when they bleed out.
+- Your rounds and grenades hurt your own men at 35%, and the debrief counts it.
+- The garrison: posts, six men walking rounds, two tower lookouts, ten bodyguards, four in reserve, the alarm in five
+  stages, three grenades, a patrol of eight that cuts in on the way out.
+- The front end: the mission first on PLAY, the zombie operations listed after it and deploying as before; the pause
+  menu's restart and back-to-the-bunker; the debrief with Anchor's last word.
+- Pistol, SMG, scoped rifle and battle rifle with sights and attachments work with the over-the-shoulder camera.
+- Frame rate with the cap off: 129 to 156 a second with up to 39 soldiers.
+Checked by reading the code and by an independent review, not by a test (test launches cannot write the save at
+all, so an unchanged hash proves nothing about this): the mission writes nothing to the profile - no cash, XP,
+contract progress, or loss of weapons. Worth one look by the owner: note the cash and a weapon's level, play the
+mission once, and see that both are the same.
+
+### Not proven: needs the owner's hands
+- **Camera feel**: how close is right (`zs.Raid.CamDist`, `CamSide`, `CamUp`, and the `CamAim*` three for the zoom).
+- **Body cam**: `zs.Raid.BodyCam 0.5` is half; 0 is none, 1 is all of it. Whether half is comfortable for an hour.
+- **Lean**: how far the camera and the body go (`zs.Raid.LeanCam`, `LeanBody`, `LeanRoll`), and E doubling as use.
+- **Difficulty**: the bot never misses and never hides, so it is a measure, not a player. The dials are
+  `zs.Raid.EnemyAccuracy`, `RangeFalloff`, `HitSpacing`, `AimedShooters`, `EnemyDamage`, `EnemyHealth`.
+- **The squad as company**: whether they feel like partners or like followers; how often they say things.
+- **The ride in**: it is a camera on a moving truck with fixed wheels; nobody is animated sitting or getting out.
+- **Sound**: every mission sound is made in code (wind, radio click and hiss, engine, rounds cracking past). The
+  radio is text only: nobody speaks.
+- **A pad** in the mission (the bindings are the game's own; the orders on View were tested only by command).
+
+### Every default chosen on the owner's behalf
+- Country and hour: Afghanistan, the southern desert, dusk. Operation name: Ember Tide.
+- Names: team Kestrel (you are Kestrel One), partners Mako, Brick, Doc; commander Anchor; the truck Mule; the enemy
+  an invented militia, the Sarab Network, led by "the Broker"; code words AMBER, BRASS, COPPER, JACKPOT, DELTA, EMBER.
+- The vehicle is a civilian pickup from a pack already in the project (no military truck or helicopter exists).
+- The old zombie modes stay, listed after the mission. Removing them is the owner's decision; nothing was removed.
+- The mission pays nothing and risks nothing: it reads the active loadout (or hands out an M4 and a P9) and writes
+  nothing to the profile.
+- The mission fails only when you die. Partners can be helped up twice (90 s to reach them the first time, 54 s
+  the second); the third time they are lost. Men lying wounded are carried aboard at extraction.
+- Friendly fire from you: 35% (`zs.Raid.FriendlyFire`); partners never hurt you or each other.
+- Two grenades for you; three for the garrison, thrown at a man who stays put behind something for six seconds.
+- A patrol of eight beyond the 35 comes for the extraction.
+- You regain health after seven seconds without a hit (the owner asked for four to five hits, not for no recovery).
+- Ammunition can be taken from the garrison's tins inside the wall as often as you like.
+- The catalog's first entry and the PLAY card's text and picture changed; nothing else in the menus was restyled.
+- Orders are read from keys 1 to 4 directly and are not in the rebinding screen.
+
+### Known limits
+- The fighters and the team wear the survivors' clothes from the zombie game (hoods, gas masks): there are no
+  soldier models in the project. The buildings are plain mud-coloured boxes; the ground is one sand material.
+- No animations for leaning the body fully, being wounded, getting up, sitting in or leaving a vehicle, throwing a
+  grenade, or kicking a door: poses are blended from what exists.
+- The dust behind the truck is the bunker's steam effect, tinted.
+- A revived man stands up without a get-up animation. Partners can be walked through (so they cannot trap you in a
+  doorway), and the truck does not avoid a partner standing in front of it.
+- Each build's independent review landed after its commit, so its fixes are in the next build's commit (each
+  commit message says which review it carries).
+- Files shared with the zombie modes that were touched (every change is guarded to the mission or additive):
+  `ZSWeaponComponent.cpp`, `ZSWeaponBase.cpp`, `ZSGrenade.cpp`, `ZSHealthComponent.h`, `ZSPlayerCharacter.*`,
+  `ZSPlayerController.*`, `ZSCameraComponent.*`, `ZSMovementComponent.*`, `ZSPlayerBodyAnimInstance.*`,
+  `ZSInputSet.*`, `ZSHUD.*`, `ZSLevelCatalog.cpp`, `ZSBunkerMenus.cpp`, `Zombieshooter.Build.cs`,
+  `Config/DefaultGame.ini` (one cook line) and `Config/DefaultEngine.ini` (two lines).
+
+### Assets worth getting (nothing was downloaded or bought tonight)
+See `Docs/AssetRequests.md`, "For the SEAL mission". In order of what it would change most: rigged soldier
+characters; mud-brick compound buildings and desert ground; a military truck or helicopter with moving parts; cover,
+lean, wounded, get-up, vehicle and grenade animations; recorded voices for Anchor, Mule and the team; recorded
+desert wind, engine, radio and bullet-crack sounds; a dust-trail effect.

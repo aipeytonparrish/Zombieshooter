@@ -313,6 +313,7 @@ void AZSGameMode_Raid::TickCasualties(float DeltaSeconds)
 			HelpWho = Near;
 			HelpHeld = 0.f;
 		}
+		ResupplyHeld = 0.f;
 		HelpHeld += DeltaSeconds;
 		GS->HelpProgress = FMath::Clamp(HelpHeld / 3.f, 0.f, 1.f);
 		GS->HelpLabel = FString::Printf(TEXT("HELPING %s UP"), *Near->CallSign.ToString().ToUpper());

@@ -795,6 +795,8 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	{
 		// 1 = aim at and shoot the nearest guard in view; 0 = hands off.
 		BotMode = FMath::RoundToInt32(A);
+		BotDrySince = -1.0;
+		bBotDryGaveUp = false;
 		if (BotMode == 0 && Char->GetWeaponComponent())
 		{
 			Char->GetWeaponComponent()->SetTriggerHeld(false);

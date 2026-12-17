@@ -1959,3 +1959,20 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   the run; INSIDE THE WALL is stamped when you are inside the wall, whatever the phase (it read NEVER if the Broker
   died first); "cannot help through a floor" measures from the feet; the debrief's last line no longer says the
   team is bringing you home when nobody is left; an empty loadout's deploy page says the team's rifle and pistol.
+
+### Build 20: the last pass
+
+- **The whole thing in one launch.** A test now goes the way a player does: the bunker, PLAY, Operation Ember
+  Tide, DEPLOY NOW, the briefing, the ride, the mission, the debrief:
+  `raid_test.ps1 -Name x -Shot 360 -Map '/Game/ZS/Maps/L_Rooftop?game=Bunker' -Extra '-ZSAutoGod -ZSRaidIntro
+  -ZSAutoStepsAt=5 -ZSAutoStepsEvery=3 "-ZSAutoSteps=ZSMenuPick+0+1|ZSMenuPick+0+1|ZSMenuPick+0+1|ZSRaid+next+1|ZSRaid+bot+2,ZSRaid+quitwhenover|..."'`.
+  (The step list starts again in the new level; the three menu picks there find no menu and say so as warnings.)
+- **The test bot fetches ammunition.** With no spare magazines and a third of one in the gun, `ZSRaid bot 2` walks
+  to the nearest tins, past whoever is in the way, and gives up after 40 s. Logged: `Raid bot: out of ammunition`.
+- **The debrief's last line** is made smaller on a narrow screen instead of running off it.
+- From Build 19's review: a guard whose turn to aim it is not now has a floor of 4 in 1000 on his chance, not 2 in
+  100 (thirty men firing "in your direction" from the far wall had become the whole of the danger at range, and
+  the three-shooter rule counted for nothing there); the mission's frame-rate line starts at the dismount, not at
+  the level load; the round flag is taken at the top of `TakeDamage`.
+- `zs.Raid.MinRoundDamage` applies to every single-bullet gun, pistols and SMGs included (the rule is three or four
+  bullets, not three or four rifle bullets); pellets, grenades and the knife are left alone.

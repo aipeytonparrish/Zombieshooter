@@ -187,9 +187,13 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			float WW, WH, LW, LH;
 			GetTextSize(TEXT("ANCHOR:  "), WW, WH, Cond, 1.3f * Scale);
 			GetTextSize(GS->Verdict, LW, LH, Body, 1.3f * Scale);
+			// (One line, made smaller if the screen is narrow: never off the edges.)
+			const float Fit = FMath::Min(1.f, W * 0.94f / FMath::Max(WW + LW, 1.f));
+			WW *= Fit;
+			LW *= Fit;
 			const float VA = A * FMath::Clamp((Now - GS->EndTime - 2.2f) / 0.8f, 0.f, 1.f);
-			DrawText(TEXT("ANCHOR:  "), FLinearColor(Amber.R, Amber.G, Amber.B, VA), W * 0.5f - (WW + LW) * 0.5f, VY, Cond, 1.3f * Scale);
-			DrawText(GS->Verdict, FLinearColor(Bone.R, Bone.G, Bone.B, VA), W * 0.5f - (WW + LW) * 0.5f + WW, VY, Body, 1.3f * Scale);
+			DrawText(TEXT("ANCHOR:  "), FLinearColor(Amber.R, Amber.G, Amber.B, VA), W * 0.5f - (WW + LW) * 0.5f, VY, Cond, 1.3f * Scale * Fit);
+			DrawText(GS->Verdict, FLinearColor(Bone.R, Bone.G, Bone.B, VA), W * 0.5f - (WW + LW) * 0.5f + WW, VY, Body, 1.3f * Scale * Fit);
 		}
 		if (Now - GS->EndTime > 2.5f)
 		{

@@ -634,6 +634,8 @@ void AZSRaidSoldier::Shout(AActor* Enemy, const FVector& Where)
 float AZSRaidSoldier::TakeDamage(float Damage, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
 	const double HitNow = GetWorld()->GetTimeSeconds();
+	const uint8 Round = RoundIncoming;   // (1 or 2 if this is one of the leader's rounds: taken here, whatever follows)
+	RoundIncoming = 0;
 	if (HitNow < SafeUntil)
 	{
 		return 0.f;   // (just helped to his feet)
@@ -663,17 +665,16 @@ float AZSRaidSoldier::TakeDamage(float Damage, const FDamageEvent& DamageEvent, 
 	}
 	if (DamageEvent.IsOfType(FPointDamageEvent::ClassID))
 	{
-		if (Team == EZSRaidTeam::Hostile && RoundIncoming && EventInstigator && EventInstigator->IsPlayerController() && Raid.IsValid() && IsFit())
+		if (Team == EZSRaidTeam::Hostile && Round && EventInstigator && EventInstigator->IsPlayerController() && Raid.IsValid() && IsFit())
 		{
 			Raid->NotePlayerHit();
 			++PlayerRounds;
 			// (Three or four rounds put a man down: a hand at eighty metres does not make it six. Not for pellets.)
-			if (RoundIncoming == 1)
+			if (Round == 1)
 			{
 				Damage = FMath::Max(Damage, FMath::Max(CVarRaidMinRoundDamage.GetValueOnGameThread(), 0.f));
 			}
 		}
-		RoundIncoming = 0;
 		const FPointDamageEvent& Point = static_cast<const FPointDamageEvent&>(DamageEvent);
 		LastHitLocation = Point.HitInfo.ImpactPoint;
 		LastHitDirection = Point.ShotDirection.GetSafeNormal();
@@ -1782,7 +1783,7 @@ bool AZSRaidSoldier::FireOneShot()
 	if (Team == EZSRaidTeam::Hostile)
 	{
 		// (A guard's long shots: past 15 m his aim falls away faster than the distance grows, and keeps falling.
-		// At 30 m about a third of what it is at 15, at 60 m an eighth, and from 75 m on the floor: one in twenty-five.)
+		// At 30 m about a third of what it is at 15, at 60 m an eighth, at 90 m a fifteenth.)
 		if (Dist > 1500.f)
 		{
 			Chance = BaseHitChance * FMath::Max(FMath::Pow(1500.f / Dist, FMath::Clamp(CVarRaidRangeFalloff.GetValueOnGameThread(), 0.5f, 3.f)), 0.04f);
@@ -1795,9 +1796,12 @@ bool AZSRaidSoldier::FireOneShot()
 	if (bTargetHeadOnly) { Chance *= 0.6f; }
 	if (GetVelocity().Size2D() > 60.f) { Chance *= 0.5f; }
 	if (Now < SuppressedUntil) { Chance *= 0.5f; }
-	if (Raid.IsValid() && !Raid->ClaimAimedShot(this, Enemy)) { Chance *= 0.12f; }   // not his turn: fire in the man's direction
+	const bool bHisTurn = !Raid.IsValid() || Raid->ClaimAimedShot(this, Enemy);
+	if (!bHisTurn) { Chance *= 0.12f; }   // not his turn: fire in the man's direction
 	if (Now - AcquiredTime < 0.9) { Chance *= 0.4f; }   // the first rounds are hurried
-	Chance = FMath::Clamp(Chance, 0.02f, 0.92f);
+	// (The least chance is for a man whose turn it is. Without that, thirty men firing in his direction from the far
+	// wall at two in a hundred each were the whole of the danger, and the turns counted for nothing.)
+	Chance = FMath::Clamp(Chance, bHisTurn ? 0.02f : 0.004f, 0.92f);
 	bool bOnTarget = FMath::FRand() < Chance;
 	// The team leader is only hit so often, however many rifles are on him: the further the shooter, the longer
 	// between hits. (Four or five hits kill him: this is what gives him the time to do something about it.)

@@ -152,6 +152,26 @@ flipbook spurts and wound decals would look even better.
 City block kit (M14), character creator parts on the Mannequin skeleton (M9), all special
 zombies + gib meshes (M11), boss (M12), music + UI art (M14). Detailed specs get added here as each milestone starts.
 
+## For the SEAL mission (Operation Ember Tide)
+
+The mission was built from what the project already had; these are the gaps, most visible first. Nothing here has
+been downloaded or bought.
+
+1. **Rigged soldier characters** (UE mannequin skeleton if possible): a modern special-operations look for the team
+   of four, and irregular fighters for the garrison. Today both sides wear the zombie game's survivor clothes.
+2. **A desert compound kit**: mud-brick walls, houses, a gate, watchtowers, doors; tents and camouflage nets; market
+   and yard clutter. Today the compound is plain boxes.
+3. **Desert ground**: sand and gravel materials, dunes, rocks, dry scrub and a few trees.
+4. **Vehicles with moving parts**: a military truck or light tactical vehicle with turning wheels and opening doors,
+   or a helicopter for the insertion and extraction. Today it is a static civilian pickup.
+5. **Animations**: rifle cover and lean / peek, hand signals, hit reactions, wounded on the ground, helping a man up
+   and getting up, seated in and getting out of a vehicle, a grenade throw, a door kick.
+6. **Voices**: the commander (Anchor), the driver (Mule) and three team mates; contact calls and orders. Today the
+   radio is text.
+7. **Recorded sound**: desert wind, a diesel engine, radio static and beeps, bullets cracking past, distant gunfire
+   in open country. Today all of these are made in code.
+8. **Effects**: a vehicle dust trail, bullet strikes in sand and mud brick, muzzle dust.
+
 ## Wanted next (highest impact first)
 
 1. **More guns with first-person animations** — shotgun, SMG, LMG, sniper, a few pistols (any FPS weapon pack with

@@ -470,6 +470,8 @@ private:
 	double BotSkipUntil = 0.0;
 	double BotNextPath = 0.0;
 	double BotNextLog = 0.0;
+	double BotDrySince = -1.0;
+	bool bBotDryGaveUp = false;
 	double BotLastKill = 0.0;
 	double BotAdvanceUntil = 0.0;
 	int32 BotLastDown = 0;

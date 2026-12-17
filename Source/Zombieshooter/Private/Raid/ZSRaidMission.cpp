@@ -130,6 +130,9 @@ void AZSGameMode_Raid::SetPhase(EZSRaidPhase NewPhase)
 	switch (NewPhase)
 	{
 	case EZSRaidPhase::Approach:
+		DevFrames = 0;
+		DevFrameTime = 0.0;
+		DevWorstFrame = 0.f;
 		GS->Objective = LOCTEXT("ObjApproach", "Move up on the compound");
 		GS->ObjectiveLabel = LOCTEXT("LblGate", "GATE");
 		GS->ObjectivePoint = AZSRaidTerrain::OnGround(ZSRaidLayout::Gate, 150.f);
@@ -623,6 +626,38 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	{
 		Best = nullptr;
 	}
+	// Playing the mission with nothing left to shoot with (no spare magazines, and the one in the gun nearly gone): to
+	// the garrison's ammunition, past whoever is in the way. (Not once the Broker is confirmed: the way out is shorter.)
+	bool bDry = false;
+	if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); bMission && W && GS->Phase < EZSRaidPhase::Exfil && !bBotDryGaveUp)
+	{
+		bDry = !W->HasInfiniteReserve() && W->GetReserveAmmo() <= 0 && W->GetAmmoInMag() <= W->Stats.MagSize / 3;
+	}
+	if (bDry)
+	{
+		if (BotDrySince < 0.0)
+		{
+			BotDrySince = Now;
+			UE_LOG(LogZS, Log, TEXT("Raid bot: out of ammunition; going for the garrison's."));
+		}
+		else if (Now - BotDrySince > 40.0)
+		{
+			// (Could not get there: carry on with what is in the gun.)
+			bBotDryGaveUp = true;
+			bDry = false;
+			UE_LOG(LogZS, Log, TEXT("Raid bot: could not reach the ammunition in 40 s; carrying on without."));
+		}
+		Best = bDry ? nullptr : Best;
+	}
+	else
+	{
+		BotDrySince = bBotDryGaveUp ? BotDrySince : -1.0;
+	}
+	// (Gave up on the ammunition and nothing at all left in the gun: nothing to aim, so he keeps walking.)
+	if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); bMission && bBotDryGaveUp && W && !W->HasInfiniteReserve() && W->GetReserveAmmo() <= 0 && W->GetAmmoInMag() <= 0)
+	{
+		Best = nullptr;
+	}
 	if (Best)
 	{
 		// One man at a time; if he cannot be put down in a few seconds (a wall's edge in the way), leave him for now.
@@ -667,6 +702,18 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	{
 	case EZSRaidPhase::Exfil: Goal = Truck && GS->bMuleWaiting ? Truck->GetActorLocation() : AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction); break;
 	default: Goal = GetBrokerLocation(); break;
+	}
+	if (bDry)
+	{
+		float Nearest = 1.e12f;
+		for (const FVector& Tin : AZSRaidCompound::AmmoPoints())
+		{
+			if (const float D2 = FVector::DistSquared2D(Tin, Char->GetActorLocation()); D2 < Nearest)
+			{
+				Nearest = D2;
+				Goal = FVector(Tin.X, Tin.Y, 0.f);
+			}
+		}
 	}
 	const FVector Feet = Char->GetActorLocation() - FVector(0.f, 0.f, Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	if (Now >= BotNextPath)

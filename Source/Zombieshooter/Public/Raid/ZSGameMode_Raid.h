@@ -155,6 +155,8 @@ public:
 
 	// ---- The mission ----
 	bool IsMissionOver() const;
+	/** Aboard the truck and leaving: the last shot before the debrief (nobody has his hands on anything). */
+	bool IsOutro() const { return ExfilStage >= 3; }
 	/** From the end screen: back to the bunker, or (bAgain) the mission again. Ignored until the screen is up. */
 	void LeaveEndScreen(bool bAgain);
 	/** Where the Broker is (alive: where he stands; dead: where his body lies). */
@@ -266,6 +268,23 @@ private:
 	void UpdateInsertionCamera(float T);
 	void Dismount();
 	void SpawnSquad();
+	// ---- The mission's made sounds (ZSRaidAudio.cpp) ----
+public:
+	/** A hostile round that missed: if it went close by the player's head, he hears it crack. */
+	void NotifyNearMiss(const FVector& From, const FVector& To);
+private:
+	void StartAudio();
+	void TickAudio(float DeltaSeconds);
+	void AudioRadio(const FString& Line);
+	void LogAudio() const;
+	TSharedPtr<struct FZSRaidSynth, ESPMode::ThreadSafe> Synth;
+	UPROPERTY(Transient) TObjectPtr<class USoundWaveProcedural> RaidWave;
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> RaidBed;
+	double NextRoofCheck = 0.0;
+	double LastCrack = -10.0;
+	bool bUnderRoof = false;
+	int32 RadioClicks = 0;
+	int32 NearMisses = 0;
 	// ---- The garrison (ZSRaidGarrison.cpp) ----
 	void SpawnGarrison();
 	void TickGarrison(float DeltaSeconds);

@@ -133,6 +133,9 @@ public:
 	void SetRiding(bool bNowRiding) { bRiding = bNowRiding; }
 	/** A man sent after the team (the patrol on the way out): he goes where he is told they are, however far. */
 	void SetHunter(bool bNowHunter) { bHunter = bNowHunter; }
+	bool IsHunter() const { return bHunter; }
+	/** Into the truck: whatever he was doing is over. */
+	void StandDown();
 	bool IsRiding() const { return bRiding; }
 	/** He has reached the place that order sent him to (after that he fights from it as he sees fit). */
 	bool HasArrived(int32 OrderSerial) const { return ArrivedSerial == OrderSerial; }

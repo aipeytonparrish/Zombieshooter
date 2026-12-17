@@ -26,6 +26,8 @@ public:
 	bool IsStopped() const { return !bRunning; }
 	/** Gone when it gets where it is going (driving off over the dunes). */
 	void SetHideWhenStopped(bool bHide) { bHideWhenStopped = bHide; }
+	/** Somebody it must not drive over at the end of its run: it stops short of him. */
+	void SetYieldTo(const class ACharacter* Who) { YieldTo = Who; }
 	float GetSpeed() const { return Speed; }
 	float GetDistanceLeft() const { return FMath::Max(PathLength - Distance, 0.f); }
 	/** Where the truck is at a distance along its run (on the ground). */
@@ -55,6 +57,7 @@ protected:
 	float Cruise = 1500.f;
 	bool bRunning = false;
 	bool bHideWhenStopped = false;
+	TWeakObjectPtr<const class ACharacter> YieldTo;
 	FRotator Lean = FRotator::ZeroRotator;
 	/** The mesh's size as placed: length (along the truck's forward), width, height. */
 	FVector Size = FVector(420.f, 170.f, 150.f);

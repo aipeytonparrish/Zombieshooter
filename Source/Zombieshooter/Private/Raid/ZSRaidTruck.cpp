@@ -104,6 +104,18 @@ void AZSRaidTruck::Tick(float DeltaSeconds)
 	}
 	// Gets up to speed, and brakes in time to stop at the end of the run.
 	const float Brake = 420.f, Accel = 300.f;
+	if (const ACharacter* Man = YieldTo.Get(); Man && Man->GetAttachParentActor() != this && PathLength - Distance < 4500.f)
+	{
+		// A man standing where it is about to pull up: it stops as short as it can, not on him.
+		const float StopIn = Speed * Speed / (2.f * Brake) + 60.f;
+		const FVector To = Man->GetActorLocation() - GetActorLocation();
+		const float Ahead = FVector::DotProduct(To, GetActorForwardVector());
+		const float Aside = FMath::Abs(FVector::DotProduct(To, GetActorRightVector()));
+		if (Aside < Size.Y * 0.5f + 90.f && Ahead > 0.f && Ahead < Size.X * 0.5f + StopIn + 260.f)
+		{
+			PathLength = FMath::Min(PathLength, Distance + FMath::Max(Ahead - Size.X * 0.5f - 200.f, 0.f));
+		}
+	}
 	const float Left = PathLength - Distance;
 	const float Want = FMath::Min(Cruise, FMath::Sqrt(FMath::Max(2.f * Brake * Left, 0.f)));
 	Speed = Want > Speed ? FMath::Min(Speed + Accel * DeltaSeconds, Want) : FMath::Max(Speed - Brake * 1.3f * DeltaSeconds, Want);

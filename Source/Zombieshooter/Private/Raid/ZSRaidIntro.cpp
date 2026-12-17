@@ -64,7 +64,7 @@ bool AZSGameMode_Raid::TickIntro(float DeltaSeconds)
 		GS->bIntroPending = false;
 		if (!bIntro)
 		{
-			IntroStage = 3;
+			EndIntro();   // (also gives him his controls, if a menu opened and closed in the first instant kept them back)
 			return false;
 		}
 		IntroStage = 1;

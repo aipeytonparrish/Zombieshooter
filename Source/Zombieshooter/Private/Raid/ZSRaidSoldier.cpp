@@ -353,6 +353,22 @@ void AZSRaidSoldier::SetPatrol(const TArray<FVector>& Route)
 	StartState = Route.Num() >= 2 ? EZSRaidState::Patrol : EZSRaidState::Guard;
 }
 
+void AZSRaidSoldier::StandDown()
+{
+	if (!IsFit())
+	{
+		return;
+	}
+	StopMoving();
+	Target = nullptr;
+	bTargetVisible = false;
+	bHasLastKnown = false;
+	bGoingToCover = bInCover = bDucked = bChasing = bRejoining = false;
+	BurstLeft = 0;
+	EnterState(StartState);
+	LookYaw = GetActorRotation().Yaw;
+}
+
 bool AZSRaidSoldier::IsOnPatrolOutside() const
 {
 	return StartState == EZSRaidState::Patrol && PatrolRoute.Num() >= 2 && (FMath::Abs(PatrolRoute[0].X) > 3500.f || FMath::Abs(PatrolRoute[0].Y) > 3000.f);
@@ -1592,7 +1608,7 @@ void AZSRaidSoldier::UpdateFire(float Dt)
 {
 	FireAlpha = FMath::FInterpTo(FireAlpha, 0.f, Dt, 7.f);
 	KickBack = FMath::FInterpTo(KickBack, 0.f, Dt, 14.f);
-	if (State != EZSRaidState::Combat || !bTargetVisible || bHoldFire || CVarRaidAIFire.GetValueOnGameThread() == 0 || (Raid.IsValid() && Raid->IsMissionOver()))
+	if (State != EZSRaidState::Combat || !bTargetVisible || bHoldFire || CVarRaidAIFire.GetValueOnGameThread() == 0 || (Raid.IsValid() && (Raid->IsMissionOver() || Raid->IsOutro())))
 	{
 		BurstLeft = 0;
 		return;
@@ -1766,6 +1782,10 @@ bool AZSRaidSoldier::FireOneShot()
 			{
 				FX->SpawnImpact(Hit, MissDir, true);
 			}
+		}
+		if (Team == EZSRaidTeam::Hostile && Raid.IsValid())
+		{
+			Raid->NotifyNearMiss(Muzzle, End);
 		}
 	}
 

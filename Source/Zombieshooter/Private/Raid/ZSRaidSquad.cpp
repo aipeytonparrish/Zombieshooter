@@ -683,7 +683,7 @@ void AZSGameMode_Raid::TickOrders(float DeltaSeconds)
 	const double Now = World->GetTimeSeconds();
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	AZSPlayerController* PC = Cast<AZSPlayerController>(World->GetFirstPlayerController());
-	if (!GS || !PC || !bMissionStarted || bMissionOff || IsMissionOver())
+	if (!GS || !PC || !bMissionStarted || bMissionOff || IsMissionOver() || IsOutro())
 	{
 		return;
 	}
@@ -729,7 +729,12 @@ void AZSGameMode_Raid::TickOrders(float DeltaSeconds)
 				bAnyone = true;
 				// (Judged here, against the place this order gave him: not by the man, whose own idea of his place
 				// is a fifth of a second old when the order changes.)
-				if (FVector::DistSquared2D(Squad[i]->GetFeetLocation(), OrderSlots[i]) < FMath::Square(240.f) && FMath::Abs(Squad[i]->GetFeetLocation().Z - OrderSlots[i].Z) < 200.f)
+				// (Or the place beside it he was moved to, out of the leader's line of fire.)
+				const FVector Feet = Squad[i]->GetFeetLocation();
+				const bool bAtOrder = FVector::DistSquared2D(Feet, OrderSlots[i]) < FMath::Square(240.f) && FMath::Abs(Feet.Z - OrderSlots[i].Z) < 200.f;
+				const bool bAtSlot = SquadSlots.IsValidIndex(i) && !SquadSlots[i].IsZero() && FVector::DistSquared2D(SquadSlots[i], OrderSlots[i]) < FMath::Square(420.f)
+					&& FVector::DistSquared2D(Feet, SquadSlots[i]) < FMath::Square(200.f) && FMath::Abs(Feet.Z - SquadSlots[i].Z) < 200.f;
+				if (bAtOrder || bAtSlot)
 				{
 					Squad[i]->MarkArrived(OrderSerial);
 				}
@@ -866,8 +871,17 @@ bool AZSGameMode_Raid::MakeWay(const AZSRaidSoldier* Soldier, FVector& OutStep) 
 	// In front of his rifle: only a man he could actually hit (same floor, nothing between), and a man working from
 	// cover a way off is left in it.
 	// (From where his rounds leave, to the man's chest or head: over a low wall counts, a floor between does not.)
-	const FVector Muzzle = Me->GetAimRayStart(Me->GetControlRotation().Vector());
-	if (Climb < 450.f && InLeadersLine(Soldier->GetActorLocation(), Side, Lateral) && !(Soldier->IsInCover() && D > 500.f)
+	const FVector AimDir = Me->GetControlRotation().Vector();
+	const FVector Muzzle = Me->GetAimRayStart(AimDir);
+	auto OffLine = [&Muzzle, &AimDir](const FVector& P)
+	{
+		const FVector V = P - Muzzle;
+		const float T = FVector::DotProduct(V, AimDir);
+		return T <= 0.f ? 1.e6f : (V - AimDir * T).Size();
+	};
+	// (A leader on the terrace aiming level over a man in the yard is not aiming at him.)
+	const bool bNearLine = FMath::Min(OffLine(Soldier->GetChestLocation()), OffLine(Soldier->GetEyeLocation())) < 215.f;
+	if (bNearLine && InLeadersLine(Soldier->GetActorLocation(), Side, Lateral) && !(Soldier->IsInCover() && D > 500.f)
 		&& (!GetWorld()->LineTraceSingleByChannel(Wall, Muzzle, Soldier->GetChestLocation(), ECC_Visibility, WQ)
 			|| !GetWorld()->LineTraceSingleByChannel(Wall, Muzzle, Soldier->GetEyeLocation(), ECC_Visibility, WQ)))
 	{

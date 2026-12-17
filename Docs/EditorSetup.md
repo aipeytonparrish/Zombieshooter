@@ -1820,3 +1820,31 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   means no ride instead of men kneeling on air; however the ride ends nobody is left in the truck; the garrison is
   placed on the dismount's cut instead of the first frame of play; the bunker's particles are in the cook list
   (the dust would have been missing from a packaged build); the skip hint goes once the team is out.
+
+### Build 16: the mission's own sounds
+
+- The project has no wind, radio, engine or bullet-crack sound files, so `Raid/ZSRaidAudio.cpp` makes them in
+  code: one stereo voice (`USoundWaveProcedural`, 24 kHz) filled on the audio thread from a few numbers the game
+  sets each frame. Nothing is loaded from disk and nothing is added to the project's content.
+  - **Wind**: filtered noise that rises and falls in gusts; half as loud and duller under a roof; louder in the
+    back of the moving truck; quiet behind the briefing and the pause menu. `zs.Raid.WindVolume` (1).
+  - **Radio**: every radio line (Anchor, Mule, the team, the code words) opens with a click and a short tone, hisses
+    for about as long as the line takes to say, and closes with a burst of static. `zs.Raid.RadioVolume` (1).
+    The lines themselves are still text: there are no voice recordings.
+  - **Truck engine**: a low four-cylinder note that rises with the truck's speed (27 Hz idling, about 80 at full
+    speed), louder near it, panned to the side it is on. `zs.Raid.EngineVolume` (1).
+  - **Near misses**: a guard's round that passes within 5.2 m of the camera cracks, louder the closer it went, on
+    the side it went by. `zs.Raid.CrackVolume` (1).
+  - `zs.Raid.Sound 0` turns all four off. Test command: `ZSRaid sound` logs how much has been made, the loudest
+    sample so far, and how many radio lines and near misses there have been.
+- Gunfire itself is unchanged: the game's existing open / street / room echo sets already pick "open" in the
+  desert and "room" inside the buildings.
+- From Build 14's review: the MOUNTING UP bar is now drawn (it was filled but never shown); you have no controls
+  during the ride out, whatever the pause menu does, and orders are not read then; guards stop shooting at the
+  truck once you are aboard; the patrol no longer uses up the garrison's "five men looking" allowance; with no
+  intro a menu opened in the first instant cannot leave you without controls; the screen cannot stay black for
+  ever if there is no player; an ordered man who was moved aside out of your line of fire still counts as arrived;
+  "in your line of fire" is measured from the line the rounds take in three dimensions; partners drop what they
+  were doing as they board; when every patrol place is in view the furthest is used; the last shot keeps following
+  the truck behind the debrief and the mission clock stops at boarding; Anchor's "Copy EMBER" is said in the shot;
+  the truck stops short of a man standing where it is about to pull up.

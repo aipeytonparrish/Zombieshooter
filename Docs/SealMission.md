@@ -126,7 +126,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 13 | The drive in: vehicle cinematic and dismount | done |
 | 14 | Extraction: the truck returns, the fight to it | done |
 | 15 | The garrison: posts, patrols, tower sentries, the Broker's bodyguard, the alarm's stages | done |
-| 16 | Sound: radio voices, gunfire in the open desert, wind | |
+| 16 | Sound: radio voices, gunfire in the open desert, wind | done |
 | 17 | Men down: partners can be dropped and helped up; friendly fire rules; grenades | |
 | 18 | Front end: PLAY offers the raid first; loadout and gunsmith with the new camera; debrief | |
 | 19 | Balance from real-damage bot runs; frame rate | |
@@ -318,6 +318,18 @@ tells you he is going to ground. Checked: a launch that listed every man (35: 6 
 log (alerted 1.2 s later, reserve sent, lockdown), and a full bot mission from the briefing to the truck. Not
 proven: whether sneaking past patrols is actually possible or fun, and whether the lookouts are fair at dusk; both
 need the owner's play.
+
+**Build 16 - sound.** The mission was silent apart from gunfire, because the project owns no desert wind, no
+radio noise, no engine and no bullet crack. Rather than leave it silent until those are bought, the game now makes
+all four itself, in code, as it runs: a wind that gusts (and dulls when you step under a roof), the click, hiss and
+closing static of a radio round every line anyone says, the truck's engine rising and falling with its speed, and
+a sharp crack on the correct side when a guard's round goes past your head. Checked in a full bot mission from the
+briefing: the log shows the sound running the whole time at a sane loudness (loudest sample two thirds of full),
+the engine at speed during the ride, 22 radio lines keyed and 276 rounds cracking past in the fight. Not proven,
+and it cannot be by a test: what any of it sounds like. These are synthesised stand-ins; the wind and the crack
+should be believable, the engine is the weakest. The owner should listen and either turn each one up or down
+(`zs.Raid.WindVolume`, `RadioVolume`, `EngineVolume`, `CrackVolume`) or replace them with real recordings. Still
+missing and only recordings can fix it: voices for Anchor, Mule and the team.
 
 ## 5. Sources read for section 1
 

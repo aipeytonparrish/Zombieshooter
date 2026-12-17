@@ -72,13 +72,14 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
 	{
-		if (!IsMissionOver())
+		if (!IsMissionOver() && !IsOutro())
 		{
 			GS->MissionTime += DeltaSeconds;
 		}
 	}
 	TickMission(DeltaSeconds);
 	TickGarrison(DeltaSeconds);
+	TickAudio(DeltaSeconds);
 	TickSquad(DeltaSeconds);
 #if !UE_BUILD_SHIPPING
 	// Tests: every hit the player takes, and how many it took to kill.
@@ -258,7 +259,7 @@ int32 AZSGameMode_Raid::CountLooking() const
 	int32 N = 0;
 	for (const AZSRaidSoldier* S : Soldiers)
 	{
-		N += S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && (S->GetState() == EZSRaidState::Investigate || S->IsChasing()) ? 1 : 0;
+		N += S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && !S->IsHunter() && (S->GetState() == EZSRaidState::Investigate || S->IsChasing()) ? 1 : 0;
 	}
 	return N;
 }
@@ -287,7 +288,7 @@ void AZSGameMode_Raid::ReportNoise(const FVector& About, const FVector& From, fl
 		{
 			continue;
 		}
-		Looking += S->GetState() == EZSRaidState::Investigate || S->IsChasing() ? 1 : 0;
+		Looking += !S->IsHunter() && (S->GetState() == EZSRaidState::Investigate || S->IsChasing()) ? 1 : 0;
 		if (FVector::DistSquared(S->GetActorLocation(), From) < FMath::Square(Radius))
 		{
 			Hearers.Emplace(FVector::DistSquared(S->GetActorLocation(), Where), S);
@@ -520,6 +521,10 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	else if (What == TEXT("quitwhenover"))
 	{
 		bDevQuitWhenOver = true;   // (a bot run: no need to sit on the end screen until the launcher's clock runs out)
+	}
+	else if (What == TEXT("sound"))
+	{
+		LogAudio();
 	}
 	else if (What == TEXT("alarm"))
 	{

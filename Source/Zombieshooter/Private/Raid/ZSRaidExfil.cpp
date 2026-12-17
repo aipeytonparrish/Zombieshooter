@@ -52,7 +52,7 @@ void AZSGameMode_Raid::SpawnPursuit(const FVector& PlayerAt)
 			Picks.Add({ On.Location, bUnseen, Dist });
 		}
 	}
-	Picks.Sort([](const FPick& A, const FPick& B) { return A.bUnseen != B.bUnseen ? A.bUnseen : A.Dist < B.Dist; });
+	Picks.Sort([](const FPick& A, const FPick& B) { return A.bUnseen != B.bUnseen ? A.bUnseen : (A.bUnseen ? A.Dist < B.Dist : A.Dist > B.Dist); });
 	const int32 Groups = FMath::Min(Picks.Num(), 2);
 	if (Groups == 0)
 	{
@@ -115,6 +115,7 @@ void AZSGameMode_Raid::TickExfil(float DeltaSeconds, AZSPlayerCharacter* Me, boo
 		if (Truck)
 		{
 			// Up from the south, and it stops on the point with its nose to the north.
+			Truck->SetYieldTo(Me);
 			Truck->StartRun({ X + FVector2D(-32000.f, 1000.f), X + FVector2D(-22000.f, 2500.f), X + FVector2D(-11000.f, 1200.f), X + FVector2D(-3500.f, 300.f), X + FVector2D(0.f, 240.f) }, 1500.f, true);
 		}
 		SpawnPursuit(P);
@@ -212,6 +213,7 @@ void AZSGameMode_Raid::TickExfil(float DeltaSeconds, AZSPlayerCharacter* Me, boo
 				if (S && S->IsFit())
 				{
 					S->SetCanBeDamaged(false);
+					S->StandDown();
 					S->SetRiding(true);
 					Truck->Seat(S, SeatIndex == 2 ? 3 : SeatIndex);
 					++SeatIndex;
@@ -249,11 +251,15 @@ void AZSGameMode_Raid::TickExfil(float DeltaSeconds, AZSPlayerCharacter* Me, boo
 
 	// ---- Stage 3: the truck going away over the dunes, then the debrief ----
 	UpdateOutroCamera();
+	if (ExfilBeat < 10 && Since > 3.3f)
+	{
+		ExfilBeat = 10;
+		Radio(TEXT("ANCHOR"), TEXT("Copy EMBER. Good work, Kestrel. Come home."));
+	}
 	if (Since > 5.5f)
 	{
 		GS->EndReason = LOCTEXT("WinReason", "The Broker is confirmed down and Kestrel is out.");
 		SetPhase(EZSRaidPhase::Success);
-		Radio(TEXT("ANCHOR"), TEXT("Copy EMBER. Good work, Kestrel. Come home."));
 	}
 }
 

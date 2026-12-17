@@ -176,6 +176,7 @@ void AZSGameMode_Raid::Radio(const TCHAR* Who, const FString& Line)
 		LastCalloutTime = GetWorld()->GetTimeSeconds();
 		LastCalloutPriority = 5;
 	}
+	AudioRadio(Line);
 	UE_LOG(LogZS, Log, TEXT("Raid radio: %s: %s"), Who, *Line);
 }
 
@@ -295,6 +296,10 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 		// else moves any more (the tally stays as it was at the end).
 		APlayerController* PC = GetWorld()->GetFirstPlayerController();
 		const AZSPlayerController* ZPC = Cast<AZSPlayerController>(PC);
+		if (ExfilStage >= 3)
+		{
+			UpdateOutroCamera();   // (behind the debrief the truck is still going away)
+		}
 		if (PC && !(ZPC && ZPC->IsMenuOpen()) && (PC->WasInputKeyJustPressed(EKeys::R) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top)))
 		{
 			LeaveEndScreen(true);
@@ -304,6 +309,10 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
 	if (!Me)
 	{
+		if (GetWorld()->GetTimeSeconds() > 2.f)
+		{
+			GS->bIntroPending = false;   // (no pawn: whatever is wrong, it is not hidden behind a black screen)
+		}
 		return;
 	}
 	if (!bMissionStarted)
@@ -436,7 +445,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	const bool bMission = BotMode == 2 && GS && bMissionStarted && !bMissionOff;
 	UZSMovementComponent* Move = Char->GetZSMovement();
 	const double Now = GetWorld()->GetTimeSeconds();
-	if ((Char->GetHealthComponent() && Char->GetHealthComponent()->IsDead()) || (bMission && IsMissionOver()))
+	if ((Char->GetHealthComponent() && Char->GetHealthComponent()->IsDead()) || (bMission && (IsMissionOver() || IsOutro())))
 	{
 		Weapons->SetTriggerHeld(false);
 		Weapons->SetADSHeld(false);

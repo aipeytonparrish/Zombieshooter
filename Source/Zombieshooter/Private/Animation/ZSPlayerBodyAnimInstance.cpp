@@ -344,12 +344,14 @@ void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 	if (const UZSPlayerBodyAnimInstance* Body = Cast<UZSPlayerBodyAnimInstance>(InAnimInstance))
 	{
 		IK = Body->GetHandIK();
+		IK.Lean = Body->GetLean();
 	}
 }
 
 void FZSBodyAnimProxy::PostBlend(FPoseContext& Output)
 {
-	if (IK.RightAlpha <= 0.001f && IK.LeftAlpha <= 0.001f)
+	const bool bLean = FMath::Abs(IK.Lean) >= 0.05f;
+	if (IK.RightAlpha <= 0.001f && IK.LeftAlpha <= 0.001f && !bLean)
 	{
 		return;
 	}
@@ -363,6 +365,26 @@ void FZSBodyAnimProxy::PostBlend(FPoseContext& Output)
 
 	FCSPose<FCompactPose> CS;
 	CS.InitPose(Output.Pose);
+
+	if (bLean)
+	{
+		// Lean: roll the spine about the body's forward axis, a third at each of three joints, so the head, shoulders
+		// and gun go out to the side while the hips and feet stay where they are. (The mesh faces +Y in its own
+		// space; a positive turn about +Y carries "up" toward the body's left, hence the minus.)
+		const FQuat Step(FVector::YAxisVector, -FMath::DegreesToRadians(IK.Lean / 3.f));
+		for (const TCHAR* Name : { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03") })
+		{
+			const FCompactPoseBoneIndex B = Find(Name);
+			if (B.GetInt() == INDEX_NONE)
+			{
+				continue;
+			}
+			FTransform T = CS.GetComponentSpaceTransform(B);
+			T.SetRotation(Step * T.GetRotation());
+			TArray<FBoneTransform> Set = { FBoneTransform(B, T) };
+			CS.SafeSetCSBoneTransforms(Set);
+		}
+	}
 
 	auto Solve = [&CS, &Find](const TCHAR* Upper, const TCHAR* Lower, const TCHAR* Hand, const FVector& Target, float Alpha)
 	{

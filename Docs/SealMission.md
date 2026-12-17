@@ -113,7 +113,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 |---|---|---|
 | 1 | The ground to stand on: raid game mode, desert at dusk, close over-shoulder camera with aim zoom | done |
 | 2 | Body-cam feel: sway, step bob, turn weight (cvars), and lighter, quicker movement | done |
-| 3 | Lean and peek: look and shoot round corners | |
+| 3 | Lean and peek: look and shoot round corners | done |
 | 4 | Armed human fighters who shoot back; lethality both ways | |
 | 5 | The compound: walls, gate, houses, towers, cover | |
 | 6 | The mission end to end: phases, 35 guards and the Broker, confirm, extraction, success / failure, test bot | |
@@ -157,6 +157,13 @@ crouch +20%, faster starts and stops (`zs.Raid.Agility`). Tested: with the defau
 degree off the aim on the run and about a degree of roll, near zero while aiming; with the cvar at 0 it is exactly
 zero; speeds 415 / 611 / 265 against 384 / 576 / 221. (After a last tuning pass the sprint figure is nearer one degree, a few tenths standing still.) Not proven by test: whether the amount feels right or queasy
 to a person - that is a taste call for the owner (the cvar is live).
+
+**Build 3 - lean and peek.** Hold Q / D-pad left or E / D-pad right and the survivor leans out that side: the
+camera slides past the corner with the head, the picture tilts 6 degrees, the body tips 22, movement drops to a
+shuffle. Tested against a wall placed in front of the player: standing square the shot lands on the wall 1.4 m away;
+leaning (either side) the same aim lands 200 m downrange, i.e. you can look and shoot round a corner with only your
+head and gun out. Not proven by test: how it feels on the stick, and whether E doubling as interact ever gets in the
+way (it interacts whenever a prompt is showing).
 
 ## 5. Sources read for section 1
 

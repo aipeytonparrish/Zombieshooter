@@ -147,6 +147,12 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 
 	FeelOffset = FVector(0.f, BobY, BobZ + BreathZ + DipOffset * EffectScale);
 
+	// The SEAL mission's lean tilts the picture the way the body tips (zero in every other mode).
+	if (const AZSPlayerCharacter* LeanChar = Cast<AZSPlayerCharacter>(GetOwner()))
+	{
+		TargetRoll += LeanChar->GetLeanCameraRoll();
+	}
+
 	// ---- Tilt and FOV ----
 	CurrentRoll = FMath::FInterpTo(CurrentRoll, TargetRoll * EffectScale, DeltaTime, TiltInterpSpeed);
 	CurrentFOVKick = FMath::FInterpTo(CurrentFOVKick, TargetFOVKick * EffectScale, DeltaTime, FOVInterpSpeed);

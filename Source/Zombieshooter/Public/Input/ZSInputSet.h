@@ -54,6 +54,8 @@ public:
 	/** Dedicated cover key (keyboard F); on the pad cover shares B with crouch / slide. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "ZS|Input") TObjectPtr<UInputAction> Cover;
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "ZS|Input") TObjectPtr<UInputAction> ShoulderSwap;
+	/** The SEAL mission, keyboard: E leans right when there is nothing to interact with (Q, the Tactical action, leans left). */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "ZS|Input") TObjectPtr<UInputAction> LeanRightKey;
 
 	// ---- Combat (handled from Milestone 3) ----
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "ZS|Input") TObjectPtr<UInputAction> Fire;

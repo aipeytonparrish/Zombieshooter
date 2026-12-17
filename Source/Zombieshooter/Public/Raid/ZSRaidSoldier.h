@@ -1,0 +1,235 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "ZSRaidSoldier.generated.h"
+
+class AZSWeaponBase;
+class AZSGameMode_Raid;
+class UZSHealthComponent;
+class UZSPlayerBodyAnimInstance;
+class USoundBase;
+class USoundAttenuation;
+
+UENUM()
+enum class EZSRaidTeam : uint8
+{
+	/** The player's side: the SEAL team. */
+	Seal,
+	/** The compound's guards (the invented Sarab Network). */
+	Hostile,
+};
+
+/** What a fighter is doing. */
+UENUM()
+enum class EZSRaidState : uint8
+{
+	/** Standing a post, weapon low, looking about. */
+	Guard,
+	/** Walking a route between points. */
+	Patrol,
+	/** Heard or half-saw something: weapon up, going to look. */
+	Investigate,
+	/** Has (or just had) a target: shoot, move, take cover. */
+	Combat,
+	/** Squad: stay with the team leader in formation. */
+	Follow,
+	/** Squad: hold this spot and cover it. */
+	Hold,
+	/** Squad: go to an ordered point, then hold. */
+	MoveTo,
+	/** Squad: wounded, on the ground, waiting for help. */
+	Down,
+	Dead,
+};
+
+/**
+ * An armed human fighter for the SEAL mission: one class for both sides (the three partners and the compound's guards).
+ *
+ * The body is one of the survivor meshes driven by the same code-driven rifle animation as the player's third-person
+ * body (UZSPlayerBodyAnimInstance), holding a real gun actor from the weapon catalog with both hands pinned by IK.
+ * Shots are decided by an accuracy model (so the game can be tuned to "four or five hits and you are dead" without
+ * laser-accurate enemies) and drawn as tracers; misses are real traces that chew up the cover. Sight is a cone plus a
+ * line-of-sight trace with a short build-up before an unalerted guard is sure; hearing comes through
+ * AZSGameMode_Raid::ReportNoise. Movement uses a plain AAIController on the NavMesh. All behaviour is in Tick (no
+ * behaviour tree): cheap for forty of them and easy to read.
+ */
+UCLASS()
+class ZOMBIESHOOTER_API AZSRaidSoldier : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	AZSRaidSoldier();
+
+	// ---- Set before FinishSpawning ----
+	EZSRaidTeam Team = EZSRaidTeam::Hostile;
+	/** Index into ZSCharacterCatalog::Bodies() (0-4: the five survivor meshes). */
+	int32 BodyIndex = 1;
+	/** Weapon catalog id of the gun carried. */
+	FName GunId = TEXT("AR_RD704");
+	/** Radio name (squad) or role (guards). */
+	FText CallSign;
+	/** The target of the raid: the mission watches for his death. */
+	bool bLeader = false;
+	EZSRaidState StartState = EZSRaidState::Guard;
+
+	// ---- Tuning (per team defaults are applied in BeginPlay unless bCustomTuning) ----
+	bool bCustomTuning = false;
+	float MaxHealth = 100.f;
+	/** Damage of one of this fighter's bullets. */
+	float ShotDamage = 22.f;
+	/** Chance that an aimed shot at 15 m is on target (falls with range, movement and being shot at). */
+	float BaseHitChance = 0.34f;
+	float SightRange = 5500.f;
+	float AlertSightRange = 9000.f;
+	/** Half angle of the cone seen while not alerted (degrees). */
+	float SightHalfAngle = 62.f;
+	float WalkSpeed = 150.f;
+	float RunSpeed = 400.f;
+
+	// ---- Queries ----
+	bool IsAlive() const { return State != EZSRaidState::Dead; }
+	bool IsDown() const { return State == EZSRaidState::Down; }
+	/** Can fight right now. */
+	bool IsFit() const { return State != EZSRaidState::Dead && State != EZSRaidState::Down; }
+	EZSRaidState GetState() const { return State; }
+	bool IsAlerted() const { return bAlerted; }
+	bool SeesTarget() const { return bTargetVisible; }
+	AActor* GetTarget() const { return Target.Get(); }
+	UZSHealthComponent* GetHealth() const { return Health; }
+	FVector GetFeetLocation() const;
+	FVector GetEyeLocation() const;
+	/** Where others aim at this fighter (the chest; lower when crouched). */
+	FVector GetChestLocation() const;
+	AZSWeaponBase* GetGun() const { return Gun; }
+	int32 GetShotsFired() const { return ShotsFired; }
+	/** 0..1: how sure an unalerted guard is that he has seen someone. */
+	float GetNotice() const { return Notice; }
+
+	// ---- Orders / stimuli ----
+	/** A sound at Where (gunfire, a body dropping). bGunfire: loud and unmistakable. */
+	void HearNoise(const FVector& Where, bool bGunfire);
+	/** Told (or shown, by being shot) where the enemy is. */
+	void AlertTo(const FVector& Where, AActor* Enemy);
+	void SetGuardPost(const FVector& Post, float FaceYaw);
+	void SetPatrol(const TArray<FVector>& Route);
+	/** Squad: stay with this actor, at this offset in its facing frame (x forward, y right). */
+	void SetFollow(AActor* Leader, const FVector2D& Offset);
+	/** Squad: weapons tight (true) = do not shoot first. */
+	void SetHoldFire(bool bHold) { bHoldFire = bHold; }
+
+	/** Chest and head of anything a fighter can target (a soldier or the player). */
+	static bool GetTargetPoints(const AActor* Actor, FVector& OutChest, FVector& OutHead);
+	static bool IsTargetAlive(const AActor* Actor);
+	/** Which side an actor fights on (soldiers by their team; the player is a SEAL). False for anything else. */
+	static bool GetTeamOf(const AActor* Actor, EZSRaidTeam& OutTeam);
+
+	virtual void Tick(float DeltaSeconds) override;
+	virtual float TakeDamage(float Damage, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	UFUNCTION() void HandleDamaged(UZSHealthComponent* HealthComp, float Damage, const UDamageType* DamageType, AController* InstigatedBy, AActor* DamageCauser);
+	UFUNCTION() void HandleDeath(UZSHealthComponent* HealthComp, AController* Killer, AActor* DamageCauser);
+
+	// ---- Thinking (staggered, a few times a second) ----
+	void Think(float Dt);
+	void Perceive(float Dt);
+	bool CanSee(const AActor* Other, float Range, float HalfAngleDeg, FVector& OutPoint, bool& bOutHeadOnly) const;
+	void EnterState(EZSRaidState NewState);
+	void ThinkGuard(float Dt);
+	void ThinkPatrol(float Dt);
+	void ThinkInvestigate(float Dt);
+	void ThinkCombat(float Dt);
+	void ThinkFollow(float Dt);
+	/** Seen for sure: go loud and tell the others near by. */
+	void Spot(AActor* Enemy, const FVector& Where);
+
+	// ---- Acting (every frame) ----
+	void UpdateFacing(float Dt);
+	void UpdateFire(float Dt);
+	void FireOneShot();
+	void UpdateGunAndAnim(float Dt);
+	bool MoveToward(const FVector& Goal, bool bRun, float Acceptance = 80.f);
+	void StopMoving();
+	void SpawnGun();
+	void Die(AController* Killer);
+
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UZSHealthComponent> Health;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> AimBody;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> AimHead;
+	UPROPERTY(Transient) TObjectPtr<AZSWeaponBase> Gun;
+	UPROPERTY(Transient) TObjectPtr<UZSPlayerBodyAnimInstance> BodyAnim;
+	UPROPERTY(Transient) TObjectPtr<USoundBase> ShotSound;
+	TWeakObjectPtr<AZSGameMode_Raid> Raid;
+
+	EZSRaidState State = EZSRaidState::Guard;
+	float StateTime = 0.f;
+	bool bAlerted = false;
+	bool bHoldFire = false;
+	float ThinkTimer = 0.f;
+
+	TWeakObjectPtr<AActor> Target;
+	/** Builds up while an unalerted guard has someone in view; at 1 he has seen them. */
+	float Notice = 0.f;
+	FVector NoticePoint = FVector::ZeroVector;
+	bool bTargetVisible = false;
+	bool bTargetHeadOnly = false;
+	FVector AimPoint = FVector::ZeroVector;
+	float TimeSinceSeen = 1000.f;
+	FVector LastKnown = FVector::ZeroVector;
+	bool bHasLastKnown = false;
+	/** No shooting before this (reaction time). */
+	double ReactionUntil = 0.0;
+	/** When the current target was first seen (the first shots are the worst). */
+	double AcquiredTime = 0.0;
+
+	FVector PostLocation = FVector::ZeroVector;
+	bool bHasPost = false;
+	float PostYaw = 0.f;
+	TArray<FVector> PatrolRoute;
+	int32 PatrolIndex = 0;
+	double PatrolWaitUntil = 0.0;
+	float LookYaw = 0.f;
+	double NextLookTime = 0.0;
+	/** How long this one waits before pushing on a target he has lost (each differs, so they do not all rush at once). */
+	float PushDelay = 2.5f;
+	double NextSidestepTime = 0.0;
+
+	TWeakObjectPtr<AActor> Leader;
+	FVector2D FollowOffset = FVector2D::ZeroVector;
+
+	// Fire control.
+	int32 BurstLeft = 0;
+	int32 RoundsInMag = 30;
+	int32 ShotsFired = 0;
+	double NextShotTime = 0.0;
+	double NextBurstTime = 0.0;
+	double LastNoiseTime = -100.0;
+	float FireAlpha = 0.f;
+	float AimAlpha = 0.f;
+	float KickBack = 0.f;
+	double SuppressedUntil = 0.0;
+	double LastHitReactTime = -100.0;
+
+	// The last hit taken (for blood, the ragdoll's shove).
+	FVector LastHitLocation = FVector::ZeroVector;
+	FVector LastHitDirection = FVector::ForwardVector;
+	FName LastHitBone;
+
+	// Movement.
+	FVector MoveGoal = FVector::ZeroVector;
+	bool bMoving = false;
+	bool bRunning = false;
+	double NextRepathTime = 0.0;
+
+	FQuat HeldRotation = FQuat::Identity;
+	bool bHasHeldRotation = false;
+	float DesiredYaw = 0.f;
+	float LastYaw = 0.f;
+	double DeathTime = 0.0;
+	bool bSettled = false;
+};

@@ -63,6 +63,11 @@ static TAutoConsoleVariable<float> CVarRaidCamAimDist(TEXT("zs.Raid.CamAimDist")
 static TAutoConsoleVariable<float> CVarRaidCamAimSide(TEXT("zs.Raid.CamAimSide"), 47.f, TEXT("Raid camera: side offset while aiming (cm)."));
 static TAutoConsoleVariable<float> CVarRaidCamAimUp(TEXT("zs.Raid.CamAimUp"), 8.f, TEXT("Raid camera: height while aiming (cm)."));
 static TAutoConsoleVariable<float> CVarRaidCamFOV(TEXT("zs.Raid.CamFOV"), -6.f, TEXT("Raid camera: field of view added to the settings FOV (degrees)."));
+static TAutoConsoleVariable<float> CVarRaidLeanCam(TEXT("zs.Raid.LeanCam"), 38.f, TEXT("Raid lean: how far the camera goes out to the side at a full lean (cm)."));
+static TAutoConsoleVariable<float> CVarRaidLeanBody(TEXT("zs.Raid.LeanBody"), 22.f, TEXT("Raid lean: how far the upper body tips at a full lean (degrees)."));
+static TAutoConsoleVariable<float> CVarRaidLeanRoll(TEXT("zs.Raid.LeanRoll"), 6.f, TEXT("Raid lean: how far the picture tilts at a full lean (degrees; 0 = level)."));
+static TAutoConsoleVariable<float> CVarRaidRegenDelay(TEXT("zs.Raid.RegenDelay"), 7.f, TEXT("Raid: seconds without being hit before the player's health starts to come back. Read at spawn."));
+static TAutoConsoleVariable<float> CVarRaidRegenRate(TEXT("zs.Raid.RegenRate"), 9.f, TEXT("Raid: health per second once it does (0 = none). Read at spawn."));
 static TAutoConsoleVariable<float> CVarRaidAgility(TEXT("zs.Raid.Agility"), 1.f,
 	TEXT("Raid: how much quicker on the feet than the zombie modes (0 = the same, 1 = the default: faster to start, stop and turn, quicker crouched). Read when the player spawns."));
 static TAutoConsoleVariable<float> CVarZSViewModelFOV(TEXT("zs.ViewModelFOV"), 80.f,
@@ -292,6 +297,12 @@ void AZSPlayerCharacter::BeginPlay()
 			RaidMove->MaxAirDashes = 0;
 			RaidMove->ApplyRaidAgility(CVarRaidAgility.GetValueOnGameThread());
 		}
+		// Four or five hits and you are dead: no armor, and health that comes back slowly and late (hits in a fight
+		// add up; you only recover by getting out of it).
+		HealthComponent->MaxArmor = 0.f;
+		HealthComponent->StartingArmor = 0.f;
+		HealthComponent->RegenDelay = FMath::Max(CVarRaidRegenDelay.GetValueOnGameThread(), 0.f);
+		HealthComponent->RegenRate = FMath::Max(CVarRaidRegenRate.GetValueOnGameThread(), 0.f);
 	}
 	bFirstPerson = ZSWantsFirstPerson() && !bRaid;
 	Super::BeginPlay();
@@ -632,6 +643,12 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 		Offset = FVector(18.f, 0.f, 4.f);
 	}
 	Offset.Y *= ShoulderSide;
+	if (bRaid && LeanAlpha != 0.f && !bScopedFP)
+	{
+		// Leaning: the camera goes out with the head, and down a touch as the body tips.
+		Offset.Y += LeanAlpha * FMath::Clamp(CVarRaidLeanCam.GetValueOnGameThread(), 0.f, 90.f);
+		Offset.Z -= FMath::Abs(LeanAlpha) * 5.f;
+	}
 	ShoulderBoom->TargetArmLength = Arm;
 	ShoulderBoom->SocketOffset = Offset;
 
@@ -886,6 +903,7 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateBodyAnim();
 	if (!bFirstPerson)
 	{
+		UpdateLean(DeltaSeconds);
 		UpdateCameraRig(DeltaSeconds);
 	}
 
@@ -1433,6 +1451,12 @@ void AZSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	EIC->BindAction(Set->Melee, ETriggerEvent::Started, this, &ThisClass::Input_Melee);
 	EIC->BindAction(Set->Cover, ETriggerEvent::Started, this, &ThisClass::Input_Cover);
 	EIC->BindAction(Set->ShoulderSwap, ETriggerEvent::Started, this, &ThisClass::Input_ShoulderSwap);
+	// The SEAL mission's lean (these do nothing in the other modes): D-pad left / Q = left, D-pad right / X / E = right.
+	EIC->BindAction(Set->ShoulderSwap, ETriggerEvent::Completed, this, &ThisClass::Input_ShoulderSwapReleased);
+	EIC->BindAction(Set->Tactical, ETriggerEvent::Started, this, &ThisClass::Input_LeanLeftStarted);
+	EIC->BindAction(Set->Tactical, ETriggerEvent::Completed, this, &ThisClass::Input_LeanLeftCompleted);
+	EIC->BindAction(Set->LeanRightKey, ETriggerEvent::Started, this, &ThisClass::Input_LeanRightKeyStarted);
+	EIC->BindAction(Set->LeanRightKey, ETriggerEvent::Completed, this, &ThisClass::Input_LeanRightKeyCompleted);
 }
 
 FVector AZSPlayerCharacter::GetWorldMoveInput() const
@@ -1469,7 +1493,109 @@ void AZSPlayerCharacter::Input_ShoulderSwap(const FInputActionValue& Value)
 		if (WeaponComponent) { WeaponComponent->Inspect(); }
 		return;
 	}
+	if (bRaid)
+	{
+		// The SEAL mission: held = lean right (and the camera goes to the right shoulder; lean left puts it back).
+		bLeanRightHeld = true;
+		bRightShoulder = true;
+		return;
+	}
 	SwapShoulder();
+}
+
+void AZSPlayerCharacter::Input_ShoulderSwapReleased(const FInputActionValue& Value)
+{
+	bLeanRightHeld = false;
+}
+
+void AZSPlayerCharacter::DisableInput(APlayerController* PlayerController)
+{
+	Super::DisableInput(PlayerController);
+	// Death, menus: a lean key let go while the pawn is not listening would never be seen to come up.
+	bLeanLeftHeld = bLeanRightHeld = bLeanRightKeyHeld = false;
+}
+
+void AZSPlayerCharacter::Input_LeanLeftStarted(const FInputActionValue& Value)
+{
+	if (bRaid)
+	{
+		bLeanLeftHeld = true;
+		bRightShoulder = false;
+	}
+}
+
+void AZSPlayerCharacter::Input_LeanLeftCompleted(const FInputActionValue& Value)
+{
+	bLeanLeftHeld = false;
+}
+
+void AZSPlayerCharacter::Input_LeanRightKeyStarted(const FInputActionValue& Value)
+{
+	// E is also "interact": with something to use in front of you the key does that and nothing else (the interact
+	// handler runs first and stamps the frame when it used the press).
+	if (bRaid && !(Interaction && Interaction->GetFocused()) && InteractUsedFrame != GFrameCounter)
+	{
+		bLeanRightKeyHeld = true;
+		bRightShoulder = true;
+	}
+}
+
+void AZSPlayerCharacter::Input_LeanRightKeyCompleted(const FInputActionValue& Value)
+{
+	bLeanRightKeyHeld = false;
+}
+
+void AZSPlayerCharacter::SetLeanHeld(int32 Side)
+{
+	bLeanLeftHeld = Side < 0;
+	bLeanRightHeld = Side > 0;
+	bLeanRightKeyHeld = false;
+	if (Side != 0 && bRaid)
+	{
+		bRightShoulder = Side > 0;
+	}
+}
+
+float AZSPlayerCharacter::GetLeanBodyDegrees() const
+{
+	return LeanAlpha * FMath::Clamp(CVarRaidLeanBody.GetValueOnGameThread(), 0.f, 40.f);
+}
+
+float AZSPlayerCharacter::GetLeanCameraRoll() const
+{
+	return LeanAlpha * FMath::Clamp(CVarRaidLeanRoll.GetValueOnGameThread(), 0.f, 20.f);
+}
+
+void AZSPlayerCharacter::UpdateLean(float DeltaSeconds)
+{
+	float Want = 0.f;
+	const bool bRightHeld = bLeanRightHeld || bLeanRightKeyHeld;
+	if (bRaid && (bLeanLeftHeld || bRightHeld))
+	{
+		// Feet planted or walking: not at a sprint, in the air, sliding, vaulting, in the cover system's own peek,
+		// through a scope (that view has no shoulder to lean from), held by something, or dead.
+		const UZSMovementComponent* Move = GetZSMovement();
+		const bool bCan = Move && Move->IsMovingOnGround() && !Move->IsSprinting() && !Move->IsSliding() &&
+			!(Cover && (Cover->IsInCover() || Cover->IsVaulting())) && !bScopedFP && !(HealthComponent && HealthComponent->IsDead());
+		if (bCan)
+		{
+			Want = (bRightHeld ? 1.f : 0.f) - (bLeanLeftHeld ? 1.f : 0.f);
+		}
+	}
+	if (Want != 0.f)
+	{
+		// The body squares up to the view (weapon ready), so it tips the way the camera goes.
+		HoldAim(0.2f);
+	}
+	if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim())
+	{
+		Body->SetLean(GetLeanBodyDegrees());
+	}
+	LeanAlpha = FMath::FInterpTo(LeanAlpha, Want, DeltaSeconds, 10.f);
+	if (Want == 0.f && FMath::Abs(LeanAlpha) < 0.003f)
+	{
+		LeanAlpha = 0.f;
+	}
 }
 
 FVector2D AZSPlayerCharacter::ApplyRadialDeadZone(const FVector2D& Raw, float Inner, float Outer)
@@ -1898,6 +2024,7 @@ void AZSPlayerCharacter::Input_Interact(const FInputActionValue& Value)
 {
 	if (Interaction && Interaction->TryInteract())
 	{
+		InteractUsedFrame = GFrameCounter;
 		// Reach out with the support hand (doors, buys, switches).
 		if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim(); Body && !Body->IsPlayingAction(UZSPlayerBodyAnimInstance::EAction::Reload) &&
 			!(Cover && Cover->IsVaulting()))

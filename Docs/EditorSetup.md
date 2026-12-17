@@ -1543,3 +1543,15 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   stop. `zs.Raid.Agility` 1 (0 = the zombie modes' movement), read when the player spawns.
 - Dev / tests: `ZSRaid where` (position, height above the ground function, speeds), `ZSRaid cam` (how far the frame
   is off the aim, distance from the head, FOV), `ZSRaid turn <degrees> [seconds]` (swings the view). The optional numbers only default in editor builds (which is what the tests run); in a packaged development build give all three, e.g. `ZSRaid where 0 0 0`.
+
+### Build 3: lean and peek
+
+- Hold **Q** / **D-pad left** to lean left, **E** / **X** / **D-pad right** to lean right (E still interacts when
+  there is something to use in front of you; in this mode the old shoulder-swap button is the right lean). The camera
+  goes to that shoulder and out past the corner, the picture tilts, the upper body tips (three spine bones, in
+  `FZSBodyAnimProxy::PostBlend` from `FZSBodyHandIK::Lean`), and you move at a careful shuffle. No lean at a sprint,
+  in the air, sliding or in the cover system's own peek.
+- cvars: `zs.Raid.LeanCam` 38 (cm the camera goes out), `zs.Raid.LeanBody` 22 (degrees the body tips),
+  `zs.Raid.LeanRoll` 6 (degrees the picture tilts; 0 = level).
+- Dev / tests: `ZSRaid lean -1|0|1` (hold a lean), `ZSRaid wall -1|1` (a 3 m test wall in front, covering your left
+  or right), `ZSRaid aim` (logs where the shot would land).

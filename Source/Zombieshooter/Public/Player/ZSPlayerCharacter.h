@@ -93,6 +93,13 @@ public:
 	bool IsFirstPerson() const { return bFirstPerson; }
 	/** The SEAL mission (AZSGameMode_Raid): always the close over-the-shoulder camera, feet on the ground. */
 	bool IsRaid() const { return bRaid; }
+	/** The SEAL mission: leaning out to the side to look and shoot round a corner. -1 = full left .. +1 = full right. */
+	float GetLean() const { return LeanAlpha; }
+	/** The lean as the body shows it (degrees of spine roll, + right) and as the camera shows it (degrees of roll). */
+	float GetLeanBodyDegrees() const;
+	float GetLeanCameraRoll() const;
+	/** Hold a lean: -1 left, +1 right, 0 let go. The camera moves to that shoulder. (The lean buttons; tests.) */
+	void SetLeanHeld(int32 Side);
 	/**
 	 * Where a point on the held gun is actually seen: the arms and gun are drawn with their own FOV and pulled toward
 	 * the eye, so world-space effects (muzzle flash) must be moved to match. Returns the point unchanged in third person.
@@ -136,6 +143,7 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void DisableInput(APlayerController* PlayerController) override;
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
@@ -247,6 +255,14 @@ private:
 
 	bool bFirstPerson = true;
 	bool bRaid = false;
+	bool bLeanLeftHeld = false;
+	bool bLeanRightHeld = false;
+	/** The keyboard's E (also interact), kept apart so letting go of one right-lean button does not cancel another. */
+	bool bLeanRightKeyHeld = false;
+	/** The frame an interact press was used (that press must not also start a lean). */
+	uint64 InteractUsedFrame = 0;
+	float LeanAlpha = 0.f;
+	void UpdateLean(float DeltaSeconds);
 	bool bRightShoulder = true;
 	float ShoulderSide = 1.f;
 	float AimAlpha = 0.f;
@@ -301,6 +317,11 @@ private:
 	void Input_Melee(const FInputActionValue& Value);
 	void Input_Cover(const FInputActionValue& Value);
 	void Input_ShoulderSwap(const FInputActionValue& Value);
+	void Input_ShoulderSwapReleased(const FInputActionValue& Value);
+	void Input_LeanLeftStarted(const FInputActionValue& Value);
+	void Input_LeanLeftCompleted(const FInputActionValue& Value);
+	void Input_LeanRightKeyStarted(const FInputActionValue& Value);
+	void Input_LeanRightKeyCompleted(const FInputActionValue& Value);
 	/** World-space movement wish from the stick / keys (camera-relative). */
 	FVector GetWorldMoveInput() const;
 	float SlideDustTimer = 0.f;

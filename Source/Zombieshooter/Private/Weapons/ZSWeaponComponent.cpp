@@ -1089,7 +1089,8 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 	Char->GetFirstPersonCamera()->SetADSFOVMultiplier(FMath::Lerp(1.f, W->Stats.ADSFOVMultiplier, EaseInOut(ADSAlpha)), ADSAlpha);
 	if (UZSMovementComponent* Move = Char->GetZSMovement())
 	{
-		Move->SetExternalSpeedScale(FMath::Lerp(1.f, W->Stats.ADSMoveSpeedMultiplier, ADSAlpha));
+		// (Leaning out, the SEAL mission: a careful shuffle, not a walk.)
+		Move->SetExternalSpeedScale(FMath::Lerp(1.f, W->Stats.ADSMoveSpeedMultiplier, ADSAlpha) * (1.f - 0.45f * FMath::Abs(Char->GetLean())));
 	}
 }
 
@@ -1262,6 +1263,10 @@ void UZSWeaponComponent::FireShot()
 	{
 		LastNoiseTime = Now;
 		AZSZombieBase::AlertNoise(GetWorld(), Char->GetActorLocation(), 3200.f);
+		if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>())
+		{
+			Raid->NotifyPlayerShot(Char->GetActorLocation(), W->Attachments.Contains(FName(TEXT("MUZ_SUPPRESSOR"))));
+		}
 	}
 	// Running dry: the last few rounds of a mag each give a light mechanical tick that rises in pitch, so you hear the
 	// reload coming before the click. Not on pump/bolt guns with tiny mags.

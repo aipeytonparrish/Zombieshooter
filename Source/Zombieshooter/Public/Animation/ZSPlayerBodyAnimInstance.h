@@ -47,6 +47,8 @@ struct FZSBodyHandIK
 	/** Curl per joint (deg): middle / ring / pinky, index (trigger finger), thumb. */
 	FVector RightCurl = FVector(60.f, 25.f, 25.f);
 	FVector LeftCurl = FVector(65.f, 60.f, 20.f);
+	/** Sideways lean of the upper body from the hips (degrees, + = to the body's right): peeking round a corner. */
+	float Lean = 0.f;
 };
 
 /** Worker-thread side: blends the layers, then pins both hands onto the gun. */
@@ -77,6 +79,9 @@ public:
 	void SetInput(const FZSBodyAnimInput& In) { Input = In; }
 	void SetHandIK(const FZSBodyHandIK& In) { HandIK = In; }
 	const FZSBodyHandIK& GetHandIK() const { return HandIK; }
+	/** Degrees the upper body tips sideways (+ = the body's right). Kept apart from the hand IK, which only a held gun sets. */
+	void SetLean(float Degrees) { LeanDegrees = Degrees; }
+	float GetLean() const { return LeanDegrees; }
 
 	enum class EAction : uint8 { Reload, Melee, HitFront, HitLeft, HitRight, Equip, Vault, Holster, Land, Interact, Climb, HitHeavy, Count };
 	/** One-shot on the upper body (vault: whole body). Duration in seconds; 0 = clip length. */
@@ -124,6 +129,7 @@ private:
 	// Actions.
 	UPROPERTY(Transient) TArray<TObjectPtr<UAnimSequence>> ActionClips;
 
+	float LeanDegrees = 0.f;
 	float IdleTime = 0.f;
 	float StridePhase = 0.f;    // locomotion cycles
 	float CrouchAlpha = 0.f;

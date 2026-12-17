@@ -65,6 +65,7 @@ void UZSInputSet::Build()
 	Dash                = MakeAction(TEXT("IA_Dash"), EInputActionValueType::Boolean);
 	Cover               = MakeAction(TEXT("IA_Cover"), EInputActionValueType::Boolean);
 	ShoulderSwap        = MakeAction(TEXT("IA_ShoulderSwap"), EInputActionValueType::Boolean);
+	LeanRightKey        = MakeAction(TEXT("IA_LeanRightKey"), EInputActionValueType::Boolean);
 
 	Fire                = MakeAction(TEXT("IA_Fire"), EInputActionValueType::Boolean);
 	AimDownSights       = MakeAction(TEXT("IA_AimDownSights"), EInputActionValueType::Boolean);
@@ -150,6 +151,7 @@ void UZSInputSet::Build()
 	MapKey(ToggleMovementDebug, EKeys::F3);
 	MapKey(Cover,               EKeys::F);
 	MapKey(ShoulderSwap,        EKeys::X);
+	MapKey(LeanRightKey,        EKeys::E);
 	MapKey(MenuConfirm,         EKeys::Enter);
 	MapKey(MenuConfirm,         EKeys::SpaceBar);
 	MapKey(MenuBack,            EKeys::BackSpace);

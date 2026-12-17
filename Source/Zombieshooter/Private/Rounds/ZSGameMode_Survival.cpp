@@ -427,10 +427,8 @@ void AZSGameMode_Survival::Tick(float DeltaSeconds)
 void AZSGameMode_Survival::RestartRun()
 {
 	ResultsTimer = -1.f;
-	const FString Bunker = ZSLevelCatalog::BunkerURL();
-	if (FPackageName::DoesPackageExist(Bunker))
+	if (ZSLevelCatalog::OpenBase(this))
 	{
-		UGameplayStatics::OpenLevel(this, FName(*Bunker));
 		return;
 	}
 	GetWorld()->ServerTravel(TEXT("?Restart"), false);

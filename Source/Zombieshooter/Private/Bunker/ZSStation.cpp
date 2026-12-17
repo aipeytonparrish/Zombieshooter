@@ -484,7 +484,7 @@ void AZSStation::ClearPreviewLook()
 void AZSStation::RefreshPreview()
 {
 	const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this);
-	const FZSCharacterLook Worn = bLookOverride ? LookOverride : Profile ? Profile->GetLook() : FZSCharacterLook();
+	const FZSCharacterLook Worn = bLookOverride ? LookOverride : Profile ? ZSBunkerMenus::WornLook(Profile->GetLook()) : FZSCharacterLook();
 	const int32 Body = Worn.Body;
 	USkeletalMesh* BodyMesh = ZSCharacterCatalog::LoadBody(Body);
 	if (!BodyMesh) { BodyMesh = ZSCharacterCatalog::LoadBody(0); }
@@ -542,6 +542,7 @@ void AZSStation::ApplyVisuals()
 			PropA->SetRelativeScale3D(FVector(2.f, 1.3f, 1.f));
 			PropA->SetMaterial(0, KitOrPaint(this, TEXT(""), FLinearColor(0.05f, 0.2f, 0.08f), 0.6f));
 		}
+		HideFurnitureInTheField();
 		return;
 	}
 	switch (Type)
@@ -608,5 +609,18 @@ void AZSStation::ApplyVisuals()
 		Collision->SetBoxExtent(FVector(120.f, 80.f, 50.f));
 		break;
 	}
+	}
+	HideFurnitureInTheField();
+}
+
+void AZSStation::HideFurnitureInTheField()
+{
+	if (bFieldDress)
+	{
+		for (UStaticMeshComponent* C : { Table.Get(), PropA.Get(), PropB.Get(), PropC.Get() })
+		{
+			C->SetVisibility(false);
+		}
+		Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
 }

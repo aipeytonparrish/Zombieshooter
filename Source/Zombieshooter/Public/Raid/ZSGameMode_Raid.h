@@ -83,6 +83,13 @@ struct FZSRaidTally
 };
 
 /** What the raid's HUD and tests read. Filled in by AZSGameMode_Raid. */
+class UAudioComponent;
+namespace ZSRaidAudio
+{
+	/** The mission's made desert wind on its own (the SEAL front end), at this loudness (1 = a steady breeze). */
+	ZOMBIESHOOTER_API UAudioComponent* StartWindBed(UObject* Owner, float Loudness);
+}
+
 UCLASS()
 class ZOMBIESHOOTER_API AZSGameState_Raid : public AGameStateBase
 {
@@ -336,12 +343,15 @@ private:
 public:
 	/** A hostile round that missed: if it went close by the player's head, he hears it crack. */
 	void NotifyNearMiss(const FVector& From, const FVector& To);
+	/** A gun going off (or, Size 3 and up, a grenade): the made thump and rolling echo under it, from where it is. */
+	void AudioGunshot(const FVector& At, bool bYours, bool bSuppressed, float Size = 1.f);
 private:
 	void StartAudio();
 	void TickAudio(float DeltaSeconds);
 	void AudioRadio(const FString& Line);
 	void LogAudio() const;
 	TSharedPtr<struct FZSRaidSynth, ESPMode::ThreadSafe> Synth;
+	int32 ShotsVoiced = 0;
 	UPROPERTY(Transient) TObjectPtr<class USoundWaveProcedural> RaidWave;
 	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> RaidBed;
 	double NextRoofCheck = 0.0;

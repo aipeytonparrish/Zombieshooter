@@ -38,6 +38,8 @@ struct FZSMenuItem
 	FLinearColor Accent = FLinearColor::Transparent;
 	/** Grid pages: a colour chip as the tile's picture (a glove tint) when it has no Image; transparent = none. */
 	FLinearColor Swatch = FLinearColor::Transparent;
+	/** Where it is on the theatre map (latitude, longitude; zero = not on the map). */
+	FVector2D MapAt = FVector2D::ZeroVector;
 
 	FZSMenuItem() = default;
 	FZSMenuItem(const FText& InLabel, TFunction<void()> InSelect, const FText& InValue = FText::GetEmpty(), const FText& InDetail = FText::GetEmpty(), bool bInEnabled = true)
@@ -56,6 +58,8 @@ struct FZSMenuPage
 	bool bPausesGame = false;
 	/** No detail panel (e.g. the locker, where the preview is on the right). */
 	bool bHideDetail = false;
+	/** Draw the theatre map (Southwest Asia) under the list, with the items' MapAt markers. */
+	bool bTheatreMap = false;
 	/** Called when the page leaves the stack (back or close-all). */
 	TFunction<void()> OnClosed;
 	/** The front-end's main menu: always at the bottom of the stack; Back and Pause never close it (only deploying or

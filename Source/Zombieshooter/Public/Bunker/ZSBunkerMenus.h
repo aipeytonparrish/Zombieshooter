@@ -4,6 +4,7 @@
 #include "Bunker/ZSStation.h"
 
 class AZSPlayerController;
+struct FZSCharacterLook;
 
 /** Builds the menu pages for each bunker station. */
 namespace ZSBunkerMenus
@@ -23,6 +24,16 @@ namespace ZSBunkerMenus
 	/** The front-end: a camera on the survivor, the player hidden, and the main menu (PLAY, LOADOUT, GUNSMITH,
 	 *  SURVIVOR, MARKET, STASH, CONTRACTS, OPTIONS, QUIT) that never closes. */
 	ZOMBIESHOOTER_API void OpenFrontEnd(AZSPlayerController* PC);
+	/** The military front end (zs.MilitaryFrontEnd, on by default): the SEAL game's menus over the desert staging
+	 *  area, with the zombie game's operations, stash and contracts kept out of sight. 0 = the zombie game's menus. */
+	ZOMBIESHOOTER_API bool IsMilitary();
+	/** At base the SEAL game shows the operator in the team's issue (shown, never saved) until they pick OWN LOOK on
+	 *  the OPERATOR page (the saved look's LookVersion 2). The mission's player still wears the saved look. */
+	ZOMBIESHOOTER_API bool WearsTeamIssue(const FZSCharacterLook& Saved);
+	/** What the operator wears: the team issue, or the saved look. */
+	ZOMBIESHOOTER_API FZSCharacterLook WornLook(const FZSCharacterLook& Saved);
+	/** Navy enlisted rank for a profile level (the operator card). */
+	ZOMBIESHOOTER_API FString RankFor(int32 Level, bool bShort = false);
 	ZOMBIESHOOTER_API void OpenGunsmith(AZSPlayerController* PC);
 	ZOMBIESHOOTER_API void OpenOptions(AZSPlayerController* PC);
 	/** Back to the front-end camera (in the front-end) or the player's own view. */

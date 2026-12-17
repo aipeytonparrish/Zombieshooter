@@ -1523,7 +1523,8 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
 
 - `AZSRaidTerrain` builds the desert as a procedural mesh: one analytic height function (`HeightAt(X, Y)`), so
   anything can be placed on the ground without a trace. +X is north. The compound's flat pad is at the origin; the
-  team is dropped 240 m south behind a low ridge; the extraction point is 200 m east (`Raid/ZSRaidLayout.h`).
+  team is dropped 125 m south behind a low ridge (240 m until 17 December); the extraction point is 200 m east
+  (`Raid/ZSRaidLayout.h`).
   The same actor carries the sun (cascaded shadows only), sky, sky light, dust haze, clouds and the grade.
 - The player is always in third person here (`AZSPlayerCharacter::IsRaid()`), with one jump and no wall-run or dash.
 - cvars (all live): camera `zs.Raid.CamDist` 112, `zs.Raid.CamSide` 52, `zs.Raid.CamUp` 12, `zs.Raid.CamAimDist` 58,
@@ -1976,3 +1977,56 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   the level load; the round flag is taken at the top of `TakeDamage`.
 - `zs.Raid.MinRoundDamage` applies to every single-bullet gun, pistols and SMGs included (the rule is three or four
   bullets, not three or four rifle bullets); pellets, grenades and the knife are left alone.
+
+### After build 20: the SEAL front end, pace and gunfire (17 December)
+
+- **The front end:** `AZSFrontEndGameMode` (`Bunker/ZSFrontEndGameMode.*`, alias `FrontEnd`) on `L_Raid`: builds the
+  mission's terrain and compound, a staging area at the landing zone (the operator on the locker station, Mako, Brick
+  and Doc posed with their rifles, the M1134 armored vehicle or else the truck, ammunition, crates, a generator, four
+  shadowless lights) and the
+  gunsmith bench out of shot; the mission's made wind at 0.55 (`ZSRaidAudio::StartWindBed`); then the bunker's menus
+  open as before. Launch:
+  `UnrealEditor.exe Zombieshooter.uproject "/Game/ZS/Maps/L_Raid?game=FrontEnd" -game`. With no map on the command
+  line the game opens it too (`GameDefaultMap=/Game/ZS/Maps/L_Raid`, `LocalMapOptions=?game=FrontEnd`). The rooftop
+  safe house (`L_Rooftop?game=Bunker`, the editor's start map) sends you to it unless `-ZSWalkHub` is given.
+- cvars: `zs.MilitaryFrontEnd` 1 (0 = the zombie game's menus and rooftop; the desert front end then sends you to the
+  rooftop - to keep it, put `zs.MilitaryFrontEnd=0` under `[ConsoleVariables]` in `Config/DefaultEngine.ini`),
+  `zs.FrontEnd.Yaw` 45 (degrees from north the menu camera looks; -80 = into the dusk with the compound on the
+  horizon; read when the front end opens), `zs.FrontEnd.Squad` 1 (0 = the operator alone), `zs.Raid.SealKit` 1
+  (Mako, Brick and Doc in the field kit; 0 = their old survivor bodies), `zs.Military.TeamIssue` 1 (the operator shown
+  in the team's issue at base until OWN LOOK is picked; `ZSBunkerMenus::WornLook`, used by `AZSStation::RefreshPreview`
+  only), `zs.FrontEnd.Vehicle` 1 / `VehicleYaw` -12 / `VehicleF` 2100 / `VehicleR` -380 (the armored vehicle and
+  where it stands), `zs.FrontEnd.TeamFill` 14 (candelas on the team), `zs.FrontEnd.DeployHold` 0.6 (seconds the
+  deploying card shows before the load), `zs.FrontEnd.Drift` 1 (the menu camera's hand-held drift; 0 = still), `zs.FrontEnd.Sandbags` 1,
+  `zs.FrontEnd.BagLines` "230,210,340,460;650,-600,600,-60" (walls F0,R0,F1,R1 in the staging frame: cm forward of
+  and right of the operator; ':' and '|' also work, for -dpcvars), `zs.FrontEnd.BagTint` "0.95,0.8,0.6". `zs.MenuSquad` 1 (the SQUAD list on the main menu), `zs.FrontEnd.Drone` 1 (the menu's low drone; the log line
+  "Front end sound: ..." twelve seconds in gives its level), `zs.Military.IssueHead` HEAD_HOOD_BLK and
+  `zs.Military.IssueFace` FACE_SHEMAGH (the team issue's head and face pieces). The log
+  line "Front end: the menu camera is at F .. R .. up .." gives the camera in that frame (F -358 R -30 up 146 today,
+  62 degree field of view), for placing things in the shot.
+- Going home: `ZSLevelCatalog::OpenBase(Ctx)` opens `BunkerURL()` with its options split off (the raid's end screen
+  and pause menu and the survival modes' end of run). Test: `-Extra '-ZSAutoStepsAt=10 -ZSAutoStepsEvery=4
+  "-ZSAutoSteps=ZSRaid leave|shot"'` on the mission; the log shows `Game class is 'ZSFrontEndGameMode'`.
+- **The armored vehicle:** `Tools/Import/import_m1134.py` (editor closed:
+  `UnrealEditor-Cmd.exe Zombieshooter.uproject -run=pythonscript -script=<abs path> -unattended -nullrhi`) imports
+  `SourceArt/ThirdParty/M1134/m1134 Clean.fbx` and its `textures/textures/*.jpg` (both extracted from
+  `Desktop\Zombie Assets\m1134-armored-vehicle-pack-damaged-and-clean-versions-game-ready.zip`) to
+  `/Game/ZS_Imported/Props/M1134/SM_M1134` (7.5 m long, 3.8 m tall; OpenGL normals flipped). Both folders are
+  git-ignored. Without it the front end parks the pickup.
+- Menu drawing (`AZSHUD::DrawPauseMenu`): when `zs.MilitaryFrontEnd` is on, the palette is olive-black panels, cool
+  white text, olive-grey rules and a sand signal colour (226, 186, 102); the title, kicker, subtitle and the card's
+  words are the SEAL game's; the main menu's first row is drawn as a picture card (its item's `Image`); a page with
+  `bTheatreMap` draws the theatre map under its list, marking items with a `MapAt` (latitude, longitude); the
+  front end's bottom right has the status line; `AZSHUD::ShowDeployCard` draws the deploying card.
+  `ZSBunkerMenus::RankFor(Level)` gives the rank names. The page code is unchanged apart
+  from the main menu's items, OPERATIONS (the map table's title and list when the switch is on), the operator page's
+  TEAM ISSUE / OWN LOOK tile and the QUARTERMASTER without the loot item.
+- **The mission:** `zs.Raid.BodyCam` default 0.475 (was 0.5); `zs.Raid.Pace` 0.9 (speed of you and every soldier;
+  read when each is made); `ZSRaidLayout::DropOff` (-16000, 0) (was (-24000, 0)), the truck's route re-laid on the
+  track; `zs.Raid.GunVolume` 1.35 (your gun's shot), `zs.Raid.TheirGunVolume` 1.25 (everyone else's),
+  `zs.Raid.ShotWeight` 1.3 (your shots' echo, dust and camera jolt), `zs.Raid.ShotBoom` 1 (the made thump and
+  rolling echo under every shot and grenade, in `ZSRaidAudio.cpp`; the end-of-mission sound line counts the
+  "shots given weight").
+- Test commands: front end pictures
+  `-Map '/Game/ZS/Maps/L_Raid?game=FrontEnd' -Extra '-ZSAutoStepsAt=7 -ZSAutoStepsEvery=3 "-ZSAutoSteps=shot|ZSMenuPick 0 1|shot"'`
+  with `Tools/Test/raid_test.ps1`; a camera direction with `-CVars 'zs.FrontEnd.Yaw=-80'`.

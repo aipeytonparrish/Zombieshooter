@@ -252,12 +252,7 @@ void AZSGameMode_Raid::LeaveEndScreen(bool bAgain)
 	{
 		SkipIntroNextTime();   // (he has heard the briefing)
 	}
-	const FString Bunker = ZSLevelCatalog::BunkerURL();
-	if (!bAgain && FPackageName::DoesPackageExist(Bunker))
-	{
-		UGameplayStatics::OpenLevel(this, FName(*Bunker));
-	}
-	else
+	if (bAgain || !ZSLevelCatalog::OpenBase(this))
 	{
 		GetWorld()->ServerTravel(TEXT("?Restart"), false);
 	}
@@ -270,13 +265,8 @@ void AZSGameMode_Raid::AbandonMission(bool bRestart)
 		return;
 	}
 	bLeaving = true;
-	UE_LOG(LogZS, Log, TEXT("Raid: %s (from the pause menu). Nothing is kept and nothing is lost."), bRestart ? TEXT("starting the mission again") : TEXT("leaving for the bunker"));
-	const FString Bunker = ZSLevelCatalog::BunkerURL();
-	if (!bRestart && FPackageName::DoesPackageExist(Bunker))
-	{
-		UGameplayStatics::OpenLevel(this, FName(*Bunker));
-	}
-	else
+	UE_LOG(LogZS, Log, TEXT("Raid: %s (from the pause menu). Nothing is kept and nothing is lost."), bRestart ? TEXT("starting the mission again") : TEXT("leaving for base"));
+	if (bRestart || !ZSLevelCatalog::OpenBase(this))
 	{
 		SkipIntroNextTime();   // (he has heard the briefing)
 		GetWorld()->ServerTravel(TEXT("?Restart"), false);

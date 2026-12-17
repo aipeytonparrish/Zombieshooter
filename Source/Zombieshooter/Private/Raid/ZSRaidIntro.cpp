@@ -206,7 +206,9 @@ void AZSGameMode_Raid::BeginInsertion()
 	// Mule: up the track from the south, and it stops beside where the team will stand.
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	Truck = GetWorld()->SpawnActor<AZSRaidTruck>(AZSRaidTruck::StaticClass(), FTransform(FVector(ZSRaidLayout::DropOff, 0.f) + FVector(-22000.f, -2600.f, 0.f)), Params);
+	// (Up the worn track: the points below lie on it, whatever the drop-off. Nineteen seconds or so at speed.)
+	const FVector2D TrackIn[] = { FVector2D(-46000.f, -1860.f), FVector2D(-38500.f, -930.f), FVector2D(-31000.f, 0.f), FVector2D(-23500.f, 450.f) };
+	Truck = GetWorld()->SpawnActor<AZSRaidTruck>(AZSRaidTruck::StaticClass(), FTransform(FVector(TrackIn[0] + FVector2D(500.f, 0.f), 0.f)), Params);
 	if (Truck && !Truck->HasBody())
 	{
 		UE_LOG(LogZS, Warning, TEXT("Raid: the truck's model is missing: no ride in."));
@@ -219,8 +221,7 @@ void AZSGameMode_Raid::BeginInsertion()
 	}
 	AddTickPrerequisiteActor(Truck);   // (the camera in the bed reads where the truck is this frame)
 	const FVector2D Stop = ZSRaidLayout::DropOff + FVector2D(-150.f, 540.f);
-	Truck->StartRun({ ZSRaidLayout::DropOff + FVector2D(-22500.f, -2600.f), ZSRaidLayout::DropOff + FVector2D(-16500.f, -1500.f), ZSRaidLayout::DropOff + FVector2D(-10000.f, 700.f),
-		ZSRaidLayout::DropOff + FVector2D(-4500.f, 900.f), Stop }, 1600.f, true);
+	Truck->StartRun({ TrackIn[0], TrackIn[1], TrackIn[2], TrackIn[3], ZSRaidLayout::DropOff + FVector2D(-3500.f, 800.f), Stop }, 1600.f, true);
 	// The team in the back.
 	SpawnSquad();
 	Truck->Seat(Me, 2);

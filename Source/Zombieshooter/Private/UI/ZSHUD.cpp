@@ -31,6 +31,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "EngineUtils.h"
 #include "Bunker/ZSStation.h"
+#include "Bunker/ZSBunkerMenus.h"
 #include "UI/ZSFonts.h"
 #include "World/ZSLootItem.h"
 #include "Rounds/ZSGameMode_Expedition.h"
@@ -72,11 +73,57 @@ namespace
 	}
 }
 
+void AZSHUD::ShowDeployCard(const FString& InTitle, const FString& InPlace, const FString& InLine)
+{
+	DeployTitle = InTitle;
+	DeployPlace = InPlace;
+	DeployLine = InLine;
+	DeployCardAt = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
+}
+
+void AZSHUD::DrawDeployCard()
+{
+	const float W = Canvas->ClipX, H = Canvas->ClipY, K = H / 720.f;
+	UFont* Cond = ZSFonts::Condensed();
+	UFont* Body = ZSFonts::Body();
+	auto TS = [this, K](UFont* F, float Px) { float TW = 0.f, TH = 0.f; GetTextSize(TEXT("Ag"), TW, TH, F, 1.f); return Px * 1.2f * K / FMath::Max(1.f, TH); };
+	auto Spaced = [](const FString& S) { FString O; for (const TCHAR C : S) { if (C == TEXT(' ')) { O += TEXT("   "); continue; } if (!O.IsEmpty()) { O.AppendChar(TEXT(' ')); } O.AppendChar(C); } return O; };
+	const float In = 0.45f + 0.55f * FMath::Clamp(static_cast<float>((GetWorld()->GetRealTimeSeconds() - DeployCardAt) / 0.3), 0.f, 1.f);
+	const FLinearColor Sand(FColor(226, 186, 102)), White(FColor(228, 230, 223)), Grey(FColor(152, 158, 146));
+	DrawRect(FLinearColor(0.008f, 0.009f, 0.007f, In), 0.f, 0.f, W, H);
+	const float X0 = 96.f * K;
+	float Y = H * 0.56f;
+	const float KS = TS(Cond, 14.f), TSz = TS(Cond, 60.f), PS = TS(Cond, 16.f), LS = TS(Body, 14.f);
+	float TW = 0.f, KH = 0.f, TH = 0.f, PH = 0.f, LW = 0.f, LH = 0.f;
+	GetTextSize(TEXT("A"), TW, KH, Cond, KS);
+	GetTextSize(DeployTitle, TW, TH, Cond, TSz);
+	GetTextSize(TEXT("A"), LW, PH, Cond, PS);
+	DrawText(Spaced(TEXT("DEPLOYING")), FLinearColor(Sand.R, Sand.G, Sand.B, In), X0, Y - KH - TH - 10.f * K, Cond, KS);
+	DrawText(DeployTitle, FLinearColor(White.R, White.G, White.B, In), X0, Y - TH - 4.f * K, Cond, TSz);
+	DrawRect(FLinearColor(Sand.R, Sand.G, Sand.B, In), X0, Y + 4.f * K, 48.f * K, 2.f * K);
+	DrawText(Spaced(DeployPlace), FLinearColor(Grey.R, Grey.G, Grey.B, In), X0 + 62.f * K, Y - PH * 0.5f + 5.f * K, Cond, PS);
+	GetTextSize(TEXT("A"), LW, LH, Body, LS);
+	DrawText(DeployLine, FLinearColor(Grey.R, Grey.G, Grey.B, In * 0.9f), X0, Y + 26.f * K, Body, LS);
+	// A thin bar that fills while it loads (it stops while the game is busy loading: the last frame stays up).
+	const float Fill = FMath::Clamp(static_cast<float>((GetWorld()->GetRealTimeSeconds() - DeployCardAt) / 1.2), 0.f, 1.f);
+	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.08f * In), X0, H - 72.f * K, W - X0 * 2.f, 2.f * K);
+	DrawRect(FLinearColor(Sand.R, Sand.G, Sand.B, In), X0, H - 72.f * K, (W - X0 * 2.f) * (0.15f + 0.85f * Fill), 2.f * K);
+}
+
 void AZSHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	if (!Canvas)
 	{
+		return;
+	}
+	if (DeployCardAt >= 0.0 && GetWorld() && GetWorld()->GetRealTimeSeconds() - DeployCardAt > 8.0)
+	{
+		DeployCardAt = -1.0;   // the level never opened: show the menu again
+	}
+	if (DeployCardAt >= 0.0)
+	{
+		DrawDeployCard();
 		return;
 	}
 
@@ -3187,6 +3234,8 @@ float AZSHUD::DrawWrapped(const FString& Text, float X, float Y, float MaxW, UFo
 	return Y - Y0;
 }
 
+static TAutoConsoleVariable<int32> CVarZSMenuSquad(TEXT("zs.MenuSquad"), 1,
+	TEXT("SEAL main menu: the squad list over the status line (1 = on)."));
 static TAutoConsoleVariable<int32> CVarZSMenuExtras(TEXT("zs.MenuExtras"), 0,
 	TEXT("Main menu: 1 = also show the NEXT UP goals and the field report panels."));
 
@@ -3205,9 +3254,17 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	UFont* Body = ZSFonts::Body();
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const float K = H / 720.f;
-	const FLinearColor Orange(FColor(255, 106, 19)), Bone(FColor(232, 226, 214)), Grey(FColor(154, 160, 166)), DimGrey(FColor(107, 113, 120));
-	const FLinearColor Line(FColor(42, 46, 51)), Ink(FColor(10, 11, 12)), Gold(FColor(242, 193, 78));
-	const FLinearColor PanelC(0.0062f, 0.0070f, 0.0080f, 0.86f);
+	// The SEAL game (zs.MilitaryFrontEnd): the same layout in field colours - near-black olive panels, cool white
+	// capitals, olive-grey rules and one signal colour, desert sand, for the selection and the headings.
+	const bool bMil = ZSBunkerMenus::IsMilitary();
+	const FLinearColor Orange = bMil ? FLinearColor(FColor(226, 186, 102)) : FLinearColor(FColor(255, 106, 19));
+	const FLinearColor Bone = bMil ? FLinearColor(FColor(228, 230, 223)) : FLinearColor(FColor(232, 226, 214));
+	const FLinearColor Grey = bMil ? FLinearColor(FColor(152, 158, 146)) : FLinearColor(FColor(154, 160, 166));
+	const FLinearColor DimGrey = bMil ? FLinearColor(FColor(98, 104, 94)) : FLinearColor(FColor(107, 113, 120));
+	const FLinearColor Line = bMil ? FLinearColor(FColor(54, 60, 50)) : FLinearColor(FColor(42, 46, 51));
+	const FLinearColor Ink = bMil ? FLinearColor(FColor(8, 9, 7)) : FLinearColor(FColor(10, 11, 12));
+	const FLinearColor Gold(FColor(242, 193, 78));
+	const FLinearColor PanelC = bMil ? FLinearColor(0.0058f, 0.0068f, 0.0050f, 0.84f) : FLinearColor(0.0062f, 0.0070f, 0.0080f, 0.86f);
 	const bool bRoot = Page->bRoot;
 	const bool bFront = PC->IsFrontEnd();
 	bool bBenchGun = false;   // a gun on the bench: the hints say it can be turned
@@ -3290,7 +3347,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	{
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0.f, 0.f, W, H);
 	}
-	else if (!(Page->GridCols > 0 && !Page->bShowcase && !Page->bTurnSurvivor))
+	else if (!bMil && !(Page->GridCols > 0 && !Page->bShowcase && !Page->bTurnSurvivor))
 	{
 		// Firelight from the street below, off to the right: a warm wash that breathes, under the ash and embers.
 		const float Breath = 0.8f + 0.12f * FMath::Sin(static_cast<float>(FMath::Fmod(RealNow, 3600.0)) * 1.9f)
@@ -3345,10 +3402,10 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	const float X0 = 64.f * K;
 	float Y = 48.f * K;
 	{
-		FString Kicker = TEXT("ZOMBIESHOOTER");
+		FString Kicker = bMil ? TEXT("NAVY SEAL OPERATIONS") : TEXT("ZOMBIESHOOTER");
 		if (!bRoot)
 		{
-			Kicker = TEXT("DEAD CITY");
+			Kicker = bMil ? TEXT("KESTREL") : TEXT("DEAD CITY");
 			const TArray<FZSMenuPage>& Stack = PC->GetMenuStack();
 			for (int32 i = 0; i < Stack.Num() - 1; ++i)
 			{
@@ -3356,16 +3413,31 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			}
 		}
 		const float KS = TS(Cond, 13.f);
-		DrawText(Spaced(Kicker), WithA(Grey, In), X0 - (1.f - In) * 30.f * K, Y, Cond, KS);
+		float KX = X0 - (1.f - In) * 30.f * K;
+		if (bMil)
+		{
+			// The team's mark before the kicker: two stacked chevrons in a frame (our own, not any unit's insignia).
+			const float KH0 = Measure(TEXT("A"), Cond, KS).Y;
+			const float MW = 15.f * K, MH = KH0, MX = KX, MY = Y;
+			Frame(MX, MY - 1.f * K, MW, MH + 2.f * K, WithA(Orange, In), 1.f * K);
+			for (int32 c = 0; c < 2; ++c)
+			{
+				const float CY0 = MY + MH * (0.38f + 0.3f * c);
+				DrawLine(MX + 3.f * K, CY0 + 2.5f * K, MX + MW * 0.5f, CY0 - 1.5f * K, WithA(Orange, In), 1.5f * K);
+				DrawLine(MX + MW * 0.5f, CY0 - 1.5f * K, MX + MW - 3.f * K, CY0 + 2.5f * K, WithA(Orange, In), 1.5f * K);
+			}
+			KX += MW + 9.f * K;
+		}
+		DrawText(Spaced(Kicker), WithA(Grey, In), KX, Y, Cond, KS);
 		Y += Measure(TEXT("A"), Cond, KS).Y + 4.f * K;
-		const FString Title = bRoot ? TEXT("DEAD CITY") : Page->Title.ToString().ToUpper();
+		const FString Title = bRoot ? (bMil ? TEXT("KESTREL") : TEXT("DEAD CITY")) : Page->Title.ToString().ToUpper();
 		const float TSz = TS(Cond, bRoot ? 64.f : 46.f);
 		const float TX = X0 - (1.f - In) * 60.f * K;
 		DrawText(Title, FLinearColor(0.f, 0.f, 0.f, 0.6f * In), TX + 2.f * K, Y + 2.f * K, Cond, TSz);
 		DrawText(Title, WithA(Bone, In), TX, Y, Cond, TSz);
 		Y += Measure(Title, Cond, TSz).Y + 4.f * K;
 		DrawRect(Orange, X0, Y + 6.f * K, 40.f * K * In, 2.f * K);
-		FString Sub = bRoot ? Spaced(TEXT("ASHFORD QUARANTINE ZONE")) : Page->Subtitle.ToString().TrimStartAndEnd();
+		FString Sub = bRoot ? Spaced(bMil ? TEXT("TASK UNIT KESTREL  /  SOUTHWEST ASIA") : TEXT("ASHFORD QUARANTINE ZONE")) : Page->Subtitle.ToString().TrimStartAndEnd();
 		Sub.ReplaceInline(TEXT("     "), TEXT("   "));
 		if (!Sub.IsEmpty())
 		{
@@ -3395,6 +3467,9 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		const int32 MaxRows = FMath::Max(4, FMath::FloorToInt((H - 120.f * K - ListTop) / RowH));
 		const int32 First = FMath::Clamp(Page->Index - MaxRows / 2, 0, FMath::Max(0, Page->Items.Num() - MaxRows));
 		const int32 Last = FMath::Min(Page->Items.Num(), First + MaxRows);
+		// The SEAL game's main menu leads with its operation: the first row is a picture card, not a line of text.
+		const bool bFeature = bMil && bRoot && First == 0 && Page->Items.Num() > 0 && !Page->Items[0].Image.IsEmpty();
+		const float FeatH = 112.f * K;
 		// Row tops (gaps make them uneven).
 		TArray<float> RowY;
 		{
@@ -3403,7 +3478,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			{
 				if (Page->Items[i].bGapBefore && i > First) { RY += 13.f * K; }
 				RowY.Add(RY);
-				RY += RowH;
+				RY += (bFeature && i == 0) ? FeatH + 10.f * K : RowH;
 			}
 		}
 		if (Page->Items.IsValidIndex(Page->Index) && Page->Index >= First && Page->Index < Last)
@@ -3411,6 +3486,8 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			const float TargetY = RowY[Page->Index - First];
 			MenuSelY = MenuSelY < 0.f ? TargetY : MenuSelY + (TargetY - MenuSelY) * FMath::Min(1.f, MenuDt * 22.f);
 			const float SelIn = EaseOut((Age - 0.05f) / 0.22f);
+			if (!(bFeature && Page->Index == 0))   // (the card lights itself)
+			{
 			DrawRect(WithA(Orange, SelIn), ListX, MenuSelY, ListW * SelIn, RowH - 2.f * K);
 			{
 				// A sheen crosses the bar, then it rests: the one moving thing your eye is already on.
@@ -3432,6 +3509,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			// A notch on the right end: "select to go in".
 			const float NX = ListX + ListW * SelIn - 16.f * K, NY = MenuSelY + RowH * 0.5f - 1.f * K;
 			DrawTri(FVector2D(NX, NY - 5.f * K), FVector2D(NX + 6.f * K, NY), FVector2D(NX, NY + 5.f * K), WithA(Ink, SelIn));
+			}
 		}
 		for (int32 i = First; i < Last; ++i)
 		{
@@ -3444,6 +3522,43 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			}
 			const float RowIn = EaseOut((Age - 0.03f - (i - First) * 0.03f) / 0.2f);
 			const float RX = ListX + 14.f * K - (1.f - RowIn) * 36.f * K;
+			if (bFeature && i == 0)
+			{
+				// The operation's picture, cropped to the card, darkened toward the words; framed in the signal colour
+				// when it's the one chosen.
+				const float CX0 = ListX - (1.f - RowIn) * 36.f * K;
+				if (UTexture2D* Pic = GetMenuImage(Item.Image))
+				{
+					const float PicAspect = static_cast<float>(Pic->GetSizeX()) / FMath::Max(1, Pic->GetSizeY());
+					const float CardAspect = ListW / FeatH;
+					const float VL = FMath::Clamp(PicAspect / CardAspect, 0.1f, 1.f);
+					const float Lum = (bSel ? 1.f : 0.55f) * RowIn;
+					DrawTexture(Pic, CX0, Top, ListW, FeatH, 0.f, 0.5f - VL * 0.5f, 1.f, VL, FLinearColor(Lum, Lum, Lum, 1.f), BLEND_Opaque);
+				}
+				for (int32 b = 0; b < 16; ++b)
+				{
+					const float T = static_cast<float>(b) / 16.f;
+					DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, 0.82f * T * T * RowIn), CX0, Top + FeatH * T, ListW, FeatH / 16.f + 0.5f);
+				}
+				Frame(CX0, Top, ListW, FeatH, WithA(bSel ? Orange : Line, RowIn), (bSel ? 2.f : 1.f) * K);
+				if (bSel)
+				{
+					DrawRect(WithA(Orange, RowIn), CX0, Top + FeatH - 4.f * K, ListW, 4.f * K);
+				}
+				const float TagS = TS(Cond, 11.f), BigS = TS(Cond, 30.f);
+				const FString Tag = Spaced(TEXT("NEXT OPERATION"));
+				const float TagW = Measure(Tag, Cond, TagS).X + 12.f * K, TagH = Measure(TEXT("A"), Cond, TagS).Y + 4.f * K;
+				DrawRect(WithA(bSel ? Orange : FLinearColor(Ink.R, Ink.G, Ink.B, 0.8f), RowIn), CX0 + 10.f * K, Top + 10.f * K, TagW, TagH);
+				DrawText(Tag, WithA(bSel ? Ink : Bone, RowIn), CX0 + 16.f * K, Top + 12.f * K, Cond, TagS);
+				const FString Big = Item.Label.ToString().ToUpper();
+				const float BigH = Measure(TEXT("A"), Cond, BigS).Y;
+				DrawText(Big, FLinearColor(0.f, 0.f, 0.f, 0.6f * RowIn), CX0 + 15.f * K, Top + FeatH - BigH - 9.f * K, Cond, BigS);
+				DrawText(Big, WithA(Bone, RowIn), CX0 + 14.f * K, Top + FeatH - BigH - 10.f * K, Cond, BigS);
+				const FString Sub = Spaced(Item.Value.ToString().ToUpper());
+				const float SubS = TS(Cond, 12.f);
+				DrawText(Sub, WithA(bSel ? Orange : Grey, RowIn), CX0 + 15.f * K, Top + FeatH - BigH - 10.f * K - Measure(TEXT("A"), Cond, SubS).Y + 2.f * K, Cond, SubS);
+				continue;
+			}
 			// On the orange bar: dark text (faded when the row can't be chosen). Elsewhere: bone, grey for the
 			// main menu's OPTIONS / QUIT, dim grey when it can't be chosen.
 			FLinearColor C = bSel ? (Item.bEnabled ? Ink : FLinearColor(Ink.R, Ink.G, Ink.B, 0.5f))
@@ -3485,11 +3600,144 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			DrawText(FString::Printf(TEXT("%d / %d"), Page->Index + 1, Page->Items.Num()), Grey, ListX + 14.f * K, RowY.Last() + RowH + 4.f * K, Cond, TS(Cond, 12.f));
 		}
 
+		// ---- The theatre map (the SEAL game's OPERATIONS): Southwest Asia under the list, a mark for each operation.
+		if (Page->bTheatreMap && RowY.Num() > 0)
+		{
+			const float MX = ListX, MW = ListW;
+			const float MY = RowY.Last() + RowH + 22.f * K;
+			const float MH = FMath::Min(H - 86.f * K - MY, MW * 0.6f);
+			if (MH > 120.f * K)
+			{
+				const float A = In;
+				DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, 0.78f * A), MX, MY, MW, MH);
+				// Equirectangular, squeezed by cos(30 degrees); the box shows 41..71.5 E, 22.5..37.5 N, centred.
+				const double Lon0 = 41.0, Lon1 = 71.5, Lat0 = 22.5, Lat1 = 37.5, Sq = 0.866;
+				const float HeadH = 22.f * K;
+				const float BoxX = MX + 6.f * K, BoxY = MY + HeadH, BoxW = MW - 12.f * K, BoxH = MH - HeadH - 8.f * K;
+				const float Sc = FMath::Min(BoxW / static_cast<float>((Lon1 - Lon0) * Sq), BoxH / static_cast<float>(Lat1 - Lat0));
+				const float OX = BoxX + (BoxW - static_cast<float>((Lon1 - Lon0) * Sq) * Sc) * 0.5f;
+				const float OY = BoxY + (BoxH - static_cast<float>(Lat1 - Lat0) * Sc) * 0.5f;
+				auto At = [=](double Lat, double Lon) { return FVector2D(OX + static_cast<float>((Lon - Lon0) * Sq) * Sc, OY + static_cast<float>(Lat1 - Lat) * Sc); };
+				auto Line2 = [this](const FVector2D& P0, const FVector2D& P1, const FLinearColor& C, float T)
+				{
+					FCanvasLineItem L(P0, P1);
+					L.SetColor(C);
+					L.LineThickness = T;
+					Canvas->DrawItem(L);
+				};
+				// Grid: every 5 degrees, with its numbers on the edge.
+				const float GS = TS(Cond, 9.f);
+				for (int32 Lon = 45; Lon <= 70; Lon += 5)
+				{
+					const FVector2D T0 = At(Lat1, Lon), T1 = At(Lat0, Lon);
+					Line2(T0, T1, WithA(Line, 0.7f * A), 1.f);
+					DrawText(FString::Printf(TEXT("%dE"), Lon), WithA(DimGrey, A), T0.X + 3.f * K, T0.Y + 1.f * K, Cond, GS);
+				}
+				for (int32 Lat = 25; Lat <= 35; Lat += 5)   // (lines across, numbers on the right)
+				{
+					const FVector2D T0 = At(Lat, Lon0), T1 = At(Lat, Lon1);
+					Line2(T0, T1, WithA(Line, 0.7f * A), 1.f);
+					DrawText(FString::Printf(TEXT("%dN"), Lat), WithA(DimGrey, A), T1.X - Measure(TEXT("35N"), Cond, GS).X - 3.f * K, T1.Y + 1.f * K, Cond, GS);
+				}
+				// Coasts (rough, from memory of the map: the Gulf, the Gulf of Oman, the Makran coast, the south Caspian).
+				static const double Gulf[][2] = { {30.05,47.95},{29.37,47.98},{28.52,48.40},{27.70,49.00},{27.00,49.65},{26.45,50.10},{25.95,50.25},{25.40,50.60},
+					{24.75,50.85},{24.55,51.30},{25.10,51.55},{25.75,51.45},{26.15,51.25},{25.60,51.60},{25.10,51.60},{24.60,51.70},{24.20,52.60},{24.30,53.60},
+					{24.45,54.40},{25.25,55.30},{25.80,56.00},{26.38,56.38},{25.60,56.30},{25.10,56.36},{24.40,56.70},{23.95,57.50},{23.60,58.60},{22.80,59.40},{22.50,59.80},{22.00,59.65} };
+				static const double Iran[][2] = { {30.05,48.60},{29.95,49.40},{29.50,50.20},{28.95,50.83},{28.20,51.25},{27.85,51.55},{27.40,52.40},{26.85,53.50},
+					{26.55,54.30},{26.70,55.20},{26.95,55.70},{27.15,56.30},{26.95,56.95},{26.40,57.10},{25.70,57.80},{25.45,58.80},{25.30,59.60},{25.35,60.60},
+					{25.10,61.60},{25.15,62.35},{25.25,63.50},{25.30,64.60},{25.45,65.60},{25.20,66.40},{24.85,66.95},{24.25,67.30},{23.80,67.70},{23.60,68.30},{23.70,68.80} };
+				auto Coast = [&](const double (*Pts)[2], int32 N)
+				{
+					for (int32 i = 1; i < N; ++i) { Line2(At(Pts[i - 1][0], Pts[i - 1][1]), At(Pts[i][0], Pts[i][1]), WithA(Grey, 0.85f * A), 1.5f * K); }
+				};
+				Coast(Gulf, UE_ARRAY_COUNT(Gulf));
+				Coast(Iran, UE_ARRAY_COUNT(Iran));
+				// Borders, dashed and faint: Iraq and Iran, and round Afghanistan.
+				static const double IraqIran[][2] = { {30.05,48.60},{31.00,47.70},{32.00,47.40},{32.50,46.50},{33.50,45.70},{34.60,45.50},{35.60,46.10},{36.60,45.20},{37.30,44.80} };
+				static const double Afghan[][2] = { {35.60,61.25},{34.40,61.00},{33.50,60.60},{31.50,61.75},{29.85,60.87},{29.40,62.50},{29.45,64.10},{29.80,66.30},{31.00,66.70},
+					{31.60,68.80},{32.50,69.30},{33.90,70.00},{34.50,71.10},{35.50,71.60},{36.60,71.30},{37.10,71.50},{37.40,70.20},{37.20,67.80},{37.30,66.50},
+					{36.90,65.00},{35.60,63.30},{35.30,62.30},{35.60,61.25} };
+				auto Border = [&](const double (*Pts)[2], int32 N)
+				{
+					for (int32 i = 1; i < N; ++i)
+					{
+						const FVector2D P0 = At(Pts[i - 1][0], Pts[i - 1][1]), P1 = At(Pts[i][0], Pts[i][1]);
+						const float Len = (P1 - P0).Size();
+						const int32 Dashes = FMath::Max(1, FMath::RoundToInt(Len / (6.f * K)));
+						for (int32 d = 0; d < Dashes; d += 2)
+						{
+							Line2(P0 + (P1 - P0) * (static_cast<float>(d) / Dashes), P0 + (P1 - P0) * (static_cast<float>(d + 1) / Dashes), WithA(DimGrey, 0.9f * A), 1.f);
+						}
+					}
+				};
+				Border(IraqIran, UE_ARRAY_COUNT(IraqIran));
+				Border(Afghan, UE_ARRAY_COUNT(Afghan));
+				// Country names, small and dim.
+				const float NS = TS(Cond, 9.f);
+				auto Name = [&](const TCHAR* S, double Lat, double Lon) { const FVector2D P = At(Lat, Lon); DrawText(Spaced(S), WithA(DimGrey, A), P.X, P.Y, Cond, NS); };
+				Name(TEXT("IRAN"), 31.6, 54.0);
+				Name(TEXT("SAUDI ARABIA"), 26.6, 42.2);
+				Name(TEXT("PAKISTAN"), 27.6, 66.0);
+				// The marks: the selected operation pulses, the others sit dim.
+				const float Pulse = static_cast<float>(FMath::Fmod(RealNow, 1.6) / 1.6);
+				const float LS = TS(Cond, 11.f);
+				for (int32 i = 0; i < Page->Items.Num(); ++i)
+				{
+					const FZSMenuItem& It = Page->Items[i];
+					if (It.MapAt.IsZero()) { continue; }
+					const FVector2D P = At(It.MapAt.X, It.MapAt.Y);
+					const bool bSel = i == Page->Index;
+					const FLinearColor C = bSel ? Orange : (It.bEnabled ? Bone : Grey);
+					const float R = (bSel ? 5.f : 3.5f) * K;
+					if (bSel)
+					{
+						const float RR = R + Pulse * 16.f * K;
+						for (int32 s = 0; s < 24; ++s)
+						{
+							const float A0 = s * UE_TWO_PI / 24.f, A1 = (s + 1) * UE_TWO_PI / 24.f;
+							Line2(P + FVector2D(FMath::Cos(A0), FMath::Sin(A0)) * RR, P + FVector2D(FMath::Cos(A1), FMath::Sin(A1)) * RR, WithA(Orange, (1.f - Pulse) * A), 1.5f * K);
+						}
+					}
+					// A diamond.
+					const FVector2D U(0.f, -R), Rr(R, 0.f), D(0.f, R), Lf(-R, 0.f);
+					Line2(P + U, P + Rr, WithA(C, A), 2.f * K); Line2(P + Rr, P + D, WithA(C, A), 2.f * K);
+					Line2(P + D, P + Lf, WithA(C, A), 2.f * K); Line2(P + Lf, P + U, WithA(C, A), 2.f * K);
+					if (bSel || It.bEnabled) { DrawRect(WithA(C, A), P.X - 1.5f * K, P.Y - 1.5f * K, 3.f * K, 3.f * K); }
+					// Its name beside it (the two Iraq marks sit close: Anbar's name goes below, Baghdad's above; Kuwait's to the
+					// right, over the water).
+					const FString Lb = Spaced(It.Value.ToString().ToUpper());
+					const float LW = Measure(Lb, Cond, LS).X, LH2 = Measure(TEXT("A"), Cond, LS).Y;
+					const bool bBelow = It.MapAt.Y < 44.0;
+					const bool bSide = It.MapAt.X < 30.0;
+					const FVector2D LP = bSide ? P + FVector2D(10.f * K, -LH2 * 0.5f) : P + FVector2D(7.f * K, bBelow ? 7.f * K : -7.f * K - LH2);
+					DrawRect(WithA(Ink, (bSel ? 0.85f : 0.6f) * A), LP.X - 3.f * K, LP.Y - 1.f * K, LW + 6.f * K, LH2 + 2.f * K);
+					DrawText(Lb, WithA(bSel ? Orange : (It.bEnabled ? Bone : Grey), A), LP.X, LP.Y, Cond, LS);
+				}
+				// Header and footer of the display.
+				const float HS2 = TS(Cond, 11.f);
+				DrawText(Spaced(TEXT("THEATRE  /  SOUTHWEST ASIA")), WithA(Orange, A), MX + 10.f * K, MY + 7.f * K, Cond, HS2);
+				const FString Sel = Page->Items.IsValidIndex(Page->Index) && !Page->Items[Page->Index].MapAt.IsZero()
+					? FString::Printf(TEXT("%.2f N   %.2f E"), Page->Items[Page->Index].MapAt.X, Page->Items[Page->Index].MapAt.Y) : FString(TEXT("--"));
+				const float SelW = Measure(Sel, Cond, HS2).X;
+				DrawText(Sel, WithA(Grey, A), MX + MW - 10.f * K - SelW, MY + 7.f * K, Cond, HS2);
+				Frame(MX, MY, MW, MH, WithA(Line, A), 1.f * K);
+				// Corner ticks.
+				const float Tk = 10.f * K;
+				for (int32 c = 0; c < 4; ++c)
+				{
+					const float CXk = (c & 1) ? MX + MW : MX, CYk = (c & 2) ? MY + MH : MY;
+					const float SX = (c & 1) ? -1.f : 1.f, SY = (c & 2) ? -1.f : 1.f;
+					DrawRect(WithA(Orange, A), FMath::Min(CXk, CXk + SX * Tk), CYk - (SY < 0.f ? 2.f * K : 0.f), Tk, 2.f * K);
+					DrawRect(WithA(Orange, A), CXk - (SX < 0.f ? 2.f * K : 0.f), FMath::Min(CYk, CYk + SY * Tk), 2.f * K, Tk);
+				}
+			}
+		}
+
 		// ---- Detail card beside the list: a heading, the picture (maps), the text.
 		if (!Page->bHideDetail && Page->Items.IsValidIndex(Page->Index))
 		{
 			const FZSMenuItem& Item = Page->Items[Page->Index];
-			UTexture2D* Img = GetMenuImage(Item.Image);
+			UTexture2D* Img = (bFeature && Page->Index == 0) ? nullptr : GetMenuImage(Item.Image);   // (the card already shows it)
 			FString Heading = Item.Label.ToString().ToUpper();
 			FString Text = Item.Detail.ToString();
 			// A detail whose first line is a short all-caps line uses it as the heading.
@@ -3521,7 +3769,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				{
 					const UZSProfileSubsystem* Pr = UZSProfileSubsystem::Get(this);
 					const float NmH = Measure(TEXT("A"), Cond, TS(Cond, 22.f)).Y, SmH = Measure(TEXT("A"), Cond, TS(Cond, 11.f)).Y, BgH = Measure(TEXT("A"), Cond, TS(Cond, 24.f)).Y;
-					const float SurvH = 16.f * K + NmH + (Pr && Pr->GetPrestige() > 0 ? SmH + 4.f * K : 0.f) + 10.f * K + 4.f * K + 6.f * K + SmH + 14.f * K + SmH + BgH + 16.f * K;
+					const float SurvH = 16.f * K + NmH + (Pr && (bMil || Pr->GetPrestige() > 0) ? SmH + 4.f * K : 0.f) + 10.f * K + 4.f * K + 6.f * K + SmH + 14.f * K + SmH + BgH + 16.f * K;
 					RootCardY = 44.f * K + SurvH + 14.f * K;
 				}
 				const float CX = bRightCol ? W - 48.f * K - 330.f * K + (1.f - In) * 40.f * K : ListX + ListW + 32.f * K + (1.f - In) * 40.f * K;
@@ -3630,7 +3878,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		{
 			const UZSProfileSubsystem* Pr = UZSProfileSubsystem::Get(this);
 			const float NmH = Measure(TEXT("A"), Cond, TS(Cond, 22.f)).Y, SmH = Measure(TEXT("A"), Cond, TS(Cond, 11.f)).Y, BgH = Measure(TEXT("A"), Cond, TS(Cond, 24.f)).Y;
-			CardBottom = 44.f * K + 16.f * K + NmH + (Pr && Pr->GetPrestige() > 0 ? SmH + 4.f * K : 0.f) + 10.f * K + 4.f * K + 6.f * K + SmH + 14.f * K + SmH + BgH + 16.f * K;
+			CardBottom = 44.f * K + 16.f * K + NmH + (Pr && (bMil || Pr->GetPrestige() > 0) ? SmH + 4.f * K : 0.f) + 10.f * K + 4.f * K + 6.f * K + SmH + 14.f * K + SmH + BgH + 16.f * K;
 		}
 		const float GX1 = W - 56.f * K;
 		const float GX0 = bSide ? GX1 - 380.f * K : InfoX + InfoW + 40.f * K;
@@ -3867,7 +4115,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		const float PX = W - 48.f * K - PW + (1.f - In) * 40.f * K, PY = 44.f * K;
 		const float NameS = TS(Cond, 22.f), SmallS = TS(Cond, 11.f), LvS = TS(Cond, 20.f), BigS = TS(Cond, 24.f);
 		const float NameH = Measure(TEXT("A"), Cond, NameS).Y, SmallH = Measure(TEXT("A"), Cond, SmallS).Y, BigH = Measure(TEXT("A"), Cond, BigS).Y;
-		const bool bPrestige = Profile->GetPrestige() > 0;
+		const bool bPrestige = bMil || Profile->GetPrestige() > 0;   // (the line under the name: the rank, in the SEAL game)
 		const float PH = Pad + NameH + (bPrestige ? SmallH + 4.f * K : 0.f) + 10.f * K + 4.f * K + 6.f * K + SmallH + 14.f * K + SmallH + BigH + Pad;
 		DrawRect(WithA(FLinearColor(PanelC.R, PanelC.G, PanelC.B, 0.9f), In), PX, PY, PW, PH);
 		Frame(PX, PY, PW, PH, WithA(Line, In), 1.f * K);
@@ -3883,7 +4131,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			}
 		}
 		float Y2 = PY + Pad;
-		DrawText(Spaced(TEXT("SURVIVOR")), WithA(Bone, In), PX + Pad, Y2, Cond, NameS);
+		DrawText(Spaced(bMil ? TEXT("KESTREL ONE") : TEXT("SURVIVOR")), WithA(Bone, In), PX + Pad, Y2, Cond, NameS);
 		const FString Lv = FString::Printf(TEXT("%d"), Profile->GetLevel());
 		const float LvW = Measure(Lv, Cond, LvS).X;
 		DrawText(Lv, WithA(Orange, In), PX + PW - Pad - LvW, Y2 + 2.f * K, Cond, LvS);
@@ -3891,8 +4139,10 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		Y2 += NameH;
 		if (bPrestige)
 		{
-			DrawText(FString::Printf(TEXT("PRESTIGE %d  %s"), Profile->GetPrestige(), *UZSProfileSubsystem::PrestigeTier(Profile->GetPrestige()).ToString().ToUpper()),
-				WithA(Gold, In), PX + Pad, Y2 + 2.f * K, Cond, SmallS);
+			const FString PrestigeLine = Profile->GetPrestige() > 0
+				? FString::Printf(TEXT("PRESTIGE %d  %s"), Profile->GetPrestige(), *UZSProfileSubsystem::PrestigeTier(Profile->GetPrestige()).ToString().ToUpper()) : FString();
+			DrawText(bMil ? Spaced(ZSBunkerMenus::RankFor(Profile->GetLevel())) + (PrestigeLine.IsEmpty() ? FString() : TEXT("   ") + PrestigeLine) : PrestigeLine,
+				WithA(bMil ? Orange : Gold, In), PX + Pad, Y2 + 2.f * K, Cond, SmallS);
 			Y2 += SmallH + 4.f * K;
 		}
 		Y2 += 10.f * K;
@@ -3908,11 +4158,12 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		DrawRect(WithA(Line, In), PX + Pad, Y2, PW - Pad * 2.f, 1.f * K);
 		Y2 += 7.f * K;
 		const float Col2 = PX + PW * 0.5f + 6.f * K;
-		DrawText(TEXT("CASH"), WithA(Grey, In), PX + Pad, Y2, Cond, SmallS);
-		DrawText(TEXT("STASH VALUE"), WithA(Grey, In), Col2, Y2, Cond, SmallS);
+		DrawText(bMil ? TEXT("FUNDS") : TEXT("CASH"), WithA(Grey, In), PX + Pad, Y2, Cond, SmallS);
+		DrawText(bMil ? TEXT("ARSENAL") : TEXT("STASH VALUE"), WithA(Grey, In), Col2, Y2, Cond, SmallS);
 		Y2 += SmallH;
 		DrawText(FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetCash()).ToString()), WithA(Bone, In), PX + Pad, Y2, Cond, BigS);
-		DrawText(FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetStashValue()).ToString()), WithA(Gold, In), Col2, Y2, Cond, BigS);
+		DrawText(bMil ? FString::Printf(TEXT("%d WEAPONS"), Profile->GetWeapons().Num()) : FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetStashValue()).ToString()),
+			WithA(bMil ? Bone : Gold, In), Col2, Y2, Cond, BigS);
 
 		// ---- Main menu: NEXT UP - what the next level of each gun in the loadout and of the survivor unlock, so there's
 		// always a goal in sight. Off by default: the main menu keeps to level, XP, cash and stash (zs.MenuExtras 1).
@@ -3974,7 +4225,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				for (const ZSWeaponCatalog::FAttachment& A : ZSWeaponCatalog::Attachments()) { Offer(A.RequiredLevel, A.DisplayName.ToString()); }
 				for (const ZSGearCatalog::FGear& Gear : ZSGearCatalog::All()) { Offer(Gear.RequiredLevel, Gear.DisplayName.ToString()); }
 				FGoal G;
-				G.Name = TEXT("SURVIVOR");
+				G.Name = bMil ? TEXT("OPERATOR") : TEXT("SURVIVOR");
 				G.Level = FString::Printf(TEXT("LV %d"), SurvLv);
 				G.Unlock = NextL == MAX_int32 ? FString(TEXT("The whole market is open"))
 					: FString::Printf(TEXT("LV %d in the market: %s%s"), NextL, *Names[0], Names.Num() > 1 ? *FString::Printf(TEXT(" +%d more"), Names.Num() - 1) : TEXT(""));
@@ -4036,7 +4287,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		const AZSBunkerGameMode* BGM = GetWorld()->GetAuthGameMode<AZSBunkerGameMode>();
 		if (BGM && !BGM->Notice.IsEmpty())
 		{
-			Title = TEXT("Word from the camp");
+			Title = bMil ? TEXT("Word from the TOC") : TEXT("Word from the camp");
 			Text = BGM->Notice.ToString();
 		}
 		else
@@ -4077,7 +4328,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		struct FHint { const TCHAR* Key; const TCHAR* Action; };
 		TArray<FHint> Hints = { { TEXT("D-PAD / ARROWS"), TEXT("MOVE") }, { TEXT("A / ENTER"), TEXT("SELECT") } };
 		if (!bRoot) { Hints.Add({ TEXT("B / ESC"), TEXT("BACK") }); }
-		if (Page->bTurnSurvivor) { Hints.Add({ TEXT("RIGHT STICK / MOUSE"), TEXT("TURN THE SURVIVOR") }); }
+		if (Page->bTurnSurvivor) { Hints.Add({ TEXT("RIGHT STICK / MOUSE"), bMil ? TEXT("TURN THE OPERATOR") : TEXT("TURN THE SURVIVOR") }); }
 		else if (Page->bShowcase && bBenchGun) { Hints.Add({ TEXT("RIGHT STICK / MOUSE"), TEXT("TURN THE GUN") }); }
 		const float KS = TS(Cond, 11.f), AS = TS(Cond, 12.f);
 		const float KH = Measure(TEXT("A"), Cond, KS).Y;
@@ -4091,6 +4342,49 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			HX += KW + 6.f * K;
 			DrawText(Hn.Action, Grey, HX, HY - 1.f * K, Cond, AS);
 			HX += Measure(Hn.Action, Cond, AS).X + 22.f * K;
+		}
+		if (bMil && bFront && bRoot && CVarZSMenuSquad.GetValueOnGameThread() != 0)
+		{
+			// Main menu, bottom right over the status line: the squad - who goes in with you and what each does (the
+			// party list of a modern shooter's front end; everyone is ready, nobody is lost between missions).
+			struct FMember { const TCHAR* Name; const TCHAR* Role; };
+			const FMember Team[] = { { TEXT("KESTREL ONE"), TEXT("TEAM LEADER") }, { TEXT("MAKO"), TEXT("POINT") },
+				{ TEXT("BRICK"), TEXT("BREACHER") }, { TEXT("DOC"), TEXT("CORPSMAN") } };
+			const FLinearColor Ready(0.42f, 0.78f, 0.36f, 1.f);
+			const float HeadS = TS(Cond, 11.f), RowS = TS(Cond, 14.f);
+			const float HeadH = Measure(TEXT("A"), Cond, HeadS).Y, RowH = Measure(TEXT("A"), Cond, RowS).Y + 5.f * K;
+			const float RW = 330.f * K, RX = W - 48.f * K - RW;
+			const float RH = 10.f * K + HeadH + 8.f * K + UE_ARRAY_COUNT(Team) * RowH + 6.f * K;
+			const float RY = HY - 16.f * K - RH;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), RX, RY, RW, RH);
+			Frame(RX, RY, RW, RH, Line, 1.f * K);
+			DrawRect(Orange, RX, RY, 3.f * K, RH);
+			float RYc = RY + 10.f * K;
+			DrawText(Spaced(TEXT("SQUAD")), Orange, RX + 16.f * K, RYc, Cond, HeadS);
+			const FString Count = FString::Printf(TEXT("%d / %d  READY"), static_cast<int32>(UE_ARRAY_COUNT(Team)), static_cast<int32>(UE_ARRAY_COUNT(Team)));
+			DrawText(Count, Grey, RX + RW - 14.f * K - Measure(Count, Cond, HeadS).X, RYc, Cond, HeadS);
+			RYc += HeadH + 8.f * K;
+			for (const FMember& M : Team)
+			{
+				const float RowText = Measure(TEXT("A"), Cond, RowS).Y;
+				DrawRect(Ready, RX + 16.f * K, RYc + RowText * 0.5f - 2.5f * K, 5.f * K, 5.f * K);
+				DrawText(M.Name, Bone, RX + 28.f * K, RYc, Cond, RowS);
+				DrawText(M.Role, Grey, RX + 150.f * K, RYc + (RowText - HeadH) * 0.5f, Cond, HeadS);
+				DrawText(TEXT("READY"), Ready, RX + RW - 14.f * K - Measure(TEXT("READY"), Cond, HeadS).X, RYc + (RowText - HeadH) * 0.5f, Cond, HeadS);
+				RYc += RowH;
+			}
+		}
+		if (bMil && bFront)
+		{
+			// Bottom right, the base's status line: a steady link light and the local time.
+			const FDateTime Now = FDateTime::Now();
+			const FString Status = FString::Printf(TEXT("SECURE LINK    /    FOB SANDPIPER    /    %02d:%02d L"), Now.GetHour(), Now.GetMinute());
+			const float SW = Measure(Status, Cond, AS).X;
+			const float SX = W - 56.f * K - SW;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), SX - 22.f * K, HY - 5.f * K, SW + 32.f * K, KH + 10.f * K);
+			const float Blink = 0.55f + 0.45f * FMath::Sin(static_cast<float>(FMath::Fmod(RealNow, 3600.0)) * 2.4f);
+			DrawRect(FLinearColor(0.42f, 0.78f, 0.36f, Blink), SX - 13.f * K, HY + KH * 0.5f - 2.5f * K, 5.f * K, 5.f * K);
+			DrawText(Status, Grey, SX, HY - 1.f * K, Cond, AS);
 		}
 	}
 }

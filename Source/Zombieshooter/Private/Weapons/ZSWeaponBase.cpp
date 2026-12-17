@@ -1369,7 +1369,7 @@ void AZSWeaponBase::UpdateDriverPlacement()
 	DriverMesh->SetRelativeTransform(Rel);
 }
 
-void AZSWeaponBase::PlayShotEffects(bool bAimed)
+void AZSWeaponBase::PlayShotEffects(bool bAimed, float Loudness)
 {
 	if (!bAnimated)
 	{
@@ -1379,7 +1379,7 @@ void AZSWeaponBase::PlayShotEffects(bool bAimed)
 	{
 		USoundBase* Sound = Loaded.FireSounds[FMath::RandRange(0, Loaded.FireSounds.Num() - 1)];
 		UGameplayStatics::SpawnSoundAttached(Sound, WeaponMesh, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, true,
-			1.f, FMath::FRandRange(0.97f, 1.03f));
+			Loudness, FMath::FRandRange(0.97f, 1.03f));
 	}
 	if (UZSFPAnimInstance* GunAnim = GetWeaponAnim())
 	{

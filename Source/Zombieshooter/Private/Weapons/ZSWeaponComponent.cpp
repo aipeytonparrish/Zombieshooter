@@ -44,6 +44,10 @@
 #include "Engine/StaticMesh.h"
 #include "Zombieshooter.h"
 
+static TAutoConsoleVariable<float> CVarZSRaidGunVolume(TEXT("zs.Raid.GunVolume"), 1.35f,
+	TEXT("SEAL mission: loudness of your own gun's shot (1 = as in the other modes)."));
+static TAutoConsoleVariable<float> CVarZSRaidShotWeight(TEXT("zs.Raid.ShotWeight"), 1.3f,
+	TEXT("SEAL mission: how heavy each of your shots feels - the echo's loudness and depth, the dust it kicks up and the camera's jolt (1 = as in the other modes)."));
 static TAutoConsoleVariable<FString> CVarZSReloadPose(TEXT("zs.ReloadPose"), TEXT("-4 -6 7 -32 10 -8"),
 	TEXT("First-person reload pose at full tilt: X Y Z (cm) roll pitch yaw (deg) - the gun comes up and turns its magazine well to you."));
 static TAutoConsoleVariable<float> CVarZSDebugReloadT(TEXT("zs.DebugReloadT"), -1.f,
@@ -1396,10 +1400,13 @@ void UZSWeaponComponent::FireShot()
 	{
 		EjectCasing(W);
 	}
+	AZSGameMode_Raid* RaidMode = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>();
+	const bool bSuppressedShot = W->Attachments.Contains(FName(TEXT("MUZ_SUPPRESSOR")));
+	const float RaidWeight = RaidMode ? FMath::Clamp(CVarZSRaidShotWeight.GetValueOnGameThread(), 0.5f, 2.f) : 1.f;
 	if (W->IsAnimated())
 	{
 		const bool bAimed = ADSAlpha > 0.5f;
-		W->PlayShotEffects(bAimed);
+		W->PlayShotEffects(bAimed, RaidMode ? FMath::Clamp(CVarZSRaidGunVolume.GetValueOnGameThread(), 0.f, 2.5f) : 1.f);
 		const FZSLoadedAnimSet& L = W->GetLoadedAnims();
 		if (UZSFPAnimInstance* ArmsAnim = W->GetArmsAnim())
 		{
@@ -1414,11 +1421,15 @@ void UZSWeaponComponent::FireShot()
 	}
 	// What the place does with the shot: a rolling return on open ground, slap-backs in a street, a boom indoors.
 	{
-		const float ShotWeight = FMath::Clamp(S.Damage * FMath::Max(1, S.PelletCount) / 45.f, 0.5f, 1.7f);
+		const float ShotWeight = FMath::Clamp(S.Damage * FMath::Max(1, S.PelletCount) / 45.f, 0.5f, 1.7f) * RaidWeight;
 		// The space is read from the head (a muzzle can poke through a thin wall); the blast from the muzzle FireShot corrected.
 		ZSGunAcoustics::PlayShotEcho(GetWorld(), Char->GetActorLocation() + FVector(0.f, 0.f, Char->BaseEyeHeight), Char, ShotWeight,
 			W->Attachments.Contains(FName(TEXT("MUZ_SUPPRESSOR"))));
 		ZSGunAcoustics::ShotConcussion(GetWorld(), Muzzle, GetPC()->GetControlRotation().Vector(), Char, ShotWeight);
+		if (RaidMode)
+		{
+			RaidMode->AudioGunshot(Muzzle, true, bSuppressedShot, ShotWeight / RaidWeight);   // the thump in your chest and the desert's answer
+		}
 	}
 	Rumble(S.WeaponClass == EZSWeaponClass::Pistol ? 0.3f : 0.4f, 0.08f);
 	if (UZSCameraComponent* PunchCam = Cast<UZSCameraComponent>(Char->GetFirstPersonCamera()))
@@ -1426,7 +1437,7 @@ void UZSWeaponComponent::FireShot()
 		const float Heavy = FMath::Clamp(S.Damage * FMath::Max(1, S.PelletCount) / 40.f, 0.6f, 2.f);
 		// First person reads the punch straight through the eye, so it carries more of the gun's weight.
 		const float FPBoost = Char->IsFirstPerson() ? 1.35f : 1.f;
-		PunchCam->AddShotPunch(0.32f * FPBoost * Heavy * FMath::Lerp(1.f, 0.55f, ADSAlpha));
+		PunchCam->AddShotPunch(0.32f * FPBoost * Heavy * FMath::Lerp(1.f, 0.55f, ADSAlpha) * (RaidMode ? FMath::Lerp(1.f, RaidWeight, 0.8f) : 1.f));
 	}
 }
 

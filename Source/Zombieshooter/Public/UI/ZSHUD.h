@@ -19,6 +19,14 @@ public:
 	virtual void DrawHUD() override;
 	virtual void BeginPlay() override;
 
+	/** Deploying from the SEAL front end: a title card over black (the operation, where and when) while it loads. */
+	void ShowDeployCard(const FString& InTitle, const FString& InPlace, const FString& InLine);
+private:
+	FString DeployTitle, DeployPlace, DeployLine;
+	double DeployCardAt = -1.0;
+	void DrawDeployCard();
+public:
+
 	/** Short message near the bottom of the screen ("AMMO REFILLED", "+ARMOR PLATE"). */
 	static void Toast(const APawn* Player, const FText& Message);
 	void AddToast(const FText& Message);

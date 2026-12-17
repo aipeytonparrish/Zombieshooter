@@ -197,7 +197,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		}
 		if (Now - GS->EndTime > 2.5f)
 		{
-			DrawCentered(TEXT("ENTER / A   back to the bunker          R / Y   go again"), H * 0.9f, Cond, 1.1f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, A));
+			DrawCentered(TEXT("ENTER / A   back to base          R / Y   go again"), H * 0.9f, Cond, 1.1f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, A));
 		}
 		return;
 	}

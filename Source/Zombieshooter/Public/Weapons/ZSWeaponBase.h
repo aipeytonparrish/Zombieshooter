@@ -136,7 +136,7 @@ public:
 	bool bThirdPersonReady = false;
 
 	/** Fire sound (random variation) + weapon fire clip + muzzle flash. */
-	void PlayShotEffects(bool bAimed);
+	void PlayShotEffects(bool bAimed, float Loudness = 1.f);
 	void PlayFireTail();
 	void PlayDryFire();
 

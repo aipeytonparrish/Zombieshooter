@@ -34,6 +34,8 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Station")
 	EZSStationType Type = EZSStationType::MapTable;
+	/** Out in the field (the military front end): no furniture, only what the station shows (the operator, the gun). */
+	bool bFieldDress = false;
 
 	virtual FText GetInteractPrompt() const override;
 	virtual void Interact(AZSPlayerCharacter* Player) override;
@@ -72,6 +74,8 @@ protected:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	void ApplyVisuals();
+	/** Out in the field (bFieldDress): no table or props, nothing to bump into. */
+	void HideFurnitureInTheField();
 	/** Locker: show the profile's survivor body. */
 	void RefreshPreview();
 	FDelegateHandle LookChangedHandle;

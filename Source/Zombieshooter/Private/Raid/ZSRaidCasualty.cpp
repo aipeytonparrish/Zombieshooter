@@ -488,6 +488,7 @@ void AZSGameMode_Raid::GrenadeBlast(const FVector& Where, float Radius, AControl
 	}
 	const float Reach = Radius * 1.15f;
 	const FVector From = Where + FVector(0.f, 0.f, 30.f);
+	AudioGunshot(Where, false, false, 3.5f);   // (the blast's own sound, and under it a long low roll across the sand)
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidBlast), false, Grenade);
 	auto Shielded = [this, &From, &Q](const FVector& To)
 	{

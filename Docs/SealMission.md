@@ -92,7 +92,8 @@ original geometry can build honestly; night and dusk raids on such compounds are
 - **Code words (execution checklist):** AMBER (dismounted), BRASS (at the wall), COPPER (inside the compound),
   JACKPOT (the Broker confirmed), DELTA (moving to extraction), EMBER (extracted).
 
-**Flow.** Briefing from Anchor, then the drive in at dusk and the dismount 240 m short of the compound, the approach
+**Flow.** Briefing from Anchor, then the drive in at dusk and the dismount 125 m short of the compound (240 m until
+17 December), the approach
 on foot, the assault on the compound, confirming the Broker at his body, and the move to the extraction point where
 Mule picks the team up. Success and failure screens. You die after four to five hits; ordinary guards die to three
 or four rifle rounds; headshots kill.
@@ -412,9 +413,9 @@ clearing. hppr.org on military slang.
 ## 6. Where it stands after the 20 builds
 
 ### How to play it
-PLAY on the main menu, then **Operation Ember Tide** (first on the map table), then DEPLOY NOW. Anchor briefs you
+OPERATIONS on the main menu, then **Operation Ember Tide**, then DEPLOY NOW. Anchor briefs you
 (three pages and a drawn map; ENTER / A to go on), Mule drives you in (about 21 s; ENTER / A skips it), and you get out
-240 m short of the gate with Mako, Brick and Doc.
+125 m short of the gate, behind the ridge, with Mako, Brick and Doc. (Section 7 has what changed on 17 December.)
 
 | | Keyboard | Pad |
 |---|---|---|
@@ -476,6 +477,7 @@ mission once, and see that both are the same.
 - You regain health after seven seconds without a hit (the owner asked for four to five hits, not for no recovery).
 - Ammunition can be taken from the garrison's tins inside the wall as often as you like.
 - The catalog's first entry and the PLAY card's text and picture changed; nothing else in the menus was restyled.
+  (Superseded on 17 December: the whole front end is now the SEAL game's - section 7.)
 - Orders are read from keys 1 to 4 directly and are not in the rebinding screen.
 
 ### Known limits
@@ -499,3 +501,98 @@ See `Docs/AssetRequests.md`, "For the SEAL mission". In order of what it would c
 characters; mud-brick compound buildings and desert ground; a military truck or helicopter with moving parts; cover,
 lean, wounded, get-up, vehicle and grenade animations; recorded voices for Anchor, Mule and the team; recorded
 desert wind, engine, radio and bullet-crack sounds; a dust-trail effect.
+
+## 7. The SEAL front end, pace and gunfire (17 December, afternoon)
+
+The owner asked for the menus to feel like a Navy SEAL game with nothing of the zombie game or the apocalypse left in
+them, the body cam's motion a little less, the drop-off closer to the compound, a slower and more tactical pace, and
+gunfire that hits hard. What was done:
+
+**The front end** (`Bunker/ZSFrontEndGameMode.*`, `ZSBunkerMenus.cpp`, `ZSHUD.cpp`'s menu drawing):
+- The main menu now stands over a staging area in the mission's own desert at dusk (`L_Raid?game=FrontEnd`): your
+  operator in the middle, Mako and Doc standing and Brick behind him, an eight-wheeled armored vehicle parked behind
+  them (the owner's M1134 model; the pickup if it is not imported), ammunition cans, crates, a generator and a work
+  light on the sand, and a fill light on the team. The camera looks north-east with the low sun behind it, so the
+  team and the dunes are lit (`zs.FrontEnd.Yaw`; -80 looks into the dusk with the compound on the horizon instead).
+- The same layout as before (a list on the left, the operator card top right, a detail card under it) in field
+  colours: near-black olive panels, cool white capitals, olive-grey rules and one sand-coloured signal for the
+  selection and headings. No firelight or embers. The title is KESTREL (the team's name) under NAVY SEAL OPERATIONS,
+  with a small two-chevron mark of our own; the subtitle is TASK UNIT KESTREL / SOUTHWEST ASIA.
+- Main menu: OPERATIONS (a picture card at the top, the way modern military shooters lead with their main mode),
+  LOADOUT, GUNSMITH, OPERATOR, QUARTERMASTER, OPTIONS, QUIT. The zombie game's stash,
+  contracts and operations are out of sight (nothing deleted). OPERATIONS lists Ember Tide (Afghanistan, playable)
+  and three marked CLASSIFIED and in development: Night Lantern (Baghdad), Stone River (Anbar, Iraq) and Glass Harbor
+  (the Kuwait coast), each with a two-line brief. Under the list a theatre map of Southwest Asia (drawn in code: the
+  Gulf and Makran coasts, dashed borders round Iraq and Afghanistan, a 5-degree grid) marks the four places; the
+  selected one pulses and its coordinates show in the corner.
+- The DEPLOY page's detail is a MISSION DOSSIER: objective, intel, insertion, time and orders.
+- The menu camera drifts slowly by a few centimetres and under a degree, like a hand-held shot (`zs.FrontEnd.Drift`).
+- Two low sandbag walls make the staging area a position: one in the right foreground beside the kneeling Brick, one
+  behind Mako (`zs.FrontEnd.Sandbags`, `zs.FrontEnd.BagLines`, `zs.FrontEnd.BagTint`). They are the checkpoints'
+  single bags, laid three courses high, matte and tinted desert tan in the menu only (the pack's "roughness" map is
+  really a glossiness map, so its bags look wet everywhere else; the shared material is unchanged).
+- The quartermaster, gear and body pages say operator, field and quartermaster instead of survivor, run and camp. In
+  the SEAL menus the bodies are CBRN Scout, Plainclothes, Contractor, CBRN Tech, Night Watch and Modular, and the
+  zombie-flavoured gear is renamed or reworded (Assault Pack, Climbing Rig, Breaching Axe, Respirator; no rot or
+  raiders); the armor figures stay. The catalogs keep their old names for the zombie modes.
+- DEPLOY NOW on Ember Tide shows a title card (DEPLOYING / OPERATION EMBER TIDE / SOUTHERN AFGHANISTAN) for a moment
+  before the mission loads. Bottom right of the front end: a status line (secure link, FOB Sandpiper, the local time).
+  Over it on the main menu, the SQUAD: Kestrel One (team leader), Mako (point), Brick (breacher) and Doc (corpsman),
+  all READY (`zs.MenuSquad`).
+- The card top right is KESTREL ONE with a Navy enlisted rank by level (Seaman to Master Chief Petty Officer), XP,
+  FUNDS and ARSENAL (weapons owned). Every menu's breadcrumb reads KESTREL; the pause menu in the mission uses the
+  same look. The QUARTERMASTER no longer offers to buy the zombie game's loot.
+- Mako, Brick and Doc wear a field kit on the modular body (balaclava or head wrap, shemagh or face wrap, dark top,
+  field cargo, pouches, radio) instead of the gas-mask survivor bodies, in the menu and in the mission
+  (`zs.Raid.SealKit`). (Fixed after an independent review: the kit's face version of that body has its own
+  skeleton, so putting it on replaced the animation the soldier steers; until the fix the partners did not walk,
+  aim, kneel or hold their rifles.)
+- At base your operator is shown in the team's issue (black head wrap, long shemagh, dark top, field cargo, pouch
+  belt, radio) instead of the gas mask. Nothing is saved by it. OPERATOR's first tile switches between TEAM ISSUE and
+  OWN LOOK (your saved look, which you can change piece by piece as before; the choice is kept in the look's
+  `LookVersion`, 2 = own look). **In the mission you still wear your saved look**: the issue needs the modular body,
+  and on that body the mission's rifle hold is wrong (the arm reaches out, the rifle hangs away from the body; that
+  body has another skeleton), and its pieces would add armor. Fixing that hold is the next step for the uniform.
+  The issue's head and face pieces can be tried without a build (`zs.Military.IssueHead`, `zs.Military.IssueFace`,
+  gear ids); the night balaclava was tried and turns lilac under the menu's key light, so the black wrap stays.
+- How it opens: a game launched without a map opens the desert front end directly (`GameDefaultMap` and
+  `LocalMapOptions`); the editor still starts on the rooftop, and the rooftop safe house sends Play to the desert.
+  `zs.MilitaryFrontEnd 0` brings back the zombie game's front end on the rooftop (the desert front end sends you
+  there). Coming back from the mission lands in the desert front end; the mission's pause menu and end screen say
+  "back to base" instead of "bunker". (Fixed on the way: the way home checked for a map named with its
+  `?game=FrontEnd` option, found none and restarted the mission instead; `ZSLevelCatalog::OpenBase` now splits the
+  option off. The zombie modes' end of run uses it too.)
+- The mission briefing's map said the drop-off was 200 m south; it now says 125 m.
+- Sound: the desert wind from the mission (made in code) blows under the menus, and under it a low drone made in code
+  (A and E low down with a faint minor third, swelling slowly through a low-pass, and a far-off thump every 2.6
+  seconds): tension, not a tune (`zs.FrontEnd.Drone`, 1 = as tuned, 0 = off). Measured twelve seconds in: peak 0.34
+  of full scale with it, 0.31 without (the wind's gusts are the loudest thing). There is still no music.
+
+**The mission:**
+- The body cam moves 5% less (`zs.Raid.BodyCam` 0.475, was 0.5).
+- Mule drops the team 125 m south of the gate, 25 m short of the ridge crest (it was 240 m); the truck's road in is
+  re-laid on the worn track.
+- Everyone moves at 90% of the old speed - you (jog, sprint, crouch) and every soldier on both sides
+  (`zs.Raid.Pace` 0.9; 1 = as before; read when each man is made, so it takes effect on the next mission).
+- Gunfire: your gun is 35% louder (`zs.Raid.GunVolume` 1.35) and every other gun 25% louder
+  (`zs.Raid.TheirGunVolume` 1.25). Each of your shots weighs 30% more (`zs.Raid.ShotWeight` 1.3: a deeper, louder
+  echo, more dust off the ground from heavy guns, a harder camera jolt). Under every shot in the mission - yours, the
+  team's and the enemy's - a layer made in code adds a low thump that drops in pitch, a short body, the long roll of
+  the report off the dunes and a slap from the nearest dune face; other men's shots arrive late by their distance
+  (sound crosses a kilometre in three seconds), quieter, darker and from their side. Grenades get a long, low roll
+  (`zs.Raid.ShotBoom`, 1 = as tuned, 0 = off).
+
+Two smaller fixes from the same review: the DEPLOYING card gives way to the menu if the mission has not opened
+after 8 seconds (it could stay up for good), and a station dressed for the desert hides its furniture even when the
+Hong Kong pack is missing.
+
+**Checked by test runs** (all with the save untouched): the front end, every page named above, the theatre map, the
+switch between team issue and own look, deploying from the menu into the mission (it starts 125 m from the gate),
+and whole missions won by the test bot with the new gunfire (peaks at 0.73 of full scale, so no clipping); after the review fixes,
+Brick kneeling with the rifles in the partners' hands, a mission with the squad taking 11 of the 35, leaving the
+mission for base from the pause path, the squad list, the renamed bodies and gear, the drone's level, and a last
+run from the menu through OPERATIONS and DEPLOY NOW to a won mission (160 s, all three partners up).
+
+**Not proven:** how the new gunfire sounds on the owner's speakers (the tests can only check that it plays and how
+loud its peaks are); the uniform switch on the owner's real profile (tests never save); the M1134 model's licence
+(it came from the owner's own CGTrader download; the store's page could not be read to confirm the licence).

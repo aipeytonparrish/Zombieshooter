@@ -6,8 +6,8 @@
 #include "Player/ZSPlayerCharacter.h"
 #include "HAL/IConsoleManager.h"
 
-static TAutoConsoleVariable<float> CVarRaidBodyCam(TEXT("zs.Raid.BodyCam"), 0.5f,
-	TEXT("Raid: how much the camera moves like a body-worn camera - the wearer's breathing and weight shifts, each footfall, a roll into turns (0 = steady, 0.5 = the default, 1 = full). Also scaled by the camera-effects setting."));
+static TAutoConsoleVariable<float> CVarRaidBodyCam(TEXT("zs.Raid.BodyCam"), 0.475f,
+	TEXT("Raid: how much the camera moves like a body-worn camera - the wearer's breathing and weight shifts, each footfall, a roll into turns (0 = steady, 0.475 = the default (was 0.5), 1 = full). Also scaled by the camera-effects setting."));
 
 UZSCameraComponent::UZSCameraComponent()
 {

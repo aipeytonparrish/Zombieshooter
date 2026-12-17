@@ -1,5 +1,7 @@
 #include "Core/ZSLevelCatalog.h"
 #include "Rounds/ZSGameMode_Expedition.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
 
 namespace ZSLevelCatalog
 {
@@ -52,6 +54,24 @@ namespace ZSLevelCatalog
 
 	const TCHAR* BunkerURL()
 	{
-		return TEXT("/Game/ZS/Maps/L_Rooftop");   // the safe house (L_Bunker is the old one)
+		// The military front end: the staging area in the SEAL mission's desert. (The zombie game's rooftop safe house
+		// is still there: /Game/ZS/Maps/L_Rooftop?game=Bunker.)
+		return TEXT("/Game/ZS/Maps/L_Raid?game=FrontEnd");
+	}
+
+	bool OpenBase(const UObject* WorldContext)
+	{
+		// (The package check needs the bare map name: with "?game=..." on it nothing is found.)
+		FString Map, Options;
+		if (!FString(BunkerURL()).Split(TEXT("?"), &Map, &Options))
+		{
+			Map = BunkerURL();
+		}
+		if (!WorldContext || !FPackageName::DoesPackageExist(Map))
+		{
+			return false;
+		}
+		UGameplayStatics::OpenLevel(WorldContext, FName(*Map), true, Options);
+		return true;
 	}
 }

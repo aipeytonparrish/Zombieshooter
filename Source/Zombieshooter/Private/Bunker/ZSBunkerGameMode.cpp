@@ -5,6 +5,9 @@
 #include "Player/ZSPlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "Bunker/ZSFrontEndGameMode.h"
+#include "Core/ZSLevelCatalog.h"
+#include "Zombieshooter.h"
 
 AZSBunkerGameMode::AZSBunkerGameMode()
 {
@@ -13,6 +16,18 @@ AZSBunkerGameMode::AZSBunkerGameMode()
 void AZSBunkerGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	// The SEAL game's front end is out in the desert: the zombie game's rooftop (the startup map) sends you there
+	// before anything happens here. (zs.MilitaryFrontEnd 0, or -ZSWalkHub, keeps the rooftop.)
+	if (!IsA<AZSFrontEndGameMode>() && ZSBunkerMenus::IsMilitary() && !FParse::Param(FCommandLine::Get(), TEXT("ZSWalkHub")))
+	{
+		UE_LOG(LogZS, Log, TEXT("Front end: the SEAL game's front end is in the desert - going there."));
+		FTimerHandle Go;
+		GetWorldTimerManager().SetTimer(Go, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/ZS/Maps/L_Raid")), true, TEXT("game=FrontEnd"));
+		}), 0.05f, false);
+		return;
+	}
 	FZSRunResult Previous;
 	if (UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this); Profile && Profile->ConsumeForceQuitNotice(Previous))
 	{
@@ -25,7 +40,7 @@ void AZSBunkerGameMode::BeginPlay()
 			Lost.IsEmpty() ? FText::GetEmpty() : FText::FromString(FString::Printf(TEXT(" - lost: %s"), *Lost)));
 		NoticeTime = 10.f;
 	}
-	else if (const UZSProfileSubsystem* P = UZSProfileSubsystem::Get(this); P && P->GetStash().Num() > 0)
+	else if (const UZSProfileSubsystem* P = UZSProfileSubsystem::Get(this); P && P->GetStash().Num() > 0 && !ZSBunkerMenus::IsMilitary())
 	{
 		// Back from the city with a haul: the camp is buying.
 		Notice = FText::Format(NSLOCTEXT("ZS", "StashNotice", "{0} valuables worth ${1} in your stash - the camp buys them at the MARKET"),

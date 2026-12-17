@@ -1593,7 +1593,7 @@ void AZSPlayerController::OpenPauseMenu()
 					if (AZSGameMode_Raid* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { M->AbandonMission(true); }
 				},
 				FText::GetEmpty(), NSLOCTEXT("ZS", "Pause_RaidRestartDetail", "Start Operation Ember Tide again from the drop-off, without the briefing. Nothing is lost."));
-			P.Items.Emplace(PC->bConfirmAbandon ? NSLOCTEXT("ZS", "Pause_RaidLeaveConfirm", "CONFIRM: LEAVE THE MISSION") : NSLOCTEXT("ZS", "Pause_RaidLeave", "BACK TO THE BUNKER"),
+			P.Items.Emplace(PC->bConfirmAbandon ? NSLOCTEXT("ZS", "Pause_RaidLeaveConfirm", "CONFIRM: LEAVE THE MISSION") : NSLOCTEXT("ZS", "Pause_RaidLeaveBase", "BACK TO BASE"),
 				[WeakThis]()
 				{
 					AZSPlayerController* Me = WeakThis.Get();
@@ -1602,7 +1602,7 @@ void AZSPlayerController::OpenPauseMenu()
 					Me->CloseAllMenus();
 					if (AZSGameMode_Raid* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { M->AbandonMission(false); }
 				},
-				FText::GetEmpty(), NSLOCTEXT("ZS", "Pause_RaidLeaveDetail", "Leave the mission and go back to the bunker. Nothing is lost: this mission takes nothing from your profile, and gives nothing."));
+				FText::GetEmpty(), NSLOCTEXT("ZS", "Pause_RaidLeaveDetail", "Leave the mission and go back to base. Nothing is lost: this mission takes nothing from your profile, and gives nothing."));
 		}
 		P.Items.Emplace(NSLOCTEXT("ZS", "Pause_Quit", "QUIT GAME"), [WeakThis]()
 		{

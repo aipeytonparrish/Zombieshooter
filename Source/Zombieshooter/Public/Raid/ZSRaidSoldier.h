@@ -5,6 +5,7 @@
 #include "ZSRaidSoldier.generated.h"
 
 class AZSWeaponBase;
+class UStaticMeshComponent;
 class AZSGameMode_Raid;
 class UZSHealthComponent;
 class UZSPlayerBodyAnimInstance;
@@ -68,7 +69,7 @@ public:
 	int32 BodyIndex = 1;
 	/** Weapon catalog id of the gun carried. */
 	FName GunId = TEXT("AR_RD704");
-	/** Radio name (squad) or role (guards). */
+	/** Radio name (squad) or role (guards). Mako, Brick and Doc wear the team's field kit (zs.Raid.SealKit). */
 	FText CallSign;
 	/** The target of the raid: the mission watches for his death. */
 	bool bLeader = false;
@@ -352,6 +353,10 @@ protected:
 	double DeathTime = 0.0;
 	bool bSettled = false;
 	bool bRiding = false;
+	/** The field kit's head and face pieces (a balaclava, a shemagh). */
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> KitParts;
+	/** Mako, Brick and Doc: the modular body in the team's field kit instead of a survivor body. */
+	void PutOnFieldKit();
 	bool bHunter = false;
 	bool bGunAwake = true;
 };

@@ -24,6 +24,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
+#include "Core/ZSCharacterCatalog.h"
+#include "Core/ZSGearCatalog.h"
+#include "Profile/ZSProfileTypes.h"
+#include "Components/StaticMeshComponent.h"
 
 static TAutoConsoleVariable<float> CVarRaidEnemyDamage(TEXT("zs.Raid.EnemyDamage"), 22.f,
 	TEXT("Raid: damage of one guard's bullet on the player (100 health: 22 = the fifth hit kills)."));
@@ -35,6 +39,8 @@ static TAutoConsoleVariable<float> CVarRaidRangeFalloff(TEXT("zs.Raid.RangeFallo
 	TEXT("Raid: how fast the guards' aim falls away past 15 m (1 = in step with the distance, as it was to 50 m; higher = long shots land less often)."));
 static TAutoConsoleVariable<float> CVarRaidMinRoundDamage(TEXT("zs.Raid.MinRoundDamage"), 26.f,
 	TEXT("Raid: the least one of the team leader's rounds does to a guard, wherever it lands and however far it has flown (26 of a guard's 100: never more than four rounds). 0 = the gun's own numbers."));
+static TAutoConsoleVariable<float> CVarRaidPace(TEXT("zs.Raid.Pace"), 0.9f,
+	TEXT("Raid: the pace of the whole fight - the team leader's jog, sprint and crouch, and every soldier's walk and run, times this (1 = as it was before; 0.9 = the default, a little slower and more deliberate). Read when each one spawns."));
 static TAutoConsoleVariable<int32> CVarRaidAIFire(TEXT("zs.Raid.AIFire"), 1, TEXT("Raid (tests): 0 = nobody but the player shoots."));
 static TAutoConsoleVariable<int32> CVarRaidAISight(TEXT("zs.Raid.AISight"), 1, TEXT("Raid (tests): 0 = the guards see nothing."));
 
@@ -143,6 +149,13 @@ void AZSRaidSoldier::BeginPlay()
 
 	// The body, animated by the player's own rifle set.
 	USkeletalMeshComponent* Body = GetMesh();
+	static IConsoleVariable* KitVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.SealKit"));
+	const bool bFieldKit = Team == EZSRaidTeam::Seal && (!KitVar || KitVar->GetInt() != 0)
+		&& (CallSign.ToString() == TEXT("Mako") || CallSign.ToString() == TEXT("Brick") || CallSign.ToString() == TEXT("Doc"));
+	if (bFieldKit)
+	{
+		BodyIndex = ZSCharacterCatalog::ModularBody;   // (no gas masks or hazmat hoods on the team)
+	}
 	USkeletalMesh* BodyMesh = ZSCharacterCatalog::LoadBody(BodyIndex);
 	if (!BodyMesh)
 	{
@@ -154,6 +167,12 @@ void AZSRaidSoldier::BeginPlay()
 		Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 		Body->SetAnimInstanceClass(UZSPlayerBodyAnimInstance::StaticClass());
 		BodyAnim = Cast<UZSPlayerBodyAnimInstance>(Body->GetAnimInstance());
+		if (bFieldKit)
+		{
+			PutOnFieldKit();
+			// (The kit's face version of the body has its own skeleton: putting it on made a new anim instance.)
+			BodyAnim = Cast<UZSPlayerBodyAnimInstance>(Body->GetAnimInstance());
+		}
 		if (Body->DoesSocketExist(TEXT("spine_02")))
 		{
 			AimBody->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("spine_02"));
@@ -192,6 +211,11 @@ void AZSRaidSoldier::BeginPlay()
 	ThinkTimer = FMath::FRandRange(0.f, 0.2f);
 	bAlerted = Team == EZSRaidTeam::Seal;
 	State = StartState;
+	{
+		const float Pace = FMath::Clamp(CVarRaidPace.GetValueOnGameThread(), 0.5f, 1.5f);
+		WalkSpeed *= Pace;
+		RunSpeed *= Pace;
+	}
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 }
 
@@ -1884,7 +1908,12 @@ bool AZSRaidSoldier::FireOneShot()
 	}
 	if (ShotSound)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, ShotSound, Muzzle, 0.9f, FMath::FRandRange(0.95f, 1.05f), 0.f, ShotAttenuation());
+		static IConsoleVariable* GunVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.TheirGunVolume"));
+		UGameplayStatics::PlaySoundAtLocation(this, ShotSound, Muzzle, 0.9f * (GunVar ? GunVar->GetFloat() : 1.f), FMath::FRandRange(0.95f, 1.05f), 0.f, ShotAttenuation());
+	}
+	if (Raid.IsValid())
+	{
+		Raid->AudioGunshot(Muzzle, false, false);
 	}
 	FireAlpha = 1.f;
 	KickBack = 1.f;
@@ -1983,3 +2012,34 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 		BodyAnim->SetHandIK(IK);
 	}
 }
+
+static TAutoConsoleVariable<int32> CVarRaidSealKit(TEXT("zs.Raid.SealKit"), 1,
+	TEXT("Raid and the SEAL front end: 1 = Mako, Brick and Doc wear the team's field kit on the modular body (balaclava or head wrap, shemagh, field trousers, pouches, radio); 0 = the survivor bodies they wore before."));
+
+void AZSRaidSoldier::PutOnFieldKit()
+{
+	// What is in the project: the modular survivor's clothes, recoloured dark and olive, with the bolt-on balaclava
+	// and wraps. (Soldier models are on the asset list; this is the nearest to a SEAL the packs can dress.)
+	FZSCharacterLook Kit;
+	Kit.Body = ZSCharacterCatalog::ModularBody;
+	Kit.Legs = TEXT("LEGS_PANTS_3");
+	const FString Name = CallSign.ToString();
+	if (Name == TEXT("Mako"))
+	{
+		Kit.Head = TEXT("HEAD_FULL_NAVY"); Kit.Top = TEXT("TOP_HOODIE_4"); Kit.Belt = TEXT("BELT_POUCHES"); Kit.Kit = TEXT("KIT_RADIO");
+	}
+	else if (Name == TEXT("Brick"))
+	{
+		Kit.Head = TEXT("HEAD_HOOD_BLK"); Kit.Face = TEXT("FACE_WRAP_SAND"); Kit.Top = TEXT("TOP_HOODIE_3"); Kit.Belt = TEXT("BELT_PACK_3"); Kit.Kit = TEXT("KIT_FLASHLIGHT");
+	}
+	else
+	{
+		Kit.Head = TEXT("HEAD_FULL_NAVY"); Kit.Face = TEXT("FACE_SHEMAGH"); Kit.Top = TEXT("TOP_HOODIE_4"); Kit.Belt = TEXT("BELT_POUCHES"); Kit.Kit = TEXT("KIT_RADIO");
+	}
+	ZSGearCatalog::ApplyOutfit(GetMesh(), Kit);
+	auto BoltOn = [](FName Id) { const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Id); return G && !G->bModularOnly ? Id : NAME_None; };
+	ZSGearCatalog::ApplyToBody(this, GetMesh(), BoltOn(Kit.Face), BoltOn(Kit.Head), KitParts);
+}
+
+static TAutoConsoleVariable<float> CVarRaidTheirGunVolume(TEXT("zs.Raid.TheirGunVolume"), 1.25f,
+	TEXT("Raid: loudness of every other man's gun - your team's and the enemy's (1 = as before)."));

@@ -112,6 +112,17 @@ void UZSMovementComponent::ApplyRaidAgility(float Amount)
 	MaxWalkSpeedCrouched = CrouchSpeed;
 }
 
+void UZSMovementComponent::ApplyRaidPace(float Pace)
+{
+	// (Speeds only: starts, stops and turns stay as quick as the agility made them. Slower, not heavier.)
+	const float P = FMath::Clamp(Pace, 0.5f, 1.5f);
+	JogSpeed *= P;
+	SprintSpeed *= P;
+	CrouchSpeed *= P;
+	MaxWalkSpeed = JogSpeed;
+	MaxWalkSpeedCrouched = CrouchSpeed;
+}
+
 // =============================================================================================
 // Queries
 // =============================================================================================

@@ -15,8 +15,9 @@ namespace ZSRaidLayout
 	/** The truck's way in: from the foot of the southern hills, round a shallow bend, straight north to the gate. */
 	inline const FVector2D TrackStart(-52000.f, -2600.f);
 	inline const FVector2D TrackBend(-31000.f, 0.f);
-	/** Where the team gets out, 240 m south of the compound and behind a low ridge. */
-	inline const FVector2D DropOff(-24000.f, 0.f);
+	/** Where the team gets out: 125 m south of the gate (160 m from the compound's middle), on the back of the low
+	 *  ridge, 25 m short of its crest. (It was 240 m out, behind the ridge's foot.) */
+	inline const FVector2D DropOff(-16000.f, 0.f);
 	/** The main gate, in the middle of the south wall. */
 	inline const FVector2D Gate(-CompoundHalfX, 0.f);
 	/** Where the truck comes back for the team: 200 m east of the compound. */

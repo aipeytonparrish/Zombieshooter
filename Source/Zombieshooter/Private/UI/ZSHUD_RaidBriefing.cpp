@@ -23,7 +23,7 @@ namespace
 			nullptr } },
 		{ TEXT("MISSION"), {
 			TEXT("Go in, find the Broker, and make sure he does not leave. Confirm it with your own eyes. Then get your team out."),
-			TEXT("Mule drops you two hundred metres south of the gate at dusk. There are three ways through the wall: the main gate in the south wall, a hole in the west wall, and a back door in the north wall, east end."),
+			TEXT("Mule drops you a hundred and twenty-five metres south of the gate at dusk, behind the ridge. There are three ways through the wall: the main gate in the south wall, a hole in the west wall, and a back door in the north wall, east end."),
 			TEXT("He will be in the main house on the north side, upper floor. One stair, outside, on its west face."),
 			TEXT("When he is confirmed, move to the extraction point two hundred metres east of the compound. Mule comes back for you there."),
 			TEXT("Code words:  AMBER, dismounted.  BRASS, at the wall.  COPPER, inside.  JACKPOT, Broker confirmed.  DELTA, moving to extraction.  EMBER, out.") } },
@@ -163,7 +163,7 @@ void AZSHUD::DrawRaidBriefing(const AZSGameState_Raid* GS, float Scale)
 		// North, the way in, the way out.
 		Label(TEXT("N"), HX + 1050.f, -HY - 600.f, Bone, 1.2f);
 		DrawRect(Bone, SX(-HY - 600.f) - 1.f, SY(HX + 900.f), 2.f, 28.f * Scale);
-		Label(TEXT("MULE DROPS YOU HERE, 200 M SOUTH"), -HX - 1050.f, 0.f, Bone, 0.95f);
+		Label(TEXT("MULE DROPS YOU HERE, 125 M SOUTH"), -HX - 1050.f, 0.f, Bone, 0.95f);
 		DrawRect(FLinearColor(Bone.R, Bone.G, Bone.B, 0.6f), SX(0.f) - 1.f, SY(-HX - 420.f), 2.f, 520.f * K);
 		Label(TEXT("EXTRACTION"), ZSRaidLayout::Extraction.X + 450.f, HY + 1150.f, Bone, 0.95f);
 		Label(TEXT("200 M EAST  >"), ZSRaidLayout::Extraction.X, HY + 1150.f, FLinearColor(Bone.R, Bone.G, Bone.B, 0.7f), 0.9f);

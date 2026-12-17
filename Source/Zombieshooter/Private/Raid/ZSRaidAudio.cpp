@@ -18,6 +18,7 @@ static TAutoConsoleVariable<int32> CVarRaidSound(TEXT("zs.Raid.Sound"), 1, TEXT(
 static TAutoConsoleVariable<float> CVarRaidWindVolume(TEXT("zs.Raid.WindVolume"), 1.f, TEXT("Raid: loudness of the desert wind (1 = as tuned, 0 = off)."));
 static TAutoConsoleVariable<float> CVarRaidRadioVolume(TEXT("zs.Raid.RadioVolume"), 1.f, TEXT("Raid: loudness of the radio's click and hiss under each line (1 = as tuned, 0 = off)."));
 static TAutoConsoleVariable<float> CVarRaidEngineVolume(TEXT("zs.Raid.EngineVolume"), 1.f, TEXT("Raid: loudness of the truck's engine (1 = as tuned, 0 = off)."));
+static TAutoConsoleVariable<float> CVarRaidShotBoom(TEXT("zs.Raid.ShotBoom"), 1.f, TEXT("Raid: loudness of the made layer under every shot - the low thump and the desert's rolling echo, delayed and panned by how far off the shooter is (1 = as tuned, 0 = off)."));
 static TAutoConsoleVariable<float> CVarRaidCrackVolume(TEXT("zs.Raid.CrackVolume"), 1.f, TEXT("Raid: loudness of rounds cracking past you (1 = as tuned, 0 = off)."));
 
 /** What the audio thread reads (set by the game thread) and what it keeps to itself. */
@@ -38,6 +39,13 @@ struct FZSRaidSynth
 	std::atomic<float> CrackL{ 0.f };
 	std::atomic<float> CrackR{ 0.f };
 	std::atomic<int32> Beat{ 0 };          // counts the game's frames: when it stops, the game is paused
+	// Shots: a ring the game thread writes and the audio thread reads behind it.
+	struct FShot { std::atomic<float> Delay{ 0.f }, GainL{ 0.f }, GainR{ 0.f }, Near{ 1.f }, Size{ 1.f }; };
+	static constexpr int32 ShotRing = 32;
+	FShot Shots[ShotRing];
+	std::atomic<int32> ShotWrite{ 0 };
+	std::atomic<bool> NoPauseDuck{ false };   // (the front end's wind: no game beat to listen for)
+	std::atomic<float> Drone{ 0.f };          // the front end's low pad and far pulse (0 = none)
 	// ---- Read by the game thread (for the log) ----
 	std::atomic<int64> Frames{ 0 };
 	std::atomic<float> Peak{ 0.f };
@@ -59,7 +67,13 @@ struct FZSRaidSynth
 	float CrkL = 0.f, CrkR = 0.f, CrackHp = 0.f;
 	float EngPhaseHalf = 0.f;
 	int32 BeatSeen = 0, SinceBeat = 0;
+	int32 ShotRead = 0;
+	struct FVoice { int32 At = -1, DelayS = 0; float GL = 0.f, GR = 0.f, Near = 1.f, Size = 1.f, Phase = 0.f, Lp1 = 0.f, Lp2 = 0.f, Lp3 = 0.f; };
+	FVoice Voices[24];
 	float Duck = 1.f;
+	float DroneNow = 0.f, DroneLfo = 0.f, DronePh[2][4] = {}, DroneLp[2][2] = {};
+	int32 PulseAt = 0;
+	float PulsePh = 0.f;
 
 	FORCEINLINE float Noise()
 	{
@@ -75,6 +89,7 @@ struct FZSRaidSynth
 		const float EngLAim = EngineL.load(std::memory_order_relaxed), EngRAim = EngineR.load(std::memory_order_relaxed);
 		const float HzAim = EngineHz.load(std::memory_order_relaxed);
 		const float RadioVol = Radio.load(std::memory_order_relaxed);
+		const float DroneAim = Drone.load(std::memory_order_relaxed);
 		if (const int32 Serial = RadioSerial.load(std::memory_order_relaxed); Serial != RadioSeen)
 		{
 			RadioSeen = Serial;
@@ -98,7 +113,26 @@ struct FZSRaidSynth
 		{
 			SinceBeat = FMath::Min(SinceBeat + NumFrames, Rate * 60);
 		}
-		const float DuckAim = SinceBeat > Rate / 5 ? 0.25f : 1.f;
+		const float DuckAim = (SinceBeat > Rate / 5 && !NoPauseDuck.load(std::memory_order_relaxed)) ? 0.25f : 1.f;
+		// New shots: each takes a free voice (or the oldest).
+		for (const int32 Written = ShotWrite.load(std::memory_order_acquire); ShotRead < Written; ++ShotRead)
+		{
+			if (Written - ShotRead > ShotRing) { ShotRead = Written - ShotRing; }
+			const FShot& S = Shots[ShotRead % ShotRing];
+			FVoice* Use = &Voices[0];
+			for (FVoice& V : Voices)
+			{
+				if (V.At < 0) { Use = &V; break; }
+				if (V.At - V.DelayS > Use->At - Use->DelayS) { Use = &V; }
+			}
+			Use->At = 0;
+			Use->DelayS = FMath::RoundToInt32(S.Delay.load(std::memory_order_relaxed) * Rate);
+			Use->GL = S.GainL.load(std::memory_order_relaxed);
+			Use->GR = S.GainR.load(std::memory_order_relaxed);
+			Use->Near = S.Near.load(std::memory_order_relaxed);
+			Use->Size = S.Size.load(std::memory_order_relaxed);
+			Use->Phase = 0.f;
+		}
 		float Loudest = 0.f;
 		for (int32 i = 0; i < NumFrames; ++i)
 		{
@@ -192,6 +226,84 @@ struct FZSRaidSynth
 				}
 			}
 
+			// ---- Gunfire's weight: a thump that drops in pitch, a short body, and the desert answering ----
+			// (The guns' own recorded shots carry the crack; this is what a recording at arm's length leaves out: the
+			// low punch in the chest, and the long roll of the report off the dunes and the compound's walls.)
+			for (FVoice& V : Voices)
+			{
+				if (V.At < 0)
+				{
+					continue;
+				}
+				const int32 S = V.At++ - V.DelayS;
+				if (S < 0)
+				{
+					continue;
+				}
+				const float T = static_cast<float>(S) / Rate;
+				if (T > 1.6f + 0.6f * V.Size)
+				{
+					V.At = -1;
+					continue;
+				}
+				const float N = Noise();
+				const float Near = V.Near, Far = 1.f - V.Near, Big = FMath::Sqrt(V.Size);
+				V.Phase += (40.f + 80.f * FMath::Exp(-T * 26.f)) / Rate / FMath::Max(1.f, Big * 0.8f);
+				V.Phase -= FMath::FloorToFloat(V.Phase);
+				const float Thump = FMath::Sin(V.Phase * 2.f * PI) * FMath::Exp(-T * (15.f + 11.f * Near) / Big) * (0.6f * Near + 0.32f * Far) * Big;
+				V.Lp1 += (N - V.Lp1) * (0.05f + 0.25f * Near);
+				const float Body = V.Lp1 * FMath::Exp(-T * (12.f + 34.f * Near) / Big) * (0.14f * Near + 0.3f * Far) * Big;
+				V.Lp2 += (N - V.Lp2) * 0.075f;
+				V.Lp3 += (V.Lp2 - V.Lp3) * 0.075f;
+				float Roll = 0.f;
+				const float TE = 0.055f + 0.09f * Far;
+				if (T > TE)
+				{
+					const float U = T - TE;
+					Roll = V.Lp3 * 3.2f * (1.f - FMath::Exp(-U * 26.f)) * FMath::Exp(-U * (2.5f - 0.9f * Far) / Big) * (0.24f + 0.2f * Far) * Big;
+				}
+				if (T > 0.36f)
+				{
+					Roll += V.Lp2 * FMath::Exp(-(T - 0.36f) * 11.f) * 0.2f * Big;   // the slap off the nearest dune face
+				}
+				const float Shot = Thump + Body + Roll;
+				Out[0] += Shot * V.GL;
+				Out[1] += Shot * V.GR;
+			}
+
+			// ---- The front end's drone: a low, dark pad (A and E, an octave of A a touch sharp so it beats slowly, a faint
+			// minor third) swelling over seventeen seconds through a soft low-pass, each side a hair apart in pitch for
+			// width; under it a far-off low thump every 2.6 seconds. Tension, not a tune. ----
+			if (DroneAim > 0.f || DroneNow > 1.e-5f)
+			{
+				DroneNow += (DroneAim - DroneNow) * 0.00005f;
+				if (DroneAim <= 0.f && DroneNow < 1.e-5f) { DroneNow = 0.f; }
+				DroneLfo += 1.f / (Rate * 17.f);
+				if (DroneLfo >= 1.f) { DroneLfo -= 1.f; }
+				const float Swell = 0.55f + 0.45f * FMath::Sin(DroneLfo * UE_TWO_PI);
+				static constexpr float Hz[4] = { 55.f, 82.41f, 110.35f, 130.81f };
+				static constexpr float Amp[4] = { 1.f, 0.55f, 0.35f, 0.16f };
+				const float DroneCorner = 0.018f + 0.03f * Swell;   // (roughly 70-190 Hz: dark)
+				if (++PulseAt >= Rate * 26 / 10) { PulseAt = 0; PulsePh = 0.f; }
+				const float PT = static_cast<float>(PulseAt) / Rate;
+				PulsePh += (38.f + 30.f * FMath::Exp(-PT * 30.f)) / Rate;
+				const float Pulse = FMath::Sin(PulsePh * UE_TWO_PI) * (1.f - FMath::Exp(-PT * 120.f)) * FMath::Exp(-PT * 7.f);
+				for (int32 c = 0; c < 2; ++c)
+				{
+					float Pad = 0.f;
+					for (int32 k = 0; k < 4; ++k)
+					{
+						DronePh[c][k] += Hz[k] * (c ? 1.0035f : 1.f) / Rate;
+						if (DronePh[c][k] >= 1.f) { DronePh[c][k] -= 1.f; }
+						const float P = DronePh[c][k] * UE_TWO_PI;
+						Pad += Amp[k] * (FMath::Sin(P) + 0.35f * FMath::Sin(2.f * P) + 0.12f * FMath::Sin(3.f * P));
+					}
+					DroneLp[c][0] += (Pad - DroneLp[c][0]) * DroneCorner;
+					DroneLp[c][1] += (DroneLp[c][0] - DroneLp[c][1]) * DroneCorner;
+					Out[c] += (DroneLp[c][1] * 0.075f * (0.6f + 0.4f * Swell) + Pulse * 0.11f) * DroneNow;
+				}
+			}
+
 			for (int32 c = 0; c < 2; ++c)
 			{
 				// (A soft ceiling, so a crack over a gust over the engine never wraps round.)
@@ -201,10 +313,50 @@ struct FZSRaidSynth
 				Buffer[i * 2 + c] = static_cast<int16>(FMath::Clamp(S, -1.f, 1.f) * 32000.f);
 			}
 		}
-		Frames.fetch_add(NumFrames, std::memory_order_relaxed);
+		const int64 Before = Frames.fetch_add(NumFrames, std::memory_order_relaxed);
 		Peak.store(FMath::Max(Peak.load(std::memory_order_relaxed), Loudest), std::memory_order_relaxed);
+		if (NoPauseDuck.load(std::memory_order_relaxed) && Before < Rate * 12 && Before + NumFrames >= Rate * 12)
+		{
+			// (The front end, twelve seconds in: one line to show it plays and how loud it gets.)
+			UE_LOG(LogZS, Log, TEXT("Front end sound: wind %.2f, drone %.2f; peak so far %.2f of full scale."), WindNow, DroneNow, Peak.load(std::memory_order_relaxed));
+		}
 	}
 };
+
+static TAutoConsoleVariable<float> CVarFrontEndDrone(TEXT("zs.FrontEnd.Drone"), 1.f,
+	TEXT("SEAL front end: loudness of the low drone and far pulse under the menu's wind (made in code; 0 = none, 1 = as tuned). Read when the front end opens."));
+
+UAudioComponent* ZSRaidAudio::StartWindBed(UObject* Owner, float Loudness)
+{
+	if (!Owner || CVarRaidSound.GetValueOnGameThread() == 0 || IsRunningDedicatedServer())
+	{
+		return nullptr;
+	}
+	// The mission's wind on its own: the desert front end's only sound.
+	TSharedRef<FZSRaidSynth, ESPMode::ThreadSafe> S = MakeShared<FZSRaidSynth, ESPMode::ThreadSafe>();
+	S->Wind.store(Loudness * CVarRaidWindVolume.GetValueOnGameThread(), std::memory_order_relaxed);
+	S->NoPauseDuck.store(true, std::memory_order_relaxed);
+	S->Drone.store(FMath::Clamp(CVarFrontEndDrone.GetValueOnGameThread(), 0.f, 3.f), std::memory_order_relaxed);
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(Owner);
+	Wave->SetSampleRate(FZSRaidSynth::Rate);
+	Wave->NumChannels = 2;
+	Wave->Duration = INDEFINITELY_LOOPING_DURATION;
+	Wave->SoundGroup = SOUNDGROUP_Default;
+	Wave->bLooping = false;
+	Wave->OnSoundWaveProceduralUnderflow = FOnSoundWaveProceduralUnderflow::CreateLambda([S](USoundWaveProcedural* W, int32 SamplesNeeded)
+	{
+		const int32 NumFrames = FMath::Clamp(SamplesNeeded / 2, 256, 8192);
+		S->Fill(NumFrames);
+		W->QueueAudio(reinterpret_cast<const uint8*>(S->Buffer.GetData()), NumFrames * 2 * sizeof(int16));
+	});
+	UAudioComponent* Bed = UGameplayStatics::CreateSound2D(Owner, Wave, 1.f, 1.f, 0.f, nullptr, false, false);
+	if (Bed)
+	{
+		Bed->bIsUISound = true;
+		Bed->Play();
+	}
+	return Bed;
+}
 
 void AZSGameMode_Raid::StartAudio()
 {
@@ -318,6 +470,40 @@ void AZSGameMode_Raid::AudioRadio(const FString& Line)
 	}
 }
 
+void AZSGameMode_Raid::AudioGunshot(const FVector& At, bool bYours, bool bSuppressed, float Size)
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const float Master = CVarRaidShotBoom.GetValueOnGameThread();
+	if (!Synth.IsValid() || !PC || !PC->PlayerCameraManager || CVarRaidSound.GetValueOnGameThread() == 0 || Master <= 0.f)
+	{
+		return;
+	}
+	float Level = Master * (bSuppressed ? 0.28f : 1.f), Side = 0.f, Delay = 0.f, Near = 1.f;
+	if (!bYours)
+	{
+		// Further off: quieter, later (sound takes three seconds to cross a kilometre), darker, and from its side.
+		const FVector Ear = PC->PlayerCameraManager->GetCameraLocation();
+		const FVector To = At - Ear;
+		const float D = To.Size();
+		Level *= 0.85f / (1.f + D / 2200.f);
+		Delay = D / 34300.f;
+		Near = FMath::Clamp(1.f - D / 5000.f, 0.f, 1.f);
+		Side = D > 5.f ? FVector::DotProduct(To / D, FRotationMatrix(PC->PlayerCameraManager->GetCameraRotation()).GetScaledAxis(EAxis::Y)) : 0.f;
+	}
+	if (Level < 0.015f)
+	{
+		return;
+	}
+	FZSRaidSynth::FShot& S = Synth->Shots[Synth->ShotWrite.load(std::memory_order_relaxed) % FZSRaidSynth::ShotRing];
+	S.Delay.store(Delay, std::memory_order_relaxed);
+	S.GainL.store(Level * FMath::Sqrt(1.f - 0.8f * Side), std::memory_order_relaxed);
+	S.GainR.store(Level * FMath::Sqrt(1.f + 0.8f * Side), std::memory_order_relaxed);
+	S.Near.store(Near, std::memory_order_relaxed);
+	S.Size.store(FMath::Clamp(Size, 0.5f, 4.f), std::memory_order_relaxed);
+	Synth->ShotWrite.fetch_add(1, std::memory_order_release);
+	++ShotsVoiced;
+}
+
 void AZSGameMode_Raid::NotifyNearMiss(const FVector& From, const FVector& To)
 {
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -354,7 +540,7 @@ void AZSGameMode_Raid::LogAudio() const
 		UE_LOG(LogZS, Log, TEXT("Raid sound: not started (zs.Raid.Sound %d)."), CVarRaidSound.GetValueOnGameThread());
 		return;
 	}
-	UE_LOG(LogZS, Log, TEXT("Raid sound: %.1f s made (%s), loudest sample %.2f of 1; wind %.2f%s, engine %.2f|%.2f at %.0f Hz, %d radio lines, %d rounds past your head."),
+	UE_LOG(LogZS, Log, TEXT("Raid sound: %.1f s made (%s), loudest sample %.2f of 1; wind %.2f%s, engine %.2f|%.2f at %.0f Hz, %d radio lines, %d rounds past your head, %d shots given weight."),
 		static_cast<double>(Synth->Frames.load()) / FZSRaidSynth::Rate, RaidBed && RaidBed->IsPlaying() ? TEXT("playing") : TEXT("NOT playing"), Synth->Peak.load(),
-		Synth->Wind.load(), bUnderRoof ? TEXT(" under a roof") : TEXT(""), Synth->EngineL.load(), Synth->EngineR.load(), Synth->EngineHz.load(), RadioClicks, NearMisses);
+		Synth->Wind.load(), bUnderRoof ? TEXT(" under a roof") : TEXT(""), Synth->EngineL.load(), Synth->EngineR.load(), Synth->EngineHz.load(), RadioClicks, NearMisses, ShotsVoiced);
 }

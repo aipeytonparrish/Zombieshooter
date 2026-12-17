@@ -31,6 +31,8 @@ namespace ZSLevelCatalog
 	/** An operation's value goal: the base goal times its loot scale, to the nearest $500. */
 	inline int32 ScaledValueTarget(int32 Base, float LootScale) { return FMath::Max(500, FMath::RoundToInt(Base * LootScale / 500.f) * 500); }
 
-	/** The bunker (home base) map. */
+	/** The bunker (home base) map, with its options ("map?game=..."). */
 	ZOMBIESHOOTER_API const TCHAR* BunkerURL();
+	/** Travel home to base (BunkerURL, its options passed as options). False if its map is not in the project. */
+	ZOMBIESHOOTER_API bool OpenBase(const UObject* WorldContext);
 }

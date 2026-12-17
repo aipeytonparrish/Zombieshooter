@@ -296,6 +296,10 @@ void AZSPlayerCharacter::BeginPlay()
 			RaidMove->bSurvivalMoveset = true;
 			RaidMove->MaxAirDashes = 0;
 			RaidMove->ApplyRaidAgility(CVarRaidAgility.GetValueOnGameThread());
+			if (const IConsoleVariable* Pace = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.Pace")))
+			{
+				RaidMove->ApplyRaidPace(Pace->GetFloat());
+			}
 		}
 		// Four or five hits and you are dead: no armor, and health that comes back slowly and late (hits in a fight
 		// add up; you only recover by getting out of it).
@@ -347,7 +351,7 @@ void AZSPlayerCharacter::ApplyLook()
 	{
 		return;
 	}
-	FZSCharacterLook Look = Profile->GetLook();
+	FZSCharacterLook Look = Profile->GetLook();   // (the saved look: the SEAL team issue is shown at base only, see ZSBunkerMenus::WornLook)
 #if !UE_BUILD_SHIPPING
 	FParse::Value(FCommandLine::Get(), TEXT("ZSBody="), Look.Body);   // tests: play as another body (nothing is saved)
 #endif

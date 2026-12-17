@@ -241,6 +241,8 @@ public:
 	/** The SEAL mission: a little quicker on the feet than the zombie modes - faster to start, stop and change direction,
 	 *  quicker in a crouch. Amount 1 = the tuned values, 0 = no change. Call once, after the component has initialised. */
 	void ApplyRaidAgility(float Amount);
+	/** The SEAL mission's pace: jog, sprint and crouch speeds times this (once, after ApplyRaidAgility). */
+	void ApplyRaidPace(float Pace);
 	bool bRaidAgilityApplied = false;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds")

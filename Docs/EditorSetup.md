@@ -1637,3 +1637,21 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   through the controller's menu-confirm), `-ZSRaidEmpty` is compiled out of shipping builds, the tally counts the 35
   guards apart from the Broker, the mission cannot hang if the Broker's body ends up somewhere unreachable or he is
   removed, and falling off the edge of the map kills.
+
+### Build 8: the squad moves as a team
+
+- `Raid/ZSRaidSquad.cpp` (`AZSGameMode_Raid::TickSquad`): the game mode keeps a place for each partner round the
+  team leader, five times a second. The formation follows the way the leader is **walking** (smoothed), not the way
+  he is looking, so it does not swing round him when he turns his head. Open ground: a wedge behind him (two men
+  2.3 m back and 2.7 m out to each side, one 4.8 m back). Within 3 m of the compound wall or inside it: a file close
+  behind him. A place that is in a wall, off the NavMesh, on another level or out of his sight is swapped for one
+  straight behind him. When a man goes down the others close up.
+- `AZSRaidSoldier::ThinkFollow`: each man goes to his place at the leader's own pace, faster the farther he has
+  dropped behind (up to 1.6x his run), so the team stays closed up at a sprint. Stopped, each watches his own arc
+  (left, right, the way they came); after the leader has been still 2.5 s, or when he crouches, they take a knee.
+  In a fight a partner who finds the leader 13 m away breaks off and comes after him, shooting as he goes. A man
+  more than 45 m away for 12 s is brought up to the team (logged) rather than lost.
+- cvar: `zs.Raid.SquadSpacing` 1 (the wedge's spread; 0.7 tight, 1.5 loose).
+- Tests: `ZSRaid squad` logs each partner's distance from you and from his place, and the running "Raid squad
+  stats" (mean and furthest distance from the leader, share of time more than 15 m away, share of time a partner
+  stood in the leader's line of fire). The stats are logged again with "Raid result".

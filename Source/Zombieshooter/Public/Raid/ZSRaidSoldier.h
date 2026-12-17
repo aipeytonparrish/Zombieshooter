@@ -236,6 +236,10 @@ protected:
 
 	TWeakObjectPtr<AActor> Leader;
 	FVector2D FollowOffset = FVector2D::ZeroVector;
+	/** When he started being a long way from the leader (0 = he is not). */
+	double FarSince = 0.0;
+	/** In a fight, but the leader has moved off: coming after him. */
+	bool bRejoining = false;
 
 	// Fire control.
 	int32 BurstLeft = 0;

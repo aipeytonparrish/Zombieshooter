@@ -118,7 +118,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 5 | The compound: walls, gate, houses, towers, cover | done |
 | 6 | The mission end to end: phases, 35 guards and the Broker, confirm, extraction, success / failure, test bot | done |
 | 7 | Guards that fight: cover, noise, alarm, search | done |
-| 8 | The squad: three partners who follow in formation | |
+| 8 | The squad: three partners who follow in formation | done |
 | 9 | The squad fights: cover, fire, contact calls | |
 | 10 | Orders: follow, hold, move up, breach; out of your doorways and your line of fire | |
 | 11 | HUD: squad plates, objectives, compass, radio line | |
@@ -208,6 +208,17 @@ mission still completes (146 s with god mode; 142 s without it, the bot taking t
 compound is now too easy for a bot that never misses and aims in a tenth of a second; it says nothing about a person.
 Difficulty is Build 19's job (`zs.Raid.AimedShooters`, `zs.Raid.EnemyAccuracy`, `zs.Raid.EnemyDamage`), and it needs
 the owner's play to judge. Patrol routes are laid out but not walked yet (Build 15).
+
+**Build 8 - the squad moves as a team.** Mako, Brick and Doc now keep a formation instead of each chasing a
+fixed spot beside you: a wedge behind you in the open, a file close behind you among the buildings, following the way
+you walk rather than the way you look. They match your pace, close up when you sprint, each watch an arc when you
+stop, and take a knee when you have been still a few seconds or crouch. In a fight they no longer get left behind:
+a partner who finds you 13 m away breaks off and comes. Tested over a whole bot-played mission (2,691 samples): on
+average 6.5 m from the leader, never more than 15.2 m, more than 15 m away 0.2% of the time; before the fixes in
+this build the same run had them a mean 13.7 m away and up to 46.6 m. At a walk each man was within about a metre
+of his place and kneeling when the leader stopped. A partner stood in the leader's line of fire 1.15% of the time
+(Build 10 is about that and doorways). Not proven by test: how the formation looks and feels from over the
+shoulder; that is the owner's to judge.
 
 ## 5. Sources read for section 1
 

@@ -78,6 +78,7 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 		}
 	}
 	TickMission(DeltaSeconds);
+	TickSquad(DeltaSeconds);
 #if !UE_BUILD_SHIPPING
 	// Tests: every hit the player takes, and how many it took to kill.
 	if (const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)); Me && Me->GetHealthComponent())
@@ -109,6 +110,7 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 			UE_LOG(LogZS, Log, TEXT("Raid result: %s after %.0f s; guards down %d of %d (you %d, the squad %d); Broker %s; squad %d of %d up"),
 				GS->Phase == EZSRaidPhase::Success ? TEXT("SUCCESS") : TEXT("FAILED"), GS->MissionTime, GS->GuardsDown, GS->GuardsTotal, GS->KillsByYou, GS->KillsBySquad,
 				GS->bConfirmed ? TEXT("confirmed") : (GS->bBrokerDown ? TEXT("down") : TEXT("alive")), GS->SquadUp, GS->SquadTotal);
+			LogSquadStats();
 			PC->ConsoleCommand(TEXT("shot"));
 		}
 		else if (PC && DevQuitStage == 1 && Since > 6.f)
@@ -439,6 +441,25 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			SpawnSoldier(Team, FVector(P.X, P.Y, FMath::Max(FeetZ, AZSRaidTerrain::HeightAt(P.X, P.Y)) + 50.f), Yaw.Yaw + (What == TEXT("spawn") ? 180.f : 0.f), bSeal ? (i % 2 == 0 ? 4 : 0) : 1 + (i % 3),
 				bSeal ? FName(TEXT("AR_M4")) : FName(TEXT("AR_RD704")), FText::FromString(FString::Printf(TEXT("%s %d"), bSeal ? TEXT("Test SEAL") : TEXT("Test guard"), i + 1)));
 		}
+	}
+	else if (What == TEXT("squad"))
+	{
+		// Where each partner is against where he should be.
+		for (const AZSRaidSoldier* S : Squad)
+		{
+			FVector Slot;
+			float Yaw = 0.f;
+			const bool bSlot = IsValid(S) && GetSquadSlot(S, Slot, Yaw);
+			if (IsValid(S))
+			{
+				const FVector To = S->GetActorLocation() - Char->GetActorLocation();
+				UE_LOG(LogZS, Log, TEXT("Raid squad: %s %s, %.1f m from you (%s of your heading), %.1f m from his place, speed %.0f%s"), *S->CallSign.ToString(),
+					S->IsFit() ? TEXT("up") : TEXT("down"), To.Size2D() / 100.f, FVector::DotProduct(To, FRotator(0.f, SquadHeading, 0.f).Vector()) > 0.f ? TEXT("ahead") : TEXT("behind"),
+					bSlot ? FVector::Dist2D(S->GetFeetLocation(), Slot) / 100.f : -1.f, S->GetVelocity().Size2D(), S->bIsCrouched ? TEXT(", kneeling") : TEXT(""));
+			}
+		}
+		UE_LOG(LogZS, Log, TEXT("Raid squad: %s, heading %.0f, leader %s"), bSquadFile ? TEXT("file") : TEXT("wedge"), SquadHeading, bSquadLeaderStill ? TEXT("stopped") : TEXT("moving"));
+		LogSquadStats();
 	}
 	else if (What == TEXT("quitwhenover"))
 	{

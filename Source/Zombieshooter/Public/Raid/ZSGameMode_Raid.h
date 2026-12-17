@@ -99,6 +99,20 @@ public:
 	FVector GetBrokerLocation() const;
 	const TArray<TObjectPtr<AZSRaidSoldier>>& GetSquad() const { return Squad; }
 
+	// ---- The squad as a team (ZSRaidSquad.cpp) ----
+	/** Where this partner belongs right now, and the way he watches when the team has stopped. False: not placed. */
+	bool GetSquadSlot(const AZSRaidSoldier* Soldier, FVector& OutSlot, float& OutFaceYaw) const;
+	/** The leader is moving at more than a walk: the team runs. */
+	bool IsSquadRunning() const { return bSquadRun; }
+	/** The leader has stopped for a few seconds (the team takes a knee), or is crouched himself. */
+	bool IsSquadKneeling() const { return bSquadLeaderStill || bSquadLeaderCrouched; }
+	bool IsSquadInFile() const { return bSquadFile; }
+	/** A partner says something on the team's radio (rate limited; a higher Priority may cut in). False: not said. */
+	bool Callout(const AZSRaidSoldier* Speaker, const FString& Line, int32 Priority = 1);
+	/** "Contact front left, 40 metres": where Where is from the leader, as a man would say it. */
+	FString DescribeBearing(const FVector& Where) const;
+	void CalloutContact(const AZSRaidSoldier* Spotter, const AActor* Enemy, const FVector& Where);
+
 	/** The guns of the player's active loadout (with attachments), read without starting a run: nothing is at risk. */
 	TArray<FZSInventoryWeapon> GetLoadoutWeapons() const;
 
@@ -146,6 +160,31 @@ private:
 	FVector BrokerLastSpot = FVector::ZeroVector;
 	/** The call sign of a partner who is still up (for a line on the radio), else the commander's. */
 	const TCHAR* SquadVoice() const;
+
+	void TickSquad(float DeltaSeconds);
+	void LogSquadStats() const;
+	TArray<FVector> SquadSlots;
+	TArray<float> SquadSlotYaw;
+	float SquadHeading = 0.f;
+	bool bSquadHeadingSet = false;
+	bool bSquadFile = false;
+	bool bSquadRun = false;
+	bool bSquadLeaderStill = false;
+	bool bSquadLeaderCrouched = false;
+	double SquadStillSince = 0.0;
+	double SquadNextSlots = 0.0;
+	double LastCalloutTime = -100.0;
+	int32 LastCalloutPriority = 0;
+	double LastContactCallout = -100.0;
+	double LastKillCallout = -100.0;
+	double LastFightTime = -100.0;
+	bool bCalledClear = true;
+	// (Tests.)
+	int32 SquadStatSamples = 0;
+	int32 SquadStatFar = 0;
+	int32 SquadStatInLine = 0;
+	double SquadStatDist = 0.0;
+	float SquadStatMaxDist = 0.f;
 
 	void StartMission();
 	void TickMission(float DeltaSeconds);

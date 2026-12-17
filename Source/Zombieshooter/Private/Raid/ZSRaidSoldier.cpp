@@ -1101,7 +1101,7 @@ void AZSRaidSoldier::UpdateFire(float Dt)
 {
 	FireAlpha = FMath::FInterpTo(FireAlpha, 0.f, Dt, 7.f);
 	KickBack = FMath::FInterpTo(KickBack, 0.f, Dt, 14.f);
-	if (State != EZSRaidState::Combat || !bTargetVisible || bHoldFire || CVarRaidAIFire.GetValueOnGameThread() == 0)
+	if (State != EZSRaidState::Combat || !bTargetVisible || bHoldFire || CVarRaidAIFire.GetValueOnGameThread() == 0 || (Raid.IsValid() && Raid->IsMissionOver()))
 	{
 		BurstLeft = 0;
 		return;

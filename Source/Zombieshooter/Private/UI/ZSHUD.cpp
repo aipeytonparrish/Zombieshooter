@@ -1,4 +1,5 @@
 #include "UI/ZSHUD.h"
+#include "Raid/ZSGameMode_Raid.h"
 #include "UI/ZSIcons.h"
 #include "Profile/ZSLoot.h"
 #include "Weapons/ZSWeaponComponent.h"
@@ -149,6 +150,14 @@ void AZSHUD::DrawHUD()
 	else
 	{
 		DrawPauseMenu(Scale);
+	}
+	if (const AZSGameState_Raid* RaidGS = GetWorld()->GetGameState<AZSGameState_Raid>())
+	{
+		DrawRaid(RaidGS, Char, Scale);
+		if (RaidGS->Phase == EZSRaidPhase::Success || RaidGS->Phase == EZSRaidPhase::Failed)
+		{
+			return;   // the end screen has it
+		}
 	}
 	UZSWeaponComponent* Weapons = Char ? Char->GetWeaponComponent() : nullptr;
 	if (!Weapons || !Weapons->GetCurrentWeapon() || (Char->GetHealthComponent() && Char->GetHealthComponent()->IsDead()) || (GS && GS->bShowResults))

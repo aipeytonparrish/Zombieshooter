@@ -116,7 +116,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 3 | Lean and peek: look and shoot round corners | done |
 | 4 | Armed human fighters who shoot back; lethality both ways | done |
 | 5 | The compound: walls, gate, houses, towers, cover | done |
-| 6 | The mission end to end: phases, 35 guards and the Broker, confirm, extraction, success / failure, test bot | |
+| 6 | The mission end to end: phases, 35 guards and the Broker, confirm, extraction, success / failure, test bot | done |
 | 7 | Guards that fight: cover, noise, alarm, search | |
 | 8 | The squad: three partners who follow in formation | |
 | 9 | The squad fights: cover, fire, contact calls | |
@@ -183,6 +183,18 @@ list), so it reads as mud brick at dusk but has no doors, furniture or detail. T
 all 17 places that matter, including up the stair to the Broker's room; each of the three ways in is walkable
 through its own opening; and the player can run up the stair.
 The 35 guard posts and four patrol routes are laid out for Build 6 to man.
+
+**Build 6 - the mission, end to end.** The mission can now be played from the drop-off to the end screen. The
+compound is manned (35 guards at their posts and the Broker in his room), Mako, Brick and Doc start round you and
+follow, and the mission moves through approach, assault, confirm and exfil with the code words passed on the radio
+(AMBER, BRASS, COPPER, JACKPOT, DELTA, EMBER), an objective line and a marker on the HUD, and a plain result screen
+for success and for failure. Dying ends the mission; there is no respawn. Tested: a test bot ("ZSRaid bot 2") played
+the whole mission with god mode on, start to "MISSION COMPLETE", in 99 seconds with no errors; a second run took five
+guard rounds' worth of damage and got "MISSION FAILED" with no respawn. What that bot run also showed, and Build 7
+has to fix: at the first shot every guard in the compound, the Broker included, ran out of the gate toward the noise
+and was shot down in the open in about 30 seconds, so the mission as it stands in this build is far too easy and
+the Broker was confirmed outside his own wall. Not in this build: the briefing, the drive-in and the truck at the
+extraction point (Builds 12-14); the squad only follows and shoots (Builds 8-10).
 
 ## 5. Sources read for section 1
 

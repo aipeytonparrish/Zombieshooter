@@ -12,6 +12,22 @@ class AZSRaidCompound;
 class APlayerStart;
 enum class EZSRaidTeam : uint8;
 
+/** Where the mission stands. */
+UENUM()
+enum class EZSRaidPhase : uint8
+{
+	/** On foot from the drop-off to the compound. */
+	Approach,
+	/** Inside the wall: find the Broker. */
+	Assault,
+	/** The Broker is down: stand over him and make sure. */
+	Confirm,
+	/** Confirmed: get to the extraction point. */
+	Exfil,
+	Success,
+	Failed,
+};
+
 /** What the raid's HUD and tests read. Filled in by AZSGameMode_Raid. */
 UCLASS()
 class ZOMBIESHOOTER_API AZSGameState_Raid : public AGameStateBase
@@ -21,6 +37,32 @@ class ZOMBIESHOOTER_API AZSGameState_Raid : public AGameStateBase
 public:
 	/** Seconds since the team's boots hit the sand. */
 	UPROPERTY(BlueprintReadOnly, Category = "ZS|Raid") float MissionTime = 0.f;
+
+	EZSRaidPhase Phase = EZSRaidPhase::Approach;
+	/** What the team is doing now, and where (the HUD's marker). */
+	FText Objective;
+	FText ObjectiveLabel;
+	FVector ObjectivePoint = FVector::ZeroVector;
+	bool bObjectivePoint = false;
+	int32 GuardsTotal = 0;
+	int32 GuardsDown = 0;
+	int32 SquadTotal = 0;
+	int32 SquadUp = 0;
+	bool bBrokerDown = false;
+	bool bConfirmed = false;
+	/** 0..1 while standing over the Broker. */
+	float ConfirmProgress = 0.f;
+	/** The last thing said on the radio, and when (world seconds). */
+	FString RadioWho;
+	FString RadioLine;
+	float RadioTime = -100.f;
+	/** The last code word passed to the commander. */
+	FString CodeWord;
+	FString CodeWordMeaning;
+	float CodeWordTime = -100.f;
+	/** When the mission ended (world seconds), and the line under the result. */
+	float EndTime = -1.f;
+	FText EndReason;
 };
 
 /**
@@ -41,6 +83,14 @@ public:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual void Tick(float DeltaSeconds) override;
+	/** The team leader going down ends the mission (no respawn). */
+	virtual bool HandlePlayerDeath(class AZSPlayerCharacter* Player) override;
+
+	// ---- The mission ----
+	bool IsMissionOver() const;
+	/** Where the Broker is (alive: where he stands; dead: where his body lies). */
+	FVector GetBrokerLocation() const;
+	const TArray<TObjectPtr<AZSRaidSoldier>>& GetSquad() const { return Squad; }
 
 	/** The guns of the player's active loadout (with attachments), read without starting a run: nothing is at risk. */
 	TArray<FZSInventoryWeapon> GetLoadoutWeapons() const;
@@ -73,7 +123,32 @@ private:
 	UPROPERTY(Transient) TObjectPtr<AZSRaidCompound> Compound;
 	UPROPERTY(Transient) TObjectPtr<APlayerStart> RaidStart;
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Soldiers;
-	/** Dev / tests: "ZSRaid bot": 0 off, 1 = aim at and shoot the nearest guard in view. */
+	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Squad;
+	UPROPERTY(Transient) TObjectPtr<AZSRaidSoldier> Broker;
+
+	void StartMission();
+	void TickMission(float DeltaSeconds);
+	void SetPhase(EZSRaidPhase NewPhase);
+	/** A line on the team's radio (shown by the HUD). */
+	void Radio(const TCHAR* Who, const FString& Line);
+	void CodeWord(const TCHAR* Word, const TCHAR* Meaning);
+	bool bMissionStarted = false;
+	/** "-ZSRaidEmpty": an empty desert for tests of one thing. */
+	bool bMissionOff = false;
+	bool bCalledBrass = false;
+	bool bCalledDelta = false;
+	bool bLeaving = false;
+	float ConfirmHeld = 0.f;
+	// The test bot ("ZSRaid bot 2" plays the mission).
+	TWeakObjectPtr<const AZSRaidSoldier> BotTarget;
+	TWeakObjectPtr<const AZSRaidSoldier> BotSkip;
+	double BotTargetSince = 0.0;
+	double BotSkipUntil = 0.0;
+	double BotNextPath = 0.0;
+	double BotNextLog = 0.0;
+	TArray<FVector> BotPath;
+	int32 BotPathIndex = 0;
+	/** Dev / tests: "ZSRaid bot": 0 off, 1 = aim at and shoot the nearest guard in view, 2 = play the mission. */
 	int32 BotMode = 0;
 	float DevLastHealth = 100.f;
 	int32 DevHitsTaken = 0;

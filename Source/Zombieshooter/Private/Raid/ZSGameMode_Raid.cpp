@@ -72,8 +72,12 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
 	{
-		GS->MissionTime += DeltaSeconds;
+		if (!IsMissionOver())
+		{
+			GS->MissionTime += DeltaSeconds;
+		}
 	}
+	TickMission(DeltaSeconds);
 #if !UE_BUILD_SHIPPING
 	// Tests: every hit the player takes, and how many it took to kill.
 	if (const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)); Me && Me->GetHealthComponent())
@@ -152,6 +156,10 @@ AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& 
 	if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(Where.X, Where.Y, Where.Z + 150.f), FVector(Where.X, Where.Y, Where.Z - 300.f), ECC_Visibility))
 	{
 		Ground = Hit.ImpactPoint;
+	}
+	else if (Where.Z > Ground.Z + 150.f)
+	{
+		UE_LOG(LogZS, Warning, TEXT("Raid: no floor under %s for %s: he is put on the sand below."), *Where.ToCompactString(), *CallSign.ToString());
 	}
 	const FTransform At(FRotator(0.f, Yaw, 0.f), Ground + FVector(0.f, 0.f, 96.f));
 	AZSRaidSoldier* S = GetWorld()->SpawnActorDeferred<AZSRaidSoldier>(AZSRaidSoldier::StaticClass(), At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -235,62 +243,6 @@ void AZSGameMode_Raid::NotifyPlayerShot(const FVector& From, bool bSuppressed)
 	ReportNoise(From, From, bSuppressed ? 1800.f : 9000.f, EZSRaidTeam::Seal, true);
 }
 
-void AZSGameMode_Raid::TickBot(float DeltaSeconds)
-{
-#if !UE_BUILD_SHIPPING
-	APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	AZSPlayerCharacter* Char = PC ? Cast<AZSPlayerCharacter>(PC->GetPawn()) : nullptr;
-	UZSWeaponComponent* Weapons = Char ? Char->GetWeaponComponent() : nullptr;
-	if (!Weapons)
-	{
-		return;
-	}
-	// The nearest guard the shot can reach.
-	const FVector Dir = PC->GetControlRotation().Vector();
-	const FVector From = Char->GetAimRayStart(Dir);
-	const AZSRaidSoldier* Best = nullptr;
-	float BestD = 1.e9f;
-	for (const AZSRaidSoldier* S : Soldiers)
-	{
-		if (!S || S->Team != EZSRaidTeam::Hostile || !S->IsFit())
-		{
-			continue;
-		}
-		const float D = FVector::Dist(S->GetActorLocation(), Char->GetActorLocation());
-		if (D >= BestD || D > 12000.f)
-		{
-			continue;
-		}
-		FHitResult Hit;
-		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidBot), false, Char);
-		Q.AddIgnoredActor(S);
-		if (GetWorld()->LineTraceSingleByChannel(Hit, From, S->GetChestLocation(), ECC_Visibility, Q))
-		{
-			continue;
-		}
-		Best = S;
-		BestD = D;
-	}
-	if (!Best)
-	{
-		Weapons->SetTriggerHeld(false);
-		Weapons->SetADSHeld(false);
-		return;
-	}
-	const FRotator Want = (Best->GetChestLocation() - From).Rotation();
-	const FRotator Now = PC->GetControlRotation();
-	PC->SetControlRotation(FMath::RInterpTo(Now, Want, DeltaSeconds, 14.f));
-	const float Off = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Dir, Want.Vector())));
-	Weapons->SetADSHeld(BestD > 1200.f);
-	// Short bursts, as a person would.
-	Weapons->SetTriggerHeld(Off < 1.0f && FMath::Fmod(GetWorld()->GetTimeSeconds(), 0.5) < 0.3);
-	if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); W && W->GetAmmoInMag() <= 0)
-	{
-		Weapons->RequestReload();
-	}
-#endif
-}
-
 void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, float A, float B, float C)
 {
 #if !UE_BUILD_SHIPPING
@@ -339,8 +291,18 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		{
 			const FVector P = Char->GetActorLocation() + Fwd * FMath::Max(B, 2.f) * 100.f + Right * (i - (Count - 1) * 0.5f) * 260.f;
 			const bool bSeal = Team == EZSRaidTeam::Seal;
-			SpawnSoldier(Team, FVector(P.X, P.Y, AZSRaidTerrain::HeightAt(P.X, P.Y) + 50.f), Yaw.Yaw + (What == TEXT("spawn") ? 180.f : 0.f), bSeal ? (i % 2 == 0 ? 4 : 0) : 1 + (i % 3),
+			// (At the height you stand at: a roof, the terrace; on open sand the ground under them.)
+			const float FeetZ = Char->GetActorLocation().Z - Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			SpawnSoldier(Team, FVector(P.X, P.Y, FMath::Max(FeetZ, AZSRaidTerrain::HeightAt(P.X, P.Y)) + 50.f), Yaw.Yaw + (What == TEXT("spawn") ? 180.f : 0.f), bSeal ? (i % 2 == 0 ? 4 : 0) : 1 + (i % 3),
 				bSeal ? FName(TEXT("AR_M4")) : FName(TEXT("AR_RD704")), FText::FromString(FString::Printf(TEXT("%s %d"), bSeal ? TEXT("Test SEAL") : TEXT("Test guard"), i + 1)));
+		}
+	}
+	else if (What == TEXT("hurt"))
+	{
+		// A rounds' worth of guard fire into the player (default 1), through the real damage path: the death test.
+		for (int32 i = 0; i < FMath::Max(1, FMath::RoundToInt32(A)); ++i)
+		{
+			UGameplayStatics::ApplyDamage(Char, 22.f, nullptr, nullptr, nullptr);
 		}
 	}
 	else if (What == TEXT("nav"))
@@ -367,7 +329,23 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			UE_LOG(LogZS, Log, TEXT("Raid nav: %-22s %s, %s (%.0f m from the gate)"), *P.Key, bOn ? TEXT("on the mesh") : TEXT("NOT ON THE MESH"),
 				bPath ? TEXT("path") : TEXT("NO PATH"), Length / 100.f);
 		}
-		UE_LOG(LogZS, Log, TEXT("Raid nav: %d of %d places reachable from the gate"), Ok, Probes.Num());
+		UE_LOG(LogZS, Log, TEXT("Raid nav: %d of %d places reachable from the gate%s"), Ok, Probes.Num(),
+			Nav && Nav->IsNavigationBuildInProgress() ? TEXT(" (the NavMesh is still building: ask again)") : TEXT(""));
+		// The three ways in, each walked through its own opening: a path that goes round by another way is a fail.
+		struct FWayIn { const TCHAR* Name; FVector Outside; FVector Inside; };
+		const FWayIn Ways[] = { { TEXT("gate"), FVector(-3950.f, 0.f, 0.f), FVector(-3250.f, 0.f, 0.f) }, { TEXT("back door"), FVector(3750.f, 1575.f, 0.f), FVector(3300.f, 1575.f, 0.f) },
+			{ TEXT("breach"), FVector(-1330.f, -3350.f, 0.f), FVector(-1330.f, -2700.f, 0.f) } };
+		int32 WaysOk = 0;
+		for (const FWayIn& W : Ways)
+		{
+			const UNavigationPath* Path = Nav ? Nav->FindPathToLocationSynchronously(GetWorld(), W.Outside, W.Inside) : nullptr;
+			const float Straight = FVector::Dist(W.Outside, W.Inside);
+			const float Length = Path && Path->IsValid() && !Path->IsPartial() ? Path->GetPathLength() : -1.f;
+			const bool bThrough = Length > 0.f && Length < Straight * 1.5f;
+			WaysOk += bThrough ? 1 : 0;
+			UE_LOG(LogZS, Log, TEXT("Raid way in: %-10s %s (%.1f m walked, %.1f m straight)"), W.Name, bThrough ? TEXT("open") : TEXT("NOT PASSABLE"), Length / 100.f, Straight / 100.f);
+		}
+		UE_LOG(LogZS, Log, TEXT("Raid way in: %d of %d open"), WaysOk, int32(UE_ARRAY_COUNT(Ways)));
 	}
 	else if (What == TEXT("soldiers"))
 	{

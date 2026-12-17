@@ -371,7 +371,7 @@ void AZSGameMode_Raid::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 	const FVector At = Soldier->GetActorLocation();
 	const bool bInside = FMath::Abs(At.X) < ZSRaidLayout::CompoundHalfX && FMath::Abs(At.Y) < ZSRaidLayout::CompoundHalfY;
 	const bool bByYou = Killer && Killer->IsPlayerController();
-	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && (Garrison.Contains(Soldier) || Soldier == Broker) && !IsMissionOver())
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && (Garrison.Contains(Soldier) || Soldier == Broker || Pursuit.Contains(Soldier)) && !IsMissionOver())
 	{
 		(bByYou ? GS->KillsByYou : GS->KillsBySquad) += 1;
 	}
@@ -517,6 +517,26 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	else if (What == TEXT("quitwhenover"))
 	{
 		bDevQuitWhenOver = true;   // (a bot run: no need to sit on the end screen until the launcher's clock runs out)
+	}
+	else if (What == TEXT("exfil"))
+	{
+		// Straight to the way out (a test of the extraction): the Broker taken as confirmed, the leader put just
+		// inside the east wall's gateway side with his team.
+		if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && bMissionStarted && !bMissionOff && !IsMissionOver() && GS->Phase != EZSRaidPhase::Exfil)
+		{
+			GS->bConfirmed = true;
+			SetPhase(EZSRaidPhase::Exfil);
+			const FVector At = AZSRaidTerrain::OnGround(FVector2D(-4300.f, 1500.f), 100.f);
+			Char->SetActorLocation(At, false, nullptr, ETeleportType::TeleportPhysics);
+			for (int32 i = 0; i < Squad.Num(); ++i)
+			{
+				if (Squad[i] && Squad[i]->IsFit())
+				{
+					Squad[i]->SetActorLocation(AZSRaidTerrain::OnGround(FVector2D(-4500.f - 150.f * i, 1200.f + 250.f * i), 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+				}
+			}
+			UE_LOG(LogZS, Log, TEXT("Raid test: straight to the way out."));
+		}
 	}
 	else if (What == TEXT("hurt"))
 	{

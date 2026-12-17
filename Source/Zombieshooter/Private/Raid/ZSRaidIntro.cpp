@@ -5,6 +5,7 @@
 #include "Player/ZSPlayerCharacter.h"
 #include "Player/ZSPlayerController.h"
 #include "UI/ZSHUD.h"
+#include "Weapons/ZSWeaponComponent.h"
 #include "Raid/ZSRaidTruck.h"
 #include "Raid/ZSRaidSoldier.h"
 #include "Raid/ZSRaidTerrain.h"
@@ -54,11 +55,13 @@ bool AZSGameMode_Raid::TickIntro(float DeltaSeconds)
 #if !UE_BUILD_SHIPPING
 		// Automated runs go straight to the mission unless they ask for the intro.
 		// (-ZSAutoShot=T and its kin carry a value, so they are looked for as text.)
-		if ((FCString::Stristr(FCommandLine::Get(), TEXT("-ZSAuto")) && !FParse::Param(FCommandLine::Get(), TEXT("ZSRaidIntro"))) || FParse::Param(FCommandLine::Get(), TEXT("ZSRaidNoIntro")))
+		if ((FCString::Stristr(FCommandLine::Get(), TEXT("-ZSAuto")) && !FParse::Param(FCommandLine::Get(), TEXT("ZSRaidIntro"))) || FParse::Param(FCommandLine::Get(), TEXT("ZSRaidNoIntro"))
+			|| FParse::Param(FCommandLine::Get(), TEXT("ZSRaidEmpty")))
 		{
 			bIntro = false;
 		}
 #endif
+		GS->bIntroPending = false;
 		if (!bIntro)
 		{
 			IntroStage = 3;
@@ -70,6 +73,11 @@ bool AZSGameMode_Raid::TickIntro(float DeltaSeconds)
 		GS->BriefingPageTime = Now;
 		GS->BriefingPageReadTime = AZSHUD::RaidBriefingPageLength(0);
 		Me->DisableInput(PC);
+		if (UZSWeaponComponent* W = Me->GetWeaponComponent())
+		{
+			W->SetTriggerHeld(false);   // (whatever he was holding down as the level came up)
+			W->SetADSHeld(false);
+		}
 		UE_LOG(LogZS, Log, TEXT("Raid phase: briefing"));
 		return true;
 	}
@@ -83,8 +91,7 @@ bool AZSGameMode_Raid::TickIntro(float DeltaSeconds)
 	if (!Truck)
 	{
 		// (No truck: nothing to watch.)
-		IntroStage = 3;
-		Me->EnableInput(PC);
+		EndIntro();
 		return false;
 	}
 	if (InsertionBeat == 0 && T > 5.9f)
@@ -123,17 +130,41 @@ bool AZSGameMode_Raid::TickIntro(float DeltaSeconds)
 	}
 	if (InsertionBeat == 5 && Since > (bInsertionSkipped ? 0.3 : 4.3))
 	{
-		IntroStage = 3;
-		Me->EnableInput(PC);
-		if (IntroCam)
-		{
-			IntroCam->Destroy();
-			IntroCam = nullptr;
-		}
+		EndIntro();
 		return false;
 	}
 	UpdateInsertionCamera(T);
 	return true;
+}
+
+void AZSGameMode_Raid::EndIntro()
+{
+	// His own eyes and his own hands again, whatever state the ride was in.
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	IntroStage = 3;
+	if (GS && (GS->Phase == EZSRaidPhase::Briefing || GS->Phase == EZSRaidPhase::Insertion))
+	{
+		GS->Phase = EZSRaidPhase::Approach;   // (the mission sets its own phase when it starts; the empty desert has none)
+	}
+	if (Me && PC)
+	{
+		if (PC->GetViewTarget() != Me)
+		{
+			PC->SetViewTarget(Me);
+		}
+		const AZSPlayerController* ZPC = Cast<AZSPlayerController>(PC);
+		if (!(ZPC && ZPC->IsMenuOpen()))
+		{
+			Me->EnableInput(PC);   // (with a menu open, closing it gives him his input back)
+		}
+	}
+	if (IntroCam)
+	{
+		IntroCam->Destroy();
+		IntroCam = nullptr;
+	}
 }
 
 bool AZSGameMode_Raid::IsInsertion() const

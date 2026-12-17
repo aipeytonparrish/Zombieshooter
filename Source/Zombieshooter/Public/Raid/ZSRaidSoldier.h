@@ -127,9 +127,12 @@ public:
 	bool IsReloading() const { return GetWorld() && GetWorld()->GetTimeSeconds() < ReloadUntil; }
 	/** In the truck (or just out of it, waiting for the word): he does nothing of his own. */
 	void SetRiding(bool bNowRiding) { bRiding = bNowRiding; }
+	/** A man sent after the team (the patrol on the way out): he goes where he is told they are, however far. */
+	void SetHunter(bool bNowHunter) { bHunter = bNowHunter; }
 	bool IsRiding() const { return bRiding; }
 	/** He has reached the place that order sent him to (after that he fights from it as he sees fit). */
 	bool HasArrived(int32 OrderSerial) const { return ArrivedSerial == OrderSerial; }
+	void MarkArrived(int32 OrderSerial) { ArrivedSerial = OrderSerial; }
 
 	// Whose turn it is to shoot to hit (AZSGameMode_Raid::ClaimAimedShot keeps these).
 	TWeakObjectPtr<AActor> AimedAt;
@@ -302,5 +305,6 @@ protected:
 	double DeathTime = 0.0;
 	bool bSettled = false;
 	bool bRiding = false;
+	bool bHunter = false;
 	bool bGunAwake = true;
 };

@@ -124,7 +124,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 11 | HUD: squad plates, objectives, compass, radio line | done |
 | 12 | The briefing from Anchor | done |
 | 13 | The drive in: vehicle cinematic and dismount | done |
-| 14 | Extraction: the truck returns, the fight to it | |
+| 14 | Extraction: the truck returns, the fight to it | done |
 | 15 | The garrison: posts, patrols, tower sentries, the Broker's bodyguard, the alarm's stages | |
 | 16 | Sound: radio voices, gunfire in the open desert, wind | |
 | 17 | Men down: partners can be dropped and helped up; friendly fire rules; grenades | |
@@ -290,6 +290,20 @@ you on the ground with the team in its wedge. Not proven and for the owner to ju
 moves in motion (only stills were looked at). Honest limits: the truck is a civilian pickup prop with wheels that
 do not turn, the men kneel in the bed in their ordinary crouch (there are no seated or climbing-out animations, so
 the dismount is a cut), the dust is a borrowed steam effect, and there is no engine sound yet (Build 16).
+
+**Build 14 - extraction.** Getting out is now the second half of the mission, not a walk. When the Broker is
+confirmed Anchor tells you to get clear of the wall and call DELTA. The moment you are outside it Mule starts its run
+to the extraction point 200 m east, and a patrol of eight comes in off the desert in two groups, from places you
+cannot see, and keeps coming at you: the fight to the truck. Mule is on the point about 23 seconds after DELTA; the
+objective becomes GET IN THE TRUCK. Stand at it for two seconds and you and every partner still on his feet are in
+the back; the truck pulls away over the dunes while the camera watches from the sand, the word EMBER comes up, and
+then the debrief. Checked with the bot in god mode, twice: a full mission from the drop-off (complete in 162 s; the
+patrol appeared out of sight 127 and 130 m away and three of its men were shot on the way; Mule arrived 23 s after
+DELTA; all four aboard) and a direct test of the way out (`ZSRaid exfil`); pictures `b14_*` and `b14x_*`. Not
+proven: how hard the run to the truck is with real damage (the bot was invulnerable; Build 19 tunes it), and what
+it feels like to be chased. A default taken for the owner: the patrol is eight men beyond the thirty-five, because
+without them a team that has cleared the compound simply jogs to the truck; `zs.Raid.ExfilPatrol 0` removes them.
+Also noticed: the bot had fired all 240 of its rounds by the end, so ammunition may be tight for a player too.
 
 ## 5. Sources read for section 1
 

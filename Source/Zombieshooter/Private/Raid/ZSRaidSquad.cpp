@@ -116,10 +116,21 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 			// (Not in front of the leader's rifle while he is using it: beside the place, for now.)
 			FVector OutOf;
 			float Lat = 0.f;
-			FNavLocation Beside;
-			if (InLeadersLine(SquadSlots[i], OutOf, Lat) && Nav && Nav->ProjectPointToNavigation(SquadSlots[i] + OutOf * (200.f - Lat), Beside, FVector(60.f, 60.f, 150.f)))
+			if (InLeadersLine(SquadSlots[i], OutOf, Lat) && Nav)
 			{
-				SquadSlots[i] = Beside.Location;
+				// (Either side, and never the far side of a wall from the place itself.)
+				for (const float Step : { 200.f - Lat, -(200.f + Lat) })
+				{
+					FNavLocation Beside;
+					FHitResult Hit;
+					FCollisionQueryParams SQ(SCENE_QUERY_STAT(ZSRaidOrderSide), false);
+					if (Nav->ProjectPointToNavigation(OrderSlots[i] + OutOf * Step, Beside, FVector(60.f, 60.f, 150.f))
+						&& !World->LineTraceSingleByChannel(Hit, OrderSlots[i] + FVector(0.f, 0.f, 100.f), Beside.Location + FVector(0.f, 0.f, 100.f), ECC_Visibility, SQ))
+					{
+						SquadSlots[i] = Beside.Location;
+						break;
+					}
+				}
 			}
 			continue;
 		}
@@ -225,6 +236,13 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 		{
 			bCalledClear = true;
 			LastContactCallout = -100.0;   // (whoever shows up after "clear" is news)
+			for (const AZSRaidSoldier* Man : Soldiers)
+			{
+				if (Man)
+				{
+					Man->ContactCalledAt = -100.0;
+				}
+			}
 		}
 	}
 
@@ -256,7 +274,7 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 
 #if !UE_BUILD_SHIPPING
 	// Tests: how well the team keeps together, and how often a partner is standing in the leader's line of fire.
-	if (!IsMissionOver() && bMissionStarted && !bMissionOff)
+	if (!IsMissionOver() && bMissionStarted && !bMissionOff && ExfilStage < 3)
 	{
 		const FVector Aim = Me->GetControlRotation().Vector();
 		for (int32 i = 0; i < Squad.Num(); ++i)
@@ -345,7 +363,7 @@ bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Lin
 	}
 	// (A man down is always said. A line from the mission itself is left on screen longer than the team's chatter.)
 	// An answer to an order (4) comes at once whatever was last said: a key that gets no answer looks dead.
-	if (Priority < 6 && Now - LastCalloutTime < (Priority > LastCalloutPriority || Priority >= 4 ? 0.8 : (LastCalloutPriority >= 5 ? 5.0 : 3.2)))
+	if (Priority < 6 && Now - LastCalloutTime < (LastCalloutPriority >= 6 ? 3.0 : (Priority > LastCalloutPriority || Priority >= 4 ? 0.8 : (LastCalloutPriority >= 5 ? 5.0 : 3.2))))
 	{
 		return false;
 	}
@@ -584,7 +602,7 @@ void AZSGameMode_Raid::GiveOrder(EZSRaidOrder Order)
 				}
 				return false;
 			};
-			for (float D = 0.f; D <= Len; D += 25.f)
+			for (float D = 100.f; D <= Len; D += 25.f)
 			{
 				FNavLocation At;
 				FVector Sample = LeadFeet + Dir * D;
@@ -623,6 +641,7 @@ void AZSGameMode_Raid::GiveOrder(EZSRaidOrder Order)
 	BreachStage = 0;
 	BreachStageSince = Now;
 	++OrderSerial;
+	SquadNextSlots = 0.0;   // (the men's places are the new order's from the next frame)
 	SquadOrder = Order;
 	GS->SquadOrder = Order;
 	GS->OrderPoint = OrderPoint;
@@ -643,8 +662,12 @@ bool AZSGameMode_Raid::IsGapDeep(const FVector& Feet, const FVector& Axis) const
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidGapDeep), false);
 	for (const float Step : { 110.f, -110.f })
 	{
-		FHitResult A, B;
+		FHitResult A, B, Shut;
 		const FVector At = C + Through * Step;
+		if (GetWorld()->LineTraceSingleByChannel(Shut, C, At, ECC_Visibility, Q))
+		{
+			continue;   // (a wall that way: it does not open out there)
+		}
 		if (!(GetWorld()->LineTraceSingleByChannel(A, At, At + Axis * 520.f, ECC_Visibility, Q) && GetWorld()->LineTraceSingleByChannel(B, At, At - Axis * 520.f, ECC_Visibility, Q)
 			&& A.Distance + B.Distance < 640.f))
 		{
@@ -704,7 +727,13 @@ void AZSGameMode_Raid::TickOrders(float DeltaSeconds)
 			if (IsValid(Squad[i]) && Squad[i]->IsFit() && OrderSlots.IsValidIndex(i))
 			{
 				bAnyone = true;
-				bAllThere &= FVector::DistSquared2D(Squad[i]->GetFeetLocation(), OrderSlots[i]) < FMath::Square(190.f) || Squad[i]->HasArrived(OrderSerial);
+				// (Judged here, against the place this order gave him: not by the man, whose own idea of his place
+				// is a fifth of a second old when the order changes.)
+				if (FVector::DistSquared2D(Squad[i]->GetFeetLocation(), OrderSlots[i]) < FMath::Square(240.f) && FMath::Abs(Squad[i]->GetFeetLocation().Z - OrderSlots[i].Z) < 200.f)
+				{
+					Squad[i]->MarkArrived(OrderSerial);
+				}
+				bAllThere &= Squad[i]->HasArrived(OrderSerial);
 				bContact |= Squad[i]->HasTargetInSight();
 			}
 		}
@@ -731,6 +760,7 @@ void AZSGameMode_Raid::TickOrders(float DeltaSeconds)
 			BreachStage = 1;
 			BreachStageSince = Now;
 			++OrderSerial;
+			SquadNextSlots = 0.0;
 			// In: past the way in and out to both sides of it, so nobody stops in the door. (Shallower when the room
 			// is small; never the other side of its far wall.)
 			const FVector Right = FVector::CrossProduct(FVector::UpVector, OrderDir);
@@ -835,8 +865,11 @@ bool AZSGameMode_Raid::MakeWay(const AZSRaidSoldier* Soldier, FVector& OutStep) 
 	FCollisionQueryParams WQ(SCENE_QUERY_STAT(ZSRaidMakeWaySee), false, Me);
 	// In front of his rifle: only a man he could actually hit (same floor, nothing between), and a man working from
 	// cover a way off is left in it.
-	if (Climb < 160.f && InLeadersLine(Soldier->GetActorLocation(), Side, Lateral) && !(Soldier->IsInCover() && D > 500.f)
-		&& !GetWorld()->LineTraceSingleByChannel(Wall, Me->GetActorLocation(), Soldier->GetChestLocation(), ECC_Visibility, WQ))
+	// (From where his rounds leave, to the man's chest or head: over a low wall counts, a floor between does not.)
+	const FVector Muzzle = Me->GetAimRayStart(Me->GetControlRotation().Vector());
+	if (Climb < 450.f && InLeadersLine(Soldier->GetActorLocation(), Side, Lateral) && !(Soldier->IsInCover() && D > 500.f)
+		&& (!GetWorld()->LineTraceSingleByChannel(Wall, Muzzle, Soldier->GetChestLocation(), ECC_Visibility, WQ)
+			|| !GetWorld()->LineTraceSingleByChannel(Wall, Muzzle, Soldier->GetEyeLocation(), ECC_Visibility, WQ)))
 	{
 		Step = 200.f - Lateral;   // out of his line of fire
 	}

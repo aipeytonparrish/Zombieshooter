@@ -110,7 +110,13 @@ void AZSHUD::DrawHUD()
 	const float SinceInsertion = GS ? GetWorld()->GetTimeSeconds() - GS->InsertionTime : -1.f;
 	const bool bInsertionBars = GS && GS->bExpedition && SinceInsertion >= 0.f && SinceInsertion < 4.5f;
 	const AZSGameState_Raid* RaidState = GetWorld()->GetGameState<AZSGameState_Raid>();
-	const bool bRaidIntro = RaidState && (RaidState->Phase == EZSRaidPhase::Briefing || RaidState->Phase == EZSRaidPhase::Insertion);
+	// (The briefing, the ride in and the ride out: a picture, not a game. None of the game's own panels.)
+	const bool bRaidIntro = RaidState && (RaidState->bIntroPending || RaidState->Phase == EZSRaidPhase::Briefing || RaidState->Phase == EZSRaidPhase::Insertion || RaidState->OutroTime > 0.f);
+	if (RaidState && Canvas && (RaidState->bIntroPending || RaidState->Phase == EZSRaidPhase::Briefing))
+	{
+		// (The briefing's black, drawn here so it is also behind the pause menu.)
+		DrawRect(FLinearColor(0.003f, 0.003f, 0.004f, 1.f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+	}
 	const bool bRaidOver = bRaidIntro || (RaidState && (RaidState->Phase == EZSRaidPhase::Success || RaidState->Phase == EZSRaidPhase::Failed));
 	if (Char && !Bunker && !(GS && GS->bShowResults) && !bInsertionBars && !bRaidOver)   // the debrief owns the screen
 	{

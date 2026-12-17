@@ -6,6 +6,7 @@
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSRaidSoldier.h"
 #include "Raid/ZSRaidCompound.h"
+#include "Raid/ZSRaidTruck.h"
 #include "Core/ZSLevelCatalog.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Weapons/ZSWeaponComponent.h"
@@ -429,38 +430,13 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 			GS->ConfirmProgress = 0.f;
 			SetPhase(EZSRaidPhase::Exfil);
 			CodeWord(TEXT("JACKPOT"), TEXT("the Broker is confirmed"));
-			Radio(TEXT("ANCHOR"), TEXT("Copy JACKPOT. Mule is rolling to the extraction point. Get out of there, Kestrel."));
+			Radio(TEXT("ANCHOR"), TEXT("Copy JACKPOT. Get clear of the wall and call DELTA: Mule will meet you at the extraction point."));
 		}
 		break;
 	}
 	case EZSRaidPhase::Exfil:
-	{
-		if (!bCalledDelta && (FMath::Abs(P.X) > ZSRaidLayout::CompoundHalfX + 300.f || FMath::Abs(P.Y) > ZSRaidLayout::CompoundHalfY + 300.f))
-		{
-			bCalledDelta = true;
-			CodeWord(TEXT("DELTA"), TEXT("moving to extraction"));
-			Radio(TEXT("KESTREL ONE"), TEXT("Anchor, Kestrel. DELTA. Coming out."));
-		}
-		if (bAlive && FVector2D::Distance(FVector2D(P), ZSRaidLayout::Extraction) < 700.f)
-		{
-			GS->EndReason = LOCTEXT("WinReason", "The Broker is confirmed down and Kestrel is out.");
-			SetPhase(EZSRaidPhase::Success);
-			CodeWord(TEXT("EMBER"), TEXT("extracted"));
-			Radio(TEXT("ANCHOR"), TEXT("Copy EMBER. Good work, Kestrel. Come home."));
-			// Nothing more can happen to him.
-			Me->SetCanBeDamaged(false);
-			if (APlayerController* PC = Cast<APlayerController>(Me->GetController()))
-			{
-				Me->DisableInput(PC);
-			}
-			if (UZSWeaponComponent* W = Me->GetWeaponComponent())
-			{
-				W->SetTriggerHeld(false);
-				W->SetADSHeld(false);
-			}
-		}
+		TickExfil(DeltaSeconds, Me, bAlive);
 		break;
-	}
 	default:
 		break;
 	}
@@ -586,7 +562,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	FVector Goal;
 	switch (GS->Phase)
 	{
-	case EZSRaidPhase::Exfil: Goal = AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction); break;
+	case EZSRaidPhase::Exfil: Goal = Truck && GS->bMuleWaiting ? Truck->GetActorLocation() : AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction); break;
 	default: Goal = GetBrokerLocation(); break;
 	}
 	const FVector Feet = Char->GetActorLocation() - FVector(0.f, 0.f, Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());

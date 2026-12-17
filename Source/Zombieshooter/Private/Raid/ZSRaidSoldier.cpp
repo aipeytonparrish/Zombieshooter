@@ -1169,6 +1169,10 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 		const float ToLead = FVector::Dist2D(GetActorLocation(), Leader->GetActorLocation());
 		SquadAnchor = bFollowing || !bSlot ? Leader->GetActorLocation() : Slot;
 		SquadLeash = bFollowing || !bSlot ? 1100.f : 700.f;
+		if (!bFollowing && bSlot && FVector::DistSquared2D(GetActorLocation(), Slot) > FMath::Square(SquadLeash))
+		{
+			SquadAnchor = GetActorLocation();   // (a long way from his place: he takes what cover is by him)
+		}
 		if (bFollowing)
 		{
 			if (ToLead > 1300.f) { bRejoining = true; }
@@ -1180,10 +1184,6 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 			// (Once he has got there he fights from it as he sees fit, cover and all: the push is over for him.)
 			const float ToSlot = FVector::Dist2D(GetFeetLocation(), Slot);
 			const bool bWas = bRejoining;
-			if (bSlot && ToSlot < 130.f)
-			{
-				ArrivedSerial = Raid->GetOrderSerial();
-			}
 			bRejoining = bSlot && Raid->IsSquadPushing() && !HasArrived(Raid->GetOrderSerial());
 			if (bWas && !bRejoining) { StopMoving(); }
 		}
@@ -1391,8 +1391,8 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 	if (bIsCrouched) { UnCrouch(); bDucked = false; }
 	// Only a guard with no post to hold goes after him, only on his own ground, and only a few at a time: the rest
 	// stay and watch for him.
-	const bool bChase = !bHoldsPost && (!bHasPost || FVector::DistSquared2D(LastKnown, PostLocation) < FMath::Square(4500.f))
-		&& (bWasChasing || !Raid.IsValid() || Raid->CountLooking() < 5);
+	const bool bChase = bHunter || (!bHoldsPost && (!bHasPost || FVector::DistSquared2D(LastKnown, PostLocation) < FMath::Square(4500.f))
+		&& (bWasChasing || !Raid.IsValid() || Raid->CountLooking() < 5));
 	if (!bChase)
 	{
 		if (TimeSinceSeen > 10.f)
@@ -1405,7 +1405,7 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 	}
 	bInCover = false;
 	const float D2 = FVector::DistSquared2D(GetActorLocation(), LastKnown);
-	if (D2 > FMath::Square(260.f) && TimeSinceSeen < 30.f)
+	if (D2 > FMath::Square(260.f) && (TimeSinceSeen < 30.f || bHunter))
 	{
 		bChasing = true;
 		MoveToward(LastKnown, true, 180.f);
@@ -1455,10 +1455,6 @@ void AZSRaidSoldier::ThinkFollow(float Dt)
 	// Behind a moving leader he keeps moving at the leader's pace (he does not stop and start every second);
 	// otherwise he walks to his place and stops there.
 	const bool bGo = bLeadMoving ? D > 25.f : D > (bMoving ? 90.f : 190.f);
-	if (!bFollowing && D < 130.f && Raid.IsValid())
-	{
-		ArrivedSerial = Raid->GetOrderSerial();
-	}
 	bKneel = bKneel || bLeadLow;   // (low while the leader is low, moving or not: no bobbing up at each halt)
 	if (bGo)
 	{

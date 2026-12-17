@@ -1768,3 +1768,27 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
 - The partners are now spawned by `SpawnSquad()` (the ride needs them before the mission starts) and are held
   still with `AZSRaidSoldier::SetRiding` until `StartMission`.
 - HUD: `EZSRaidPhase::Insertion` draws only the letterbox bars, the title card, the radio line and the skip hint.
+
+### Build 14: extraction
+
+- `Raid/ZSRaidExfil.cpp` (`TickExfil`, `SpawnPursuit`, `UpdateOutroCamera`) is the way out, in stages:
+  1. **DELTA** when you are 3 m clear of the wall with the Broker confirmed: Mule starts its run to the extraction
+     point (322 m, there about 23 s later) and a patrol comes in off the desert.
+  2. **The patrol**: `zs.Raid.ExfilPatrol` men (8; 0 = none) in two groups, spawned at the two of four fixed places
+     that you cannot see from where you are and that are more than 60 m off. They are "hunters"
+     (`AZSRaidSoldier::SetHunter`): told where you are every 4 s while they cannot see you, and they come however
+     far it is. They are not part of the 35 and do not count in "guards down".
+  3. **Mule is waiting**: the objective becomes GET IN THE TRUCK with the marker on it. Stand within 5.6 m of the
+     truck for 1.8 s (MOUNTING UP bar); a squad on HOLD is called to follow.
+  4. **EMBER**: you and every partner still up are put in the bed, the truck drives off, a camera on the sand
+     watches it go for 5.5 s (bars, the code word, no game panels), then the MISSION COMPLETE screen.
+- The objective line shows "MULE 20 S OUT" / "MULE IS WAITING" beside it during the exfil.
+- Test command: `ZSRaid exfil` takes the Broker as confirmed and puts you and the team outside the south wall.
+- From Build 12's review: an order is judged complete by the game mode against the order's own places (a man could
+  be marked "there" from a stale place and end MOVE UP at once); closing the pause menu no longer gives you your
+  controls back during the briefing or the ride; the screen is black from the first frame until the briefing (it
+  showed the desert for 0.3 s), and behind the pause menu; `-ZSRaidEmpty` skips the intro; partners in front of
+  your rifle are found in three dimensions (down a dune, over a low wall); a sidestepped order place never goes
+  through a wall; a man far from his ordered place uses the cover near him; the breach search does not start at
+  your own feet; the briefing shrinks to fit screens narrower than 16:10; "Clear" also forgets which men were
+  called; "man down" is not talked over for 3 s.

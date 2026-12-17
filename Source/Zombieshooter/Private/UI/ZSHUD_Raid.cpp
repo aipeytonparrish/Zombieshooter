@@ -24,6 +24,10 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	{
 		return;
 	}
+	if (GS->bIntroPending)
+	{
+		return;   // (black: see AZSHUD::DrawHUD)
+	}
 	if (GS->Phase == EZSRaidPhase::Briefing)
 	{
 		DrawRaidBriefing(GS, Scale);
@@ -31,14 +35,15 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	}
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (GS->Phase == EZSRaidPhase::Insertion)
+	const bool bOutro = GS->OutroTime > 0.f && GS->Phase == EZSRaidPhase::Exfil;
+	if (GS->Phase == EZSRaidPhase::Insertion || bOutro)
 	{
-		// The ride in: a picture, not a game. Bars, where and when, what is said on the radio.
-		const float T = Now - GS->InsertionTime;
+		// The ride in (and the ride out): a picture, not a game. Bars, where and when, what is said on the radio.
+		const float T = bOutro ? 100.f : Now - GS->InsertionTime;
 		const FLinearColor Amber(FColor(232, 176, 82));
 		const FLinearColor Bone(FColor(226, 221, 208));
-		const float Out = GS->InsertionOutTime > 0.f ? FMath::Clamp((Now - GS->InsertionOutTime) / 1.1f, 0.f, 1.f) : 0.f;
-		const float Bar = H * 0.115f * (1.f - Out);
+		const float Out = !bOutro && GS->InsertionOutTime > 0.f ? FMath::Clamp((Now - GS->InsertionOutTime) / 1.1f, 0.f, 1.f) : 0.f;
+		const float Bar = H * 0.115f * (1.f - Out) * (bOutro ? FMath::Clamp((Now - GS->OutroTime) / 0.5f, 0.f, 1.f) : 1.f);
 		DrawRect(FLinearColor::Black, 0.f, 0.f, W, Bar);
 		DrawRect(FLinearColor::Black, 0.f, H - Bar, W, Bar);
 		UFont* Display = ZSFonts::Display();
@@ -51,7 +56,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			DrawText(TEXT("18:38 LOCAL     OPERATION EMBER TIDE"), FLinearColor(Amber.R, Amber.G, Amber.B, TitleA), W * 0.07f, H * 0.70f + 58.f * Scale, Cond, 1.1f * Scale);
 		}
 		const float SinceLine = Now - GS->RadioTime;
-		if (SinceLine >= 0.f && SinceLine < 4.6f && !GS->RadioLine.IsEmpty() && Out <= 0.f && GS->RadioTime >= GS->InsertionTime)
+		if (SinceLine >= 0.f && SinceLine < 4.6f && !GS->RadioLine.IsEmpty() && Out <= 0.f && GS->RadioTime >= (bOutro ? GS->OutroTime : GS->InsertionTime))
 		{
 			const float A = FMath::Clamp(SinceLine / 0.25f, 0.f, 1.f) * FMath::Clamp((4.6f - SinceLine) / 0.6f, 0.f, 1.f);
 			const FString Who = GS->RadioWho + TEXT(":  ");
@@ -62,7 +67,24 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			DrawText(Who, FLinearColor(Amber.R, Amber.G, Amber.B, A), RX, RY, Cond, 1.15f * Scale);
 			DrawText(GS->RadioLine, FLinearColor(Bone.R, Bone.G, Bone.B, A), RX + WW, RY, Body, 1.15f * Scale);
 		}
-		if (Out <= 0.f && T > 2.f)
+		if (bOutro)
+		{
+			// The word that it is over.
+			const float SinceWord = Now - GS->CodeWordTime;
+			if (SinceWord >= 0.f && SinceWord < 5.f && !GS->CodeWord.IsEmpty())
+			{
+				FString Spaced;
+				for (int32 i = 0; i < GS->CodeWord.Len(); ++i)
+				{
+					Spaced.AppendChar(GS->CodeWord[i]);
+					if (i + 1 < GS->CodeWord.Len()) { Spaced.AppendChar(TEXT(' ')); }
+				}
+				const float A = FMath::Clamp(SinceWord / 0.3f, 0.f, 1.f) * FMath::Clamp((5.f - SinceWord) / 1.f, 0.f, 1.f);
+				DrawText(Spaced, FLinearColor(Amber.R, Amber.G, Amber.B, A), W * 0.07f, H * 0.70f, Display, 2.0f * Scale);
+				DrawText(GS->CodeWordMeaning.ToUpper(), FLinearColor(Bone.R, Bone.G, Bone.B, A * 0.9f), W * 0.07f, H * 0.70f + 64.f * Scale, Cond, 1.1f * Scale);
+			}
+		}
+		else if (Out <= 0.f && T > 2.f)
 		{
 			float SW, SH;
 			GetTextSize(TEXT("ENTER / A   skip"), SW, SH, Cond, 0.85f * Scale);
@@ -133,6 +155,13 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	DrawRect(Amber, X0, Y + 4.f * Scale, 3.f * Scale, 46.f * Scale);
 	Text(TEXT("O B J E C T I V E"), X0 + 14.f * Scale, Y, Cond, 0.8f * Scale, Dim);
 	Text(GS->Objective.ToString().ToUpper(), X0 + 14.f * Scale, Y + 20.f * Scale, Cond, 1.3f * Scale, Bone);
+	if (GS->Phase == EZSRaidPhase::Exfil && (GS->bMuleWaiting || GS->MuleEta > 0.f))
+	{
+		// (Where the truck is: on its way, or waiting.)
+		float OW, OH;
+		GetTextSize(GS->Objective.ToString().ToUpper(), OW, OH, Cond, 1.3f * Scale);
+		Text(GS->bMuleWaiting ? FString(TEXT("MULE IS WAITING")) : FString::Printf(TEXT("MULE %d S OUT"), FMath::CeilToInt32(GS->MuleEta / 5.f) * 5), X0 + 30.f * Scale + OW, Y + 25.f * Scale, Cond, 1.0f * Scale, Amber);
+	}
 	if (GS->bObjectivePoint)
 	{
 		DrawWorldMarker(GS->ObjectivePoint, GS->ObjectiveLabel.ToString(), Amber, Scale, true);
@@ -287,7 +316,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	if (GS->Phase == EZSRaidPhase::Confirm && GS->ConfirmProgress > 0.f)
 	{
 		const float BW = 320.f * Scale, BH = 8.f * Scale, BX = W * 0.5f - BW * 0.5f, BY = H * 0.62f;
-		DrawCentered(TEXT("CONFIRMING TARGET"), BY - 30.f * Scale, Cond, 1.1f * Scale, Bone);
+		DrawCentered(GS->ProgressLabel.IsEmpty() ? FString(TEXT("CONFIRMING TARGET")) : GS->ProgressLabel, BY - 30.f * Scale, Cond, 1.1f * Scale, Bone);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), BX, BY, BW, BH);
 		DrawRect(Amber, BX, BY, BW * GS->ConfirmProgress, BH);
 	}

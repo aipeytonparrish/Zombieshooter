@@ -1543,7 +1543,7 @@ void AZSPlayerController::ApplyMenuInputMode()
 		{
 			const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
 			const AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>();
-			const bool bRunOver = (GS && GS->bShowResults) || (Raid && Raid->IsMissionOver());
+			const bool bRunOver = (GS && GS->bShowResults) || (Raid && (Raid->IsMissionOver() || Raid->IsIntro()));
 			if (!bRunOver) { P->EnableInput(this); }
 		}
 	}

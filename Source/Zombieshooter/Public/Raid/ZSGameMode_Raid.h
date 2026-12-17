@@ -88,6 +88,13 @@ public:
 	bool bAlarm = false;
 	/** 0..1 while standing over the Broker. */
 	float ConfirmProgress = 0.f;
+	/** What that bar is counting (empty: confirming the target). */
+	FString ProgressLabel;
+	/** The truck on the way out: seconds until it is at the point (while rolling), and there. */
+	float MuleEta = -1.f;
+	bool bMuleWaiting = false;
+	/** When the team got in the truck (the mission's last picture). */
+	float OutroTime = -100.f;
 	/** The last thing said on the radio, and when (world seconds). */
 	FString RadioWho;
 	FString RadioLine;
@@ -99,6 +106,8 @@ public:
 	/** When the mission ended (world seconds), and the line under the result. */
 	float EndTime = -1.f;
 	FText EndReason;
+	/** Not yet decided whether there is a briefing (the first moments of the level): the screen stays black. */
+	bool bIntroPending = true;
 	/** The briefing: which page, when it was turned to, and how long it takes to read out. */
 	static constexpr int32 BriefingPages = 3;
 	int32 BriefingPage = 0;
@@ -161,6 +170,8 @@ public:
 	bool IsSquadKneeling() const { return SquadOrder == EZSRaidOrder::Follow ? (bSquadLeaderStill || bSquadLeaderCrouched) : SquadOrder != EZSRaidOrder::Breach; }
 	// ---- Before the mission (ZSRaidIntro.cpp) ----
 	bool IsBriefing() const;
+	/** The briefing or the ride in (or the moment before either): the player has no control yet. */
+	bool IsIntro() const { return IntroStage < 3 && !bMissionStarted; }
 	bool IsInsertion() const;
 	/** ENTER / A on the ride in: straight to the dismount. */
 	void SkipInsertion();
@@ -249,9 +260,23 @@ private:
 
 	bool TickIntro(float DeltaSeconds);
 	void BeginInsertion();
+	void EndIntro();
 	void UpdateInsertionCamera(float T);
 	void Dismount();
 	void SpawnSquad();
+	// ---- The way out (ZSRaidExfil.cpp) ----
+	void TickExfil(float DeltaSeconds, class AZSPlayerCharacter* Me, bool bAlive);
+	void SpawnPursuit(const FVector& PlayerAt);
+	void UpdateOutroCamera();
+	/** The patrol that comes in off the desert on the way out (not part of the 35). */
+	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Pursuit;
+	/** 0 not yet, 1 Mule is rolling, 2 Mule is waiting, 3 aboard and away. */
+	int32 ExfilStage = 0;
+	int32 ExfilBeat = 0;
+	double ExfilStageTime = 0.0;
+	double NextHuntUpdate = 0.0;
+	float BoardHeld = 0.f;
+	FVector OutroCamAt = FVector::ZeroVector;
 	FVector SquadStartPlace(int32 Index) const;
 	UPROPERTY(Transient) TObjectPtr<class AZSRaidTruck> Truck;
 	UPROPERTY(Transient) TObjectPtr<class ACameraActor> IntroCam;

@@ -43,6 +43,8 @@ void AZSHUD::DrawRaidBriefing(const AZSGameState_Raid* GS, float Scale)
 	}
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const float Now = GetWorld()->GetTimeSeconds();
+	// (Laid out for 16:9; on a narrower screen everything shrinks so the page still clears the map.)
+	Scale *= FMath::Clamp((W / FMath::Max(H, 1.f)) / 1.6f, 0.6f, 1.f);
 	const FLinearColor Amber(FColor(232, 176, 82));
 	const FLinearColor Bone(FColor(226, 221, 208));
 	const FLinearColor Dim(0.72f, 0.70f, 0.66f, 0.9f);
@@ -117,7 +119,7 @@ void AZSHUD::DrawRaidBriefing(const AZSGameState_Raid* GS, float Scale)
 	// ---- The map: the compound from above, north up ----
 	{
 		const float MX = W * 0.74f, MY = H * 0.46f;
-		const float K = H * 0.64f / (ZSRaidLayout::CompoundHalfX * 2.f + 2600.f);   // (room for the ground outside the wall)
+		const float K = FMath::Min(H * 0.64f, W * 0.40f) / (ZSRaidLayout::CompoundHalfX * 2.f + 2600.f);   // (room for the ground outside the wall)
 		auto SX = [&](float WorldY) { return MX + WorldY * K; };
 		auto SY = [&](float WorldX) { return MY - WorldX * K; };
 		auto Box = [&](float X0w, float X1w, float Y0w, float Y1w, const FLinearColor& Fill, const FLinearColor& Edge)
@@ -163,8 +165,8 @@ void AZSHUD::DrawRaidBriefing(const AZSGameState_Raid* GS, float Scale)
 		DrawRect(Bone, SX(-HY - 600.f) - 1.f, SY(HX + 900.f), 2.f, 28.f * Scale);
 		Label(TEXT("MULE DROPS YOU HERE, 200 M SOUTH"), -HX - 1050.f, 0.f, Bone, 0.95f);
 		DrawRect(FLinearColor(Bone.R, Bone.G, Bone.B, 0.6f), SX(0.f) - 1.f, SY(-HX - 420.f), 2.f, 520.f * K);
-		Label(TEXT("EXTRACTION"), -900.f, HY + 1150.f, Bone, 0.95f);
-		Label(TEXT("200 M EAST  >"), -1350.f, HY + 1150.f, FLinearColor(Bone.R, Bone.G, Bone.B, 0.7f), 0.9f);
+		Label(TEXT("EXTRACTION"), ZSRaidLayout::Extraction.X + 450.f, HY + 1150.f, Bone, 0.95f);
+		Label(TEXT("200 M EAST  >"), ZSRaidLayout::Extraction.X, HY + 1150.f, FLinearColor(Bone.R, Bone.G, Bone.B, 0.7f), 0.9f);
 		// What is asked of him on this page.
 		const TCHAR* Caption = PageIndex == 0 ? TEXT("THE COMPOUND.  ABOUT 35 GUARDS.  A SENTRY IN EACH TOWER.") : (PageIndex == 1 ? TEXT("THE BROKER: MAIN HOUSE, UPPER FLOOR.  THREE WAYS IN.") : TEXT("FOUR OF YOU.  THIRTY-SIX OF THEM."));
 		float TW, TH;

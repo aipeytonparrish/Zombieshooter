@@ -123,7 +123,7 @@ void AZSRaidSoldier::BeginPlay()
 		}
 		else
 		{
-			MaxHealth = FMath::Max(CVarRaidEnemyHealth.GetValueOnGameThread(), 1.f);
+			MaxHealth = FMath::Max(CVarRaidEnemyHealth.GetValueOnGameThread() * Toughness, 1.f);
 		}
 	}
 	Health->MaxHealth = MaxHealth;
@@ -351,6 +351,11 @@ void AZSRaidSoldier::SetPatrol(const TArray<FVector>& Route)
 		EnterState(EZSRaidState::Patrol);
 	}
 	StartState = Route.Num() >= 2 ? EZSRaidState::Patrol : EZSRaidState::Guard;
+}
+
+bool AZSRaidSoldier::IsOnPatrolOutside() const
+{
+	return StartState == EZSRaidState::Patrol && PatrolRoute.Num() >= 2 && (FMath::Abs(PatrolRoute[0].X) > 3500.f || FMath::Abs(PatrolRoute[0].Y) > 3000.f);
 }
 
 void AZSRaidSoldier::SetFollow(AActor* InLeader, const FVector2D& Offset)

@@ -78,6 +78,7 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 		}
 	}
 	TickMission(DeltaSeconds);
+	TickGarrison(DeltaSeconds);
 	TickSquad(DeltaSeconds);
 #if !UE_BUILD_SHIPPING
 	// Tests: every hit the player takes, and how many it took to kill.
@@ -169,7 +170,7 @@ void AZSGameMode_Raid::UnregisterSoldier(AZSRaidSoldier* Soldier)
 	Soldiers.Remove(Soldier);
 }
 
-AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign, bool bLeader)
+AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign, bool bLeader, float Toughness)
 {
 	// On the floor at that height (a roof, a tower's deck, a room), else on the sand.
 	FVector Ground(Where.X, Where.Y, AZSRaidTerrain::HeightAt(Where.X, Where.Y));
@@ -193,6 +194,7 @@ AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& 
 	S->GunId = GunId;
 	S->CallSign = CallSign;
 	S->bLeader = bLeader;
+	S->Toughness = Toughness;
 	S->FinishSpawning(At);
 	return S;
 }
@@ -321,20 +323,21 @@ void AZSGameMode_Raid::ReportNoise(const FVector& About, const FVector& From, fl
 	}
 }
 
-void AZSGameMode_Raid::RaiseAlarm(const FVector& Where)
+void AZSGameMode_Raid::RaiseAlarm(const FVector& Where, bool bByLookout)
 {
 	if (bAlarm)
 	{
 		return;
 	}
 	bAlarm = true;
+	AlarmDelay = bByLookout ? 1.2 : 3.5;   // (the man in the tower has the whole yard under him to shout at)
 	AlarmTime = GetWorld()->GetTimeSeconds();
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
 	{
 		GS->bSpotted = true;
 	}
 	AlarmWhere = Where;
-	UE_LOG(LogZS, Log, TEXT("Raid alarm: the compound knows (%d guards fit)."), CountFit(EZSRaidTeam::Hostile));
+	UE_LOG(LogZS, Log, TEXT("Raid alarm: the compound knows (%d guards fit)%s."), CountFit(EZSRaidTeam::Hostile), bByLookout ? TEXT(": a tower lookout saw them") : TEXT(""));
 }
 
 void AZSGameMode_Raid::ReportContact(AZSRaidSoldier* Spotter, AActor* Enemy, const FVector& Where)
@@ -345,7 +348,7 @@ void AZSGameMode_Raid::ReportContact(AZSRaidSoldier* Spotter, AActor* Enemy, con
 	}
 	if (Spotter->Team == EZSRaidTeam::Hostile)
 	{
-		RaiseAlarm(Where);   // a guard who has seen them is shouting about it
+		RaiseAlarm(Where, Spotter->bLookout);   // a guard who has seen them is shouting about it
 	}
 	else
 	{
@@ -517,6 +520,10 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	else if (What == TEXT("quitwhenover"))
 	{
 		bDevQuitWhenOver = true;   // (a bot run: no need to sit on the end screen until the launcher's clock runs out)
+	}
+	else if (What == TEXT("alarm"))
+	{
+		RaiseAlarm(Char->GetActorLocation(), A > 0.5f);   // (a test: as if a guard, or with 1 a tower lookout, had seen him here)
 	}
 	else if (What == TEXT("exfil"))
 	{

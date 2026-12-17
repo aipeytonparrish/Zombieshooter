@@ -37,7 +37,9 @@ public:
 	FVector GetSeat(int32 Index) const;
 	/** Put him in the bed / take him out (he is attached and does not move himself while he rides). */
 	void Seat(class ACharacter* Who, int32 Index);
-	void Unseat(class ACharacter* Who, const FVector& Feet, float Yaw);
+	static void Unseat(class ACharacter* Who, const FVector& Feet, float Yaw);
+	/** The model loaded (without it there is nothing to ride in). */
+	bool HasBody() const;
 
 protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;

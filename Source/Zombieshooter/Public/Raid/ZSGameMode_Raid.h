@@ -128,6 +128,8 @@ public:
 	float AlarmTime = -100.f;
 	/** A guard has seen the team (the alarm proper follows a few seconds later). */
 	bool bSpotted = false;
+	/** 0 quiet, 1 suspicious (someone has gone to look), 2 spotted, 3 alerted (everyone stands to), 4 lockdown. */
+	int32 AlarmStage = 0;
 };
 
 /**
@@ -216,7 +218,7 @@ public:
 	void UnregisterSoldier(AZSRaidSoldier* Soldier);
 	const TArray<TObjectPtr<AZSRaidSoldier>>& GetSoldiers() const { return Soldiers; }
 	/** Puts a fighter on whatever floor is at (or just under) Where: the sand, a roof, a tower's deck. */
-	AZSRaidSoldier* SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign = FText(), bool bLeader = false);
+	AZSRaidSoldier* SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign = FText(), bool bLeader = false, float Toughness = 1.f);
 	/**
 	 * A loud sound made at From by someone on Maker's side. The guards within Radius react: to the SEALs' noise they go
 	 * to where it came from; to their own side's gunfire they go to About (where the shooter was shooting).
@@ -232,7 +234,7 @@ public:
 	/** Guards out looking for somebody (investigating a noise, or after a man they lost sight of). */
 	int32 CountLooking() const;
 	/** The compound knows it is under attack: a few seconds later every guard is standing to. */
-	void RaiseAlarm(const FVector& Where);
+	void RaiseAlarm(const FVector& Where, bool bByLookout = false);
 	bool IsAlarmRaised() const { return bAlarm; }
 	int32 CountFit(EZSRaidTeam Team) const;
 	/**
@@ -264,6 +266,16 @@ private:
 	void UpdateInsertionCamera(float T);
 	void Dismount();
 	void SpawnSquad();
+	// ---- The garrison (ZSRaidGarrison.cpp) ----
+	void SpawnGarrison();
+	void TickGarrison(float DeltaSeconds);
+	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Reserve;
+	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> GateGuards;
+	bool bReserveSent = false;
+	double LastSuspicion = -100.0;
+	double LastSuspicionCall = -100.0;
+	/** Seconds the alarm takes to get round (shorter when a tower lookout raised it). */
+	double AlarmDelay = 3.5;
 	// ---- The way out (ZSRaidExfil.cpp) ----
 	void TickExfil(float DeltaSeconds, class AZSPlayerCharacter* Me, bool bAlive);
 	void SpawnPursuit(const FVector& PlayerAt);
@@ -282,6 +294,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class ACameraActor> IntroCam;
 	/** How far the ride in has got: 0 driving, 1 Mule has spoken, 2 Anchor has, 3 dismounted, 4 the truck is leaving, 5 back to his own eyes. */
 	int32 InsertionBeat = 0;
+	int32 InsertionShot = -1;
 	double DismountTime = 0.0;
 	bool bInsertionSkipped = false;
 	/** 0 not decided, 1 briefing, 2 the ride in, 3 done. */

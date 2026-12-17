@@ -60,7 +60,7 @@ void AZSRaidTruck::StartRun(const TArray<FVector2D>& Points, float CruiseSpeed, 
 	{
 		P.InterpMode = CIM_CurveAuto;
 	}
-	Path.AutoSetTangents();
+	Path.AutoSetTangents(0.f, false);   // (not stationary at its ends: it is driving when it starts and brakes by its own law)
 	Distance = 0.f;
 	Cruise = CruiseSpeed;
 	Speed = bStartMoving ? CruiseSpeed : 0.f;
@@ -149,6 +149,11 @@ void AZSRaidTruck::Place(float DeltaSeconds, bool bSnap)
 	SetActorLocationAndRotation(FVector(At.X, At.Y, (Front + Back + L + R) * 0.25f + Rough * 2.5f * FMath::Sin(T * 9.7f)), Lean, false, nullptr, ETeleportType::TeleportPhysics);
 }
 
+bool AZSRaidTruck::HasBody() const
+{
+	return Body && Body->GetStaticMesh() != nullptr;
+}
+
 FVector AZSRaidTruck::GetSeat(int32 Index) const
 {
 	// Four in the bed: two against the cab, two at the tailgate, facing outboard.
@@ -172,6 +177,7 @@ void AZSRaidTruck::Seat(ACharacter* Who, int32 Index)
 	Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	const FVector Seat = GetSeat(Index);
 	Who->AttachToComponent(Root, FAttachmentTransformRules::KeepWorldTransform);
+	Who->AddTickPrerequisiteActor(this);   // (the truck moves first: his rifle is placed where his hands are this frame)
 	// (A man kneeling on the bed's floor: his capsule's middle is that far above it.)
 	Who->SetActorRelativeLocation(Seat + FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight()));
 	Who->SetActorRelativeRotation(FRotator(0.f, Index % 2 == 0 ? -35.f : 35.f, 0.f));
@@ -184,6 +190,10 @@ void AZSRaidTruck::Unseat(ACharacter* Who, const FVector& Feet, float Yaw)
 		return;
 	}
 	UCapsuleComponent* Capsule = Who->GetCapsuleComponent();
+	if (AActor* Was = Who->GetAttachParentActor())
+	{
+		Who->RemoveTickPrerequisiteActor(Was);
+	}
 	Who->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	Capsule->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Who->SetActorLocationAndRotation(Feet + FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight() + 4.f), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);

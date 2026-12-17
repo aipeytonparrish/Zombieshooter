@@ -75,6 +75,10 @@ public:
 	EZSRaidState StartState = EZSRaidState::Guard;
 	/** A guard who does not leave his post to go and look, or to chase: a tower, a roof, the Broker's own men. */
 	bool bHoldsPost = false;
+	/** A tower lookout: when he is the one who sees the team, the alarm goes round at once. */
+	bool bLookout = false;
+	/** Hostile: his health is the garrison's (zs.Raid.EnemyHealth) times this. Set before FinishSpawning. */
+	float Toughness = 1.f;
 
 	// ---- Tuning (per team defaults are applied in BeginPlay unless bCustomTuning) ----
 	bool bCustomTuning = false;
@@ -146,6 +150,8 @@ public:
 	bool IsDucked() const { return bDucked; }
 	void SetGuardPost(const FVector& Post, float FaceYaw);
 	void SetPatrol(const TArray<FVector>& Route);
+	/** Walking a route whose first point is outside the compound's wall. */
+	bool IsOnPatrolOutside() const;
 	/** Squad: stay with this actor, at this offset in its facing frame (x forward, y right). */
 	void SetFollow(AActor* Leader, const FVector2D& Offset);
 	/** Squad: weapons tight (true) = do not shoot first. */

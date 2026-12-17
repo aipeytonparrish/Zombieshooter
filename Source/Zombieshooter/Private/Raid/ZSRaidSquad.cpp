@@ -22,9 +22,9 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 {
 	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
 	UWorld* World = GetWorld();
-	if (!Me || Squad.Num() == 0)
+	if (!Me || Squad.Num() == 0 || !bMissionStarted || ExfilStage >= 3)
 	{
-		return;
+		return;   // (nobody, or they are in the truck)
 	}
 	const double Now = World->GetTimeSeconds();
 	const FVector Lead = Me->GetActorLocation();

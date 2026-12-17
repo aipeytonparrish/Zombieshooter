@@ -46,6 +46,15 @@ struct FZSRaidPost
 	float Yaw = 0.f;
 	/** On a roof or a tower: he stays up there (no way down on the NavMesh, or none worth taking). */
 	bool bHigh = false;
+	/** A tower lookout. */
+	bool bTower = false;
+	/** One of the two at the gate (they fall back behind the yard wall in a lockdown). */
+	bool bGate = false;
+	/** Resting at the barracks: sent to the trouble when the alarm goes. */
+	bool bReserve = false;
+	/** Walks this patrol route (index into PatrolRoutes), starting at this point of it; -1: stands at his post. */
+	int32 Route = -1;
+	int32 RouteStart = 0;
 	/** Inside the main house: the Broker's own men. */
 	bool bInner = false;
 };

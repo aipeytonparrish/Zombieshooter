@@ -1792,3 +1792,31 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   through a wall; a man far from his ordered place uses the cover near him; the breach search does not start at
   your own feet; the briefing shrinks to fit screens narrower than 16:10; "Clear" also forgets which men were
   called; "man down" is not talked over for 3 s.
+
+### Build 15: the garrison
+
+- `Raid/ZSRaidGarrison.cpp` (`SpawnGarrison`, `TickGarrison`) now places the 35 and runs the alarm. Who does what is
+  set on the posts in `AZSRaidCompound::GuardPosts()` (`bGate`, `bTower`, `bReserve`, `Route`, `RouteStart`).
+  - **Patrols** (`zs.Raid.Patrols`, 1; 0 = everyone stands at a post): six men walk `PatrolRoutes()`: a pair round
+    the south yard, a pair round the north yard (each pair half a lap apart), and one man outside the wall on each
+    side.
+  - **Tower lookouts** (2, shown as "Sentry"): they see 80 m in a 170 degree arc (a man at a door: 55 m), and when
+    it is a lookout who sees the team the alarm goes round in 1.2 s instead of 3.5.
+  - **The Broker's own** (10, "Bodyguard", in and round the main house): `zs.Raid.BodyguardToughness` (1.35) times
+    a guard's health (135: four or five rifle rounds to the body, still one to the head), better shots (0.42
+    against 0.34), and they never leave the house.
+  - **The reserve** (4, at the barracks): sent to where the alarm was raised 5 s after it has gone round (no
+    further than 5 m outside the wall).
+- **The alarm's stages** (`AZSGameState_Raid::AlarmStage`, the word under the compass):
+  0 UNDETECTED; 1 SUSPICIOUS (somebody has gone to look; back to 0 after 6 s with nobody looking); 2 SPOTTED;
+  3 COMPOUND ALERTED (everyone stands to); 4 LOCKDOWN, when the team is inside the wall or 25 s after the alarm:
+  the two gate guards fall back behind the yard wall, the two walkers outside come in to the south yard's round,
+  the Broker moves to the far corner of his room, and Anchor says so.
+- Test command: `ZSRaid alarm [1]` raises the alarm where you stand (1: as if a tower lookout had seen you).
+- From Build 13's review: the squad's formation heading is taken when the mission starts, not while sitting in
+  the truck (it was 27 degrees off after every full intro); the truck's path no longer starts and ends at a
+  standstill (it surged and crept), and it pulls away straight ahead instead of pivoting on the spot; each change
+  of shot tells the renderer it is a cut; riders and the bed camera tick after the truck; a missing truck model
+  means no ride instead of men kneeling on air; however the ride ends nobody is left in the truck; the garrison is
+  placed on the dismount's cut instead of the first frame of play; the bunker's particles are in the cook list
+  (the dust would have been missing from a packaged build); the skip hint goes once the team is out.

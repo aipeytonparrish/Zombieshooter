@@ -97,37 +97,15 @@ void AZSGameMode_Raid::StartMission()
 	}
 #endif
 
-	// ---- The Sarab Network's men: 35 at their posts, and the Broker in his room ----
-	const TArray<FZSRaidPost>& Posts = AZSRaidCompound::GuardPosts();
-	const FName Rifles[] = { TEXT("AR_RD704"), TEXT("AR_RD704"), TEXT("AR_MK47") };
-	for (int32 i = 0; i < Posts.Num(); ++i)
+	// ---- The Sarab Network's men: 35 at their posts and on their rounds, and the Broker in his room ----
+	if (Garrison.Num() == 0)
 	{
-		const FZSRaidPost& P = Posts[i];
-		if (AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Hostile, P.Where, P.Yaw, 1 + (i % 3), Rifles[i % UE_ARRAY_COUNT(Rifles)],
-			P.bInner ? LOCTEXT("Bodyguard", "Bodyguard") : LOCTEXT("Guard", "Guard")))
-		{
-			S->SetGuardPost(S->GetFeetLocation(), P.Yaw);
-			Garrison.Add(S);
-			// The towers, the roofs and the Broker's own men stay where they are, whatever they hear.
-			S->bHoldsPost = P.bHigh || P.bInner;
-		}
+		SpawnGarrison();
 	}
-	const FVector BrokerAt = AZSRaidCompound::BrokerSpot();
-	Broker = SpawnSoldier(EZSRaidTeam::Hostile, BrokerAt, 180.f, 2, TEXT("PST_P9"), LOCTEXT("Broker", "The Broker"), true);
-	if (Broker)
-	{
-		Broker->SetGuardPost(Broker->GetFeetLocation(), 180.f);
-		Broker->bHoldsPost = true;   // he stays in his room behind his men
-	}
-	else
-	{
-		UE_LOG(LogZS, Error, TEXT("Raid: the Broker could not be placed in his room."));
-	}
-	BrokerLastSpot = BrokerAt;
-	GS->GuardsTotal = Garrison.Num();
 
 	// ---- Kestrel: three partners round the team leader (already here if they rode in with him) ----
 	SpawnSquad();
+	bSquadHeadingSet = false;   // (the way the leader faces now, not the way he sat in the truck)
 	for (AZSRaidSoldier* S : Squad)
 	{
 		if (S)
@@ -347,7 +325,7 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 		return;
 	}
 	// The alarm takes a few seconds to get round: then every guard is standing to, facing the trouble.
-	if (bAlarm && !bAlarmPassed && GetWorld()->GetTimeSeconds() - AlarmTime > 3.5)
+	if (bAlarm && !bAlarmPassed && GetWorld()->GetTimeSeconds() - AlarmTime > AlarmDelay)
 	{
 		bAlarmPassed = true;
 		GS->bAlarm = true;

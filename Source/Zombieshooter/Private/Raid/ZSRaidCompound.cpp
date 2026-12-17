@@ -478,6 +478,16 @@ const TArray<FZSRaidPost>& AZSRaidCompound::GuardPosts()
 		Add(1500.f, 950.f, UpperZ, 180.f, false, true);
 		Add(2100.f, 500.f, UpperZ, 180.f, false, true);
 		Add(2500.f, 900.f, UpperZ, 180.f, false, true);
+		// Who does what (by place in the list above: keep the two together).
+		Posts[0].bGate = Posts[1].bGate = true;
+		Posts[2].bTower = Posts[3].bTower = true;
+		for (const int32 i : { 13, 14, 15, 16 }) { Posts[i].bReserve = true; }   // the barracks
+		Posts[6].Route = 0;  Posts[6].RouteStart = 0;    // a pair round the south yard
+		Posts[7].Route = 0;  Posts[7].RouteStart = 2;
+		Posts[18].Route = 1; Posts[18].RouteStart = 0;   // a pair round the north yard
+		Posts[19].Route = 1; Posts[19].RouteStart = 2;
+		Posts[10].Route = 2; Posts[10].RouteStart = 0;   // one man outside the wall to the west
+		Posts[11].Route = 3; Posts[11].RouteStart = 0;   // and one to the east
 	}
 	return Posts;
 }

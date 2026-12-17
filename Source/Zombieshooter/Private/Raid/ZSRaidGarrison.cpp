@@ -1,0 +1,224 @@
+// The Sarab Network's garrison: thirty-five men at posts, on patrols, in the towers and round the Broker, and what
+// they do as the alarm goes up in stages. (Part of AZSGameMode_Raid.)
+
+#include "Raid/ZSGameMode_Raid.h"
+#include "Raid/ZSRaidLayout.h"
+#include "Raid/ZSRaidTerrain.h"
+#include "Raid/ZSRaidSoldier.h"
+#include "Raid/ZSRaidCompound.h"
+#include "Player/ZSPlayerCharacter.h"
+#include "Combat/ZSHealthComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "NavigationSystem.h"
+#include "HAL/IConsoleManager.h"
+#include "Zombieshooter.h"
+
+#define LOCTEXT_NAMESPACE "ZSRaid"
+
+static TAutoConsoleVariable<float> CVarRaidBodyguardToughness(TEXT("zs.Raid.BodyguardToughness"), 1.35f,
+	TEXT("Raid: how much more it takes to put down one of the Broker's own ten than an ordinary guard (1 = the same)."));
+static TAutoConsoleVariable<int32> CVarRaidPatrols(TEXT("zs.Raid.Patrols"), 1,
+	TEXT("Raid: 1 = six of the garrison walk patrol routes (two pairs in the yards, two men outside the wall); 0 = they stand at posts."));
+
+void AZSGameMode_Raid::SpawnGarrison()
+{
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	const TArray<FZSRaidPost>& Posts = AZSRaidCompound::GuardPosts();
+	const TArray<TArray<FVector>>& Routes = AZSRaidCompound::PatrolRoutes();
+	const FName Rifles[] = { TEXT("AR_RD704"), TEXT("AR_RD704"), TEXT("AR_MK47") };
+	const bool bPatrols = CVarRaidPatrols.GetValueOnGameThread() != 0;
+	const float Tough = FMath::Clamp(CVarRaidBodyguardToughness.GetValueOnGameThread(), 0.5f, 4.f);
+	int32 Walkers = 0, Lookouts = 0, Inner = 0;
+	for (int32 i = 0; i < Posts.Num(); ++i)
+	{
+		const FZSRaidPost& P = Posts[i];
+		const bool bWalks = bPatrols && Routes.IsValidIndex(P.Route) && Routes[P.Route].Num() >= 2;
+		// (A man who walks a route starts somewhere along it.)
+		const FVector Where = bWalks ? Routes[P.Route][P.RouteStart % Routes[P.Route].Num()] : P.Where;
+		AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Hostile, Where, P.Yaw, 1 + (i % 3), Rifles[i % UE_ARRAY_COUNT(Rifles)],
+			P.bInner ? LOCTEXT("Bodyguard", "Bodyguard") : (P.bTower ? LOCTEXT("Sentry", "Sentry") : LOCTEXT("Guard", "Guard")), false, P.bInner ? Tough : 1.f);
+		if (!S)
+		{
+			continue;
+		}
+		S->SetGuardPost(S->GetFeetLocation(), P.Yaw);
+		Garrison.Add(S);
+		// The towers, the roofs and the Broker's own men stay where they are, whatever they hear.
+		S->bHoldsPost = P.bHigh || P.bInner;
+		if (bWalks)
+		{
+			TArray<FVector> Route;
+			for (int32 k = 0; k < Routes[P.Route].Num(); ++k)
+			{
+				Route.Add(Routes[P.Route][(P.RouteStart + k) % Routes[P.Route].Num()]);
+			}
+			S->SetPatrol(Route);
+			++Walkers;
+		}
+		if (P.bTower)
+		{
+			// A lookout: he sees further and wider than a man at a door, and when it is he who sees you the whole
+			// compound knows at once.
+			S->SightRange = 8000.f;
+			S->SightHalfAngle = 85.f;
+			S->bLookout = true;
+			++Lookouts;
+		}
+		else if (P.bHigh)
+		{
+			S->SightRange = 6800.f;
+		}
+		if (P.bInner)
+		{
+			// The Broker's own: better shots, and they do not panic.
+			S->BaseHitChance = 0.42f;
+			++Inner;
+		}
+		if (P.bReserve)
+		{
+			Reserve.Add(S);
+		}
+		if (P.bGate)
+		{
+			GateGuards.Add(S);
+		}
+	}
+	const FVector BrokerAt = AZSRaidCompound::BrokerSpot();
+	Broker = SpawnSoldier(EZSRaidTeam::Hostile, BrokerAt, 180.f, 2, TEXT("PST_P9"), LOCTEXT("Broker", "The Broker"), true);
+	if (Broker)
+	{
+		Broker->SetGuardPost(Broker->GetFeetLocation(), 180.f);
+		Broker->bHoldsPost = true;   // he stays in his room behind his men
+	}
+	else
+	{
+		UE_LOG(LogZS, Error, TEXT("Raid: the Broker could not be placed in his room."));
+	}
+	BrokerLastSpot = BrokerAt;
+	if (GS)
+	{
+		GS->GuardsTotal = Garrison.Num();
+	}
+	UE_LOG(LogZS, Log, TEXT("Raid garrison: %d men: %d on patrol, %d tower lookouts, %d of the Broker's own (x%.2f), %d in reserve at the barracks, %d at the gate."),
+		Garrison.Num(), Walkers, Lookouts, Inner, Tough, Reserve.Num(), GateGuards.Num());
+}
+
+void AZSGameMode_Raid::TickGarrison(float DeltaSeconds)
+{
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	if (!GS || !Me || !bMissionStarted || bMissionOff || IsMissionOver())
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	const FVector P = Me->GetActorLocation();
+
+	// ---- Stage 1: somebody has heard or half-seen something and gone to look ----
+	if (!bAlarm)
+	{
+		if (CountLooking() > 0)
+		{
+			LastSuspicion = Now;
+			if (GS->AlarmStage == 0 && Now - LastSuspicionCall > 25.0)
+			{
+				LastSuspicionCall = Now;
+				Callout(NearestOfSquad(P), FMath::RandBool() ? TEXT("They heard something. Hold up.") : TEXT("One of them is coming to look. Stay low."), 2);
+			}
+		}
+		const int32 Stage = Now - LastSuspicion < 6.0 ? 1 : 0;
+		if (Stage != GS->AlarmStage)
+		{
+			GS->AlarmStage = Stage;
+			UE_LOG(LogZS, Log, TEXT("Raid alarm stage: %s"), Stage ? TEXT("suspicious") : TEXT("quiet"));
+		}
+		return;
+	}
+	// ---- Stage 2: seen. Stage 3: the alarm has gone round (TickMission stands everyone to). ----
+	const int32 Was = GS->AlarmStage;
+	if (GS->AlarmStage < 2)
+	{
+		GS->AlarmStage = 2;
+	}
+	if (bAlarmPassed && GS->AlarmStage < 3)
+	{
+		GS->AlarmStage = 3;
+	}
+	// The reserve: the men resting at the barracks are sent to where the trouble is, a few seconds after the alarm.
+	if (bAlarmPassed && !bReserveSent && Now - AlarmTime > 3.5 + 5.0)
+	{
+		bReserveSent = true;
+		// (No further than just outside the wall: they defend the compound, they do not march out into the desert.)
+		FVector To = AlarmWhere;
+		To.X = FMath::Clamp(To.X, -ZSRaidLayout::CompoundHalfX - 500.f, ZSRaidLayout::CompoundHalfX + 500.f);
+		To.Y = FMath::Clamp(To.Y, -ZSRaidLayout::CompoundHalfY - 500.f, ZSRaidLayout::CompoundHalfY + 500.f);
+		if (To != AlarmWhere)
+		{
+			To.Z = AZSRaidTerrain::HeightAt(To.X, To.Y);
+		}
+		int32 Sent = 0;
+		for (AZSRaidSoldier* S : Reserve)
+		{
+			if (S && S->IsFit() && S->GetState() != EZSRaidState::Combat)
+			{
+				S->HearNoise(To, true);
+				++Sent;
+			}
+		}
+		UE_LOG(LogZS, Log, TEXT("Raid garrison: %d of the reserve sent from the barracks to %s."), Sent, *To.ToCompactString());
+		if (Sent > 0)
+		{
+			Callout(NearestOfSquad(P), TEXT("They're sending men out from the barracks."), 2);
+		}
+	}
+	// ---- Stage 4: lockdown. The team is inside the wall (or the alarm is old): the gate guards fall back behind the
+	// yard wall, the men outside come in, and the Broker goes to ground in the corner of his room. ----
+	const bool bInside = FMath::Abs(P.X) < ZSRaidLayout::CompoundHalfX && FMath::Abs(P.Y) < ZSRaidLayout::CompoundHalfY;
+	if (GS->AlarmStage == 3 && (bInside || Now - AlarmTime > 3.5 + 25.0))
+	{
+		GS->AlarmStage = 4;
+		static const FVector2D Behind[] = { FVector2D(-1810.f, 380.f), FVector2D(-1810.f, 760.f) };
+		int32 Fell = 0;
+		for (int32 i = 0; i < GateGuards.Num(); ++i)
+		{
+			if (AZSRaidSoldier* S = GateGuards[i]; S && S->IsFit())
+			{
+				const FVector2D B = Behind[i % UE_ARRAY_COUNT(Behind)];
+				S->SetGuardPost(FVector(B.X, B.Y, 0.f), 180.f);
+				++Fell;
+			}
+		}
+		const TArray<TArray<FVector>>& Routes = AZSRaidCompound::PatrolRoutes();
+		int32 CameIn = 0;
+		for (AZSRaidSoldier* S : Garrison)
+		{
+			// (The walkers outside the wall: on to the south yard's round.)
+			if (S && S->IsFit() && S->IsOnPatrolOutside() && Routes.Num() > 0)
+			{
+				S->SetPatrol(Routes[0]);
+				++CameIn;
+			}
+		}
+		bool bMoved = false;
+		if (Broker && Broker->IsFit())
+		{
+			// (The corner furthest from the door, if a man can stand there.)
+			UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+			const FVector Spot = AZSRaidCompound::BrokerSpot();
+			FNavLocation On;
+			if (Nav && Nav->ProjectPointToNavigation(FVector(2610.f, 10.f, Spot.Z), On, FVector(120.f, 120.f, 80.f)))
+			{
+				Broker->SetGuardPost(On.Location, 150.f);
+				bMoved = true;
+			}
+		}
+		UE_LOG(LogZS, Log, TEXT("Raid alarm stage: lockdown (%d gate guards fall back, %d walkers come in, the Broker %s)."), Fell, CameIn, bMoved ? TEXT("goes to his corner") : TEXT("stays put"));
+		Radio(TEXT("ANCHOR"), TEXT("Kestrel, Anchor. They are locking down. The Broker will go to ground in the house: he is not leaving."));
+	}
+	if (GS->AlarmStage != Was && GS->AlarmStage < 4)
+	{
+		UE_LOG(LogZS, Log, TEXT("Raid alarm stage: %s"), GS->AlarmStage == 2 ? TEXT("spotted") : TEXT("alerted"));
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

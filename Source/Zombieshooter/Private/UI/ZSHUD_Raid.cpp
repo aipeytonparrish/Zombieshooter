@@ -84,7 +84,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 				DrawText(GS->CodeWordMeaning.ToUpper(), FLinearColor(Bone.R, Bone.G, Bone.B, A * 0.9f), W * 0.07f, H * 0.70f + 64.f * Scale, Cond, 1.1f * Scale);
 			}
 		}
-		else if (Out <= 0.f && T > 2.f)
+		else if (Out <= 0.f && T > 2.f && !GS->bDismounted)
 		{
 			float SW, SH;
 			GetTextSize(TEXT("ENTER / A   skip"), SW, SH, Cond, 0.85f * Scale);
@@ -281,12 +281,17 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		const float SinceAlarm = Now - GS->AlarmTime;
 		if (GS->bAlarm)
 		{
+			const bool bLock = GS->AlarmStage >= 4;
 			const float Flash = SinceAlarm < 5.f ? 0.6f + 0.4f * FMath::Abs(FMath::Sin(SinceAlarm * 5.f)) : 0.75f;
-			DrawCentered(SinceAlarm < 5.f ? TEXT("C O M P O U N D   A L E R T E D") : TEXT("A L E R T E D"), CY + 40.f * Scale, Cond, (SinceAlarm < 5.f ? 1.2f : 0.95f) * Scale, FLinearColor(Red.R, Red.G, Red.B, Flash));
+			DrawCentered(SinceAlarm < 5.f ? TEXT("C O M P O U N D   A L E R T E D") : (bLock ? TEXT("L O C K D O W N") : TEXT("A L E R T E D")), CY + 40.f * Scale, Cond, (SinceAlarm < 5.f ? 1.2f : 0.95f) * Scale, FLinearColor(Red.R, Red.G, Red.B, Flash));
 		}
 		else if (GS->bSpotted)
 		{
 			DrawCentered(TEXT("S P O T T E D"), CY + 40.f * Scale, Cond, 0.95f * Scale, FLinearColor(Amber.R, Amber.G, Amber.B, 0.9f));
+		}
+		else if (GS->AlarmStage == 1)
+		{
+			DrawCentered(TEXT("S U S P I C I O U S"), CY + 40.f * Scale, Cond, 0.95f * Scale, FLinearColor(Amber.R, Amber.G, Amber.B, 0.85f));
 		}
 		else if (GS->Phase == EZSRaidPhase::Approach)
 		{

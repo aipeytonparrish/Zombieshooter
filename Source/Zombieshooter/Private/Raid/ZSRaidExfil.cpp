@@ -219,7 +219,8 @@ void AZSGameMode_Raid::TickExfil(float DeltaSeconds, AZSPlayerCharacter* Me, boo
 				}
 			}
 			const FVector2D Stop(TruckAt.X, TruckAt.Y);
-			Truck->StartRun({ Stop, Stop + FVector2D(1500.f, 500.f), Stop + FVector2D(2300.f, 2000.f), Stop + FVector2D(1200.f, 3600.f), Stop + FVector2D(-2500.f, 4300.f),
+			const FVector2D Nose(Truck->GetActorForwardVector().GetSafeNormal2D());
+			Truck->StartRun({ Stop, Stop + Nose * 650.f, Stop + FVector2D(1700.f, 800.f), Stop + FVector2D(2300.f, 2000.f), Stop + FVector2D(1200.f, 3600.f), Stop + FVector2D(-2500.f, 4300.f),
 				Stop + FVector2D(-12000.f, 4200.f), Stop + FVector2D(-30000.f, 3000.f) }, 1500.f, false);
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -234,6 +235,10 @@ void AZSGameMode_Raid::TickExfil(float DeltaSeconds, AZSPlayerCharacter* Me, boo
 				OutroCamAt.Z = AZSRaidTerrain::HeightAt(OutroCamAt.X, OutroCamAt.Y) + 90.f;
 				UpdateOutroCamera();
 				PC->SetViewTarget(IntroCam);
+				if (PC->PlayerCameraManager)
+				{
+					PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+				}
 			}
 		}
 		CodeWord(TEXT("EMBER"), TEXT("extracted"));

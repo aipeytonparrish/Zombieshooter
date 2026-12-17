@@ -125,7 +125,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 12 | The briefing from Anchor | done |
 | 13 | The drive in: vehicle cinematic and dismount | done |
 | 14 | Extraction: the truck returns, the fight to it | done |
-| 15 | The garrison: posts, patrols, tower sentries, the Broker's bodyguard, the alarm's stages | |
+| 15 | The garrison: posts, patrols, tower sentries, the Broker's bodyguard, the alarm's stages | done |
 | 16 | Sound: radio voices, gunfire in the open desert, wind | |
 | 17 | Men down: partners can be dropped and helped up; friendly fire rules; grenades | |
 | 18 | Front end: PLAY offers the raid first; loadout and gunsmith with the new camera; debrief | |
@@ -304,6 +304,20 @@ proven: how hard the run to the truck is with real damage (the bot was invulnera
 it feels like to be chased. A default taken for the owner: the patrol is eight men beyond the thirty-five, because
 without them a team that has cleared the compound simply jogs to the truck; `zs.Raid.ExfilPatrol 0` removes them.
 Also noticed: the bot had fired all 240 of its rounds by the end, so ammunition may be tight for a player too.
+
+**Build 15 - the garrison.** The thirty-five are no longer thirty-five men standing at marks. Six walk rounds:
+a pair in each yard and one man outside the wall on each side, so the way in changes from minute to minute. The two
+towers hold lookouts who see further than anyone and, if it is they who see you, have the whole compound awake in
+a second. Ten are the Broker's own: in and round the main house, harder to put down (four or five rounds, not three
+or four), better shots, and they do not leave him. Four rest at the barracks and are sent to wherever the alarm was
+raised. And the alarm now climbs in stages you can read under the compass: UNDETECTED, SUSPICIOUS (one of them has
+gone to look at a noise, and a partner tells you so), SPOTTED, COMPOUND ALERTED, and LOCKDOWN once you are inside
+the wall: the gate guards fall back, the men outside come in, the Broker goes to the corner of his room, and Anchor
+tells you he is going to ground. Checked: a launch that listed every man (35: 6 on patrol and walking, 2 lookouts,
+10 bodyguards at 135 health, 4 reserve), raised the alarm as a lookout would and watched the stages go by in the
+log (alerted 1.2 s later, reserve sent, lockdown), and a full bot mission from the briefing to the truck. Not
+proven: whether sneaking past patrols is actually possible or fun, and whether the lookouts are fair at dusk; both
+need the owner's play.
 
 ## 5. Sources read for section 1
 

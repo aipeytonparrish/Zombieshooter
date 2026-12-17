@@ -33,8 +33,43 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (GS->Phase == EZSRaidPhase::Insertion)
 	{
-		// (Until the ride in is built: up from black.)
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, FMath::Clamp(1.f - (Now - GS->InsertionTime - 0.6f) / 1.f, 0.f, 1.f)), 0.f, 0.f, W, H);
+		// The ride in: a picture, not a game. Bars, where and when, what is said on the radio.
+		const float T = Now - GS->InsertionTime;
+		const FLinearColor Amber(FColor(232, 176, 82));
+		const FLinearColor Bone(FColor(226, 221, 208));
+		const float Out = GS->InsertionOutTime > 0.f ? FMath::Clamp((Now - GS->InsertionOutTime) / 1.1f, 0.f, 1.f) : 0.f;
+		const float Bar = H * 0.115f * (1.f - Out);
+		DrawRect(FLinearColor::Black, 0.f, 0.f, W, Bar);
+		DrawRect(FLinearColor::Black, 0.f, H - Bar, W, Bar);
+		UFont* Display = ZSFonts::Display();
+		UFont* Cond = ZSFonts::Condensed();
+		UFont* Body = ZSFonts::Body();
+		const float TitleA = FMath::Clamp((T - 1.2f) / 0.8f, 0.f, 1.f) * FMath::Clamp((5.6f - T) / 0.6f, 0.f, 1.f);
+		if (TitleA > 0.f)
+		{
+			DrawText(TEXT("SOUTHERN AFGHANISTAN"), FLinearColor(Bone.R, Bone.G, Bone.B, TitleA), W * 0.07f, H * 0.70f, Display, 1.7f * Scale);
+			DrawText(TEXT("18:38 LOCAL     OPERATION EMBER TIDE"), FLinearColor(Amber.R, Amber.G, Amber.B, TitleA), W * 0.07f, H * 0.70f + 58.f * Scale, Cond, 1.1f * Scale);
+		}
+		const float SinceLine = Now - GS->RadioTime;
+		if (SinceLine >= 0.f && SinceLine < 4.6f && !GS->RadioLine.IsEmpty() && Out <= 0.f && GS->RadioTime >= GS->InsertionTime)
+		{
+			const float A = FMath::Clamp(SinceLine / 0.25f, 0.f, 1.f) * FMath::Clamp((4.6f - SinceLine) / 0.6f, 0.f, 1.f);
+			const FString Who = GS->RadioWho + TEXT(":  ");
+			float WW, WH, LW, LH;
+			GetTextSize(Who, WW, WH, Cond, 1.15f * Scale);
+			GetTextSize(GS->RadioLine, LW, LH, Body, 1.15f * Scale);
+			const float RX = W * 0.5f - (WW + LW) * 0.5f, RY = H - Bar * 0.5f - FMath::Max(WH, LH) * 0.5f;
+			DrawText(Who, FLinearColor(Amber.R, Amber.G, Amber.B, A), RX, RY, Cond, 1.15f * Scale);
+			DrawText(GS->RadioLine, FLinearColor(Bone.R, Bone.G, Bone.B, A), RX + WW, RY, Body, 1.15f * Scale);
+		}
+		if (Out <= 0.f && T > 2.f)
+		{
+			float SW, SH;
+			GetTextSize(TEXT("ENTER / A   skip"), SW, SH, Cond, 0.85f * Scale);
+			DrawText(TEXT("ENTER / A   skip"), FLinearColor(Bone.R, Bone.G, Bone.B, 0.35f), W * 0.93f - SW, Bar * 0.5f - SH * 0.5f, Cond, 0.85f * Scale);
+		}
+		// Up from black at the start.
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, FMath::Clamp(1.f - (T - 0.3f) / 1.1f, 0.f, 1.f)), 0.f, 0.f, W, H);
 		return;
 	}
 	const FLinearColor Amber(FColor(232, 176, 82));

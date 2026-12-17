@@ -5,6 +5,12 @@
 #include "Player/ZSPlayerCharacter.h"
 #include "Player/ZSPlayerController.h"
 #include "UI/ZSHUD.h"
+#include "Raid/ZSRaidTruck.h"
+#include "Raid/ZSRaidSoldier.h"
+#include "Raid/ZSRaidTerrain.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Zombieshooter.h"
@@ -71,14 +77,223 @@ bool AZSGameMode_Raid::TickIntro(float DeltaSeconds)
 	{
 		return true;   // (the pages turn on ENTER / A: AdvanceBriefing)
 	}
-	// Stage 2: the ride in.
-	if (Now - GS->InsertionTime > 1.6f)
+	// Stage 2: the ride in. Mule over the dunes at dusk, the team in the back; it brakes behind the last ridge, they
+	// get out, it goes. Then his own eyes.
+	const float T = Now - GS->InsertionTime;
+	if (!Truck)
 	{
+		// (No truck: nothing to watch.)
 		IntroStage = 3;
 		Me->EnableInput(PC);
 		return false;
 	}
+	if (InsertionBeat == 0 && T > 5.9f)
+	{
+		Radio(TEXT("MULE"), TEXT("Two minutes, Kestrel. Lights are off. Hold on to something."));
+		InsertionBeat = 1;
+	}
+	if (InsertionBeat == 1 && T > 10.4f)
+	{
+		Radio(TEXT("ANCHOR"), TEXT("Kestrel, Anchor. Target is still on site. Nothing moving outside the wall."));
+		InsertionBeat = 2;
+	}
+	if (InsertionBeat < 3 && Truck->IsStopped() && (bInsertionSkipped || Now - DismountTime > 0.5))
+	{
+		Dismount();
+	}
+	else if (InsertionBeat < 3 && !Truck->IsStopped())
+	{
+		DismountTime = Now;   // (half a second at rest before the tailgate drops)
+	}
+	const double Since = Now - DismountTime;
+	if (InsertionBeat == 3 && Since > (bInsertionSkipped ? 0.1 : 1.7))
+	{
+		// Mule turns for home, and waits out there for the word.
+		const FVector2D Stop(Truck->GetActorLocation().X, Truck->GetActorLocation().Y);
+		Truck->StartRun({ Stop, Stop + FVector2D(1150.f, 380.f), Stop + FVector2D(1850.f, 1680.f), Stop + FVector2D(950.f, 2980.f), Stop + FVector2D(-2350.f, 3680.f),
+			Stop + FVector2D(-9850.f, 4080.f), Stop + FVector2D(-21850.f, 4680.f) }, 1400.f, false);
+		Truck->SetHideWhenStopped(true);
+		InsertionBeat = 4;
+	}
+	if (InsertionBeat == 4 && Since > (bInsertionSkipped ? 0.2 : 3.0))
+	{
+		PC->SetViewTargetWithBlend(Me, bInsertionSkipped ? 0.f : 1.2f, VTBlend_EaseInOut, 2.f);
+		GS->InsertionOutTime = Now;
+		InsertionBeat = 5;
+	}
+	if (InsertionBeat == 5 && Since > (bInsertionSkipped ? 0.3 : 4.3))
+	{
+		IntroStage = 3;
+		Me->EnableInput(PC);
+		if (IntroCam)
+		{
+			IntroCam->Destroy();
+			IntroCam = nullptr;
+		}
+		return false;
+	}
+	UpdateInsertionCamera(T);
 	return true;
+}
+
+bool AZSGameMode_Raid::IsInsertion() const
+{
+	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	return GS && GS->Phase == EZSRaidPhase::Insertion && IntroStage == 2;
+}
+
+void AZSGameMode_Raid::BeginInsertion()
+{
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const float Now = GetWorld()->GetTimeSeconds();
+	IntroStage = 2;
+	InsertionBeat = 0;
+	DismountTime = Now;
+	bInsertionSkipped = false;
+	GS->Phase = EZSRaidPhase::Insertion;
+	GS->InsertionTime = Now;
+	GS->InsertionOutTime = -100.f;
+	GS->bDismounted = false;
+	UE_LOG(LogZS, Log, TEXT("Raid phase: insertion"));
+	if (!Me || !PC)
+	{
+		return;
+	}
+	// Mule: up the track from the south, and it stops beside where the team will stand.
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Truck = GetWorld()->SpawnActor<AZSRaidTruck>(AZSRaidTruck::StaticClass(), FTransform(FVector(ZSRaidLayout::DropOff, 0.f) + FVector(-22000.f, -2600.f, 0.f)), Params);
+	if (!Truck)
+	{
+		return;
+	}
+	const FVector2D Stop = ZSRaidLayout::DropOff + FVector2D(-150.f, 540.f);
+	Truck->StartRun({ ZSRaidLayout::DropOff + FVector2D(-22500.f, -2600.f), ZSRaidLayout::DropOff + FVector2D(-16500.f, -1500.f), ZSRaidLayout::DropOff + FVector2D(-10000.f, 700.f),
+		ZSRaidLayout::DropOff + FVector2D(-4500.f, 900.f), Stop }, 1600.f, true);
+	// The team in the back.
+	SpawnSquad();
+	Truck->Seat(Me, 2);
+	int32 SeatIndex = 0;
+	for (AZSRaidSoldier* S : Squad)
+	{
+		if (S)
+		{
+			S->SetRiding(true);
+			Truck->Seat(S, SeatIndex == 2 ? 3 : SeatIndex);
+			++SeatIndex;
+		}
+	}
+	// And something to watch it through.
+	IntroCam = GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), Truck->GetActorTransform(), Params);
+	if (IntroCam)
+	{
+		IntroCam->GetCameraComponent()->SetConstraintAspectRatio(false);
+		UpdateInsertionCamera(0.f);
+		PC->SetViewTarget(IntroCam);
+	}
+}
+
+void AZSGameMode_Raid::Dismount()
+{
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	if (!GS || !Me || !Truck)
+	{
+		return;
+	}
+	// Out: the leader where the mission starts him, his men in their wedge behind him, all looking at the target.
+	const FVector Drop(ZSRaidLayout::DropOff.X, ZSRaidLayout::DropOff.Y, AZSRaidTerrain::HeightAt(ZSRaidLayout::DropOff.X, ZSRaidLayout::DropOff.Y));
+	Truck->Unseat(Me, Drop, 0.f);
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		PC->SetControlRotation(FRotator(0.f, 0.f, 0.f));
+	}
+	for (int32 i = 0; i < Squad.Num(); ++i)
+	{
+		if (Squad[i])
+		{
+			Truck->Unseat(Squad[i], SquadStartPlace(i), 0.f);
+		}
+	}
+	InsertionBeat = 3;
+	DismountTime = GetWorld()->GetTimeSeconds();
+	GS->bDismounted = true;
+	Radio(TEXT("MULE"), TEXT("This is you. Call DELTA and I come and get you. Good hunting."));
+	UE_LOG(LogZS, Log, TEXT("Raid insertion: dismounted %.1f s in%s."), GetWorld()->GetTimeSeconds() - GS->InsertionTime, bInsertionSkipped ? TEXT(" (skipped)") : TEXT(""));
+}
+
+void AZSGameMode_Raid::SkipInsertion()
+{
+	if (IntroStage != 2 || !Truck || bInsertionSkipped || InsertionBeat >= 4)
+	{
+		return;
+	}
+	bInsertionSkipped = true;
+	if (InsertionBeat < 3)
+	{
+		Truck->FinishRun();
+	}
+}
+
+void AZSGameMode_Raid::UpdateInsertionCamera(float T)
+{
+	if (!IntroCam || !Truck)
+	{
+		return;
+	}
+	const FVector At = Truck->GetActorLocation();
+	const FVector Fwd = Truck->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd);
+	const float Time = GetWorld()->GetTimeSeconds();
+	FVector Cam, Look;
+	float Fov = 50.f, Roll = 0.f;
+	if (InsertionBeat >= 3)
+	{
+		// On the ground: low behind the team, the truck beyond them, the ridge and the last light beyond that.
+		const FVector Drop(ZSRaidLayout::DropOff, 0.f);
+		const float Push = FMath::Clamp(float(Time - DismountTime) / 4.f, 0.f, 1.f);
+		Cam = Drop + FVector(-1080.f + 160.f * Push, -360.f, 0.f);
+		Look = Drop + FVector(200.f, 240.f, 0.f);
+		Cam.Z = AZSRaidTerrain::HeightAt(Cam.X, Cam.Y) + 95.f;
+		Look.Z = AZSRaidTerrain::HeightAt(Look.X, Look.Y) + 110.f;
+		Fov = 52.f;
+	}
+	else if (T < 6.f)
+	{
+		// From the side of the track, a long lens following it in.
+		const FVector Ahead = Truck->GetPathPoint(11200.f);
+		const FVector Way = (Truck->GetPathPoint(11400.f) - Truck->GetPathPoint(11000.f)).GetSafeNormal2D();
+		Cam = Ahead + FVector::CrossProduct(FVector::UpVector, Way) * -820.f;
+		Cam.Z = AZSRaidTerrain::HeightAt(Cam.X, Cam.Y) + 105.f;
+		Look = At + FVector(0.f, 0.f, 95.f);
+		Fov = 34.f;
+	}
+	else if (T < 11.2f)
+	{
+		// In the back with them: over their heads and the cab, at where they are going.
+		Cam = Truck->GetActorTransform().TransformPosition(FVector(-330.f, 46.f, 232.f));
+		Look = Cam + Fwd * 1000.f - FVector(0.f, 0.f, 150.f);
+		Roll = Truck->GetActorRotation().Roll * 0.6f;
+		Cam += FVector(0.f, 0.f, 1.2f * FMath::Sin(Time * 11.f));
+		Fov = 66.f;
+	}
+	else
+	{
+		// Ahead and to one side, looking back at it as it brakes.
+		Cam = At + Fwd * (700.f + Truck->GetDistanceLeft() * 0.25f) - Right * 520.f;
+		Cam.Z = AZSRaidTerrain::HeightAt(Cam.X, Cam.Y) + 120.f;
+		Look = At + FVector(0.f, 0.f, 85.f);
+		Fov = 44.f;
+	}
+	FRotator Rot = (Look - Cam).Rotation();
+	// (A hand-held camera: it breathes.)
+	Rot.Pitch += 0.25f * FMath::Sin(Time * 1.7f);
+	Rot.Yaw += 0.3f * FMath::Sin(Time * 1.1f + 2.f);
+	Rot.Roll = Roll;
+	IntroCam->SetActorLocationAndRotation(Cam, Rot);
+	IntroCam->GetCameraComponent()->SetFieldOfView(Fov);
 }
 
 void AZSGameMode_Raid::AdvanceBriefing(bool bAll)
@@ -102,8 +317,5 @@ void AZSGameMode_Raid::AdvanceBriefing(bool bAll)
 		GS->BriefingPageReadTime = AZSHUD::RaidBriefingPageLength(GS->BriefingPage);
 		return;
 	}
-	IntroStage = 2;
-	GS->Phase = EZSRaidPhase::Insertion;
-	GS->InsertionTime = Now;
-	UE_LOG(LogZS, Log, TEXT("Raid phase: insertion"));
+	BeginInsertion();
 }

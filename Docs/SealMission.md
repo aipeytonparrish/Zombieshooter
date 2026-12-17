@@ -123,7 +123,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 10 | Orders: follow, hold, move up, breach; out of your doorways and your line of fire | done |
 | 11 | HUD: squad plates, objectives, compass, radio line | done |
 | 12 | The briefing from Anchor | done |
-| 13 | The drive in: vehicle cinematic and dismount | |
+| 13 | The drive in: vehicle cinematic and dismount | done |
 | 14 | Extraction: the truck returns, the fight to it | |
 | 15 | The garrison: posts, patrols, tower sentries, the Broker's bodyguard, the alarm's stages | |
 | 16 | Sound: radio voices, gunfire in the open desert, wind | |
@@ -276,6 +276,20 @@ in `Docs/EditorSetup.md`); after them, a move up order ended in a hold with all 
 places, a breach ordered 35 m from the gate was placed at the gate, "man down" was said, and a full bot mission
 still completes. Not proven: whether the briefing is the right length and tone (it is the owner's to read), and
 there is no voice for Anchor, only text.
+
+**Build 13 - the drive in.** After the briefing you are in the back of Mule, a pickup, with Mako, Brick and Doc,
+crossing the dunes at dusk with the lights off. It is a short film in four shots: the truck coming up the track
+through a long lens with the place and time on screen (SOUTHERN AFGHANISTAN, 18:38 LOCAL, OPERATION EMBER TIDE);
+from the bed, over the team's heads and the cab, at the compound small on the horizon while Mule says two minutes;
+from ahead as it brakes behind the last ridge while Anchor confirms the target is still there; and from behind the
+team once they are on the sand, the truck beside them, as Mule says "This is you. Call DELTA and I come and get
+you." The truck pulls away, the picture becomes your own over-the-shoulder view, and the mission begins exactly as
+before. About 21 seconds; ENTER or A skips to the dismount. Checked in pictures of every shot (`b13_*`): the truck
+follows the ground, the team rides in the bed, the hand-over to your own camera is clean, and skipping it lands
+you on the ground with the team in its wedge. Not proven and for the owner to judge: the pacing and the camera
+moves in motion (only stills were looked at). Honest limits: the truck is a civilian pickup prop with wheels that
+do not turn, the men kneel in the bed in their ordinary crouch (there are no seated or climbing-out animations, so
+the dismount is a cut), the dust is a borrowed steam effect, and there is no engine sound yet (Build 16).
 
 ## 5. Sources read for section 1
 

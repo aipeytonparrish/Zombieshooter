@@ -125,6 +125,9 @@ public:
 	/** In a fight: a target in sight, or one that ducked out of it in the last few seconds. */
 	bool IsFighting() const { return State == EZSRaidState::Combat && (bTargetVisible || TimeSinceSeen < 3.f); }
 	bool IsReloading() const { return GetWorld() && GetWorld()->GetTimeSeconds() < ReloadUntil; }
+	/** In the truck (or just out of it, waiting for the word): he does nothing of his own. */
+	void SetRiding(bool bNowRiding) { bRiding = bNowRiding; }
+	bool IsRiding() const { return bRiding; }
 	/** He has reached the place that order sent him to (after that he fights from it as he sees fit). */
 	bool HasArrived(int32 OrderSerial) const { return ArrivedSerial == OrderSerial; }
 
@@ -298,5 +301,6 @@ protected:
 	float LastYaw = 0.f;
 	double DeathTime = 0.0;
 	bool bSettled = false;
+	bool bRiding = false;
 	bool bGunAwake = true;
 };

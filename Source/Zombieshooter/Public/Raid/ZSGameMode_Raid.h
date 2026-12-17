@@ -104,8 +104,11 @@ public:
 	int32 BriefingPage = 0;
 	float BriefingPageTime = 0.f;
 	float BriefingPageReadTime = 0.f;
-	/** When the ride in began. */
+	/** When the ride in began, and when its picture began to give way to the player's own eyes. */
 	float InsertionTime = -100.f;
+	float InsertionOutTime = -100.f;
+	/** The team is on the ground (the ride's last shot). */
+	bool bDismounted = false;
 	/** The squad's standing order, where it points, and when it was given. */
 	EZSRaidOrder SquadOrder = EZSRaidOrder::Follow;
 	FVector OrderPoint = FVector::ZeroVector;
@@ -158,6 +161,10 @@ public:
 	bool IsSquadKneeling() const { return SquadOrder == EZSRaidOrder::Follow ? (bSquadLeaderStill || bSquadLeaderCrouched) : SquadOrder != EZSRaidOrder::Breach; }
 	// ---- Before the mission (ZSRaidIntro.cpp) ----
 	bool IsBriefing() const;
+	bool IsInsertion() const;
+	/** ENTER / A on the ride in: straight to the dismount. */
+	void SkipInsertion();
+	class AZSRaidTruck* GetTruck() const { return Truck; }
 	/** ENTER / A on the briefing: finish the page being read out, then the next page, then mount up. bAll: skip it. */
 	void AdvanceBriefing(bool bAll = false);
 	/** The next start of this mode goes straight to the mission ("go again"). */
@@ -241,6 +248,17 @@ private:
 	const TCHAR* SquadVoice() const;
 
 	bool TickIntro(float DeltaSeconds);
+	void BeginInsertion();
+	void UpdateInsertionCamera(float T);
+	void Dismount();
+	void SpawnSquad();
+	FVector SquadStartPlace(int32 Index) const;
+	UPROPERTY(Transient) TObjectPtr<class AZSRaidTruck> Truck;
+	UPROPERTY(Transient) TObjectPtr<class ACameraActor> IntroCam;
+	/** How far the ride in has got: 0 driving, 1 Mule has spoken, 2 Anchor has, 3 dismounted, 4 the truck is leaving, 5 back to his own eyes. */
+	int32 InsertionBeat = 0;
+	double DismountTime = 0.0;
+	bool bInsertionSkipped = false;
 	/** 0 not decided, 1 briefing, 2 the ride in, 3 done. */
 	int32 IntroStage = 0;
 	void TickSquad(float DeltaSeconds);

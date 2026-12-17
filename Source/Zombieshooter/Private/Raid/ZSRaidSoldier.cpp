@@ -759,6 +759,11 @@ void AZSRaidSoldier::Tick(float DeltaSeconds)
 		return;
 	}
 	SetGunAwake(GetMesh()->WasRecentlyRendered(0.4f));
+	if (bRiding)
+	{
+		UpdateGunAndAnim(DeltaSeconds);
+		return;
+	}
 	StateTime += DeltaSeconds;
 	ThinkTimer -= DeltaSeconds;
 	if (ThinkTimer <= 0.f)

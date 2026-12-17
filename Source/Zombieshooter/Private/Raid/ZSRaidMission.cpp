@@ -40,6 +40,41 @@ namespace
 	}
 }
 
+FVector AZSGameMode_Raid::SquadStartPlace(int32 Index) const
+{
+	// The wedge behind the leader, where he starts.
+	static const FVector2D Offsets[] = { FVector2D(-230.f, -270.f), FVector2D(-230.f, 270.f), FVector2D(-480.f, 0.f) };
+	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	const FVector2D Off = Offsets[FMath::Clamp(Index, 0, 2)];
+	const FVector At = (Me ? Me->GetActorLocation() : FVector(ZSRaidLayout::DropOff, 0.f)) + FRotator(0.f, Me ? Me->GetActorRotation().Yaw : 0.f, 0.f).RotateVector(FVector(Off.X, Off.Y, 0.f));
+	return FVector(At.X, At.Y, AZSRaidTerrain::HeightAt(At.X, At.Y));
+}
+
+void AZSGameMode_Raid::SpawnSquad()
+{
+	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	if (!Me || Squad.Num() > 0)
+	{
+		return;
+	}
+	struct FMate { const TCHAR* Name; int32 Body; FName Gun; FVector2D Offset; };
+	const FMate Mates[] = { { TEXT("Mako"), 4, TEXT("AR_M4"), FVector2D(-230.f, -270.f) }, { TEXT("Brick"), 0, TEXT("AR_M4A1"), FVector2D(-230.f, 270.f) },
+		{ TEXT("Doc"), 4, TEXT("AR_M4"), FVector2D(-480.f, 0.f) } };
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Mates); ++i)
+	{
+		const FMate& M = Mates[i];
+		if (AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Seal, SquadStartPlace(i) + FVector(0.f, 0.f, 50.f), Me->GetActorRotation().Yaw, M.Body, M.Gun, FText::FromString(M.Name)))
+		{
+			S->SetFollow(Me, M.Offset);
+			// The team leader is never body-blocked by his own men (a doorway with a partner in it is the worst
+			// thing a squad game can do): they pass through each other, and the partner steps aside anyway.
+			Me->GetCapsuleComponent()->IgnoreActorWhenMoving(S, true);
+			S->GetCapsuleComponent()->IgnoreActorWhenMoving(Me, true);
+			Squad.Add(S);
+		}
+	}
+}
+
 void AZSGameMode_Raid::StartMission()
 {
 	bMissionStarted = true;
@@ -90,25 +125,13 @@ void AZSGameMode_Raid::StartMission()
 	BrokerLastSpot = BrokerAt;
 	GS->GuardsTotal = Garrison.Num();
 
-	// ---- Kestrel: three partners round the team leader ----
-	struct FMate { const TCHAR* Name; int32 Body; FName Gun; FVector2D Offset; };
-	const FMate Mates[] = { { TEXT("Mako"), 4, TEXT("AR_M4"), FVector2D(-230.f, -270.f) }, { TEXT("Brick"), 0, TEXT("AR_M4A1"), FVector2D(-230.f, 270.f) },
-		{ TEXT("Doc"), 4, TEXT("AR_M4"), FVector2D(-480.f, 0.f) } };
-	const FRotator Facing(0.f, Me->GetActorRotation().Yaw, 0.f);
-	for (const FMate& M : Mates)
+	// ---- Kestrel: three partners round the team leader (already here if they rode in with him) ----
+	SpawnSquad();
+	for (AZSRaidSoldier* S : Squad)
 	{
-		const FVector At = Me->GetActorLocation() + Facing.RotateVector(FVector(M.Offset.X, M.Offset.Y, 0.f));
-		if (AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Seal, FVector(At.X, At.Y, AZSRaidTerrain::HeightAt(At.X, At.Y) + 50.f), Facing.Yaw, M.Body, M.Gun, FText::FromString(M.Name)))
+		if (S)
 		{
-			S->SetFollow(Me, M.Offset);
-			// The team leader is never body-blocked by his own men (a doorway with a partner in it is the worst
-			// thing a squad game can do): they pass through each other, and the partner steps aside anyway.
-			if (Me)
-			{
-				Me->GetCapsuleComponent()->IgnoreActorWhenMoving(S, true);
-				S->GetCapsuleComponent()->IgnoreActorWhenMoving(Me, true);
-			}
-			Squad.Add(S);
+			S->SetRiding(false);
 		}
 	}
 	GS->SquadTotal = Squad.Num();

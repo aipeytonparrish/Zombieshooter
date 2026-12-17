@@ -1629,6 +1629,11 @@ void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
 		Brief->AdvanceBriefing();
 		return;
 	}
+	if (AZSGameMode_Raid* Ride = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); Ride && Ride->IsInsertion() && !IsMenuOpen())
+	{
+		Ride->SkipInsertion();
+		return;
+	}
 	// The SEAL mission's end screen: back to the bunker.
 	if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); Raid && Raid->IsMissionOver() && !IsMenuOpen())
 	{

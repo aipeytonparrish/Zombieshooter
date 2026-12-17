@@ -511,7 +511,8 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	}
 	else if (What == TEXT("next"))
 	{
-		AdvanceBriefing(A > 0.5f);   // (a test turning the briefing's pages; "next 1" skips it)
+		// (A test turning the briefing's pages; "next 1" skips the rest of it. On the ride in: skip to the dismount.)
+		if (IsInsertion()) { SkipInsertion(); } else { AdvanceBriefing(A > 0.5f); }
 	}
 	else if (What == TEXT("quitwhenover"))
 	{

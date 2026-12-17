@@ -1749,3 +1749,22 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   partner's status reads IN CONTACT for 3 s after his man ducks instead of flickering; a failed cover check is
   repeated after 0.8 s, and a new cover starts with a clean count; your rounds only keep down men behind what
   they hit if those men are in cover or ducked (not anyone standing behind a wall).
+
+### Build 13: the drive in
+
+- `AZSRaidTruck` (`Raid/ZSRaidTruck.h/.cpp`) is "Mule": the pickup prop (`/Game/ZS_Imported/Props/Cars/SM_Car_Pickup`,
+  0.78 scale) driven along a curve of world points. It sits on the dunes (`AZSRaidTerrain::HeightAt` under each
+  axle and side), pitches and rolls with them, bounces a little with speed, gets up to speed and brakes to stop
+  at the last point. `StartRun(points, speed, bStartMoving)`, `FinishRun()`, `IsStopped()`, `Seat(character, 0..3)`
+  / `Unseat(character, feet, yaw)` (a seated man is attached, kneeling, with his movement and collision off).
+  A steam effect from the bunker pack stands in for wheel dust (there is no dust effect in the project).
+- After the briefing, `AZSGameMode_Raid::BeginInsertion` (`Raid/ZSRaidIntro.cpp`) spawns the truck 228 m down the
+  track with the player and the three partners in the bed, and a camera actor the player looks through. Four
+  shots: a long lens from beside the track (title card), from the bed over the cab at the compound on the horizon,
+  from ahead as it brakes, and from behind the team once they are out. Radio: Mule at 6 s, Anchor at 10.5 s, Mule
+  again at the dismount. The truck then turns for home and hides itself; the view blends to the player's own
+  camera and the mission starts as before (about 21 s in all).
+- ENTER / A skips to the dismount (`SkipInsertion`); in tests `ZSRaid next` does the same during the ride.
+- The partners are now spawned by `SpawnSquad()` (the ride needs them before the mission starts) and are held
+  still with `AZSRaidSoldier::SetRiding` until `StartMission`.
+- HUD: `EZSRaidPhase::Insertion` draws only the letterbox bars, the title card, the radio line and the skip hint.

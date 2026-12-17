@@ -125,8 +125,9 @@ def mud():
         # Hand-smoothed plaster: soft swells, fine grain, and a web of hairline cracks where two noises cross 0.5.
         ca = abs(crack_a(x, y) - 0.5)
         cb = abs(crack_b(x, y) - 0.5)
-        crack = min(1.0, min(ca, cb) / 0.012)
-        return (0.55 * blot(x, y) + 0.2 * fine(x, y) + 0.25) * (0.55 + 0.45 * crack)
+        # (Faint: at wall scale a strong web reads as a road map, not as plaster.)
+        crack = min(1.0, min(ca, cb) / 0.005)
+        return (0.55 * blot(x, y) + 0.2 * fine(x, y) + 0.25) * (0.9 + 0.1 * crack)
 
     hf = height_field(h)
     px = []
@@ -141,7 +142,7 @@ def mud():
             stain = max(0.0, 0.45 - b) * 0.9
             r, g, bl = r * (1 - stain * 0.5), g * (1 - stain * 0.55), bl * (1 - stain * 0.6)
             if straw[y][x] > 0.9955:
-                r, g, bl = r * 1.25 + 14, g * 1.22 + 12, bl * 1.05
+                r, g, bl = r * 1.06 + 4, g * 1.05 + 3, bl * 1.01
             row.append((r, g, bl))
         px.append(row)
     return px, normal_map(hf, 7.0)

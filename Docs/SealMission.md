@@ -115,7 +115,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 2 | Body-cam feel: sway, step bob, turn weight (cvars), and lighter, quicker movement | done |
 | 3 | Lean and peek: look and shoot round corners | done |
 | 4 | Armed human fighters who shoot back; lethality both ways | done |
-| 5 | The compound: walls, gate, houses, towers, cover | |
+| 5 | The compound: walls, gate, houses, towers, cover | done |
 | 6 | The mission end to end: phases, 35 guards and the Broker, confirm, extraction, success / failure, test bot | |
 | 7 | Guards that fight: cover, noise, alarm, search | |
 | 8 | The squad: three partners who follow in formation | |
@@ -173,6 +173,16 @@ then killed all three in about 3 s with 14 rounds (3-4 body hits each). Without 
 standing player in 2-4 s, five times out of five on exactly the fifth hit (100 -> 78 -> 56 -> 34 -> 12 -> dead).
 Not proven by test: whether that pace is fair or just punishing once there are 35 of them (Build 19 tunes it;
 `zs.Raid.EnemyAccuracy` is the dial), and the guards look like the survivors because no soldier models exist.
+
+**Build 5 - the compound.** The Broker's compound now stands at the end of the approach: a mud-brick wall round a
+70 m x 60 m yard with a gate, a back door and a collapsed stretch of wall as the three ways in; a gatehouse, a
+barracks, a garage, a kitchen, a store and two watchtowers; low walls, crates and parked pickups to fight from; and
+the main house, with an outside stair to a roof terrace and the Broker's room above. It is all built in code from
+plain blocks in the mud-plaster material (there is no Middle-East building pack in the project: see the missing-assets
+list), so it reads as mud brick at dusk but has no doors, furniture or detail. Tested: a path exists from the gate to
+all 17 places that matter, including up the stair to the Broker's room; each of the three ways in is walkable
+through its own opening; and the player can run up the stair.
+The 35 guard posts and four patrol routes are laid out for Build 6 to man.
 
 ## 5. Sources read for section 1
 

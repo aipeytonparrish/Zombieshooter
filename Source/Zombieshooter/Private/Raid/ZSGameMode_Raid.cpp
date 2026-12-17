@@ -2,6 +2,8 @@
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSRaidSoldier.h"
+#include "Raid/ZSRaidCompound.h"
+#include "NavigationPath.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Weapons/ZSWeaponComponent.h"
 #include "Weapons/ZSWeaponBase.h"
@@ -45,6 +47,11 @@ void AZSGameMode_Raid::InitGame(const FString& MapName, const FString& Options, 
 	{
 		Terrain->Build();
 	}
+	Compound = World->SpawnActor<AZSRaidCompound>(AZSRaidCompound::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	if (Compound)
+	{
+		Compound->Build();
+	}
 	// The drop-off: behind the ridge, facing north toward the compound.
 	const FVector Start = AZSRaidTerrain::OnGround(ZSRaidLayout::DropOff, 110.f);
 	RaidStart = World->SpawnActor<APlayerStart>(APlayerStart::StaticClass(), Start, FRotator::ZeroRotator, Params);
@@ -68,6 +75,21 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 		GS->MissionTime += DeltaSeconds;
 	}
 #if !UE_BUILD_SHIPPING
+	// Tests: every hit the player takes, and how many it took to kill.
+	if (const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)); Me && Me->GetHealthComponent())
+	{
+		const float Hp = Me->GetHealthComponent()->IsDead() ? 0.f : Me->GetHealthComponent()->GetHealth();
+		if (Hp < DevLastHealth - 0.5f)
+		{
+			++DevHitsTaken;
+			UE_LOG(LogZS, Log, TEXT("Raid: you are hit (%d since last healthy): %.0f -> %.0f%s"), DevHitsTaken, DevLastHealth, Hp, Hp <= 0.f ? TEXT(" - dead") : TEXT(""));
+		}
+		else if (Hp >= Me->GetHealthComponent()->MaxHealth - 0.5f)
+		{
+			DevHitsTaken = 0;
+		}
+		DevLastHealth = Hp;
+	}
 	if (BotMode != 0)
 	{
 		TickBot(DeltaSeconds);
@@ -122,12 +144,12 @@ void AZSGameMode_Raid::UnregisterSoldier(AZSRaidSoldier* Soldier)
 	Soldiers.Remove(Soldier);
 }
 
-AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector2D& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign, bool bLeader)
+AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign, bool bLeader)
 {
-	// On whatever is there (a roof, a floor), else on the sand.
-	FVector Ground = AZSRaidTerrain::OnGround(Where, 0.f);
+	// On the floor at that height (a roof, a tower's deck, a room), else on the sand.
+	FVector Ground(Where.X, Where.Y, AZSRaidTerrain::HeightAt(Where.X, Where.Y));
 	FHitResult Hit;
-	if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(Where.X, Where.Y, Ground.Z + 3000.f), FVector(Where.X, Where.Y, Ground.Z - 200.f), ECC_Visibility))
+	if (GetWorld()->LineTraceSingleByChannel(Hit, FVector(Where.X, Where.Y, Where.Z + 150.f), FVector(Where.X, Where.Y, Where.Z - 300.f), ECC_Visibility))
 	{
 		Ground = Hit.ImpactPoint;
 	}
@@ -158,7 +180,7 @@ int32 AZSGameMode_Raid::CountFit(EZSRaidTeam Team) const
 
 void AZSGameMode_Raid::ReportNoise(const FVector& About, const FVector& From, float Radius, EZSRaidTeam Maker, bool bGunfire)
 {
-	// (Copy: a guard who reacts may tell others, but nobody is added or removed by hearing.)
+	// (Hearing never adds or removes a soldier, so the list is walked as it stands.)
 	for (AZSRaidSoldier* S : Soldiers)
 	{
 		if (S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && FVector::DistSquared(S->GetActorLocation(), From) < FMath::Square(Radius))
@@ -317,9 +339,35 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		{
 			const FVector P = Char->GetActorLocation() + Fwd * FMath::Max(B, 2.f) * 100.f + Right * (i - (Count - 1) * 0.5f) * 260.f;
 			const bool bSeal = Team == EZSRaidTeam::Seal;
-			SpawnSoldier(Team, FVector2D(P.X, P.Y), Yaw.Yaw + (What == TEXT("spawn") ? 180.f : 0.f), bSeal ? (i % 2 == 0 ? 4 : 0) : 1 + (i % 3),
+			SpawnSoldier(Team, FVector(P.X, P.Y, AZSRaidTerrain::HeightAt(P.X, P.Y) + 50.f), Yaw.Yaw + (What == TEXT("spawn") ? 180.f : 0.f), bSeal ? (i % 2 == 0 ? 4 : 0) : 1 + (i % 3),
 				bSeal ? FName(TEXT("AR_M4")) : FName(TEXT("AR_RD704")), FText::FromString(FString::Printf(TEXT("%s %d"), bSeal ? TEXT("Test SEAL") : TEXT("Test guard"), i + 1)));
 		}
+	}
+	else if (What == TEXT("nav"))
+	{
+		// Can a man walk from the gate to each place that matters? (The stair, the rooms, the ways in, the ends of the map.)
+		UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+		const TArray<TPair<FString, FVector>>& Probes = AZSRaidCompound::NavProbes();
+		int32 Ok = 0;
+		for (const TPair<FString, FVector>& P : Probes)
+		{
+			FNavLocation On;
+			const bool bOn = Nav && Nav->ProjectPointToNavigation(P.Value, On, FVector(120.f, 120.f, 160.f));
+			bool bPath = false;
+			float Length = 0.f;
+			if (bOn)
+			{
+				if (const UNavigationPath* Path = Nav->FindPathToLocationSynchronously(GetWorld(), FVector(-3000.f, 150.f, 0.f), On.Location))
+				{
+					bPath = Path->IsValid() && !Path->IsPartial();
+					Length = Path->GetPathLength();
+				}
+			}
+			Ok += bOn && bPath ? 1 : 0;
+			UE_LOG(LogZS, Log, TEXT("Raid nav: %-22s %s, %s (%.0f m from the gate)"), *P.Key, bOn ? TEXT("on the mesh") : TEXT("NOT ON THE MESH"),
+				bPath ? TEXT("path") : TEXT("NO PATH"), Length / 100.f);
+		}
+		UE_LOG(LogZS, Log, TEXT("Raid nav: %d of %d places reachable from the gate"), Ok, Probes.Num());
 	}
 	else if (What == TEXT("soldiers"))
 	{

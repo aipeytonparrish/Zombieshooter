@@ -8,6 +8,7 @@
 
 class AZSRaidTerrain;
 class AZSRaidSoldier;
+class AZSRaidCompound;
 class APlayerStart;
 enum class EZSRaidTeam : uint8;
 
@@ -50,8 +51,8 @@ public:
 	void RegisterSoldier(AZSRaidSoldier* Soldier);
 	void UnregisterSoldier(AZSRaidSoldier* Soldier);
 	const TArray<TObjectPtr<AZSRaidSoldier>>& GetSoldiers() const { return Soldiers; }
-	/** Puts a fighter on the ground at X,Y. */
-	AZSRaidSoldier* SpawnSoldier(EZSRaidTeam Team, const FVector2D& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign = FText(), bool bLeader = false);
+	/** Puts a fighter on whatever floor is at (or just under) Where: the sand, a roof, a tower's deck. */
+	AZSRaidSoldier* SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign = FText(), bool bLeader = false);
 	/**
 	 * A loud sound made at From by someone on Maker's side. The guards within Radius react: to the SEALs' noise they go
 	 * to where it came from; to their own side's gunfire they go to About (where the shooter was shooting).
@@ -69,10 +70,13 @@ public:
 
 private:
 	UPROPERTY(Transient) TObjectPtr<AZSRaidTerrain> Terrain;
+	UPROPERTY(Transient) TObjectPtr<AZSRaidCompound> Compound;
 	UPROPERTY(Transient) TObjectPtr<APlayerStart> RaidStart;
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Soldiers;
 	/** Dev / tests: "ZSRaid bot": 0 off, 1 = aim at and shoot the nearest guard in view. */
 	int32 BotMode = 0;
+	float DevLastHealth = 100.f;
+	int32 DevHitsTaken = 0;
 	void TickBot(float DeltaSeconds);
 	/** "ZSRaid turn": degrees still to swing the view, and how fast. */
 	float DevTurnLeft = 0.f;

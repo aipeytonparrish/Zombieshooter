@@ -1573,3 +1573,40 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   `ZSRaid spawn <0 squad|1 guards> <metres> <count>` (facing you) / `spawnback` (facing away), `ZSRaid soldiers`
   (logs everyone's state), `ZSRaid bot 1|0` (the view tracks and shoots the nearest guard in sight). The log line
   "Raid: you are hit (N since last healthy)" counts the hits it takes to kill you.
+
+### Build 5: the compound
+
+- `AZSRaidCompound` (`Raid/ZSRaidCompound.*`), spawned by the raid game mode after the desert: the whole compound is
+  built in code from instanced engine cubes under three tints of `M_ZS_RaidMud` (walls, the paler main house, dark
+  wood), plus cars, barrels and crates from the packs (each skipped quietly if its pack is missing) and small warm
+  lamps that cast no shadows. Nothing is placed in the map file, so the layout is edited in `Build()`.
+- The layout: a walled yard 70 m x 60 m at the world origin. Compass as in `ZSRaidLayout.h`: +X is north, +Y east, so the
+  team comes up from the south. Ways in: the gate (south wall), a back door (north wall, east end), a collapsed
+  stretch (west wall). Inside: gatehouse, a three-room barracks, garage, kitchen, east store, two
+  watchtowers, low walls and crates to fight from, and the main house (two rooms below, an outside stair up the west
+  side to a roof terrace, and the Broker's room above). Broken walls outside give cover on the way in.
+- For the mission: `AZSRaidCompound::GuardPosts()` (35 posts: where, facing, high ground, inner guard),
+  `PatrolRoutes()` (two yard loops, two walks outside the wall), `BrokerSpot()`.
+  `AZSGameMode_Raid::SpawnSoldier` now takes a height, so a post can be a roof or a tower's deck.
+- Test: `ZSRaid nav` logs, for 17 places (every building, the stair, the terrace, the Broker's room, each way in,
+  the drop-off, the extraction point), whether it is on the NavMesh and whether a man can walk there from the gate;
+  then, for each of the three ways in, whether a man can walk through that opening itself ("Raid way in: ... open").
+
+### Build 6: the mission, start to finish
+
+- `Raid/ZSRaidMission.cpp` (still `AZSGameMode_Raid`): half a second after the level starts it mans the compound
+  (35 guards at `AZSRaidCompound::GuardPosts()`, the Broker with a pistol in his room) and puts Mako, Brick and Doc
+  round the player, then runs the phases in `EZSRaidPhase`: **Approach** (to the gate; BRASS at 65 m, COPPER inside
+  the wall) -> **Assault** (find the Broker) -> **Confirm** (stand within 2.4 m of his body for 1.6 s: JACKPOT) ->
+  **Exfil** (DELTA outside the wall; within 7 m of `ZSRaidLayout::Extraction`: EMBER) -> **Success**. The player
+  dying at any point is **Failed** (`HandlePlayerDeath` returns true: no respawn in this mode). Killing the Broker
+  from anywhere, at any time, moves the mission to Confirm.
+- `AZSGameState_Raid` carries what the HUD shows (`Private/UI/ZSHUD_Raid.cpp`, `AZSHUD::DrawRaid`): the objective
+  line and world marker, the last radio line (7 s), the last code word (4 s), the confirm bar, and the end screen
+  (result, time, Broker, guards down, squad up). On the end screen ENTER / A goes back to the bunker, R / Y starts
+  the mission again. Nothing is written to the profile by this mode (no cash, no XP, nothing lost on death).
+- Tests: `-ZSRaidEmpty` on the command line = an empty desert (no garrison, no squad, no mission; the sandbox's
+  respawn) for tests of one thing. `ZSRaid bot 2` plays the mission: it walks the NavMesh to the objective, stops to
+  shoot any guard it can see within 70 m (leaving one it cannot hit after 6 s), stands over the Broker, and runs to
+  the extraction point. It logs "Raid bot: ..." every 5 s; the mission logs "Raid phase: ...", "Raid code word: ..."
+  and "Raid radio: ...".

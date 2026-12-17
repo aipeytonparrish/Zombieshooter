@@ -14,6 +14,7 @@
 #include "Combat/ZSBloodSubsystem.h"
 #include "UI/ZSHUD.h"
 #include "Engine/DamageEvents.h"
+#include "Raid/ZSGameMode_Raid.h"
 
 AZSGrenade::AZSGrenade()
 {
@@ -139,6 +140,11 @@ void AZSGrenade::Explode()
 			Ev.HitInfo.BoneName = Limbs[FMath::RandRange(0, UE_ARRAY_COUNT(Limbs) - 1)];
 		}
 		It->TakeDamage(Ev.Damage, Ev, By, this);
+	}
+	// The raid's men (guards, partners, and you when it is theirs): the mission's own rules.
+	if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>())
+	{
+		Raid->GrenadeBlast(C, Radius, By, this);
 	}
 	// The thrower: it stings if you stand on it.
 	if (APawn* P = By ? By->GetPawn().Get() : UGameplayStatics::GetPlayerPawn(this, 0))

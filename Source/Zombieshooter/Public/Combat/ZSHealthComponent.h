@@ -66,6 +66,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "ZS|Health")
 	void Revive();
+	/** Alive: his health put at this (a man helped back up is not a fresh man). */
+	void SetHealth(float NewHealth) { if (!bDead) { Health = FMath::Clamp(NewHealth, 1.f, MaxHealth); } }
 
 	UFUNCTION(BlueprintCallable, Category = "ZS|Health")
 	void AddArmor(float Amount);

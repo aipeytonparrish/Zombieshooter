@@ -270,7 +270,7 @@ void AZSGameMode_Raid::Dismount()
 	DismountTime = GetWorld()->GetTimeSeconds();
 	GS->bDismounted = true;
 	// (The garrison takes its posts on this cut, not on the first frame he has his hands back.)
-	if (Garrison.Num() == 0 && !FParse::Param(FCommandLine::Get(), TEXT("ZSRaidEmpty")))
+	if (!FParse::Param(FCommandLine::Get(), TEXT("ZSRaidEmpty")))
 	{
 		SpawnGarrison();
 	}

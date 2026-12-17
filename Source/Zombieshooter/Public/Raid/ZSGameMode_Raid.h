@@ -49,7 +49,7 @@ enum class EZSRaidOrder : uint8
 /** One partner, as the HUD shows him. */
 struct FZSRaidMate
 {
-	enum EStatus : uint8 { OnYou, Holding, Moving, Contact, InCover, Reloading, Down };
+	enum EStatus : uint8 { OnYou, Holding, Moving, Contact, InCover, Reloading, Down, Lost };
 	FString Name;
 	/** The man himself (for where he is this frame), and where he was at the last squad think. */
 	TWeakObjectPtr<const AZSRaidSoldier> Man;
@@ -57,6 +57,8 @@ struct FZSRaidMate
 	float Health = 1.f;
 	uint8 Status = OnYou;
 	bool bUp = true;
+	/** Down but not lost: the seconds he has left. */
+	float BleedLeft = 0.f;
 };
 
 /** What the raid's HUD and tests read. Filled in by AZSGameMode_Raid. */
@@ -88,6 +90,11 @@ public:
 	bool bAlarm = false;
 	/** 0..1 while standing over the Broker. */
 	float ConfirmProgress = 0.f;
+	/** Helping a downed partner up: 0..1, and what the bar says. */
+	float HelpProgress = 0.f;
+	FString HelpLabel;
+	/** A grenade of theirs in the air or on the ground. */
+	TWeakObjectPtr<AActor> LiveGrenade;
 	/** What that bar is counting (empty: confirming the target). */
 	FString ProgressLabel;
 	/** The truck on the way out: seconds until it is at the point (while rolling), and there. */
@@ -268,6 +275,27 @@ private:
 	void UpdateInsertionCamera(float T);
 	void Dismount();
 	void SpawnSquad();
+	// ---- Men down, your own fire, grenades (ZSRaidCasualty.cpp) ----
+public:
+	/** A partner shot down who can still be helped up. */
+	void NotifySoldierDown(AZSRaidSoldier* Soldier);
+	/** A grenade has gone off: what it does to the men of the raid (the grenade itself deals with its thrower). */
+	void GrenadeBlast(const FVector& Where, float Radius, AController* By, AActor* Grenade);
+	/** The share of the team leader's damage his own men take (zs.Raid.FriendlyFire). */
+	static float FriendlyFireScale();
+private:
+	void TickCasualties(float DeltaSeconds);
+	bool ThrowEnemyGrenade(AZSRaidSoldier* Thrower, const FVector& At);
+	TWeakObjectPtr<AZSRaidSoldier> HelpWho;
+	float HelpHeld = 0.f;
+	int32 EnemyGrenadesLeft = -1;
+	/** The garrison's grenades still in the air (theirs even if the man who threw one is dead before it goes off). */
+	TArray<TWeakObjectPtr<AActor>> TheirGrenades;
+	double LastEnemyGrenade = -100.0;
+	double NextGrenadeCheck = 0.0;
+	double NextHelperPick = 0.0;
+	FVector StillAnchor = FVector::ZeroVector;
+	double StillSince = 0.0;
 	// ---- The mission's made sounds (ZSRaidAudio.cpp) ----
 public:
 	/** A hostile round that missed: if it went close by the player's head, he hears it crack. */
@@ -291,6 +319,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Reserve;
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> GateGuards;
 	bool bReserveSent = false;
+	bool bGarrisonSpawned = false;
 	double LastSuspicion = -100.0;
 	double LastSuspicionCall = -100.0;
 	/** Seconds the alarm takes to get round (shorter when a tower lookout raised it). */

@@ -98,10 +98,7 @@ void AZSGameMode_Raid::StartMission()
 #endif
 
 	// ---- The Sarab Network's men: 35 at their posts and on their rounds, and the Broker in his room ----
-	if (Garrison.Num() == 0)
-	{
-		SpawnGarrison();
-	}
+	SpawnGarrison();   // (once: already there if they were placed on the dismount's cut)
 
 	// ---- Kestrel: three partners round the team leader (already here if they rode in with him) ----
 	SpawnSquad();

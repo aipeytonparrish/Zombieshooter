@@ -188,7 +188,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			Text(TEXT("K E S T R E L   -   NOBODY LEFT"), X0 + 14.f * Scale, SY, Cond, 0.95f * Scale, Red);
 		}
 		SY += 30.f * Scale;
-		static const TCHAR* StatusNames[] = { TEXT("ON YOU"), TEXT("HOLDING"), TEXT("MOVING"), TEXT("IN CONTACT"), TEXT("IN COVER"), TEXT("RELOADING"), TEXT("DOWN") };
+		static const TCHAR* StatusNames[] = { TEXT("ON YOU"), TEXT("HOLDING"), TEXT("MOVING"), TEXT("IN CONTACT"), TEXT("IN COVER"), TEXT("RELOADING"), TEXT("DOWN"), TEXT("LOST") };
 		for (const FZSRaidMate& Mate : GS->Mates)
 		{
 			const bool bHot = Mate.Status == FZSRaidMate::Contact || Mate.Status == FZSRaidMate::InCover || Mate.Status == FZSRaidMate::Reloading;
@@ -199,7 +199,8 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			const float BX = X0 + 100.f * Scale, BW = 64.f * Scale;
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), BX, SY + 9.f * Scale, BW, 5.f * Scale);
 			DrawRect(Mate.Health < 0.4f ? Red : Bone, BX, SY + 9.f * Scale, BW * Mate.Health, 5.f * Scale);
-			Text(StatusNames[FMath::Min<int32>(Mate.Status, FZSRaidMate::Down)], BX + BW + 12.f * Scale, SY + 1.f * Scale, Cond, 0.95f * Scale, !Mate.bUp ? Red : (bHot ? Amber : Dim));
+			const FString StatusText = Mate.Status == FZSRaidMate::Down ? FString::Printf(TEXT("DOWN  %d S"), FMath::CeilToInt32(Mate.BleedLeft)) : FString(StatusNames[FMath::Min<int32>(Mate.Status, FZSRaidMate::Lost)]);
+			Text(StatusText, BX + BW + 12.f * Scale, SY + 1.f * Scale, Cond, 0.95f * Scale, !Mate.bUp ? Red : (bHot ? Amber : Dim));
 			SY += 25.f * Scale;
 
 			// Over his head, when he is near: who that is. Down: where he lies.
@@ -211,7 +212,12 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 				FVector2D P;
 				if (!Mate.bUp)
 				{
-					DrawWorldMarker(MateAt, Mate.Name + TEXT(" DOWN"), Red, Scale * 0.8f, false);
+					if (Mate.Status == FZSRaidMate::Down)
+					{
+						// (Flashing in his last twenty seconds.)
+						const float Flash = Mate.BleedLeft < 20.f ? 0.55f + 0.45f * FMath::Abs(FMath::Sin(Now * 5.f)) : 1.f;
+						DrawWorldMarker(MateAt, FString::Printf(TEXT("%s DOWN  %d s"), *Mate.Name, FMath::CeilToInt32(Mate.BleedLeft)), FLinearColor(Red.R, Red.G, Red.B, Flash), Scale * 0.9f, false);
+					}
 				}
 				else if (Dist > 250.f && Dist < 4500.f && FVector::DotProduct(MateAt - CamAt, CamRot.Vector()) > 0.f
 					&& CamPC->ProjectWorldLocationToScreen(MateAt + FVector(0.f, 0.f, 118.f), P, false))
@@ -318,7 +324,18 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	}
 
 	// ---- Standing over the Broker ----
-	if ((GS->Phase == EZSRaidPhase::Confirm || GS->Phase == EZSRaidPhase::Exfil) && GS->ConfirmProgress > 0.f)
+	if (AActor* Frag = GS->LiveGrenade.Get(); Frag && FVector::DistSquared(Frag->GetActorLocation(), CamAt) < FMath::Square(1600.f))
+	{
+		DrawWorldMarker(Frag->GetActorLocation() + FVector(0.f, 0.f, 30.f), TEXT("GRENADE"), FLinearColor(Red.R, Red.G, Red.B, 0.6f + 0.4f * FMath::Abs(FMath::Sin(Now * 9.f))), Scale, false);
+	}
+	if (GS->HelpProgress > 0.f)
+	{
+		const float BW = 320.f * Scale, BH = 8.f * Scale, BX = W * 0.5f - BW * 0.5f, BY = H * 0.62f;
+		DrawCentered(GS->HelpLabel, BY - 30.f * Scale, Cond, 1.1f * Scale, Bone);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), BX, BY, BW, BH);
+		DrawRect(Amber, BX, BY, BW * GS->HelpProgress, BH);
+	}
+	else if ((GS->Phase == EZSRaidPhase::Confirm || GS->Phase == EZSRaidPhase::Exfil) && GS->ConfirmProgress > 0.f)
 	{
 		const float BW = 320.f * Scale, BH = 8.f * Scale, BX = W * 0.5f - BW * 0.5f, BY = H * 0.62f;
 		DrawCentered(GS->ProgressLabel.IsEmpty() ? FString(TEXT("CONFIRMING TARGET")) : GS->ProgressLabel, BY - 30.f * Scale, Cond, 1.1f * Scale, Bone);

@@ -22,6 +22,11 @@ static TAutoConsoleVariable<int32> CVarRaidPatrols(TEXT("zs.Raid.Patrols"), 1,
 
 void AZSGameMode_Raid::SpawnGarrison()
 {
+	if (bGarrisonSpawned)
+	{
+		return;
+	}
+	bGarrisonSpawned = true;
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	const TArray<FZSRaidPost>& Posts = AZSRaidCompound::GuardPosts();
 	const TArray<TArray<FVector>>& Routes = AZSRaidCompound::PatrolRoutes();
@@ -111,19 +116,28 @@ void AZSGameMode_Raid::TickGarrison(float DeltaSeconds)
 	{
 		return;
 	}
+	if (GS->Phase >= EZSRaidPhase::Confirm)
+	{
+		return;   // (the Broker is down: what the garrison does now is the fight out, not the alarm going up)
+	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	const FVector P = Me->GetActorLocation();
 
 	// ---- Stage 1: somebody has heard or half-seen something and gone to look ----
 	if (!bAlarm)
 	{
-		if (CountLooking() > 0)
+		int32 Looking = 0;
+		for (const AZSRaidSoldier* S : Garrison)
+		{
+			Looking += S && S->IsFit() && (S->GetState() == EZSRaidState::Investigate || S->IsChasing()) ? 1 : 0;
+		}
+		if (Looking > 0)
 		{
 			LastSuspicion = Now;
-			if (GS->AlarmStage == 0 && Now - LastSuspicionCall > 25.0)
+			if (GS->AlarmStage == 0 && Now - LastSuspicionCall > 25.0
+				&& Callout(NearestOfSquad(P), FMath::RandBool() ? TEXT("They heard something. Hold up.") : TEXT("One of them is coming to look. Stay low."), 2))
 			{
 				LastSuspicionCall = Now;
-				Callout(NearestOfSquad(P), FMath::RandBool() ? TEXT("They heard something. Hold up.") : TEXT("One of them is coming to look. Stay low."), 2);
 			}
 		}
 		const int32 Stage = Now - LastSuspicion < 6.0 ? 1 : 0;
@@ -145,7 +159,7 @@ void AZSGameMode_Raid::TickGarrison(float DeltaSeconds)
 		GS->AlarmStage = 3;
 	}
 	// The reserve: the men resting at the barracks are sent to where the trouble is, a few seconds after the alarm.
-	if (bAlarmPassed && !bReserveSent && Now - AlarmTime > 3.5 + 5.0)
+	if (bAlarmPassed && !bReserveSent && Now - AlarmTime > AlarmDelay + 5.5)
 	{
 		bReserveSent = true;
 		// (No further than just outside the wall: they defend the compound, they do not march out into the desert.)
@@ -156,11 +170,19 @@ void AZSGameMode_Raid::TickGarrison(float DeltaSeconds)
 		{
 			To.Z = AZSRaidTerrain::HeightAt(To.X, To.Y);
 		}
+		FNavLocation OnNav;
+		if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld()); Nav && Nav->ProjectPointToNavigation(To, OnNav, FVector(400.f, 400.f, 300.f)))
+		{
+			To = OnNav.Location;
+		}
 		int32 Sent = 0;
 		for (AZSRaidSoldier* S : Reserve)
 		{
 			if (S && S->IsFit() && S->GetState() != EZSRaidState::Combat)
 			{
+				// (His post is there now: he does not walk back to bed when he has had his look.)
+				S->SetGuardPost(To + FVector((Sent % 2 ? 1.f : -1.f) * 160.f, (Sent / 2 ? 1.f : -1.f) * 160.f, 0.f), (AlarmWhere - To).Rotation().Yaw);
+				S->bSentOut = true;
 				S->HearNoise(To, true);
 				++Sent;
 			}
@@ -174,7 +196,7 @@ void AZSGameMode_Raid::TickGarrison(float DeltaSeconds)
 	// ---- Stage 4: lockdown. The team is inside the wall (or the alarm is old): the gate guards fall back behind the
 	// yard wall, the men outside come in, and the Broker goes to ground in the corner of his room. ----
 	const bool bInside = FMath::Abs(P.X) < ZSRaidLayout::CompoundHalfX && FMath::Abs(P.Y) < ZSRaidLayout::CompoundHalfY;
-	if (GS->AlarmStage == 3 && (bInside || Now - AlarmTime > 3.5 + 25.0))
+	if (GS->AlarmStage == 3 && Now - AlarmTime > AlarmDelay + (bInside ? 6.0 : 25.0))
 	{
 		GS->AlarmStage = 4;
 		static const FVector2D Behind[] = { FVector2D(-1810.f, 380.f), FVector2D(-1810.f, 760.f) };
@@ -195,7 +217,13 @@ void AZSGameMode_Raid::TickGarrison(float DeltaSeconds)
 			// (The walkers outside the wall: on to the south yard's round.)
 			if (S && S->IsFit() && S->IsOnPatrolOutside() && Routes.Num() > 0)
 			{
-				S->SetPatrol(Routes[0]);
+				TArray<FVector> Round;
+				for (int32 k = 0; k < Routes[0].Num(); ++k)
+				{
+					Round.Add(Routes[0][(k + 1 + CameIn * 2) % Routes[0].Num()]);   // (the second man half a lap from the first)
+				}
+				S->SetGuardPost(Round[0], 180.f);
+				S->SetPatrol(Round);
 				++CameIn;
 			}
 		}

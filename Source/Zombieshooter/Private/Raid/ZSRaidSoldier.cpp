@@ -346,6 +346,7 @@ void AZSRaidSoldier::SetPatrol(const TArray<FVector>& Route)
 {
 	PatrolRoute = Route;
 	PatrolIndex = 0;
+	PatrolWaitUntil = 0.0;
 	if (Route.Num() >= 2 && IsFit() && State == EZSRaidState::Guard)
 	{
 		EnterState(EZSRaidState::Patrol);
@@ -628,12 +629,29 @@ void AZSRaidSoldier::Shout(AActor* Enemy, const FVector& Where)
 
 float AZSRaidSoldier::TakeDamage(float Damage, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
-	// No friendly fire (yet): rounds from your own side do nothing.
+	const double HitNow = GetWorld()->GetTimeSeconds();
+	if (HitNow < SafeUntil)
+	{
+		return 0.f;   // (just helped to his feet)
+	}
+	// His own side: the guards never hurt each other and the partners never hurt each other, but the team leader's
+	// rounds and grenades do hurt his own men (zs.Raid.FriendlyFire of their damage), and he is told so.
 	EZSRaidTeam Theirs;
 	const AActor* Shooter = EventInstigator ? EventInstigator->GetPawn() : DamageCauser;
 	if (Shooter && Shooter != this && GetTeamOf(Shooter, Theirs) && Theirs == Team)
 	{
-		return 0.f;
+		const float Share = Team == EZSRaidTeam::Seal && Cast<AZSPlayerCharacter>(Shooter) ? AZSGameMode_Raid::FriendlyFireScale() : 0.f;
+		if (Share <= 0.f)
+		{
+			return 0.f;
+		}
+		Damage *= Share;
+		LastHitCallout = HitNow;   // ("check your fire" says it: not "I'm hit" as well)
+		if (Raid.IsValid() && HitNow - LastCheckFire > 6.0)
+		{
+			LastCheckFire = HitNow;
+			Raid->Callout(this, FMath::RandBool() ? TEXT("Check your fire!") : TEXT("Friendly! Watch your fire, One!"), 4);
+		}
 	}
 	if (DamageEvent.IsOfType(FPointDamageEvent::ClassID))
 	{
@@ -681,7 +699,8 @@ void AZSRaidSoldier::HandleDamaged(UZSHealthComponent* HealthComp, float Damage,
 	}
 	// Shot: he knows which way it came from.
 	AActor* Shooter = InstigatedBy ? InstigatedBy->GetPawn() : nullptr;
-	if (Shooter && IsTargetAlive(Shooter))
+	EZSRaidTeam ShooterTeam;
+	if (Shooter && IsTargetAlive(Shooter) && !(GetTeamOf(Shooter, ShooterTeam) && ShooterTeam == Team))
 	{
 		AlertTo(Shooter->GetActorLocation(), Shooter);
 		Shout(Shooter, Shooter->GetActorLocation());
@@ -690,7 +709,14 @@ void AZSRaidSoldier::HandleDamaged(UZSHealthComponent* HealthComp, float Damage,
 
 void AZSRaidSoldier::HandleDeath(UZSHealthComponent* HealthComp, AController* Killer, AActor* DamageCauser)
 {
-	Die(Killer);
+	if (CanGoDown())
+	{
+		GoDown(Killer);
+	}
+	else
+	{
+		Die(Killer);
+	}
 }
 
 void AZSRaidSoldier::Die(AController* Killer)
@@ -699,9 +725,11 @@ void AZSRaidSoldier::Die(AController* Killer)
 	{
 		return;
 	}
+	const bool bWasDown = State == EZSRaidState::Down;   // (already lying there: nothing knocks him over again)
 	State = EZSRaidState::Dead;
 	StateTime = 0.f;
 	DeathTime = GetWorld()->GetTimeSeconds();
+	HelpMate = nullptr;
 	bTargetVisible = false;
 	Target = nullptr;
 	bGoingToCover = bInCover = bDucked = bChasing = bRejoining = false;
@@ -742,10 +770,13 @@ void AZSRaidSoldier::Die(AController* Killer)
 	Body->bBlendPhysics = true;
 	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	const FName Bone = LastHitBone.IsNone() || Body->GetBoneIndex(LastHitBone) == INDEX_NONE ? FName(TEXT("spine_02")) : LastHitBone;
-	Body->AddImpulseAtLocation(LastHitDirection * 9000.f + FVector(0.f, 0.f, 1500.f), LastHitLocation, Bone);
+	if (!bWasDown)
+	{
+		Body->AddImpulseAtLocation(LastHitDirection * 9000.f + FVector(0.f, 0.f, 1500.f), LastHitLocation, Bone);
+	}
 
 	// The rifle falls where he stood.
-	if (Gun)
+	if (Gun && !bWasDown)
 	{
 		FHitResult Ground;
 		const FVector From = Gun->GetActorLocation();
@@ -776,6 +807,15 @@ void AZSRaidSoldier::Tick(float DeltaSeconds)
 			GetMesh()->PutAllRigidBodiesToSleep();
 			GetMesh()->bPauseAnims = true;
 			SetActorTickEnabled(false);
+		}
+		return;
+	}
+	if (State == EZSRaidState::Down)
+	{
+		// Lying wounded: nothing to think about, only time running out.
+		if (GetWorld()->GetTimeSeconds() >= BleedOutAt && !(Raid.IsValid() && (Raid->IsMissionOver() || Raid->IsOutro())))
+		{
+			Die(nullptr);
 		}
 		return;
 	}
@@ -847,6 +887,10 @@ void AZSRaidSoldier::Think(float Dt)
 		}
 	}
 	Perceive(Dt);
+	if (Team == EZSRaidTeam::Seal && HelpMate.IsValid() && ThinkHelp(Dt))
+	{
+		return;   // (on his way to a man who is down, or kneeling over him)
+	}
 	switch (State)
 	{
 	case EZSRaidState::Guard: ThinkGuard(Dt); break;
@@ -1056,7 +1100,7 @@ void AZSRaidSoldier::ThinkGuard(float Dt)
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (FVector::DistSquared2D(GetActorLocation(), PostLocation) > FMath::Square(160.f))
 	{
-		MoveToward(PostLocation, false, 60.f);
+		MoveToward(PostLocation, bAlerted, 60.f);   // (at a run once the alarm is up)
 		return;
 	}
 	StopMoving();
@@ -1104,7 +1148,7 @@ void AZSRaidSoldier::ThinkPatrol(float Dt)
 		}
 		return;
 	}
-	MoveToward(Goal, false, 90.f);
+	MoveToward(Goal, bAlerted, 90.f);   // (no strolling once the compound is awake)
 	LookYaw = GetActorRotation().Yaw;
 }
 

@@ -1848,3 +1848,33 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   were doing as they board; when every patrol place is in view the furthest is used; the last shot keeps following
   the truck behind the debrief and the mission clock stops at boarding; Anchor's "Copy EMBER" is said in the shot;
   the truck stops short of a man standing where it is about to pull up.
+
+### Build 17: men down, your own fire, grenades
+
+- `Raid/ZSRaidCasualty.cpp`.
+- **Men down** (`zs.Raid.Revive`, 1; 0 = a partner shot down is dead): a partner whose health runs out falls where
+  he was hit and lies wounded (the squad panel shows DOWN and the seconds he has left; a red marker stands over
+  him). He has `zs.Raid.BleedOut` seconds (90; the second time down 60% of that). To help him up: stand within
+  2.4 m of him for 3 s (HELPING MAKO UP bar; he gets up with half his health), or leave it to the nearest partner,
+  who goes to him when nobody is shooting at him, kneels for 4 s and gets him up with 40%. A man can be helped up
+  twice; the third time he is shot down he is lost (LOST on the panel). Men still lying wounded when you board the
+  truck are carried aboard. Nobody shoots at a man who is down. The mission still only fails when you die.
+- **Your own fire** (`zs.Raid.FriendlyFire`, 0.35; 0 = off, 1 = full): your rounds and your grenades hurt your
+  partners at that share of their damage (a rifle round takes about 12 of a partner's 320), and the man says so
+  ("Check your fire!"). Partners never hurt you or each other; the guards never hurt each other.
+- **Grenades**: the existing thrown charge (G / RB, two carried) now works on the raid's men
+  (`AZSGameMode_Raid::GrenadeBlast`, called from `AZSGrenade::Explode`): lethal to a guard within about 4 m, less
+  further out to 5.5 m, stopped by walls; it raises the alarm. The garrison has `zs.Raid.EnemyGrenades` (3; 0 =
+  none) between them: once the alarm is up, if you stay within 3.8 m of one spot for 6 s with a fighting guard
+  7-23 m away who has a clear lob, he throws one (no more often than every 16 s). A partner shouts "Grenade!", a
+  flashing GRENADE marker shows where it is, and it goes off 2.2 s after it is thrown: at your feet it kills, 3 m
+  off it takes about 30.
+- Test commands: `ZSRaid down <0-2>` (shoot a partner down; `down <i> 1` helps him up), `ZSRaid goto <0-2>` (stand
+  beside a partner), `ZSRaid ff <0-2>` (one of your rounds into a partner), `ZSRaid frag` (the nearest guard, or a
+  new one 12 m ahead, lobs a grenade at you), `ZSRaid frag 1` (one of yours goes off 4 m ahead).
+- From Build 15's review: no alarm staging once the Broker is confirmed down (Anchor was saying "he is not
+  leaving" after JACKPOT, and the exfil patrol showed as SUSPICIOUS); LOCKDOWN waits 6 s at ALERTED so the squad's
+  "they know we're here" is not talked over; the reserve is timed off the alarm's own delay, takes post at the
+  trouble instead of walking back to bed, and does not use up the "five men looking" allowance; walkers and men
+  moving to a post run once the alarm is up; the two walkers who come in from outside are half a lap apart; the
+  garrison can only ever be placed once.

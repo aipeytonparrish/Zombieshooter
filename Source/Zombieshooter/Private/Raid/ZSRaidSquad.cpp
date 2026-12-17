@@ -257,8 +257,9 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 			if (!IsValid(S))
 			{
 				Mate.bUp = false;
-				Mate.Status = FZSRaidMate::Down;
+				Mate.Status = FZSRaidMate::Lost;
 				Mate.Health = 0.f;
+				Mate.BleedLeft = 0.f;
 				continue;
 			}
 			Mate.Name = S->CallSign.ToString().ToUpper();
@@ -267,7 +268,8 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 			Mate.Man = S;
 			const UZSHealthComponent* Hp = S->GetHealth();
 			Mate.Health = Mate.bUp && Hp ? FMath::Clamp(Hp->GetHealth() / FMath::Max(Hp->MaxHealth, 1.f), 0.f, 1.f) : 0.f;
-			Mate.Status = !Mate.bUp ? FZSRaidMate::Down : (S->IsReloading() ? FZSRaidMate::Reloading : (S->IsFighting() ? (S->IsInCover() ? FZSRaidMate::InCover : FZSRaidMate::Contact)
+			Mate.BleedLeft = S->GetBleedLeft();
+			Mate.Status = !Mate.bUp ? (S->IsDown() ? FZSRaidMate::Down : FZSRaidMate::Lost) : (S->IsReloading() ? FZSRaidMate::Reloading : (S->IsFighting() ? (S->IsInCover() ? FZSRaidMate::InCover : FZSRaidMate::Contact)
 				: (S->GetVelocity().SizeSquared2D() > FMath::Square(60.f) ? FZSRaidMate::Moving : (SquadOrder == EZSRaidOrder::Follow ? FZSRaidMate::OnYou : FZSRaidMate::Holding))));
 		}
 	}
@@ -453,7 +455,9 @@ void AZSGameMode_Raid::CalloutDeath(const AZSRaidSoldier* Soldier, const AContro
 		// The worst news there is: it cuts in over anything.
 		if (const AZSRaidSoldier* Mate = NearestOfSquad(Soldier->GetActorLocation(), Soldier))
 		{
-			Callout(Mate, FString::Printf(TEXT("%s is down! Man down!"), *Soldier->CallSign.ToString()), 6);
+			// (Shot down for good, or not reached in time.)
+			Callout(Mate, Soldier->GetTimesDown() > 0 ? FString::Printf(TEXT("We've lost %s. He's gone."), *Soldier->CallSign.ToString())
+				: FString::Printf(TEXT("%s is down! Man down!"), *Soldier->CallSign.ToString()), 6);
 		}
 		return;
 	}

@@ -127,7 +127,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 14 | Extraction: the truck returns, the fight to it | done |
 | 15 | The garrison: posts, patrols, tower sentries, the Broker's bodyguard, the alarm's stages | done |
 | 16 | Sound: radio voices, gunfire in the open desert, wind | done |
-| 17 | Men down: partners can be dropped and helped up; friendly fire rules; grenades | |
+| 17 | Men down: partners can be dropped and helped up; friendly fire rules; grenades | done |
 | 18 | Front end: PLAY offers the raid first; loadout and gunsmith with the new camera; debrief | |
 | 19 | Balance from real-damage bot runs; frame rate | |
 | 20 | Polish, full run-through, documents | |
@@ -330,6 +330,23 @@ and it cannot be by a test: what any of it sounds like. These are synthesised st
 should be believable, the engine is the weakest. The owner should listen and either turn each one up or down
 (`zs.Raid.WindVolume`, `RadioVolume`, `EngineVolume`, `CrackVolume`) or replace them with real recordings. Still
 missing and only recordings can fix it: voices for Anchor, Mule and the team.
+
+**Build 17 - men down.** Until now a partner who ran out of health was simply dead. Now he goes down wounded:
+he lies where he fell with a clock running (a minute and a half), the team calls it, and either you get to him and
+stay beside him for three seconds or one of the others does it when the shooting lets him. A man can be put back
+on his feet twice; the third time he is gone. Anyone still lying wounded when you reach the truck is carried
+aboard. Your own fire now counts: your rounds and grenades hurt your partners (about a third of their damage, so a
+careless burst costs something but does not kill), and they tell you. And grenades work in both directions: yours
+kill guards within about four metres and wake the compound, and the garrison has three to throw at you if you sit
+behind the same piece of cover for too long, with a shouted warning, a marker, and two seconds to move. Checked by
+launches that shot partners down through the real damage path: one was helped up by a partner (6 s), one by the
+player standing beside him (3 s, bar in the picture `b17_03`), three left alone bled out on time; one of the
+player's rounds took 11.9 off a partner; a guard's grenade landed, hurt two partners and would have taken 44 from
+the player (he was invulnerable for the test); pictures `b17b_01` (a man down, a partner kneeling over him) and
+`b17b_02` (all three up again). Not proven: how any of it plays in a real fight, whether 90 seconds and three
+grenades are the right numbers, and a fall-and-get-up that has no animation (he drops like a rag doll and is then
+simply standing again). Defaults taken for the owner: friendly fire on at 35%; partners can be revived twice;
+enemies have three grenades. Each is one console variable to change.
 
 ## 5. Sources read for section 1
 

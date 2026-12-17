@@ -77,6 +77,8 @@ public:
 	bool bHoldsPost = false;
 	/** A tower lookout: when he is the one who sees the team, the alarm goes round at once. */
 	bool bLookout = false;
+	/** Sent somewhere by the alarm (the reserve): not one of the handful who go to look at a noise. */
+	bool bSentOut = false;
 	/** Hostile: his health is the garrison's (zs.Raid.EnemyHealth) times this. Set before FinishSpawning. */
 	float Toughness = 1.f;
 
@@ -134,6 +136,19 @@ public:
 	/** A man sent after the team (the patrol on the way out): he goes where he is told they are, however far. */
 	void SetHunter(bool bNowHunter) { bHunter = bNowHunter; }
 	bool IsHunter() const { return bHunter; }
+
+	// ---- Down, and up again (ZSRaidCasualty.cpp) ----
+	/** Seconds a downed man has left (0 when he is not down). */
+	float GetBleedLeft() const;
+	/** Where he lies (where he stands, if he is not down). */
+	FVector GetDownLocation() const;
+	double GetDownTime() const { return DownAt; }
+	int32 GetTimesDown() const { return TimesDown; }
+	/** Helped up, with this share of his health. */
+	void GetUp(float HealthShare);
+	/** A partner sent to help a downed man up (null: nobody). */
+	void SetHelping(AZSRaidSoldier* Mate);
+	const AZSRaidSoldier* GetHelping() const { return HelpMate.Get(); }
 	/** Into the truck: whatever he was doing is over. */
 	void StandDown();
 	bool IsRiding() const { return bRiding; }
@@ -175,6 +190,18 @@ protected:
 
 	UFUNCTION() void HandleDamaged(UZSHealthComponent* HealthComp, float Damage, const UDamageType* DamageType, AController* InstigatedBy, AActor* DamageCauser);
 	UFUNCTION() void HandleDeath(UZSHealthComponent* HealthComp, AController* Killer, AActor* DamageCauser);
+
+	bool CanGoDown() const;
+	void GoDown(AController* By);
+	bool ThinkHelp(float Dt);
+	TWeakObjectPtr<AZSRaidSoldier> HelpMate;
+	float HelpTime = 0.f;
+	float HelpTravel = 0.f;
+	double DownAt = 0.0;
+	double BleedOutAt = 0.0;
+	double SafeUntil = 0.0;
+	double LastCheckFire = -100.0;
+	int32 TimesDown = 0;
 
 	// ---- Thinking (staggered, a few times a second) ----
 	void Think(float Dt);

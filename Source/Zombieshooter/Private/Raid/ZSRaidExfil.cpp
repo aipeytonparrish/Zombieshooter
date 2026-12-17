@@ -210,6 +210,10 @@ void AZSGameMode_Raid::TickExfil(float DeltaSeconds, AZSPlayerCharacter* Me, boo
 			int32 SeatIndex = 0;
 			for (AZSRaidSoldier* S : Squad)
 			{
+				if (S && S->IsDown())
+				{
+					S->GetUp(0.25f);   // (a wounded man is carried to the truck: nobody is left lying out there)
+				}
 				if (S && S->IsFit())
 				{
 					S->SetCanBeDamaged(false);

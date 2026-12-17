@@ -79,6 +79,7 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	}
 	TickMission(DeltaSeconds);
 	TickGarrison(DeltaSeconds);
+	TickCasualties(DeltaSeconds);
 	TickAudio(DeltaSeconds);
 	TickSquad(DeltaSeconds);
 #if !UE_BUILD_SHIPPING
@@ -259,7 +260,7 @@ int32 AZSGameMode_Raid::CountLooking() const
 	int32 N = 0;
 	for (const AZSRaidSoldier* S : Soldiers)
 	{
-		N += S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && !S->IsHunter() && (S->GetState() == EZSRaidState::Investigate || S->IsChasing()) ? 1 : 0;
+		N += S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && !S->IsHunter() && !S->bSentOut && (S->GetState() == EZSRaidState::Investigate || S->IsChasing()) ? 1 : 0;
 	}
 	return N;
 }
@@ -288,7 +289,7 @@ void AZSGameMode_Raid::ReportNoise(const FVector& About, const FVector& From, fl
 		{
 			continue;
 		}
-		Looking += !S->IsHunter() && (S->GetState() == EZSRaidState::Investigate || S->IsChasing()) ? 1 : 0;
+		Looking += !S->IsHunter() && !S->bSentOut && (S->GetState() == EZSRaidState::Investigate || S->IsChasing()) ? 1 : 0;
 		if (FVector::DistSquared(S->GetActorLocation(), From) < FMath::Square(Radius))
 		{
 			Hearers.Emplace(FVector::DistSquared(S->GetActorLocation(), Where), S);
@@ -521,6 +522,74 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	else if (What == TEXT("quitwhenover"))
 	{
 		bDevQuitWhenOver = true;   // (a bot run: no need to sit on the end screen until the launcher's clock runs out)
+	}
+	else if (What == TEXT("down"))
+	{
+		// A partner (0-2) shot down through the real damage path; "down 0 1" helps him up again at once.
+		const int32 i = FMath::Clamp(FMath::RoundToInt32(A), 0, FMath::Max(Squad.Num() - 1, 0));
+		if (Squad.IsValidIndex(i) && Squad[i])
+		{
+			if (B > 0.5f)
+			{
+				Squad[i]->GetUp(0.5f);
+			}
+			else
+			{
+				UGameplayStatics::ApplyDamage(Squad[i], 9999.f, nullptr, nullptr, nullptr);
+			}
+		}
+	}
+	else if (What == TEXT("goto"))
+	{
+		// Beside a partner (0-2), standing or lying.
+		const int32 i = FMath::Clamp(FMath::RoundToInt32(A), 0, FMath::Max(Squad.Num() - 1, 0));
+		if (Squad.IsValidIndex(i) && Squad[i])
+		{
+			const FVector At = Squad[i]->GetDownLocation();
+			Char->SetActorLocation(FVector(At.X - 90.f, At.Y, AZSRaidTerrain::HeightAt(At.X - 90.f, At.Y) + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+	else if (What == TEXT("ff"))
+	{
+		// One of your rifle rounds into a partner (0-2): the friendly-fire rule.
+		const int32 i = FMath::Clamp(FMath::RoundToInt32(A), 0, FMath::Max(Squad.Num() - 1, 0));
+		if (Squad.IsValidIndex(i) && Squad[i])
+		{
+			const float Before = Squad[i]->GetHealth()->GetHealth();
+			UGameplayStatics::ApplyPointDamage(Squad[i], 34.f, Char->GetActorForwardVector(), FHitResult(), Char->GetController(), Char, nullptr);
+			UE_LOG(LogZS, Log, TEXT("Raid friendly fire: a 34 round of yours took %.1f off %s (zs.Raid.FriendlyFire %.2f)."), Before - Squad[i]->GetHealth()->GetHealth(), *Squad[i]->CallSign.ToString(), FriendlyFireScale());
+		}
+	}
+	else if (What == TEXT("frag"))
+	{
+		// A grenade of theirs lobbed at you from 12 m ahead (0), or one of yours going off 4 m ahead (1).
+		const FVector Fwd = Char->GetActorForwardVector().GetSafeNormal2D();
+		if (A > 0.5f)
+		{
+			GrenadeBlast(Char->GetActorLocation() + Fwd * 400.f, 480.f, Char->GetController(), nullptr);
+		}
+		else
+		{
+			AZSRaidSoldier* Thrower = nullptr;
+			float Nearest = FMath::Square(2500.f);
+			for (AZSRaidSoldier* S : Soldiers)
+			{
+				if (S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && FVector::DistSquared(S->GetActorLocation(), Char->GetActorLocation()) < Nearest)
+				{
+					Nearest = FVector::DistSquared(S->GetActorLocation(), Char->GetActorLocation());
+					Thrower = S;
+				}
+			}
+			if (!Thrower)
+			{
+				Thrower = SpawnSoldier(EZSRaidTeam::Hostile, Char->GetActorLocation() + Fwd * 1200.f, 180.f, 1, TEXT("AR_RD704"));
+			}
+			if (EnemyGrenadesLeft < 1)
+			{
+				EnemyGrenadesLeft = 1;
+			}
+			UE_LOG(LogZS, Log, TEXT("Raid frag test: %s."), ThrowEnemyGrenade(Thrower, Char->GetActorLocation() - FVector(0.f, 0.f, 80.f)) ? TEXT("thrown") : TEXT("no clear lob"));
+		}
 	}
 	else if (What == TEXT("sound"))
 	{

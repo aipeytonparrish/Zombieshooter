@@ -133,6 +133,8 @@ private:
 	/** Each bar's trailing "chip" (the white part that drains after a hit). */
 	TMap<TWeakObjectPtr<const AActor>, float> BarChip;
 	float LastBarTime = 0.f;
+	/** Where the shots go, on screen: the centre, except under the SEAL mission's body cam. */
+	FVector2D GetAimScreenPoint() const;
 	void DrawCrosshair(class UZSWeaponComponent* Weapons, float Scale);
 	void DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale);
 	/** Where the last hits came from (arcs round the crosshair). */

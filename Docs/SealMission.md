@@ -112,7 +112,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | # | Build | State |
 |---|---|---|
 | 1 | The ground to stand on: raid game mode, desert at dusk, close over-shoulder camera with aim zoom | done |
-| 2 | Body-cam feel: sway, step bob, turn weight (cvars), and lighter, quicker movement | |
+| 2 | Body-cam feel: sway, step bob, turn weight (cvars), and lighter, quicker movement | done |
 | 3 | Lean and peek: look and shoot round corners | |
 | 4 | Armed human fighters who shoot back; lethality both ways | |
 | 5 | The compound: walls, gate, houses, towers, cover | |
@@ -148,6 +148,15 @@ shoulder camera that pushes in further on aim, keeps one jump and loses the wall
 active loadout without deploying it. Tested: spawns on the sand at the drop-off, NavMesh under all four probe
 points, sprint 576 cm/s across the ridge, warps to the ridge and the extraction point land on the ground.
 Not proven by test: how the camera distance feels in the hand.
+
+**Build 2 - body cam.** The camera now moves like one worn on the body: slow breathing drift, a drop and rock on
+each footfall, a roll into turns, a jolt when you are hit, grain / fringe / dark corners from the lens. It steadies
+when you aim, and the crosshair is drawn on the true aim so it never lies. `zs.Raid.BodyCam` (default 0.5, the
+owner's "half body cam") scales all of it and 0 turns it off. Movement is a little quicker: jog +8%, sprint +6%,
+crouch +20%, faster starts and stops (`zs.Raid.Agility`). Tested: with the default the frame sits up to about half a
+degree off the aim on the run and about a degree of roll, near zero while aiming; with the cvar at 0 it is exactly
+zero; speeds 415 / 611 / 265 against 384 / 576 / 221. (After a last tuning pass the sprint figure is nearer one degree, a few tenths standing still.) Not proven by test: whether the amount feels right or queasy
+to a person - that is a taste call for the owner (the cvar is live).
 
 ## 5. Sources read for section 1
 

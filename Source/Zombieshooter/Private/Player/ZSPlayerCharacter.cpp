@@ -63,6 +63,8 @@ static TAutoConsoleVariable<float> CVarRaidCamAimDist(TEXT("zs.Raid.CamAimDist")
 static TAutoConsoleVariable<float> CVarRaidCamAimSide(TEXT("zs.Raid.CamAimSide"), 47.f, TEXT("Raid camera: side offset while aiming (cm)."));
 static TAutoConsoleVariable<float> CVarRaidCamAimUp(TEXT("zs.Raid.CamAimUp"), 8.f, TEXT("Raid camera: height while aiming (cm)."));
 static TAutoConsoleVariable<float> CVarRaidCamFOV(TEXT("zs.Raid.CamFOV"), -6.f, TEXT("Raid camera: field of view added to the settings FOV (degrees)."));
+static TAutoConsoleVariable<float> CVarRaidAgility(TEXT("zs.Raid.Agility"), 1.f,
+	TEXT("Raid: how much quicker on the feet than the zombie modes (0 = the same, 1 = the default: faster to start, stop and turn, quicker crouched). Read when the player spawns."));
 static TAutoConsoleVariable<float> CVarZSViewModelFOV(TEXT("zs.ViewModelFOV"), 80.f,
 	TEXT("Field of view the arms and held gun are drawn with (the world uses the settings FOV). 0 = same as the world."));
 static TAutoConsoleVariable<float> CVarZSViewModelScale(TEXT("zs.ViewModelScale"), 0.6f,
@@ -288,6 +290,7 @@ void AZSPlayerCharacter::BeginPlay()
 		{
 			RaidMove->bSurvivalMoveset = true;
 			RaidMove->MaxAirDashes = 0;
+			RaidMove->ApplyRaidAgility(CVarRaidAgility.GetValueOnGameThread());
 		}
 	}
 	bFirstPerson = ZSWantsFirstPerson() && !bRaid;
@@ -1953,6 +1956,11 @@ void AZSPlayerCharacter::HandleDamaged(UZSHealthComponent* InHealth, float Damag
 	if (DamageCauser && DamageCauser != this)
 	{
 		AZSHUD::NotifyDamageFrom(this, DamageCauser->GetActorLocation(), Damage);   // the red arc that says which way
+	}
+	// The SEAL mission's body cam takes the hit too.
+	if (Damage >= 3.f)
+	{
+		FirstPersonCamera->AddBodyCamJolt(FMath::Clamp(Damage / 25.f, 0.3f, 1.5f));
 	}
 	// A zombie's swipe drags you for half a second.
 	if (DamageCauser && DamageCauser->IsA<AZSZombieBase>())

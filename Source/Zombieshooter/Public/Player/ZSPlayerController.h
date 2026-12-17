@@ -227,6 +227,10 @@ public:
 	 *  ZSAddValue 2500 -> add a test valuable to the carried haul (this run only). */
 	UFUNCTION(Exec)
 	void ZSWarp(float X, float Y, float Yaw = -1000.f);
+	/** The SEAL mission's dev / test commands: "ZSRaid <what> [a] [b] [c]" (see AZSGameMode_Raid::DevCommand and
+	 *  Docs/EditorSetup.md). Does nothing outside that mode. */
+	UFUNCTION(Exec)
+	void ZSRaid(const FString& What, float A = 0.f, float B = 0.f, float C = 0.f);
 	/** Dev: ZSExert 0.9 -> set how winded the survivor is (0..1); ZSTacSprint -> sprint and start a tactical sprint. */
 	UFUNCTION(Exec)
 	void ZSExert(float Amount);

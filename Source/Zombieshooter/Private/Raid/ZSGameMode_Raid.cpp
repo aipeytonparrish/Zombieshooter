@@ -5,6 +5,11 @@
 #include "GameFramework/PlayerStart.h"
 #include "Engine/World.h"
 #include "NavigationSystem.h"
+#include "Player/ZSPlayerController.h"
+#include "Player/ZSPlayerCharacter.h"
+#include "Player/ZSCameraComponent.h"
+#include "Movement/ZSMovementComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Zombieshooter.h"
 
 AZSGameMode_Raid::AZSGameMode_Raid()
@@ -53,6 +58,19 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 		GS->MissionTime += DeltaSeconds;
 	}
 #if !UE_BUILD_SHIPPING
+	if (DevTurnLeft != 0.f)
+	{
+		// "ZSRaid turn": swing the first player's view.
+		APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		const float Step = FMath::Sign(DevTurnLeft) * FMath::Min(FMath::Abs(DevTurnLeft), FMath::Abs(DevTurnRate) * DeltaSeconds);
+		DevTurnLeft = PC ? DevTurnLeft - Step : 0.f;
+		if (PC)
+		{
+			PC->SetControlRotation(PC->GetControlRotation() + FRotator(0.f, Step, 0.f));
+		}
+	}
+#endif
+#if !UE_BUILD_SHIPPING
 	// Once, when the NavMesh has finished building (or after 45 s): say whether it reached the ground (the tests read
 	// this line).
 	UNavigationSystemV1* Nav = bNavChecked ? nullptr : FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
@@ -71,6 +89,49 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 			}
 		}
 		UE_LOG(LogZS, Log, TEXT("Raid: NavMesh under %d of %d probe points (%.1f s in)."), Found, int32(UE_ARRAY_COUNT(Probes)), Time);
+	}
+#endif
+}
+
+void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, float A, float B, float C)
+{
+#if !UE_BUILD_SHIPPING
+	AZSPlayerCharacter* Char = PC ? Cast<AZSPlayerCharacter>(PC->GetPawn()) : nullptr;
+	if (!Char)
+	{
+		return;
+	}
+	if (What == TEXT("where"))
+	{
+		// Where the player stands, how far above the ground function, and how fast (tests: fell through? moving?).
+		const FVector L = Char->GetActorLocation();
+		const UZSMovementComponent* Move = Char->GetZSMovement();
+		UE_LOG(LogZS, Log, TEXT("Raid where: %s feet %.0f above ground, speed %.0f, jog %.0f sprint %.0f crouch %.0f accel %.0f"), *L.ToCompactString(),
+			L.Z - Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - AZSRaidTerrain::HeightAt(L.X, L.Y), Char->GetVelocity().Size2D(),
+			Move ? Move->JogSpeed : 0.f, Move ? Move->SprintSpeed : 0.f, Move ? Move->CrouchSpeed : 0.f, Move ? Move->GetMaxAcceleration() : 0.f);
+	}
+	else if (What == TEXT("cam"))
+	{
+		// The camera as drawn against the plain aim: how far the body cam has the frame off the control rotation.
+		const UZSCameraComponent* Cam = Char->GetFirstPersonCamera();
+		FVector ViewLoc;
+		FRotator ViewRot;
+		PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+		const FRotator Off = (ViewRot - PC->GetControlRotation()).GetNormalized();
+		UE_LOG(LogZS, Log, TEXT("Raid cam: bodycam %.2f, view off aim pitch %.2f yaw %.2f roll %.2f, %.0f cm from the head, fov %.1f"),
+			Cam->GetBodyCamAmount(), Off.Pitch, Off.Yaw, Off.Roll,
+			FVector::Dist(ViewLoc, Char->GetMesh()->GetSocketLocation(TEXT("head"))), PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 0.f);
+	}
+	else if (What == TEXT("turn"))
+	{
+		// Swing the view A degrees over B seconds (0.5 when not given): a test of the body cam's roll into turns.
+		// (Advanced in Tick.)
+		DevTurnLeft = A;
+		DevTurnRate = A / (B > 0.f ? FMath::Max(B, 0.05f) : 0.5f);
+	}
+	else
+	{
+		UE_LOG(LogZS, Warning, TEXT("ZSRaid: unknown command '%s'"), *What);
 	}
 #endif
 }

@@ -44,6 +44,11 @@ public:
 	/** ADS zoom: final FOV = (settings FOV + kicks) * Multiplier. FOV kicks fade out while aiming. */
 	void SetADSFOVMultiplier(float Multiplier, float ADSAlpha);
 
+	/** The SEAL mission's body-worn-camera feel now in effect (0 = none; zs.Raid.BodyCam x the camera-effects setting). */
+	float GetBodyCamAmount() const { return BodyCamAmount; }
+	/** A jolt through the body cam (a hit taken, a blast near by): Strength about 0.3 - 1.5. */
+	void AddBodyCamJolt(float Strength);
+
 	// ---- Tuning ----
 
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera|HeadBob", meta = (ForceUnits = "cm"))
@@ -134,4 +139,22 @@ private:
 	FRotator PunchVel = FRotator::ZeroRotator;
 	float PunchFOV = 0.f;
 	float PunchFOVVel = 0.f;
+
+	// ---- Body cam (the SEAL mission only) ----
+	void UpdateBodyCam(float DeltaTime, const UZSMovementComponent* Movement, float Speed2D, float EffectScale, bool bHeadBob);
+	float BodyCamAmount = 0.f;
+	float BodyCamTime = 0.f;
+	/** Added to the view's rotation / position (yaw-only space: X forward, Y right, Z up). */
+	FRotator BodyCamRot = FRotator::ZeroRotator;
+	FVector BodyCamOffset = FVector::ZeroVector;
+	float BodyCamLastYaw = 0.f;
+	float BodyCamTurnRoll = 0.f;
+	float BodyCamTurnLag = 0.f;
+	float BodyCamMove = 0.f;
+	/** 1 normally, 0 looking through a scope (the layer is off there). */
+	float BodyCamUnscoped = 1.f;
+	bool bBodyCamStarted = false;
+	/** Jolt spring (pitch, yaw, roll in degrees). */
+	FVector BodyCamJolt = FVector::ZeroVector;
+	FVector BodyCamJoltVel = FVector::ZeroVector;
 };

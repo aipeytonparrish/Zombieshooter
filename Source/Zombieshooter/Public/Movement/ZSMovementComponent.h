@@ -238,6 +238,11 @@ public:
 	/** Survival maps: ground game only, as in the classic round-based shooters (no wall-run, no air dash). */
 	bool bSurvivalMoveset = false;
 
+	/** The SEAL mission: a little quicker on the feet than the zombie modes - faster to start, stop and change direction,
+	 *  quicker in a crouch. Amount 1 = the tuned values, 0 = no change. Call once, after the component has initialised. */
+	void ApplyRaidAgility(float Amount);
+	bool bRaidAgilityApplied = false;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Speeds")
 	float SprintAcceleration = 3600.f;
 

@@ -67,6 +67,7 @@
 #include "Weapons/ZSWeaponCatalog.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Raid/ZSGameMode_Raid.h"
 
 AZSPlayerController::AZSPlayerController()
 {
@@ -1861,6 +1862,16 @@ void AZSPlayerController::ZSWarp(float X, float Y, float Yaw)
 		if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(P); C && C->GetZSMovement()) { C->GetZSMovement()->SetPlayAnchor(Hit.ImpactPoint); }
 		UE_LOG(LogZS, Log, TEXT("Warped to %s"), *Hit.ImpactPoint.ToCompactString());
 	}
+}
+
+void AZSPlayerController::ZSRaid(const FString& What, float A, float B, float C)
+{
+#if !UE_BUILD_SHIPPING
+	if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>())
+	{
+		Raid->DevCommand(this, What, A, B, C);
+	}
+#endif
 }
 
 void AZSPlayerController::ZSExert(float Amount)

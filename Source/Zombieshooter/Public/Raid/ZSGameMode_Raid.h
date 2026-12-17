@@ -44,8 +44,14 @@ public:
 
 	AZSRaidTerrain* GetTerrain() const { return Terrain; }
 
+	/** Dev / tests ("ZSRaid <what> [a] [b] [c]" in the console): see the .cpp for the list. */
+	void DevCommand(class AZSPlayerController* PC, const FString& What, float A, float B, float C);
+
 private:
 	UPROPERTY(Transient) TObjectPtr<AZSRaidTerrain> Terrain;
 	UPROPERTY(Transient) TObjectPtr<APlayerStart> RaidStart;
+	/** "ZSRaid turn": degrees still to swing the view, and how fast. */
+	float DevTurnLeft = 0.f;
+	float DevTurnRate = 0.f;
 	bool bNavChecked = false;
 };

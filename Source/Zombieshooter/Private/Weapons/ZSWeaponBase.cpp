@@ -538,6 +538,12 @@ void AZSWeaponBase::TickLaser()
 	FVector Eye;
 	FRotator ViewRot;
 	Holder->GetController()->GetPlayerViewPoint(Eye, ViewRot);
+	if (const AZSPlayerCharacter* RaidHolder = Cast<AZSPlayerCharacter>(Holder); RaidHolder && RaidHolder->IsRaid())
+	{
+		// The SEAL mission's body cam moves the view, not the aim: the dot goes where the shots go.
+		ViewRot = Holder->GetControlRotation();
+		Eye = RaidHolder->GetAimRayStart(ViewRot.Vector());
+	}
 	const FVector Dir = ViewRot.Vector();
 	FHitResult Hit;
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSLaser), false, Holder);

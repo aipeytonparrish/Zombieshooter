@@ -93,6 +93,25 @@ void UZSMovementComponent::InitializeComponent()
 	AirDashesRemaining = MaxAirDashes;
 }
 
+void UZSMovementComponent::ApplyRaidAgility(float Amount)
+{
+	// Multiplies the speeds in place, so once only.
+	if (!ensure(!bRaidAgilityApplied))
+	{
+		return;
+	}
+	bRaidAgilityApplied = true;
+	const float A = FMath::Clamp(Amount, 0.f, 2.f);
+	JogSpeed *= 1.f + 0.08f * A;
+	SprintSpeed *= 1.f + 0.06f * A;
+	CrouchSpeed *= 1.f + 0.2f * A;
+	MaxAcceleration *= 1.f + 0.3f * A;
+	SprintAcceleration *= 1.f + 0.25f * A;
+	BrakingDecelerationWalking *= 1.f + 0.2f * A;
+	MaxWalkSpeed = JogSpeed;
+	MaxWalkSpeedCrouched = CrouchSpeed;
+}
+
 // =============================================================================================
 // Queries
 // =============================================================================================

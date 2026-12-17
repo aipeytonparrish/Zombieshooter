@@ -3,6 +3,11 @@
 #include "Movement/ZSMovementComponent.h"
 #include "Core/ZSGameUserSettings.h"
 #include "Camera/CameraTypes.h"
+#include "Player/ZSPlayerCharacter.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<float> CVarRaidBodyCam(TEXT("zs.Raid.BodyCam"), 0.5f,
+	TEXT("Raid: how much the camera moves like a body-worn camera - the wearer's breathing and weight shifts, each footfall, a roll into turns (0 = steady, 0.5 = the default, 1 = full). Also scaled by the camera-effects setting."));
 
 UZSCameraComponent::UZSCameraComponent()
 {
@@ -146,7 +151,94 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 	CurrentRoll = FMath::FInterpTo(CurrentRoll, TargetRoll * EffectScale, DeltaTime, TiltInterpSpeed);
 	CurrentFOVKick = FMath::FInterpTo(CurrentFOVKick, TargetFOVKick * EffectScale, DeltaTime, FOVInterpSpeed);
 
+	UpdateBodyCam(DeltaTime, Movement, Speed2D, EffectScale, Settings->bHeadBob);
+
 	SetFieldOfView((Settings->FieldOfView + BaseFOVOffset + CurrentFOVKick * (1.f - ADSAlpha)) * ADSFOVMultiplier);
+}
+
+void UZSCameraComponent::AddBodyCamJolt(float Strength)
+{
+	if (BodyCamAmount <= 0.f)
+	{
+		return;
+	}
+	const float S = FMath::Clamp(Strength, 0.f, 2.f) * BodyCamAmount * 2.f;
+	BodyCamJoltVel += FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-70.f, 70.f)) * S;
+}
+
+void UZSCameraComponent::UpdateBodyCam(float DeltaTime, const UZSMovementComponent* Movement, float Speed2D, float EffectScale, bool bHeadBob)
+{
+	// Only the SEAL mission wears the camera on the body; everywhere else this layer is exactly zero.
+	const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetOwner());
+	const float Want = Char && Char->IsRaid() ? FMath::Clamp(CVarRaidBodyCam.GetValueOnGameThread(), 0.f, 1.f) * EffectScale : 0.f;
+	BodyCamAmount = Want;
+	if (Want <= 0.f || DeltaTime <= 0.f)
+	{
+		BodyCamRot = FRotator::ZeroRotator;
+		BodyCamOffset = FVector::ZeroVector;
+		BodyCamJolt = BodyCamJoltVel = FVector::ZeroVector;
+		BodyCamTurnRoll = BodyCamTurnLag = BodyCamMove = 0.f;
+		BodyCamLastYaw = GetComponentRotation().Yaw;
+		bBodyCamStarted = false;
+		return;
+	}
+	if (!bBodyCamStarted)
+	{
+		// First frame: no yaw rate yet.
+		bBodyCamStarted = true;
+		BodyCamLastYaw = GetComponentRotation().Yaw;
+	}
+	// 0.5 (the owner's "half body cam") is the reference strength: the figures below are what 0.5 gives.
+	const float K = Want * 2.f;
+	BodyCamTime += DeltaTime;
+	const float T = BodyCamTime;
+	// 0 standing, 1 at a jog, ~1.5 at a sprint.
+	const float JogSpeed = Movement ? FMath::Max(Movement->JogSpeed, 1.f) : 400.f;
+	BodyCamMove = FMath::FInterpTo(BodyCamMove, FMath::Clamp(Speed2D / JogSpeed, 0.f, 1.6f), DeltaTime, 5.f);
+	// Aiming braces the body: the frame steadies (the sights must stay usable), but never goes dead still.
+	const float Steady = FMath::Lerp(1.f, 0.3f, ADSAlpha);
+
+	// 1. The wearer: breathing and small weight shifts. Slow, always there, stronger on the move.
+	//    (PerlinNoise1D mostly stays within +-0.5 and never passes +-1, so these are about half a degree of pitch /
+	//    yaw and one of roll at a jog - twice that at the very worst - and a little over half that standing still.)
+	const float Drift = (0.6f + 0.4f * BodyCamMove) * Steady;
+	const float Pitch = (FMath::PerlinNoise1D(T * 0.55f + 11.3f) * 0.9f + FMath::PerlinNoise1D(T * 1.9f + 3.1f) * 0.3f) * Drift;
+	const float Yaw = (FMath::PerlinNoise1D(T * 0.47f + 27.9f) * 1.0f + FMath::PerlinNoise1D(T * 2.3f + 41.7f) * 0.3f) * Drift;
+	float Roll = (FMath::PerlinNoise1D(T * 0.4f + 57.1f) * 1.8f + FMath::PerlinNoise1D(T * 1.7f + 63.3f) * 0.6f) * Drift;
+
+	// 2. Footfalls: the chest drops a touch on each step and rocks side to side (the head-bob phase is the stride).
+	const float Stride = bHeadBob ? BobWeight * FMath::Lerp(1.f, 1.45f, FMath::Clamp((BodyCamMove - 1.f) * 2.f, 0.f, 1.f)) * Steady : 0.f;
+	const float StepZ = -FMath::Abs(FMath::Sin(BobPhase)) * 1.7f * Stride;
+	const float StepY = FMath::Sin(BobPhase) * 1.2f * Stride;
+	Roll += FMath::Sin(BobPhase) * 0.75f * Stride;
+	const float StepPitch = FMath::Sin(BobPhase * 2.f + 0.6f) * 0.22f * Stride;
+
+	// 3. Turning: the frame rolls into the turn and trails it a little, then catches up.
+	const float YawNow = GetComponentRotation().Yaw;
+	const float YawRate = FMath::FindDeltaAngleDegrees(BodyCamLastYaw, YawNow) / DeltaTime;
+	BodyCamLastYaw = YawNow;
+	BodyCamTurnRoll = FMath::FInterpTo(BodyCamTurnRoll, FMath::Clamp(YawRate * 0.011f, -2.0f, 2.0f), DeltaTime, 6.f);
+	BodyCamTurnLag = FMath::FInterpTo(BodyCamTurnLag, FMath::Clamp(-YawRate * 0.005f, -0.9f, 0.9f) * Steady, DeltaTime, 9.f);
+
+	// 4. Jolts (hits taken): a stiff, well damped spring.
+	{
+		// (Explicit integration: a long frame is stepped as a short one so the spring cannot blow up.)
+		const float Stiff = 260.f, Damp = 22.f, Dt = FMath::Min(DeltaTime, 1.f / 30.f);
+		BodyCamJoltVel += (-Stiff * BodyCamJolt - Damp * BodyCamJoltVel) * Dt;
+		BodyCamJoltVel = BodyCamJoltVel.BoundToCube(400.f);
+		BodyCamJolt += BodyCamJoltVel * Dt;
+		BodyCamJolt = BodyCamJolt.BoundToCube(6.f);
+	}
+
+	// Through a scope the reticle is fixed to the middle of the picture, so the picture must be the aim: the layer
+	// fades out as the scoped view comes in.
+	BodyCamUnscoped = FMath::FInterpTo(BodyCamUnscoped, Char->IsScopedFirstPerson() ? 0.f : 1.f, DeltaTime, 14.f);
+	const float U = BodyCamUnscoped;
+	BodyCamRot = FRotator(
+		(Pitch + StepPitch) * K + BodyCamJolt.X,
+		(Yaw + BodyCamTurnLag) * K + BodyCamJolt.Y,
+		(Roll + BodyCamTurnRoll) * K + BodyCamJolt.Z) * U;
+	BodyCamOffset = FVector(0.f, StepY * K, StepZ * K) * U;
 }
 
 void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView)
@@ -159,6 +251,22 @@ void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desire
 	DesiredView.Rotation.Roll += CurrentRoll;
 	DesiredView.Rotation += Punch;
 	DesiredView.FOV += PunchFOV;
+	if (BodyCamAmount > 0.f)
+	{
+		DesiredView.Location += YawOnly.RotateVector(FVector(0.f, BodyCamOffset.Y, 0.f)) + FVector(0.f, 0.f, BodyCamOffset.Z);
+		DesiredView.Rotation += BodyCamRot;
+		// The lens of a small worn camera: grain, colour fringing toward the edges, darker corners.
+		const float K = BodyCamAmount * 2.f;
+		FPostProcessSettings& PP = DesiredView.PostProcessSettings;
+		DesiredView.PostProcessBlendWeight = 1.f;
+		PP.bOverride_FilmGrainIntensity = true;
+		PP.FilmGrainIntensity = FMath::Min(0.32f * K, 0.7f);
+		PP.SceneFringeIntensity = FMath::Max(PP.bOverride_SceneFringeIntensity ? PP.SceneFringeIntensity : 0.f, FMath::Min(1.1f * K, 2.5f));
+		PP.bOverride_SceneFringeIntensity = true;
+		// (Never less than what low health / aiming / dread already asked for.)
+		PP.VignetteIntensity = FMath::Max(PP.bOverride_VignetteIntensity ? PP.VignetteIntensity : 0.f, FMath::Min(0.42f + 0.16f * K, 0.8f));
+		PP.bOverride_VignetteIntensity = true;
+	}
 }
 
 FTransform UZSCameraComponent::GetViewFeelLocalTransform() const

@@ -1529,3 +1529,17 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
 - cvars (all live): camera `zs.Raid.CamDist` 112, `zs.Raid.CamSide` 52, `zs.Raid.CamUp` 12, `zs.Raid.CamAimDist` 58,
   `zs.Raid.CamAimSide` 47, `zs.Raid.CamAimUp` 8, `zs.Raid.CamFOV` -6; light `zs.Raid.SunPitch` 2.5, `zs.Raid.SunYaw` 58,
   `zs.Raid.SunLux` 7, `zs.Raid.SkyLight` 1.15, `zs.Raid.Haze` 0.011, `zs.Raid.Clouds` 1, `zs.Raid.Exposure` -0.5.
+
+### Build 2: body cam and quicker feet
+
+- `UZSCameraComponent::UpdateBodyCam` (raid only; exactly zero elsewhere): the wearer's breathing and weight shifts
+  (slow noise on pitch, yaw and roll), a drop and rock on each footfall, a roll into turns with a little trail, a
+  jolt when hit - all steadier while aiming - plus a worn camera's lens (grain, colour fringe, darker corners).
+  `zs.Raid.BodyCam` 0.5 (0 = a steady camera, 1 = full); also scaled by the Camera Effects setting, and the footfall
+  part obeys the Head Bob setting.
+- The crosshair in this mode is drawn where the shots will go (the aim ray projected to the screen), so the moving
+  frame never makes it lie.
+- `UZSMovementComponent::ApplyRaidAgility`: jog +8%, sprint +6%, crouch +20%, 30% quicker to start and 20% quicker to
+  stop. `zs.Raid.Agility` 1 (0 = the zombie modes' movement), read when the player spawns.
+- Dev / tests: `ZSRaid where` (position, height above the ground function, speeds), `ZSRaid cam` (how far the frame
+  is off the aim, distance from the head, FOV), `ZSRaid turn <degrees> [seconds]` (swings the view). The optional numbers only default in editor builds (which is what the tests run); in a packaged development build give all three, e.g. `ZSRaid where 0 0 0`.

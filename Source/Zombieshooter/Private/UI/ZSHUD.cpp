@@ -628,6 +628,24 @@ void AZSHUD::DrawScopeOverlay(float Scale)
 	DrawRect(FLinearColor(1.f, 0.08f, 0.04f, 1.f), CX - Dot * 0.5f, CY - Dot * 0.5f, Dot, Dot);
 }
 
+FVector2D AZSHUD::GetAimScreenPoint() const
+{
+	// The middle of the screen - except in the SEAL mission, where the body cam moves the frame and not the aim: there
+	// it is where the shots will go.
+	FVector2D Out(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f);
+	const APlayerController* PC = GetOwningPlayerController();
+	if (const AZSPlayerCharacter* RaidChar = Cast<AZSPlayerCharacter>(GetOwningPawn()); RaidChar && RaidChar->IsRaid() && PC)
+	{
+		const FVector Dir = RaidChar->GetControlRotation().Vector();
+		FVector2D S;
+		if (PC->ProjectWorldLocationToScreen(RaidChar->GetAimRayStart(Dir) + Dir * 30000.f, S, false))
+		{
+			Out = S;
+		}
+	}
+	return Out;
+}
+
 void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 {
 	const float ADS = Weapons->GetADSAlpha();
@@ -641,6 +659,9 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 	const float FOV = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 80.f;
 	const float HalfW = Canvas->ClipX * 0.5f;
 	const float HalfH = Canvas->ClipY * 0.5f;
+	// The SEAL mission's body cam moves the frame, not the aim: the crosshair stays on where the shots will go.
+	const FVector2D AimAt = GetAimScreenPoint();
+	const float CX = AimAt.X, CY = AimAt.Y;
 
 	// Spread angle -> pixels on screen.
 	const float SpreadPx = FMath::Tan(FMath::DegreesToRadians(Weapons->GetCurrentSpread())) / FMath::Tan(FMath::DegreesToRadians(FOV * 0.5f)) * HalfW;
@@ -675,11 +696,11 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 		DrawLine(X1 + 1.f, Y1 + 1.f, X2 + 1.f, Y2 + 1.f, HudShadow * FLinearColor(1, 1, 1, C.A), Thick + 1.f);
 		DrawLine(X1, Y1, X2, Y2, C, Thick);
 	};
-	Line(HalfW - Gap - Len, HalfH, HalfW - Gap, HalfH, Color);
-	Line(HalfW + Gap, HalfH, HalfW + Gap + Len, HalfH, Color);
-	Line(HalfW, HalfH - Gap - Len, HalfW, HalfH - Gap, Color);
-	Line(HalfW, HalfH + Gap, HalfW, HalfH + Gap + Len, Color);
-	DrawRect(Color, HalfW - Thick * 0.5f, HalfH - Thick * 0.5f, Thick, Thick);
+	Line(CX - Gap - Len, CY, CX - Gap, CY, Color);
+	Line(CX + Gap, CY, CX + Gap + Len, CY, Color);
+	Line(CX, CY - Gap - Len, CX, CY - Gap, Color);
+	Line(CX, CY + Gap, CX, CY + Gap + Len, Color);
+	DrawRect(Color, CX - Thick * 0.5f, CY - Thick * 0.5f, Thick, Thick);
 }
 
 void AZSHUD::DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale)
@@ -709,7 +730,8 @@ void AZSHUD::DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale)
 	const float T = Age / Duration;
 	const float Alpha = 1.f - T * T;
 	const float Pop = 1.f + (bKill ? 0.7f : 0.45f) * FMath::Square(FMath::Clamp(1.f - Age / 0.08f, 0.f, 1.f));
-	const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f;
+	const FVector2D AimAt = GetAimScreenPoint();
+	const float CX = AimAt.X, CY = AimAt.Y;
 	const float Inner = (bKill ? 9.f : 7.f) * Scale * Pop, Outer = (bKill ? 24.f : 17.f) * Scale * Pop;
 	// (A round into a body that is off balance: orange, and it says so.)
 	const FLinearColor ExposedOrange(1.f, 0.46f, 0.08f, 1.f);

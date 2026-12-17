@@ -84,6 +84,8 @@ public:
 	static const TArray<FZSRaidPost>& GuardPosts();
 	/** Walked loops (each at least two points). */
 	static const TArray<TArray<FVector>>& PatrolRoutes();
+	/** The garrison's own ammunition: two open boxes on crate stacks (the west yard, and in front of the main house). */
+	static const TArray<FVector>& AmmoPoints();
 	/** The Broker's upper room: where he is found. */
 	static FVector BrokerSpot();
 	/** The compound's buildings from above, for the briefing's map. (Kept beside the code that builds them.) */

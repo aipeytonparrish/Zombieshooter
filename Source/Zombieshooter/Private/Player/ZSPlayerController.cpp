@@ -1528,6 +1528,7 @@ void AZSPlayerController::CloseAllMenus(bool bEvenRoot)
 	for (const TFunction<void()>& F : Closed) { F(); }
 	if (Keep > 0 && MenuStack[0].Refresh) { MenuStack[0].Refresh(MenuStack[0]); }
 	bConfirmAbandon = false;
+	bConfirmRestart = false;
 	ApplyMenuInputMode();
 }
 
@@ -1696,9 +1697,10 @@ void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
 
 void AZSPlayerController::Input_MenuBack(const FInputActionValue& Value)
 {
-	if (bConfirmAbandon)
+	if (bConfirmAbandon || bConfirmRestart)
 	{
 		bConfirmAbandon = false;
+		bConfirmRestart = false;
 		PlayMenuSound(EMenuSound::Back);
 		if (MenuStack.Num() > 0 && MenuStack.Last().Refresh) { MenuStack.Last().Refresh(MenuStack.Last()); }
 		return;
@@ -1742,7 +1744,7 @@ void AZSPlayerController::MoveMenuSelection(int32 Dx, int32 Dy)
 		P.Index = (P.Index + Dy + N) % N;
 	}
 	if (P.Index != Old) { PlayMenuSound(EMenuSound::Move); }
-	if (bConfirmAbandon) { bConfirmAbandon = false; if (P.Refresh) { P.Refresh(P); } }
+	if (bConfirmAbandon || bConfirmRestart) { bConfirmAbandon = false; bConfirmRestart = false; if (P.Refresh) { P.Refresh(P); } }
 }
 
 void AZSPlayerController::Input_MenuUp(const FInputActionValue& Value)

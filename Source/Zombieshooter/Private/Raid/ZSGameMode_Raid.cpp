@@ -82,6 +82,10 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	TickCasualties(DeltaSeconds);
 	TickAudio(DeltaSeconds);
 	TickSquad(DeltaSeconds);
+	// Tests: the frame rate, in real time.
+	++DevFrames;
+	DevFrameTime += FApp::GetDeltaTime();
+	DevWorstFrame = FMath::Max(DevWorstFrame, float(FApp::GetDeltaTime()));
 	// The debrief's count of the hits the leader took.
 	if (const AZSPlayerCharacter* Mine = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)); Mine && Mine->GetHealthComponent())
 	{
@@ -125,6 +129,10 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 				GS->Phase == EZSRaidPhase::Success ? TEXT("SUCCESS") : TEXT("FAILED"), GS->MissionTime, GS->GuardsDown, GS->GuardsTotal, GS->KillsByYou, GS->KillsBySquad,
 				GS->bConfirmed ? TEXT("confirmed") : (GS->bBrokerDown ? TEXT("down") : TEXT("alive")), GS->SquadUp, GS->SquadTotal);
 			LogSquadStats();
+			LogFrameRate(TEXT("the whole mission"));
+			UE_LOG(LogZS, Log, TEXT("Raid balance: %d of your rounds into the %d men you put down (%.1f each); you fired %d, %d on target; you were hit %d times; alarm at %.0f s, gate at %.0f s."),
+				DevKillRounds, DevKillsCounted, DevKillsCounted > 0 ? float(DevKillRounds) / DevKillsCounted : 0.f, GS->Tally.Rounds, GS->Tally.RoundsOnTarget, GS->Tally.HitsTaken,
+				GS->Tally.AlarmAt, GS->Tally.GateTime);
 			PC->ConsoleCommand(TEXT("shot"));
 		}
 		else if (PC && DevQuitStage == 1 && Since > 6.f)
@@ -212,6 +220,8 @@ AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& 
 	return S;
 }
 
+static TAutoConsoleVariable<float> CVarRaidHitSpacing(TEXT("zs.Raid.HitSpacing"), 1.f,
+	TEXT("Raid: the least time between two hits on the team leader, by how far away the shooter is: 0.25 s under 15 m, 0.8 s at 30 m, 1.8 s at 45 m, 3.1 s at 60 m, 4.7 s at 75 m, 6 s past 90 m, times this. 0 = no limit (every round on target lands)."));
 static TAutoConsoleVariable<int32> CVarRaidAimedShooters(TEXT("zs.Raid.AimedShooters"), 3,
 	TEXT("Raid: how many guards at once shoot to hit any one man (the rest fire wide). 0 = all of them."));
 
@@ -387,6 +397,12 @@ void AZSGameMode_Raid::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 	const FVector At = Soldier->GetActorLocation();
 	const bool bInside = FMath::Abs(At.X) < ZSRaidLayout::CompoundHalfX && FMath::Abs(At.Y) < ZSRaidLayout::CompoundHalfY;
 	const bool bByYou = Killer && Killer->IsPlayerController();
+	if (bByYou && Soldier->Team == EZSRaidTeam::Hostile && Soldier->GetPlayerRounds() > 0)
+	{
+		// (The balance tests: how many of the leader's rounds it takes.)
+		DevKillRounds += Soldier->GetPlayerRounds();
+		++DevKillsCounted;
+	}
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && (Garrison.Contains(Soldier) || Soldier == Broker || Pursuit.Contains(Soldier)) && !IsMissionOver())
 	{
 		(bByYou ? GS->KillsByYou : GS->KillsBySquad) += 1;
@@ -623,6 +639,20 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			UE_LOG(LogZS, Log, TEXT("Raid %s: already done once this launch."), *What);
 		}
 	}
+	else if (What == TEXT("ammo"))
+	{
+		// To one of the garrison's two ammunition points (0 or 1) with no grenades: stand there and it fills you up.
+		const TArray<FVector>& Points = AZSRaidCompound::AmmoPoints();
+		const int32 i = FMath::Clamp(FMath::RoundToInt32(A), 0, Points.Num() - 1);
+		Char->Grenades = 0;
+		Char->TeleportTo(Points[i] + FVector(-190.f, -40.f, 10.f), FRotator(0.f, 10.f, 0.f), false, true);
+		if (APlayerController* PC = Cast<APlayerController>(Char->GetController())) { PC->SetControlRotation(FRotator(-12.f, 10.f, 0.f)); }
+		UE_LOG(LogZS, Log, TEXT("Raid ammo: at point %d, %s."), i, *Points[i].ToCompactString());
+	}
+	else if (What == TEXT("fps"))
+	{
+		LogFrameRate(TEXT("since the last report"));
+	}
 	else if (What == TEXT("debrief"))
 	{
 		if (const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
@@ -828,4 +858,34 @@ TArray<FZSInventoryWeapon> AZSGameMode_Raid::GetLoadoutWeapons() const
 		}
 	}
 	return Out;
+}
+
+void AZSGameMode_Raid::LogFrameRate(const TCHAR* What)
+{
+	UE_LOG(LogZS, Log, TEXT("Raid frame rate (%s): %.0f a second on average over %.0f s (%d frames), worst frame %.0f ms; %d soldiers alive."), What,
+		DevFrameTime > 0.0 ? DevFrames / DevFrameTime : 0.0, DevFrameTime, DevFrames, DevWorstFrame * 1000.f, CountFit(EZSRaidTeam::Hostile) + CountFit(EZSRaidTeam::Seal));
+	DevFrames = 0;
+	DevFrameTime = 0.0;
+	DevWorstFrame = 0.f;
+}
+
+bool AZSGameMode_Raid::MayHitLeader(float Distance) const
+{
+	const float Scale = CVarRaidHitSpacing.GetValueOnGameThread();
+	if (Scale <= 0.f)
+	{
+		return true;
+	}
+	// (Up close it is nothing: four or five hits and he is dead inside two seconds. At the far end of the approach it
+	// is long enough to run to something, shoot back, or get his breath: the regeneration starts at seven seconds.)
+	const float Spacing = FMath::Min(0.25f + 0.3f * FMath::Pow(FMath::Max(Distance - 1500.f, 0.f) / 1000.f, 1.5f), 6.f) * Scale;
+	return GetWorld()->GetTimeSeconds() - LastLeaderHit >= Spacing;
+}
+
+void AZSGameMode_Raid::NoteLeaderHit(const AZSRaidSoldier* By, float Distance)
+{
+	LastLeaderHit = GetWorld()->GetTimeSeconds();
+#if !UE_BUILD_SHIPPING
+	UE_LOG(LogZS, Log, TEXT("Raid: %s hits you from %.0f m."), By ? *By->CallSign.ToString() : TEXT("?"), Distance / 100.f);
+#endif
 }

@@ -390,6 +390,16 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	{
 		DrawWorldMarker(Frag->GetActorLocation() + FVector(0.f, 0.f, 30.f), TEXT("GRENADE"), FLinearColor(Red.R, Red.G, Red.B, 0.6f + 0.4f * FMath::Abs(FMath::Sin(Now * 9.f))), Scale, false);
 	}
+	if (GS->bAmmoWanted)
+	{
+		for (const FVector& Tin : GS->AmmoPoints)
+		{
+			if (FVector::DistSquared(Tin, CamAt) < FMath::Square(4500.f))
+			{
+				DrawWorldMarker(Tin + FVector(0.f, 0.f, 60.f), TEXT("AMMUNITION"), FLinearColor(Bone.R, Bone.G, Bone.B, 0.85f), Scale, false);
+			}
+		}
+	}
 	if (GS->HelpProgress > 0.f)
 	{
 		const float BW = 320.f * Scale, BH = 8.f * Scale, BX = W * 0.5f - BW * 0.5f, BY = H * 0.62f;

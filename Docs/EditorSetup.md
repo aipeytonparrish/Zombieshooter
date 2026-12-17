@@ -1919,3 +1919,43 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   LOCKDOWN is called 11 s after the alarm inside the wall (it talked over the reserve's line); SUSPICIOUS no
   longer sticks after the Broker is down; three men lying wounded is not "NOBODY LEFT", and a wounded man's
   marker is on his body.
+
+### Build 19: balance from real-damage runs, ammunition, frame rate
+
+- **What the runs showed.** With real damage (no god mode) the test bot died on the approach in 29 and 32 seconds:
+  five hits inside 1.6 to 4.6 seconds from guards 60 m and more away. After this build the same bot reaches the
+  compound every time: one run finished the mission (152 s, hit five times in all), one died inside the wall at
+  99 s with its ammunition gone (five hits in seven seconds from 13 to 20 m). The bot stands in the open and never
+  misses, so it is a measure, not a player: difficulty still needs a person's hands.
+- **Lethality is unchanged:** `zs.Raid.EnemyDamage 22` (the fifth hit kills you), `zs.Raid.EnemyHealth 100`.
+- **New cvars:**
+  - `zs.Raid.RangeFalloff 1.5`: how fast a guard's aim falls away past 15 m (1 = as it was). At 30 m about a third
+    of his 15 m chance, at 60 m an eighth, from 75 m the floor (one round in twenty-five before the other rules).
+  - `zs.Raid.HitSpacing 1`: the least time between two hits on you, by the shooter's distance: 0.25 s under 15 m,
+    0.8 s at 30 m, 1.8 s at 45 m, 3.1 s at 60 m, 4.7 s at 75 m, 6 s past 90 m. 0 = no limit. This is what gives
+    you time to do something about being shot at from the wall; up close it changes nothing.
+  - `zs.Raid.MinRoundDamage 26`: the least one of your single rounds does to a guard (a hit in the hand at long
+    range used to do 13: six rounds). Measured after: 3.4 to 3.6 of your rounds for each man you put down. Not
+    applied to shotgun pellets, grenades or the knife.
+  - `zs.Raid.BodyguardToughness` default 1.35 -> 1.25 (five rounds at most, with the floor above).
+- **Ammunition in the compound.** Two pairs of pale tins on crates: in the west yard by the garage (-2230, 1280)
+  and in front of the main house (700, 400). Stand within 2.5 m for two seconds (the bar says TAKING AMMUNITION):
+  spare magazines full, grenades back to two. As often as you like. A marker (AMMUNITION) shows within 45 m when
+  you have room for any. It is the mission's own code, not the zombie modes' ammo crate (that one counts toward
+  contracts, which the mission must not touch). `AZSRaidCompound::AmmoPoints()`, `AZSGameMode_Raid::TickResupply`.
+- **Frame rate** (1600x900 window, frame cap off, this machine): 129 to 156 a second through the whole mission,
+  136 to 146 with 39 soldiers alive; the worst frames are the first second after the level loads (about 0.85 s,
+  once) and one 0.28 s hitch mid-fight. Nothing needed doing. `ZSRaid fps` logs the rate since the last call
+  (average, worst frame, soldiers alive); the mission's end logs it for the whole run.
+- **The balance line.** At the end of a mission the log has `Raid balance: N of your rounds into the M men you put
+  down (x each); you fired ..., ... on target; you were hit ... times; alarm at ..., gate at ...`. While you play
+  (not in shipping builds) each hit on you logs who and from how far: `Raid: Guard hits you from 74 m.`
+- Test commands: `ZSRaid ammo <0|1>` (to an ammunition point with no grenades), `ZSRaid fps`. The launcher's
+  `-MaxFPS 0` takes the frame cap off.
+- From Build 18's review: only your rounds count as rounds on target (a grenade or the knife used to); your fire
+  into your own men counts once a pull (a shotgun counted every pellet) and one grenade once; an armed CONFIRM
+  RESTART is cancelled by Back or by moving off it, like the others; a partner who gives up helping because he is
+  pinned is passed over for ten seconds so a free man goes, and being pinned no longer eats the time allowed for
+  the run; INSIDE THE WALL is stamped when you are inside the wall, whatever the phase (it read NEVER if the Broker
+  died first); "cannot help through a floor" measures from the feet; the debrief's last line no longer says the
+  team is bringing you home when nobody is left; an empty loadout's deploy page says the team's rifle and pistol.

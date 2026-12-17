@@ -1840,6 +1840,7 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			// carries on to whoever is behind him.
 			if (AZSGameMode_Raid::FriendlyFireScale() > 0.f && Mate->IsFit())
 			{
+				const_cast<AZSRaidSoldier*>(Mate)->RoundIncoming = S.PelletCount > 1 ? 2 : 1;
 				UGameplayStatics::ApplyPointDamage(HitActor, Damage * RangeMultiplier, Direction, Hit, GetPC(), W, UDamageType::StaticClass());
 				break;
 			}
@@ -1874,6 +1875,11 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			const float Final = Damage * RangeMultiplier * ZoneMultiplier;
 
 			const bool bWasAlive = !Health->IsDead();
+			if (AZSRaidSoldier* RaidMan = Cast<AZSRaidSoldier>(HitActor))
+			{
+				// (The SEAL mission's count of rounds on target, and its floor under a rifle round's damage.)
+				RaidMan->RoundIncoming = S.PelletCount > 1 ? 2 : 1;
+			}
 			UGameplayStatics::ApplyPointDamage(HitActor, Final, Direction, Hit, GetPC(), W, UDamageType::StaticClass());
 
 			if (bWasAlive && W->IsForged())

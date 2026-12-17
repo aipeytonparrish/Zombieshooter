@@ -31,6 +31,10 @@ static TAutoConsoleVariable<float> CVarRaidEnemyAccuracy(TEXT("zs.Raid.EnemyAccu
 	TEXT("Raid: scales how often the guards' shots are on target (1 = as tuned, 0.5 = half as often)."));
 static TAutoConsoleVariable<float> CVarRaidEnemyHealth(TEXT("zs.Raid.EnemyHealth"), 100.f,
 	TEXT("Raid: a guard's health when he spawns (rifles do 32-34: three or four rounds to the body)."));
+static TAutoConsoleVariable<float> CVarRaidRangeFalloff(TEXT("zs.Raid.RangeFalloff"), 1.5f,
+	TEXT("Raid: how fast the guards' aim falls away past 15 m (1 = in step with the distance, as it was to 50 m; higher = long shots land less often)."));
+static TAutoConsoleVariable<float> CVarRaidMinRoundDamage(TEXT("zs.Raid.MinRoundDamage"), 26.f,
+	TEXT("Raid: the least one of the team leader's rounds does to a guard, wherever it lands and however far it has flown (26 of a guard's 100: never more than four rounds). 0 = the gun's own numbers."));
 static TAutoConsoleVariable<int32> CVarRaidAIFire(TEXT("zs.Raid.AIFire"), 1, TEXT("Raid (tests): 0 = nobody but the player shoots."));
 static TAutoConsoleVariable<int32> CVarRaidAISight(TEXT("zs.Raid.AISight"), 1, TEXT("Raid (tests): 0 = the guards see nothing."));
 
@@ -659,10 +663,17 @@ float AZSRaidSoldier::TakeDamage(float Damage, const FDamageEvent& DamageEvent, 
 	}
 	if (DamageEvent.IsOfType(FPointDamageEvent::ClassID))
 	{
-		if (Team == EZSRaidTeam::Hostile && EventInstigator && EventInstigator->IsPlayerController() && Raid.IsValid() && IsFit())
+		if (Team == EZSRaidTeam::Hostile && RoundIncoming && EventInstigator && EventInstigator->IsPlayerController() && Raid.IsValid() && IsFit())
 		{
 			Raid->NotePlayerHit();
+			++PlayerRounds;
+			// (Three or four rounds put a man down: a hand at eighty metres does not make it six. Not for pellets.)
+			if (RoundIncoming == 1)
+			{
+				Damage = FMath::Max(Damage, FMath::Max(CVarRaidMinRoundDamage.GetValueOnGameThread(), 0.f));
+			}
 		}
+		RoundIncoming = 0;
 		const FPointDamageEvent& Point = static_cast<const FPointDamageEvent&>(DamageEvent);
 		LastHitLocation = Point.HitInfo.ImpactPoint;
 		LastHitDirection = Point.ShotDirection.GetSafeNormal();
@@ -1770,6 +1781,12 @@ bool AZSRaidSoldier::FireOneShot()
 	float Chance = BaseHitChance * FMath::Clamp(1500.f / FMath::Max(Dist, 1.f), 0.3f, 1.5f);
 	if (Team == EZSRaidTeam::Hostile)
 	{
+		// (A guard's long shots: past 15 m his aim falls away faster than the distance grows, and keeps falling.
+		// At 30 m about a third of what it is at 15, at 60 m an eighth, and from 75 m on the floor: one in twenty-five.)
+		if (Dist > 1500.f)
+		{
+			Chance = BaseHitChance * FMath::Max(FMath::Pow(1500.f / Dist, FMath::Clamp(CVarRaidRangeFalloff.GetValueOnGameThread(), 0.5f, 3.f)), 0.04f);
+		}
 		Chance *= FMath::Max(CVarRaidEnemyAccuracy.GetValueOnGameThread(), 0.f);
 	}
 	const ACharacter* EnemyChar = Cast<ACharacter>(Enemy);
@@ -1781,7 +1798,14 @@ bool AZSRaidSoldier::FireOneShot()
 	if (Raid.IsValid() && !Raid->ClaimAimedShot(this, Enemy)) { Chance *= 0.12f; }   // not his turn: fire in the man's direction
 	if (Now - AcquiredTime < 0.9) { Chance *= 0.4f; }   // the first rounds are hurried
 	Chance = FMath::Clamp(Chance, 0.02f, 0.92f);
-	const bool bOnTarget = FMath::FRand() < Chance;
+	bool bOnTarget = FMath::FRand() < Chance;
+	// The team leader is only hit so often, however many rifles are on him: the further the shooter, the longer
+	// between hits. (Four or five hits kill him: this is what gives him the time to do something about it.)
+	const bool bAtLeader = Team == EZSRaidTeam::Hostile && Enemy == UGameplayStatics::GetPlayerPawn(this, 0);
+	if (bOnTarget && bAtLeader && Raid.IsValid() && !Raid->MayHitLeader(Dist))
+	{
+		bOnTarget = false;
+	}
 
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidShot), true, this);
 	Q.AddIgnoredActor(Enemy);
@@ -1815,6 +1839,10 @@ bool AZSRaidSoldier::FireOneShot()
 			Body.TraceStart = Muzzle;
 			Body.TraceEnd = At;
 			End = Body.ImpactPoint;
+			if (bAtLeader && Raid.IsValid())
+			{
+				Raid->NoteLeaderHit(this, Dist);
+			}
 			UGameplayStatics::ApplyPointDamage(Enemy, Damage, Dir, Body, GetController(), this, UDamageType::StaticClass());
 		}
 	}

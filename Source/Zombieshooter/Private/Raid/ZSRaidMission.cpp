@@ -292,8 +292,10 @@ void AZSGameMode_Raid::NotePlayerHit()
 
 void AZSGameMode_Raid::NoteOwnFire()
 {
-	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && !IsMissionOver())
+	// (Once a frame, like the rounds on target: a shotgun's pellets are one pull, and one grenade is one mistake.)
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && !IsMissionOver() && TallyOwnFrame != GFrameCounter)
 	{
+		TallyOwnFrame = GFrameCounter;
 		++GS->Tally.OwnFire;
 	}
 }
@@ -332,7 +334,8 @@ FString AZSGameMode_Raid::MakeVerdict() const
 	{
 		if (GS->bConfirmed)
 		{
-			return TEXT("The Broker is finished. Kestrel One did not come back. The team is bringing him home.");
+			return Lost.Num() >= 3 ? TEXT("The Broker is finished. Nobody from Kestrel came back. We are going in to bring them home.")
+				: TEXT("The Broker is finished. Kestrel One did not come back. The team is bringing him home.");
 		}
 		return Lost.Num() > 0
 			? FString::Printf(TEXT("Kestrel One and %s. The Broker is still out there. We go again."), *LostNames)
@@ -476,6 +479,11 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 	}
 	const FVector P = Me->GetActorLocation();
 	const bool bAlive = Me->GetHealthComponent() && !Me->GetHealthComponent()->IsDead();
+	if (GS->Tally.GateTime < 0.f && !IsMissionOver() && GS->Phase >= EZSRaidPhase::Approach
+		&& FMath::Abs(P.X) < ZSRaidLayout::CompoundHalfX && FMath::Abs(P.Y) < ZSRaidLayout::CompoundHalfY)
+	{
+		GS->Tally.GateTime = GS->MissionTime;
+	}
 
 	// The Broker going down is what the whole thing turns on, whenever it happens.
 	// (A Broker who is gone altogether, however that happened, counts as down where he last was: never a mission

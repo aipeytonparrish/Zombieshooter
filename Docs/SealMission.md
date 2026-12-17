@@ -129,7 +129,7 @@ with the test bot (`-ZSNoSave -ZSAutoShot=T`), a Fable review of the diff, fixes
 | 16 | Sound: radio voices, gunfire in the open desert, wind | done |
 | 17 | Men down: partners can be dropped and helped up; friendly fire rules; grenades | done |
 | 18 | Front end: PLAY offers the raid first; loadout and gunsmith with the new camera; debrief | done |
-| 19 | Balance from real-damage bot runs; frame rate | |
+| 19 | Balance from real-damage bot runs; frame rate | done |
 | 20 | Polish, full run-through, documents | |
 
 (What each build actually did is filled in below as it lands.)
@@ -363,6 +363,27 @@ full mission with the briefing and the ride ending on the debrief. Pictures `b18
 (deploy page), `b18pause_01`, `b18guns_02/05/06`, and the debrief at the end of `b18run`. Not proven: how the
 debrief reads after a bad mission in real play (the verdict lines for lost men were not reached by the bot), and
 whether the owner wants this mission to pay cash and XP (it pays nothing: a default taken for the owner).
+
+### Build 19: balance, ammunition, frame rate
+
+Measured first, then changed. The bot with real damage died on the approach twice running (29 s, 32 s), shot five
+times in a few seconds from 60 m and more: the owner's rule is that four or five hits kill, not that the walk to the
+gate cannot be made. So the rule stayed and the long shots changed: a guard's aim now falls away faster with distance
+(`zs.Raid.RangeFalloff`), and there is a least time between two hits on the leader that grows with the shooter's
+distance (`zs.Raid.HitSpacing`: a quarter of a second up close, about five seconds from 75 m). Up close nothing
+changed: the bot that reached the house with empty magazines was dead in seven seconds.
+
+The other half of the rule: three or four bullets for an ordinary guard. The log showed 4.5 rounds a man, because
+limbs and distance cut a rifle round to as little as 13. A floor of 26 on each of the leader's single rounds
+(`zs.Raid.MinRoundDamage`) brought it to 3.4 to 3.6; bodyguards went from 1.35 to 1.25 times a guard (five at most).
+
+A person who hits with a third of his rounds cannot clear 35 men with 240 rounds, so the garrison's own ammunition
+is on two crate stacks inside the wall: two seconds standing at one fills the spare magazines and gives back the two
+grenades.
+
+Frame rate with the cap off was 129 to 156 a second with up to 39 soldiers: nothing to fix. Test results after the
+changes: real damage, run one SUCCESS in 152 s (hit five times in all, 34 of 35, squad 3 of 3); run two FAILED at
+99 s inside the wall with 29 of 35 down and no ammunition left. Build 18's review fixes are in this build's commit.
 
 ## 5. Sources read for section 1
 

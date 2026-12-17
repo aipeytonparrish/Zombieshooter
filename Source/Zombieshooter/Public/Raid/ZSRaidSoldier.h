@@ -144,6 +144,8 @@ public:
 	FVector GetDownLocation() const;
 	double GetDownTime() const { return DownAt; }
 	int32 GetTimesDown() const { return TimesDown; }
+	/** How many of the team leader's rounds have hit him (the balance tests' "rounds to put a man down"). */
+	int32 GetPlayerRounds() const { return PlayerRounds; }
 	/** Helped up, with this share of his health. */
 	void GetUp(float HealthShare);
 	/** A partner sent to help a downed man up (null: nobody). */
@@ -194,6 +196,14 @@ protected:
 	bool CanGoDown() const;
 	void GoDown(AController* By);
 	bool ThinkHelp(float Dt);
+	float HelpPinned = 0.f;
+public:
+	/** Set by the leader's weapon just before one of its rounds lands on this man (1 = a single round, 2 = one
+	 *  pellet of several), and taken by TakeDamage: what tells a round from a grenade or a blade in the count. */
+	uint8 RoundIncoming = 0;
+	/** When he last gave up the job of helping a man because he was pinned (the next pick passes him over a while). */
+	double HelpGaveBackAt = -100.0;
+private:
 	TWeakObjectPtr<AZSRaidSoldier> HelpMate;
 	float HelpTime = 0.f;
 	float HelpTravel = 0.f;
@@ -202,6 +212,7 @@ protected:
 	double SafeUntil = 0.0;
 	double LastCheckFire = -100.0;
 	int32 TimesDown = 0;
+	int32 PlayerRounds = 0;
 
 	// ---- Thinking (staggered, a few times a second) ----
 	void Think(float Dt);

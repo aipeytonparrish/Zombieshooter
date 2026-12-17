@@ -262,7 +262,9 @@ namespace ZSBunkerMenus
 						if (Id == TEXT("EmberTide"))
 						{
 							// The SEAL mission reads the loadout and writes nothing: there is nothing to lose.
-							C.Subtitle = FText::Format(NSLOCTEXT("ZS", "TakingInLine", "TAKING IN: {0}"), LoadoutSummary(Pr));
+							// (An empty loadout is no trouble either: the team's own rifle and pistol are handed out.)
+							C.Subtitle = Pr->GetLoadoutNames(-1).Num() == 0 ? NSLOCTEXT("ZS", "TakingInIssue", "TAKING IN: the team's rifle and pistol")
+								: FText::Format(NSLOCTEXT("ZS", "TakingInLine", "TAKING IN: {0}"), LoadoutSummary(Pr));
 							C.Items.Reset();
 							C.Items.Emplace(NSLOCTEXT("ZS", "DeployNow", "DEPLOY NOW"), [WeakPC, Id]() { if (WeakPC.IsValid()) { Deploy(WeakPC.Get(), Id); } }, FText::GetEmpty(),
 								NSLOCTEXT("ZS", "DeployDetailRaid", "Anchor briefs you, Mule drives you in, and Mako, Brick and Doc follow you through the gate. Keys 1 to 4 give the team its orders: follow, hold, move up, breach. Q and E lean round a corner.\n\nNothing is at risk. The guns you take come home whatever happens, and this mission pays no cash or XP yet."));

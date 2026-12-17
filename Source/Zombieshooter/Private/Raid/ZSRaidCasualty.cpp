@@ -5,6 +5,8 @@
 #include "Raid/ZSRaidSoldier.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSRaidTerrain.h"
+#include "Raid/ZSRaidCompound.h"
+#include "Weapons/ZSWeaponComponent.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Weapons/ZSWeaponBase.h"
@@ -58,6 +60,7 @@ void AZSRaidSoldier::SetHelping(AZSRaidSoldier* Mate)
 	HelpMate = Mate;
 	HelpTime = 0.f;
 	HelpTravel = 0.f;
+	HelpPinned = 0.f;
 }
 
 void AZSRaidSoldier::GoDown(AController* By)
@@ -198,16 +201,19 @@ bool AZSRaidSoldier::ThinkHelp(float Dt)
 	{
 		// (Pinned for six seconds: the job goes back, for somebody who is not.)
 		HelpTime = FMath::Max(HelpTime - Dt, 0.f);
-		HelpTravel += Dt * 4.f;
-		if (HelpTravel > 25.f)
+		HelpPinned += Dt;
+		if (HelpPinned > 6.f)
 		{
 			HelpMate = nullptr;
-			HelpTravel = 0.f;
+			HelpTravel = HelpPinned = 0.f;
+			HelpGaveBackAt = Now;
 		}
 		return false;
 	}
+	HelpPinned = FMath::Max(HelpPinned - Dt * 0.5f, 0.f);
 	const FVector There = Mate->GetDownLocation();
-	if (FVector::DistSquared2D(GetActorLocation(), There) > FMath::Square(200.f) || FMath::Abs(GetActorLocation().Z - There.Z) > 230.f)
+	// (From his feet to where the man lies: the same floor, not the roof over his head.)
+	if (FVector::DistSquared2D(GetActorLocation(), There) > FMath::Square(200.f) || FMath::Abs(GetFeetLocation().Z - There.Z) > 190.f)
 	{
 		HelpTime = 0.f;
 		HelpTravel += Dt;
@@ -293,7 +299,7 @@ void AZSGameMode_Raid::TickCasualties(float DeltaSeconds)
 		{
 			const FVector Lies = S->GetDownLocation();
 			const float D2 = FVector::DistSquared2D(P, Lies);
-			if (D2 < Best && FMath::Abs(P.Z - Lies.Z) < 230.f)
+			if (D2 < Best && FMath::Abs(P.Z - Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - Lies.Z) < 190.f)
 			{
 				Best = D2;
 				Near = S;
@@ -325,6 +331,7 @@ void AZSGameMode_Raid::TickCasualties(float DeltaSeconds)
 		HelpHeld = 0.f;
 		HelpWho = nullptr;
 		GS->HelpProgress = 0.f;
+		TickResupply(Me, GS, DeltaSeconds, bLive);
 	}
 
 	// ---- A partner goes to a downed man too, when nobody is shooting at him ----
@@ -350,8 +357,10 @@ void AZSGameMode_Raid::TickCasualties(float DeltaSeconds)
 					bHasOne = true;
 					break;
 				}
+				// (A man who has just given the job back because he was pinned is passed over for ten seconds: a
+				// man further off who is free goes instead; with nobody free, the leader.)
 				const float D2 = FVector::DistSquared(S->GetActorLocation(), Down->GetActorLocation());
-				if (!S->GetHelping() && D2 < Nearest)
+				if (!S->GetHelping() && D2 < Nearest && Now - S->HelpGaveBackAt > 10.0)
 				{
 					Nearest = D2;
 					Helper = S;
@@ -537,4 +546,48 @@ void AZSGameMode_Raid::GrenadeBlast(const FVector& Where, float Radius, AControl
 	}
 	UE_LOG(LogZS, Log, TEXT("Raid grenade: %s, at %s: %d guards and %d of the squad caught in it; %.0f to you."), ByTeam == EZSRaidTeam::Hostile ? TEXT("theirs") : TEXT("yours"),
 		*Where.ToCompactString(), HurtHostile, HurtSquad, Mine);
+}
+
+// ---- The garrison's ammunition ---------------------------------------------------------------------------------
+
+void AZSGameMode_Raid::TickResupply(AZSPlayerCharacter* Me, AZSGameState_Raid* GS, float DeltaSeconds, bool bLive)
+{
+	// Two places in the compound hold the Sarab Network's own ammunition. Standing at one for two seconds fills the
+	// leader's spare magazines and gives him back his two grenades, as often as he likes: getting there is the price.
+	UZSWeaponComponent* Weapons = Me->GetWeaponComponent();
+	if (GS->AmmoPoints.Num() == 0)
+	{
+		GS->AmmoPoints = AZSRaidCompound::AmmoPoints();
+	}
+	GS->bAmmoWanted = bLive && Weapons && (!Weapons->AreReservesFull() || Me->Grenades < 2);
+	if (!GS->bAmmoWanted)
+	{
+		ResupplyHeld = 0.f;
+		return;
+	}
+	const FVector P = Me->GetActorLocation();
+	bool bAt = false;
+	for (const FVector& A : GS->AmmoPoints)
+	{
+		bAt |= FVector::DistSquared2D(P, A) < FMath::Square(250.f) && FMath::Abs(P.Z - A.Z) < 260.f;
+	}
+	if (!bAt || Me->GetVelocity().SizeSquared2D() > FMath::Square(220.f))
+	{
+		ResupplyHeld = 0.f;
+		return;
+	}
+	ResupplyHeld += DeltaSeconds;
+	GS->HelpProgress = FMath::Clamp(ResupplyHeld / 2.f, 0.f, 1.f);
+	GS->HelpLabel = TEXT("TAKING AMMUNITION");
+	if (ResupplyHeld >= 2.f)
+	{
+		Weapons->RefillAllReserves();
+		const int32 Back = FMath::Max(2 - Me->Grenades, 0);
+		Me->AddGrenades(Back);
+		ResupplyHeld = 0.f;
+		GS->HelpProgress = 0.f;
+		GS->bAmmoWanted = false;
+		AZSHUD::Toast(Me, Back > 0 ? NSLOCTEXT("ZS", "RaidAmmoBoth", "Magazines and grenades topped up") : NSLOCTEXT("ZS", "RaidAmmo", "Magazines topped up"));
+		UE_LOG(LogZS, Log, TEXT("Raid: the leader filled up at the garrison's ammunition (%d grenades back)."), Back);
+	}
 }

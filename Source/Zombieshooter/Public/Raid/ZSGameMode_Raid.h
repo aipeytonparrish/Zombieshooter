@@ -158,6 +158,9 @@ public:
 	bool bSpotted = false;
 	/** 0 quiet, 1 suspicious (someone has gone to look), 2 spotted, 3 alerted (everyone stands to), 4 lockdown. */
 	int32 AlarmStage = 0;
+	/** The garrison's ammunition (where the leader can fill up), and whether he has any use for it just now. */
+	TArray<FVector> AmmoPoints;
+	bool bAmmoWanted = false;
 	/** The debrief: the count, and the commander's last word. */
 	FZSRaidTally Tally;
 	FString Verdict;
@@ -229,6 +232,9 @@ public:
 	int32 GetOrderSerial() const { return OrderSerial; }
 	/** The debrief's count: one of the leader's rounds hit one of theirs; one hit one of his own; a man was helped up. */
 	void NotePlayerHit();
+	/** A guard's round is on its way to the leader from this far: may it land (zs.Raid.HitSpacing)? And: it did. */
+	bool MayHitLeader(float Distance) const;
+	void NoteLeaderHit(const AZSRaidSoldier* By, float Distance);
 	void NoteOwnFire();
 	void NoteHelped(bool bByYou);
 	/** From the pause menu: start the mission again, or go back to the bunker. Nothing is lost either way. */
@@ -391,7 +397,18 @@ private:
 	TWeakObjectPtr<AZSRaidSoldier> HelpCalledFor;
 	int32 HelpCalledTime = 0;
 	float TallyLastHealth = -1.f;
+	float ResupplyHeld = 0.f;
+	double LastLeaderHit = -100.0;
+	void TickResupply(class AZSPlayerCharacter* Me, AZSGameState_Raid* GS, float DeltaSeconds, bool bLive);
+	/** Tests: the leader's rounds into the men he killed; frames and real seconds since the last report, and the worst frame. */
+	int32 DevKillRounds = 0;
+	int32 DevKillsCounted = 0;
+	int32 DevFrames = 0;
+	double DevFrameTime = 0.0;
+	float DevWorstFrame = 0.f;
+	void LogFrameRate(const TCHAR* What);
 	uint64 TallyHitFrame = 0;
+	uint64 TallyOwnFrame = 0;
 	FString MakeVerdict() const;
 	double BreachStageSince = 0.0;
 	double PadOrderDown = 0.0;

@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "ZSRaid"
 
-static TAutoConsoleVariable<float> CVarRaidBodyguardToughness(TEXT("zs.Raid.BodyguardToughness"), 1.35f,
+static TAutoConsoleVariable<float> CVarRaidBodyguardToughness(TEXT("zs.Raid.BodyguardToughness"), 1.25f,
 	TEXT("Raid: how much more it takes to put down one of the Broker's own ten than an ordinary guard (1 = the same)."));
 static TAutoConsoleVariable<int32> CVarRaidPatrols(TEXT("zs.Raid.Patrols"), 1,
 	TEXT("Raid: 1 = six of the garrison walk patrol routes (two pairs in the yards, two men outside the wall); 0 = they stand at posts."));

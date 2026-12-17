@@ -382,6 +382,12 @@ void AZSRaidCompound::Build()
 				BoxTurned(Dark, FVector(K.X, K.Y, K.Size * (0.5f + i * 0.96f)), FVector(K.Size * (i ? 0.92f : 1.f)), FRotator(0.f, K.Yaw + i * 17.f, 0.f));
 			}
 		}
+		// The garrison's ammunition: a pair of pale tins on a crate, in two places (where the team can fill up).
+		for (const FVector& A : AmmoPoints())
+		{
+			BoxTurned(Pale, A + FVector(-12.f, 8.f, 13.f), FVector(58.f, 30.f, 26.f), FRotator(0.f, 24.f, 0.f));
+			BoxTurned(Pale, A + FVector(22.f, -20.f, 10.f), FVector(40.f, 24.f, 20.f), FRotator(0.f, -38.f, 0.f));
+		}
 		Lamp(FVector(-900.f, -300.f, 260.f), 14.f, 1400.f);
 		Lamp(FVector(-HX + 200.f, 0.f, 300.f), 15.f, 1500.f);
 		Lamp(FVector(400.f, 1700.f, 250.f), 12.f, 1300.f);
@@ -420,6 +426,13 @@ void AZSRaidCompound::Build()
 }
 
 // ---- The layout, for the mission --------------------------------------------------------------------------------
+
+const TArray<FVector>& AZSRaidCompound::AmmoPoints()
+{
+	// (Each on top of a single crate of the stacks built above: keep in step with them.)
+	static const TArray<FVector> Points = { FVector(-2230.f, 1280.f, 100.f), FVector(700.f, 400.f, 100.f) };
+	return Points;
+}
 
 FVector AZSRaidCompound::BrokerSpot()
 {

@@ -53,6 +53,10 @@ static TAutoConsoleVariable<float> CVarZSRaidHandling(TEXT("zs.Raid.Handling"), 
 	TEXT("Raid: how heavy the guns handle - aiming in, firing out of a sprint and reloading take this many times as long (1 = as the gun's stats say; 1.2 = the default; reloads take half the extra)."));
 static TAutoConsoleVariable<float> CVarZSRaidSightTap(TEXT("zs.Raid.SightTap"), 0.22f,
 	TEXT("Mission, over the shoulder: aim pressed and let go inside this many seconds is a tap, and looks down the gun's own sights until tapped again (holding aim stays over the shoulder). 0 = aim is only ever held."));
+static TAutoConsoleVariable<float> CVarZSOpticEyeRide(TEXT("zs.Optic.EyeRide"), 0.75f,
+	TEXT("Round 5: the share of a shot's kick-back the eye rides with in a mounted scope (the head on the stock), so the glass does not swell toward the eye (0 = the eye stays, the gun comes back at it)."));
+static TAutoConsoleVariable<float> CVarZSOpticInTime(TEXT("zs.Optic.InTime"), 0.08f,
+	TEXT("Round 5: the sight view's time in grows by this share per power of a mounted scope (x4: 0.24 s -> 0.32 s; the eye has to find the eyepiece). 0 = as any sight."));
 static TAutoConsoleVariable<float> CVarZSRaidSightTime(TEXT("zs.Raid.SightTime"), 0.24f,
 	TEXT("Mission: seconds the eye takes to go down onto the sights after a tap (0.16 before 20 Dec: a snap; 0.24 lets the eye travel onto the stock, the Division 2 pace)."));
 static TAutoConsoleVariable<float> CVarZSRaidHoldZoom(TEXT("zs.Raid.HoldZoom"), 0.3f,
@@ -61,6 +65,10 @@ static TAutoConsoleVariable<float> CVarZSRaidSightZoom(TEXT("zs.Raid.SightZoom")
 	TEXT("Mission: the zoom down the sights, times the gun's own (below 1 zooms further in)."));
 static TAutoConsoleVariable<float> CVarZSAimScopeZoom(TEXT("zs.Aim.ScopeZoom"), 3.f,
 	TEXT("Mission: the magnification down a real scope (a gun with Stats.bSightScope - the captured Gewehr 41; never a machine gun), times the plain view (1.5-5; 0 = the gun's own aiming zoom, as before 20 Dec)."));
+static TAutoConsoleVariable<float> CVarZSOpticViewZoom(TEXT("zs.Optic.ViewZoom"), 0.8f,
+	TEXT("Round 5: looking into a mounted 3D scope (zs.Optic.PIP 1), the view's own zoom - its field of view times this (0.4-1); the magnified picture is in the glass."));
+static TAutoConsoleVariable<float> CVarZSOpticLook(TEXT("zs.Optic.Look"), 1.6f,
+	TEXT("Round 5: looking into a mounted 3D scope, the aim turns this much divided by the scope's power as fast as over the shoulder (1.6: a 4x scope 0.4, a 2x 0.8; never under 0.2 or over 1)."));
 static TAutoConsoleVariable<float> CVarZSRaidShotWeight(TEXT("zs.Raid.ShotWeight"), 1.3f,
 	TEXT("SEAL mission: how heavy each of your shots feels - the echo's loudness and depth, the dust it kicks up and the camera's jolt (1 = as in the other modes)."));
 static TAutoConsoleVariable<FString> CVarZSReloadPose(TEXT("zs.ReloadPose"), TEXT("-4 -6 7 -32 10 -8"),
@@ -1294,8 +1302,10 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 	const float Rate = DeltaTime / FMath::Max(AdsTime, 0.05f);
 	ADSAlpha = FMath::Clamp(ADSAlpha + (bCanADS ? Rate : -Rate * 1.3f), 0.f, 1.f);
 	// The eye goes to the sights a little behind the gun coming up, and comes off them quicker.
+	// (Round 5: a mounted scope takes a moment longer to find - the eye has to come onto its small eyepiece.)
+	const float ScopeIn = W->Stats.OpticPower > 0.f ? 1.f + FMath::Clamp(CVarZSOpticInTime.GetValueOnGameThread(), 0.f, 0.3f) * W->Stats.OpticPower : 1.f;
 	SightAlpha = FMath::FInterpConstantTo(SightAlpha, bSightView && bCanADS ? 1.f : 0.f, DeltaTime,
-		bSightView && bCanADS ? 1.f / FMath::Max(CVarZSRaidSightTime.GetValueOnGameThread(), 0.03f) : 9.f);
+		bSightView && bCanADS ? 1.f / FMath::Max(CVarZSRaidSightTime.GetValueOnGameThread() * ScopeIn, 0.03f) : 9.f);
 	// (The gun's own glowing strips fade with the eye down the sights; a gun put away is lit again.)
 	W->SetSightGlow(SightAlpha);
 	if (SightGlowGun.IsValid() && SightGlowGun.Get() != W)
@@ -1354,13 +1364,23 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 		const float Hold = FMath::Lerp(1.f, W->Stats.ADSFOVMultiplier, FMath::Clamp(CVarZSRaidHoldZoom.GetValueOnGameThread(), 0.f, 1.f));
 		float Sight = W->Stats.ADSFOVMultiplier * FMath::Clamp(CVarZSRaidSightZoom.GetValueOnGameThread(), 0.4f, 1.5f);
 		// (A real scope - the captured G41's - magnifies as one: zs.Aim.ScopeZoom times, the HUD's black ring round it.)
-		const float ScopeX = CVarZSAimScopeZoom.GetValueOnGameThread();
+		// (Round 5: a mounted 3D scope magnifies by its own power - zs.Optic.Mount.)
+		const float ScopeX = W->Stats.OpticPower > 0.f ? W->Stats.OpticPower : CVarZSAimScopeZoom.GetValueOnGameThread();
 		if (W->Stats.bSightScope && ScopeX > 0.f && W->Stats.WeaponClass != EZSWeaponClass::LMG)
 		{
 			const float WasSight = FMath::Max(Sight, 0.05f);
 			Sight = 1.f / FMath::Clamp(ScopeX, 1.5f, 5.f);
 			// (And the look slows with it: at 3x the aim swept the screen 1.8 times as fast as before. A review, 20 Dec.)
 			ScopeLookScale = FMath::Lerp(1.f, Sight / WasSight, EaseInOut(SightAlpha) * ADSAlpha);
+		}
+		else if (W->Stats.OpticPower > 0.f)
+		{
+			// Round 5, looking INTO a mounted scope (zs.Optic.PIP): the view itself only closes in a little, the scope and
+			// the gun in it, and the HUD draws the magnified picture in the eyepiece's glass. The look slows with the
+			// scope's power (zs.Optic.Look / power), as through any glass that magnifies.
+			Sight = FMath::Clamp(CVarZSOpticViewZoom.GetValueOnGameThread(), 0.4f, 1.f);
+			const float Slow = FMath::Clamp(CVarZSOpticLook.GetValueOnGameThread() / W->Stats.OpticPower, 0.2f, 1.f);
+			ScopeLookScale = FMath::Lerp(1.f, Slow, EaseInOut(SightAlpha) * ADSAlpha);
 		}
 		else
 		{
@@ -2360,14 +2380,19 @@ void UZSWeaponComponent::UpdateSpread(float DeltaTime)
 static TAutoConsoleVariable<float> CVarZSAimSway(TEXT("zs.AimSway"), 1.f,
 	TEXT("Scales how much the sights drift while aimed (more when winded). 0 = rock steady."));
 
+static TAutoConsoleVariable<float> CVarZSOpticSway(TEXT("zs.Optic.Sway"), 0.1f,
+	TEXT("Round 5: degrees the aim drifts at rest with the eye in a mounted 3D scope, on top of the usual sway (a rifle held standing never sits still; at x4 it shows a few pixels each way - holding the breath takes it to a tenth). 0 = the usual sway only."));
+
 bool UZSWeaponComponent::CanHoldBreath() const
 {
 	const AZSPlayerCharacter* Char = GetCharacter();
 	const AZSWeaponBase* W = GetCurrentWeapon();
 	const UZSMovementComponent* Move = Char ? Char->GetZSMovement() : nullptr;
-	// (In the sight view only on a high-power scope: on any other gun the sprint key still sprints out of it.)
-	return W && (bADSHeld || (bSightView && W->IsScopedView())) && ADSAlpha > 0.6f && State != EZSWeaponState::Reloading && BreathLockout <= 0.f
-		&& (!Move || Move->GetExertion() < 0.85f) && (W->IsScopedView() || AimSwayAmp > 0.09f);
+	// (In the sight view only on a high-power scope - or, round 5, with the eye in a mounted 3D scope: on any other gun the
+	// sprint key still sprints out of it.)
+	const bool bInScope = W && (W->IsScopedView() || (W->Stats.OpticPower > 0.f && SightAlpha > 0.8f));
+	return W && (bADSHeld || (bSightView && bInScope)) && ADSAlpha > 0.6f && State != EZSWeaponState::Reloading && BreathLockout <= 0.f
+		&& (!Move || Move->GetExertion() < 0.85f) && (bInScope || AimSwayAmp > 0.09f);
 }
 
 void UZSWeaponComponent::UpdateAimSway(float DeltaTime)
@@ -2402,8 +2427,13 @@ void UZSWeaponComponent::UpdateAimSway(float DeltaTime)
 	const float Master = FMath::Clamp(CVarZSAimSway.GetValueOnGameThread(), 0.f, 3.f);
 	const float Zoom = W ? FMath::Clamp(W->Stats.ADSFOVMultiplier, 0.2f, 1.f) : 1.f;
 	// (Open sights top out near 0.3 degrees - a head at 20 m, not at 10; a scope shows it half as much again.)
-	const bool bScoped = W && W->IsScopedView();
+	// (Round 5: the eye in a mounted 3D scope counts as a scope - its picture shows the drift at the scope's power.)
+	const bool bScoped = W && (W->IsScopedView() || (W->Stats.OpticPower > 0.f && SightAlpha > 0.8f));
 	float Amp = (0.05f + (bScoped ? 0.85f : 0.38f) * FMath::Pow(Exertion, 1.3f)) * Zoom;
+	if (W && W->Stats.OpticPower > 0.f && SightAlpha > 0.8f)
+	{
+		Amp += FMath::Clamp(CVarZSOpticSway.GetValueOnGameThread(), 0.f, 0.5f);
+	}
 	Amp *= bHoldingBreath ? 0.1f : (BreathLockout > 0.f ? 1.6f : 1.f);
 	Amp *= ADSAlpha * Master * (IsUsingGamepad() ? 0.6f : 1.f);
 	AimSwayAmp = FMath::FInterpTo(AimSwayAmp, Amp, DeltaTime, 4.f);
@@ -2804,10 +2834,28 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 	SightEye = FMath::Lerp(EyeAt, MirrorPoint(EyeAt), Lefty);
 	bSightEyeValid = true;
 
+	// Round 5 (zs.Aim.IronEye): iron sights zeroed. Down the sights the gun turns about the eye by its zero, so the line
+	// from the eye over the rear sight to the front post's tip is the line of aim - the post sits in the rear sight on the
+	// point of aim (a real rifle's bore points a little above its line of sight; on these one-mesh guns the rear sight
+	// stands higher than the front post, and the post sat under the aim).
+	if (S.SightZeroPitch != 0.f && !W->IsAnimated() && !S.SightViewEye.IsZero())
+	{
+		const FVector E = S.SightViewEye - W->TPEyeAnchor;
+		const FQuat Q0 = Rot.Quaternion();
+		Rot.Pitch += S.SightZeroPitch * EaseInOut(SightAlpha);
+		Anchor += Q0.RotateVector(E) - Rot.Quaternion().RotateVector(E);
+	}
+
 	SpringStep(KickBack, KickBackVel, 380.f, 24.f, DeltaTime);
 	SpringStep(KickPitch, KickPitchVel, 300.f, 20.f, DeltaTime);
 	Anchor -= Rot.Vector() * KickBack * 1.4f;
 	Rot.Pitch += KickPitch * 1.3f * Comfort;
+	// (Round 5: in a mounted scope the head rides back with the stock - the eye keeps its distance from the eyepiece
+	// instead of the glass swelling toward it with each shot.)
+	if (S.OpticPower > 0.f && !S.bSightScope)
+	{
+		SightEye -= Rot.Vector() * KickBack * 1.4f * FMath::Clamp(CVarZSOpticEyeRide.GetValueOnGameThread(), 0.f, 1.f) * EaseInOut(SightAlpha);
+	}
 
 	// ---- Weapon space -> world ----
 	const FQuat Final = Rot.Quaternion();
@@ -2874,6 +2922,17 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 				LastReachLog = NowS;
 				const UCharacterMovementComponent* CM = Char->GetCharacterMovement();
 				UE_LOG(LogZS, Log, TEXT("Grip reach: the shooting hand %.1f cm short of the grip (%s; aim %.2f sprint %.2f lower %.2f state %d; %s, %.0f cm/s)."), Gap, *W->ItemId.ToString(),
+					Aim, SprintAlpha, LowerAlpha, int32(State), Char->bIsCrouched ? TEXT("crouched") : TEXT("standing"), CM ? CM->Velocity.Size2D() : 0.f);
+			}
+			// (Round 5: the support hand too - how far short of its hold, and how far it came back along the handguard to reach.
+			// zs.Grip.ReachLog 3 logs it every half second whatever the gap, for a table of every state.)
+			const float LGap = BodyAnim->GetLeftGripGap(), LSlid = BodyAnim->GetLeftGripSlide();
+			static double LastLeftLog = 0.0;
+			if (IK.LeftAlpha > 0.9f && (LGap > 1.5f || ReachLog->GetInt() >= 3) && NowS - LastLeftLog > 0.5)
+			{
+				LastLeftLog = NowS;
+				const UCharacterMovementComponent* CM = Char->GetCharacterMovement();
+				UE_LOG(LogZS, Log, TEXT("Grip reach, left: the support hand %.1f cm short of its hold, slid back %.1f cm; right %.1f cm short (%s; aim %.2f sprint %.2f lower %.2f state %d; %s, %.0f cm/s)."), LGap, LSlid, Gap, *W->ItemId.ToString(),
 					Aim, SprintAlpha, LowerAlpha, int32(State), Char->bIsCrouched ? TEXT("crouched") : TEXT("standing"), CM ? CM->Velocity.Size2D() : 0.f);
 			}
 		}

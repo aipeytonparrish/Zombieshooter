@@ -1,6 +1,7 @@
 #include "Movement/ZSMovementComponent.h"
 #include "GameFramework/Character.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "CollisionQueryParams.h"
 #include "Zombieshooter.h"
@@ -38,6 +39,15 @@ static TAutoConsoleVariable<float> CVarRollRecover(TEXT("zs.Roll.Recover"), 0.8f
 	TEXT("The share of the roll after which the stick has him again (the rest of the get-up blends into the run)."));
 static TAutoConsoleVariable<int32> CVarRollUseClip(TEXT("zs.Roll.UseClip"), 1,
 	TEXT("1 = the roll's speed follows the roll clip's own root travel (hands and feet stay put on the ground); 0 = a smooth push-off-and-ease curve."));
+// Round 5 (motion-r5, 21 Dec): the sprint's directions and the plant on a reversal - the mission's player.
+static TAutoConsoleVariable<float> CVarMoveSprintSide(TEXT("zs.Move.SprintSide"), 0.85f,
+	TEXT("Mission: the sprint's speed with the stick out to the side of the body (0.9 before 21 Dec; the Division 2 study's 0.85)."));
+static TAutoConsoleVariable<float> CVarMoveSprintBack(TEXT("zs.Move.SprintBack"), 0.f,
+	TEXT("Mission: the sprint's speed with the stick behind the body; 0 = no backward sprint, it falls to the jog (0.65 before 21 Dec)."));
+static TAutoConsoleVariable<FString> CVarMovePivot(TEXT("zs.Move.Pivot"), TEXT("120 1.7"),
+	TEXT("Mission: the plant on a sharp change of direction - with the stick more than A degrees off the way he is going, he brakes B times as hard as a stop (a short dip in speed, then he drives out the new way; 1 = as a stop, as before 21 Dec)."));
+static TAutoConsoleVariable<float> CVarMoveStepSmooth(TEXT("zs.Move.StepSmooth"), 0.1f,
+	TEXT("The player: a step up or down (stairs, rubble, a kerb) the capsule takes in one frame, the body takes over this long (s): the body is held where it was and eased after (0 = off: the body pops with the capsule, as before 21 Dec)."));
 
 namespace ZSMovement
 {
@@ -291,17 +301,25 @@ float UZSMovementComponent::GetMaxSpeed() const
 		}
 		if (IsCrouching())
 		{
-			return CrouchSpeed * ExternalSpeedScale * CoverSpeedScale * GetHitSlow();
+			return CrouchSpeed * ExternalSpeedScale * CoverSpeedScale * AimMoveScale * GetHitSlow();
 		}
 		if (IsSprinting())
 		{
-			// Omni-sprint: full speed ahead, a little less sideways, less again backwards.
+			// Omni-sprint: full speed ahead, a little less sideways, less again backwards. (Round 5, the mission's player:
+			// zs.Move.SprintSide / zs.Move.SprintBack; a back of 0 = no backward sprint, it falls to the jog.)
 			const FVector Input = GetInputDirection2D();
 			const float F = UpdatedComponent ? FVector::DotProduct(Input, ZSMovement::Flatten(UpdatedComponent->GetForwardVector()).GetSafeNormal()) : 1.f;
-			const float Scale = F >= 0.64f ? 1.f : (F >= 0.f ? FMath::Lerp(SprintSideScale, 1.f, F / 0.64f) : FMath::Lerp(SprintSideScale, SprintBackScale, -F));
+			float Side = SprintSideScale, Back = SprintBackScale;
+			if (bRaidAgilityApplied)
+			{
+				Side = FMath::Clamp(CVarMoveSprintSide.GetValueOnGameThread(), 0.3f, 1.f);
+				const float BackCVar = CVarMoveSprintBack.GetValueOnGameThread();
+				Back = BackCVar > 0.f ? FMath::Clamp(BackCVar, 0.3f, 1.f) : JogSpeed / FMath::Max(SprintSpeed, 1.f);
+			}
+			const float Scale = F >= 0.64f ? 1.f : (F >= 0.f ? FMath::Lerp(Side, 1.f, F / 0.64f) : FMath::Lerp(Side, Back, -F));
 			return SprintSpeed * Scale * ExternalSpeedScale * GetHitSlow() * (IsTacSprinting() ? TacSprintScale : 1.f);
 		}
-		return JogSpeed * ExternalSpeedScale * CoverSpeedScale * GetHitSlow();
+		return JogSpeed * ExternalSpeedScale * CoverSpeedScale * AimMoveScale * GetHitSlow();
 
 	case MOVE_Falling:
 		return JogSpeed * GetHitSlow();
@@ -379,9 +397,31 @@ void UZSMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bF
 		const FVector Dir = V / Speed;
 		const float DesAlong = FVector::DotProduct(Desired, Dir);
 		const FVector DesAcross = Desired - Dir * DesAlong;
+		// (Round 5: the stick sharply against the way he goes at a run - he plants a foot and brakes harder than a stop,
+		// zs.Move.Pivot: a short dip, then the drive out the new way.)
+		float Brake = StopRate;
+		if (MaxInput > 0.f && Speed > 200.f)
+		{
+			// (Split again only when the string changes: this runs every substep.)
+			static FString PivotLast = TEXT("?");
+			static TArray<FString> P;
+			const FString PivotNow = CVarMovePivot.GetValueOnGameThread();
+			if (!PivotNow.Equals(PivotLast, ESearchCase::CaseSensitive))
+			{
+				PivotLast = PivotNow;
+				P.Reset();
+				PivotNow.ParseIntoArrayWS(P);
+			}
+			const float PivotDeg = P.Num() > 0 ? FMath::Clamp(FCString::Atof(*P[0]), 60.f, 179.f) : 120.f;
+			const float PivotK = P.Num() > 1 ? FMath::Clamp(FCString::Atof(*P[1]), 1.f, 5.f) : 1.7f;
+			if (FVector::DotProduct(In, Dir) < FMath::Cos(FMath::DegreesToRadians(PivotDeg)))
+			{
+				Brake *= PivotK;
+			}
+		}
 		const float Along = DesAlong > Speed
 			? FMath::Min(DesAlong, Speed + (Speed < Jog ? StartRate : BuildRate) * DeltaTime)
-			: FMath::Max(DesAlong, Speed - StopRate * DeltaTime);
+			: FMath::Max(DesAlong, Speed - Brake * DeltaTime);
 		V = Dir * Along + DesAcross.GetClampedToMaxSize(TurnRate * DeltaTime);
 		// (A turn bends the path; it never adds speed.)
 		V = V.GetClampedToMaxSize(FMath::Max(Speed, MaxInput));
@@ -696,16 +736,71 @@ void UZSMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds
 	}
 
 	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+	// (Round 5: where the capsule stands before this move, and the floor's slope - see UpdateCharacterStateAfterMovement.)
+	if (UpdatedComponent)
+	{
+		StepPrevLoc = UpdatedComponent->GetComponentLocation();
+		bStepPrevWalking = MovementMode == MOVE_Walking && CurrentFloor.IsWalkableFloor();
+		StepPrevFloorN = CurrentFloor.HitResult.ImpactNormal;
+	}
 }
 
 void UZSMovementComponent::UpdateCharacterStateAfterMovement(float DeltaSeconds)
 {
+	UpdateStepSmoothing(DeltaSeconds);
 	Super::UpdateCharacterStateAfterMovement(DeltaSeconds);
 
 	// Drop stale sprint intent when it can't apply (e.g. crouched); toggle-sprint is re-requested by input.
 	if (bWantsToSprint && IsCrouching() && !IsSliding())
 	{
 		bWantsToSprint = false;
+	}
+}
+
+void UZSMovementComponent::UpdateStepSmoothing(float DeltaSeconds)
+{
+	// Round 5 (motion-r5): stairs, rubble, kerbs. The capsule takes a step up (or the floor snap down) in one frame; the
+	// body is held where it was and eased after it, and the feet IK plants each foot on the step under it (it measures
+	// from the body). Only the height the floor's own slope does not explain counts, so slopes and ramps are not lagged.
+	// The player only (zs.Move.StepSmooth; 0 = the body pops with the capsule, as before).
+	ACharacter* Owner = CharacterOwner;
+	USkeletalMeshComponent* Mesh = Owner ? Owner->GetMesh() : nullptr;
+	const float Tau = CVarMoveStepSmooth.GetValueOnGameThread();
+	const bool bOn = Tau > 0.001f && Mesh && UpdatedComponent && Owner->IsPlayerControlled() && DeltaSeconds > 0.f;
+	const float Was = StepSmoothZ;
+	// (A base that moves - a lift, a deck - carries him: that is not a step. Mobility alone does not say: the test cubes
+	// are Movable and stand still.)
+	const UPrimitiveComponent* StepBase = GetMovementBase();
+	const FVector StepBaseLoc = StepBase ? StepBase->GetComponentLocation() : FVector::ZeroVector;
+	const bool bBaseMoving = StepBase && StepLastBase.Get() == StepBase && !StepBaseLoc.Equals(StepLastBaseLoc, 0.1f);
+	StepLastBase = StepBase;
+	StepLastBaseLoc = StepBaseLoc;
+	if (!bOn)
+	{
+		StepSmoothZ = 0.f;
+	}
+	else
+	{
+		if (bStepPrevWalking && MovementMode == MOVE_Walking && CurrentFloor.IsWalkableFloor() && !bBaseMoving)
+		{
+			const FVector D = UpdatedComponent->GetComponentLocation() - StepPrevLoc;
+			const FVector& N = StepPrevFloorN;
+			const float Expected = N.Z > 0.5f ? -(N.X * D.X + N.Y * D.Y) / N.Z : 0.f;
+			const float Jump = D.Z - Expected;
+			if (FMath::Abs(Jump) > 1.f && D.SizeSquared2D() < FMath::Square(FMath::Max(150.f, 3.f * GetMaxSpeed() * DeltaSeconds)))
+			{
+				StepSmoothZ = FMath::Clamp(StepSmoothZ - Jump, -40.f, 40.f);
+			}
+		}
+		StepSmoothZ *= FMath::Exp(-DeltaSeconds / FMath::Clamp(Tau, 0.02f, 0.5f));
+		if (FMath::Abs(StepSmoothZ) < 0.05f)
+		{
+			StepSmoothZ = 0.f;
+		}
+	}
+	if (Mesh && (StepSmoothZ != 0.f || Was != 0.f))
+	{
+		Mesh->SetRelativeLocation(Owner->GetBaseTranslationOffset() + FVector(0.f, 0.f, StepSmoothZ));
 	}
 }
 

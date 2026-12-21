@@ -111,6 +111,13 @@ static TAutoConsoleVariable<float> CVarMoveAimTurn(TEXT("zs.Move.AimTurn"), 18.f
 	TEXT("Mission: how quickly the body follows the camera while aiming (24 before 20 Dec; lower = the chest leads and the hips follow a beat behind)."));
 static TAutoConsoleVariable<float> CVarCoverTurnEase(TEXT("zs.Cover.TurnEase"), 0.35f,
 	TEXT("Cover: seconds the body's turn into cover (and back round out of it) takes to come up to speed, so it starts gently (0 = at once)."));
+// Round 5 (motion-r5).
+static TAutoConsoleVariable<float> CVarMoveAimWalk(TEXT("zs.Move.AimWalk"), 0.86f,
+	TEXT("Mission: the walk while aiming is this share of the gun's own aiming speed again (a rifle's 0.72 of the jog becomes 0.62: a rifleman walking on his sights; 1 = as before 21 Dec)."));
+static TAutoConsoleVariable<FString> CVarMoveLookTurn(TEXT("zs.Move.LookTurn"), TEXT("3.5 40"),
+	TEXT("Mission, standing and not aiming: once the camera is round past 110 degrees the body turns to it this quickly (share of the gap a second, then degrees a second) - the feet step round with it (5 60 before 21 Dec: a spin)."));
+static TAutoConsoleVariable<FString> CVarDevStick(TEXT("zs.Dev.Stick"), TEXT("0 0"),
+	TEXT("Tests: hold the move stick at (right, forward), -1..1 each, from the camera - as the move keys would (strafes, back-pedals, a reversal); 0 0 lets go."));
 static TAutoConsoleVariable<float> CVarZSViewModelFOV(TEXT("zs.ViewModelFOV"), 80.f,
 	TEXT("Field of view the arms and held gun are drawn with (the world uses the settings FOV). 0 = same as the world."));
 static TAutoConsoleVariable<float> CVarZSViewModelScale(TEXT("zs.ViewModelScale"), 0.6f,
@@ -596,6 +603,22 @@ void AZSPlayerCharacter::UpdateBodyAnim()
 			In.bInCover = Cover && Cover->IsInCover();
 			In.bRollControlBack = Move && !Move->IsRollScripted();
 		}
+		// Round 5 (motion-r5): the mission's player gets the omni movement (warp, turn in place, starts, pivots); the
+		// stick in his own frame.
+		In.bPlayerMotion = bRaid;
+		// (Round a corner of cover he is carried on a curve, not walked: the legs are given its speed so they step it.)
+		if (Cover && Cover->IsTurningCorner())
+		{
+			In.LocalVelocity = GetActorRotation().UnrotateVector(Cover->GetCornerVelocity());
+		}
+		if (Move)
+		{
+			// (This frame's stick where there is one - the movement's own acceleration is last frame's, and a reversal at a
+			// jog had braked under the pivot's speed by the time the legs heard of it.)
+			const FVector Pending = GetPendingMovementInputVector();
+			const FVector Stick = Pending.SizeSquared2D() > 0.0001f ? Pending * 1000.f : Move->GetCurrentAcceleration();
+			In.LocalStick = Stick.SizeSquared2D() > 1.f ? GetActorRotation().UnrotateVector(FVector(Stick.X, Stick.Y, 0.f).GetSafeNormal()) : FVector::ZeroVector;
+		}
 		if (WeaponComponent && WeaponComponent->GetCurrentWeapon())
 		{
 			In.FireAlpha = FMath::Clamp(1.f - (WeaponComponent->GetTimeSinceShot() - 0.08f) / 0.15f, 0.f, 1.f);
@@ -705,6 +728,51 @@ void AZSPlayerCharacter::UpdateFacing(float DeltaSeconds)
 	const float Now = World->GetTimeSeconds();
 	const UZSWeaponComponent* WC = WeaponComponent;
 	const bool bHasGun = WC && WC->GetCurrentWeapon();
+	// Round 5 (motion-r5), tests: zs.Dev.Stick holds the stick as the move keys would (from the camera).
+	{
+		static bool bDevStickHeld = false;
+		// (Split again only when the string changes.)
+		static FString DevStickLast = TEXT("?");
+		static TArray<FString> Parts;
+		const FString DevStickNow = CVarDevStick.GetValueOnGameThread();
+		if (!DevStickNow.Equals(DevStickLast, ESearchCase::CaseSensitive))
+		{
+			DevStickLast = DevStickNow;
+			Parts.Reset();
+			DevStickNow.Replace(TEXT(","), TEXT(" ")).ParseIntoArrayWS(Parts);
+		}
+		const FVector2D Dev(Parts.Num() > 0 ? FMath::Clamp(FCString::Atof(*Parts[0]), -1.f, 1.f) : 0.f, Parts.Num() > 1 ? FMath::Clamp(FCString::Atof(*Parts[1]), -1.f, 1.f) : 0.f);
+		if (!Dev.IsNearlyZero() && Controller && !(Cover && Cover->IsVaulting()))
+		{
+			bDevStickHeld = true;
+			LastMoveInput = Dev;
+			const FRotationMatrix YawMatrix(FRotator(0.f, Controller->GetControlRotation().Yaw, 0.f));
+			if (Cover && Cover->IsInCover())
+			{
+				Cover->HandleMoveInput(YawMatrix.GetUnitAxis(EAxis::X) * Dev.Y + YawMatrix.GetUnitAxis(EAxis::Y) * Dev.X);   // (along the wall, as the keys do in cover)
+			}
+			else
+			{
+				AddMovementInput(YawMatrix.GetUnitAxis(EAxis::X), Dev.Y);
+				AddMovementInput(YawMatrix.GetUnitAxis(EAxis::Y), Dev.X);
+			}
+		}
+		else if (bDevStickHeld)
+		{
+			bDevStickHeld = false;
+			LastMoveInput = FVector2D::ZeroVector;
+		}
+	}
+	// Round 5: the walk while aiming slower again (zs.Move.AimWalk) - the mission's player.
+	if (bRaid)
+	{
+		if (UZSMovementComponent* AimMove = GetZSMovement())
+		{
+			const bool bSights = bHasGun && WC->IsADSHeld();
+			AimWalkEase = FMath::FInterpConstantTo(AimWalkEase, bSights ? 1.f : 0.f, DeltaSeconds, 4.f);
+			AimMove->SetAimMoveScale(FMath::Lerp(1.f, FMath::Clamp(CVarMoveAimWalk.GetValueOnGameThread(), 0.4f, 1.f), AimWalkEase));
+		}
+	}
 	// (Rolling, the body keeps the heading it rolled from: the roll is played to the side or back, as the dash went.)
 	const UZSPlayerBodyAnimInstance* RollBody = GetBodyAnim();
 	const bool bRolling = RollBody && RollBody->IsRolling();
@@ -794,6 +862,21 @@ void AZSPlayerCharacter::UpdateFacing(float DeltaSeconds)
 		// round, not only back inside 110 degrees, where the head was left twisted over the shoulder.)
 		TargetYaw = ControlYaw;
 		Speed = 5.f;
+		if (bRaid)
+		{
+			// (Round 5: a little slower, the feet stepping round with the body - zs.Move.LookTurn.)
+			static FString LookLast = TEXT("?");
+			static TArray<FString> Look;
+			const FString LookNow = CVarMoveLookTurn.GetValueOnGameThread();
+			if (!LookNow.Equals(LookLast, ESearchCase::CaseSensitive))
+			{
+				LookLast = LookNow;
+				Look.Reset();
+				LookNow.ParseIntoArrayWS(Look);
+			}
+			Speed = Look.Num() > 0 ? FMath::Clamp(FCString::Atof(*Look[0]), 1.f, 20.f) : 5.f;
+			TurnMin = Look.Num() > 1 ? FMath::Clamp(FCString::Atof(*Look[1]), 0.f, 360.f) : 60.f;
+		}
 		Speed *= CoverTurnScale;
 		TurnMin *= CoverTurnScale;
 		bTurnToLook = bRaid && FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, ControlYaw)) > 20.f;
@@ -1388,6 +1471,31 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 			FirstPersonCamera->bUsePawnControlRotation = false;
 			FirstPersonCamera->SetRelativeTransform(FTransform((Head - CamPos).Rotation(), CamPos).GetRelativeTransform(Socket));
 		}
+	}
+	else if (const int32 Frozen = CVarZSCamInspect.GetValueOnGameThread(); Frozen >= 15 && Frozen <= 17)
+	{
+		// Round 5 (motion-r5), tests of the feet: a camera left where it was put - 15 above and behind, 16 from his left,
+		// 17 from the front - aimed at his hips when the mode was set, so a turn in place, a strafe or a pivot is seen
+		// against the ground (the other views turn with the body).
+		static int32 FrozenMode = 0;
+		static uint64 FrozenFrame = 0;
+		static FVector FrozenDir = FVector::ZeroVector;
+		// (Set again whenever the mode changes or comes back after another view. The direction stays put in the world;
+		// the camera goes with him - the body and the legs turn in the frame, the frame does not turn with them.)
+		const bool bFresh = FrozenMode != Frozen || GFrameCounter > FrozenFrame + 3;
+		FrozenFrame = GFrameCounter;
+		if (bFresh)
+		{
+			FrozenMode = Frozen;
+			const FVector F = GetActorForwardVector(), R = GetActorRightVector(), U = FVector::UpVector;
+			FrozenDir = (Frozen == 15 ? (U * 1.3f - F * 0.5f + R * 0.2f) : Frozen == 16 ? (-R + U * 0.22f + F * 0.1f) : (F + U * 0.2f - R * 0.25f)).GetSafeNormal();
+		}
+		const FVector FrozenAt = GetActorLocation() - FVector::UpVector * 25.f;
+		const FVector FrozenPos = FrozenAt + FrozenDir * CVarZSCamInspectDist.GetValueOnGameThread();
+		const FTransform Socket = ShoulderBoom->GetSocketTransform(USpringArmComponent::SocketName);
+		FirstPersonCamera->bUsePawnControlRotation = false;
+		FirstPersonCamera->SetRelativeTransform(FTransform((FrozenAt - FrozenPos).Rotation(), FrozenPos).GetRelativeTransform(Socket));
+		bHide = false;
 	}
 	else if (const int32 Inspect = CVarZSCamInspect.GetValueOnGameThread(); Inspect > 0 && GetMesh()->DoesSocketExist(TEXT("hand_r")))
 	{

@@ -308,7 +308,11 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 				Right.Emplace(Mate.Name.ToUpper(), Mate.Status == FZSRaidMate::Lost ? FString(TEXT("LOST")) : (Mate.Status == FZSRaidMate::Down ? FString(bWon ? TEXT("DOWN, CARRIED OUT") : TEXT("DOWN"))
 					: FString(bWon ? TEXT("OUT") : TEXT("STILL UP"))));
 			}
-			Right.Emplace(TEXT("CODEX ORBS BROUGHT OUT"), bWon ? FString::Printf(TEXT("%d  (%d ASKED)"), GS->WarOrbs, GS->WarOrbsWanted) : FString::Printf(TEXT("%d LOST"), GS->WarOrbs));   // (the checklist stops at the number asked: "5 / 5" beside "6" read as a miscount)
+			// (Not in Paris: the defence asks for no orbs, and "0  (5 ASKED)" read as a failure. QA round 5. Kind 1 = defend.)
+			if (!WarGM || WarGM->GetKind() != 1)
+			{
+				Right.Emplace(TEXT("CODEX ORBS BROUGHT OUT"), bWon ? FString::Printf(TEXT("%d  (%d ASKED)"), GS->WarOrbs, GS->WarOrbsWanted) : FString::Printf(TEXT("%d LOST"), GS->WarOrbs));   // (the checklist stops at the number asked: "5 / 5" beside "6" read as a miscount)
+			}
 			Right.Emplace(TEXT("ROUNDS FIRED"), Ty.Rounds > 0 ? FString::Printf(TEXT("%d,  %d%% ON TARGET"), Ty.Rounds, FMath::RoundToInt32(100.f * Ty.RoundsOnTarget / float(Ty.Rounds))) : FString(TEXT("NONE")));
 		}
 		else
@@ -755,7 +759,13 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	}
 
 	// ---- The compass: a tape across the top, with the objective and the squad's order on it ----
-	if (CamPC && !bCine)
+	// (Round 5: not over a sight's glass - the scope's field reaches the top of the screen, and the tape and its "ALERTED"
+	// showed through the glass. While a sight's glass or window is up under it (SightHoloRect, set by the sight drawn last
+	// frame) the compass steps aside: zs.Hud.GlassClear.)
+	static IConsoleVariable* const GlassClearVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Hud.GlassClear"));
+	const bool bCompassUnderGlass = (!GlassClearVar || GlassClearVar->GetInt() != 0) && GFrameCounter - SightHoloFrame <= 2 && SightHoloRect.bIsValid
+		&& SightHoloRect.Intersect(FBox2D(FVector2D(W * 0.5f - 330.f * Scale, 0.f), FVector2D(W * 0.5f + 330.f * Scale, 110.f * Scale)));
+	if (CamPC && !bCine && !bCompassUnderGlass)
 	{
 		float CX = W * 0.5f, CY = 30.f * Scale, Half = 290.f * Scale;
 		const float Span = 70.f;   // (70 degrees each side)
@@ -1055,6 +1065,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.4f * CoverPromptAlpha), W * 0.5f - PW * 0.5f - 18.f * Scale, PY - 6.f * Scale, PW + 36.f * Scale, PH + 12.f * Scale);
 			DrawCentered(CoverPromptText, PY, Cond, 0.95f * Scale, FLinearColor(Bone.R, Bone.G, Bone.B, 0.9f * CoverPromptAlpha));
 		}
+		if (const UZSCoverComponent* MarkCover = Char ? Char->GetCover() : nullptr) { MarkCover->DrawCoverToCoverMarker(Canvas, Scale); }   // (round 5, motion-r5: the cover-to-cover marker)
 	}
 
 	// ---- Rules of engagement: who is under the sights, and "check your fire" when a round went into a civilian ----

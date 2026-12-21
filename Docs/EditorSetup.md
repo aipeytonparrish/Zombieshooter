@@ -2100,6 +2100,26 @@ the camera's overall movement is now `zs.Raid.CameraMotion` 0.72 on top of `zs.R
 | `zs.Move.Lean` / `LeanMax` / `LeanSpring` | 4.5 / "6 4" / "1.5 0.45" | The body leans into its own acceleration (degrees per 1000 cm/s2; most forward-back and sideways; spring Hz and damping - it rocks back once on a stop). Spine only, before the hand IK; never the camera. 0 = off. |
 | `zs.Anim.RunBand` | "130 300" | cm/s where the legs go from the walk cycle to the run cycle ("200 430" before: the jog was a walk/run mix, short quick steps). |
 | `zs.Anim.Stops` / `StopFoot` | 1 / 0 | The rifle set's stopping steps (10 clips: four ways and the sprint, each foot), distance-matched to the braking; StopFoot 1 swaps the foot. |
+| `zs.Anim.Warp` | 30 | Round 5, the mission's player: the legs' run from the nearest of eight directions, the hips turned up to this many degrees (1.5x at a sprint) toward the real path, the spine turning the chest back onto the aim (`FZSBodyAnimProxy::PostBlendHands`, before the lean and the arms). 0 = the old two-clip blend. |
+| `zs.Anim.DirTime` / `DirHyst` | 0.14 / 8 | Warp: seconds the eight-way blend takes to move to a new direction; degrees past the half-way line before it does (no flicker). |
+| `zs.Anim.TurnInPlace` / `TurnAt` / `TurnRate` / `TurnSettle` | 1 / "70 100" / 1.2 / "40 1.2" | Turn in place: the feet stay put while the body turns; past the first angle (or the second, at most) he steps round with the rifle set's 90 / 180 turn clips (crouch turns crouched) at this rate; left this far off for this long, he steps round anyway. 0 = he spins on the spot as before. |
+| `zs.Move.LookTurn` | "3.5 40" | Mission, standing and not aiming: the body's turn to the camera once it is past 110 degrees (share of the gap a second, degrees a second; "5 60" before). |
+| `zs.Anim.Starts` | 1 | The rifle set's start clips from standing (forward, back, left, right, sprint), matched to the ground covered, handed over to the run on the same foot. Not aiming with the stick 60+ degrees off his facing: the 90 / 180 turn-starts, played to how far the body has turned. 0 = off. |
+| `zs.Anim.Pivots` / `PivotAngle` | 1 / 120 | The run-turn clips (MovementAnimsetPro's 180 degree turns, each foot) on a reversal past this many degrees at a run, timed to how far the body has turned. 0 = off. |
+| `zs.Move.Pivot` | "120 1.7" | The plant: with the stick more than A degrees off the way he goes at a run, he brakes B times as hard as a stop ("120 1" = as before). |
+| `zs.Move.StepSmooth` | 0.1 | Stairs, rubble, kerbs: a step the capsule takes in one frame, the body takes over this long (s), and the feet IK plants each foot on the step under it. Slopes are not lagged (only the height the floor's slope does not explain counts). The player only. 0 = the body pops with the capsule (before). |
+| `zs.Anim.Crouch8` | 1 | Crouched with the warp on: the rifle set's eight crouch-walk directions (0 = the four). |
+| `zs.Move.AimWalk` | 0.86 | Mission: the walk on the sights is this share of the gun's own aiming speed (rifle 0.72 x 0.86 = 0.62 of the jog; 1 = before). |
+| `zs.Move.SprintSide` / `SprintBack` | 0.85 / 0 | Mission: the sprint's speed to the side / behind; back 0 = no backward sprint, it falls to the jog (0.9 / 0.65 before). |
+| `zs.Anim.MotionLog` | 0 | Tests: log the legs' state (warp, turn, start, pivot) every N seconds ("Motion:" lines). |
+| `zs.Dev.Stick` | "0 0" | Tests: hold the move stick at (right, forward) from the camera, as the keys would; "0 0" lets go. |
+| `zs.Anim.Bounce` | 0.6 | Round 5, the player moving: the share of the run's up-and-down the chest, head and gun keep (the hips and legs keep all of it, measured from the hips' slow mean height, at most 3.5 cm): a heavier, level carriage. 1 = as the clips. |
+| `zs.Anim.CrouchStride` | 1.3 | Round 5, the player crouch walking (with the warp): the strides drawn this much longer by the leg IK and the clip played that much slower, at the same ground speed - about 2.7 steps a second instead of 3.5 at full crouch speed. 1 = as the clips. |
+| `zs.Cover.Corner` / `CornerHold` | 0.6 / 0.3 | Cover: at the end of a face, pushing on into it this long (s) takes him round the corner onto the cover's next face on a curve in this long (s), low behind low cover; a thin wall's end stays an edge; the stick held as it was is ignored until let go (no pull-out). 0 = off. |
+| `zs.Cover.C2CMarker` | 1 | Cover: settled in cover, a small diamond on the cover the cover button would run him to (and on it while he runs there); the number is its size. 0 = off. |
+| `zs.Dev.CoverBox` [1] | - | Tests: two boxes of cover by the player - one ahead with a corner to go round, one 5 m to the right (1 = high). |
+| `zs.Dev.Stairs` [rise] [steps] | - | Tests: a flight of steps 1.5 m ahead the way the view faces (default 6 of 17 cm, 30 cm treads), a 2 m landing and steps down the far side. Engine cubes, not saved. |
+| `zs.CamInspect` 15 / 16 / 17 | - | Tests: a camera that goes with him at a fixed angle in the world (above and behind / his left / the front, as he faced when it was set), aimed at his hips - the body and legs turn in the frame instead of the frame turning with them. |
 | `zs.Roll.Distance` / `Time` / `Steer` / `Recover` | 360 / 1.05 / 40 / 0.8 | The roll: cm carried along the clip's own root curve (the clips cover 362) over its whole length (s), how far the stick bends it (deg/s), and the share after which the stick has him again (before: about 2 m in 0.16 s, the clip playing on for 0.85 s). |
 | `zs.Roll.BlendIn` / `BlendOut` / `FOVKick` | 0.16 / 0.32 / 1.5 | The roll's blend into and out of the run (s, smooth-stepped; 0.12 / 0.2 linear before), and how much the view widens (12 before). `zs.Roll.Legacy 1` = the old dash; `zs.Roll.UseClip 0` = a plain ease curve. |
 | `zs.Roll.CamDrop` / `CamBack` | 50 / 75 | The roll: cm the camera drops with him and stands back (35 / 45 before; at 20-35 the rolling body left the bottom of the longer round-4 lens). A slide takes 40% / 60%. |
@@ -3055,6 +3075,63 @@ that read every test log; each finding checked in the code before it was fixed.
   0.8 s later ("Test burst: ..."). `zs.Blood.Log 1` logs every hit, pool and trail drip. Settings rows: Docs/War1947.md.
 - No new assets were written; nothing in the packs was changed.
 
+### Round 5: the owner's 3D scopes, a real picture in the glass, iron sights lined up (20-21 December, night)
+- **The scopes are parts now** (`MountOptic` in ZSWeapon_Collection.cpp, `zs.Optic.Mount`): the owner's Meshy scopes
+  (`/Game/ZS_Imported/Meshy/Props/SM_ZS_US4x`, `SM_ZS_DE4x`, `SM_ZS_US2x`, `SM_ZS_DE2x`) sit on the gun as their own
+  part (`Optic_<Id>`, no camo) on a body with its moulded-in sight cut off
+  (`/Game/ZS_Imported/Weapons/Collection/<Gun>/SM_<Gun>_BodyBare`: G41B, G41, Garand). Defaults: the G41B wears the US
+  4x, the G41 the Reich 4x, the Garand the US 2x. The scope's glass centres, radii and feet were measured in Blender
+  (`Tools/Blender/optic_mount_prep.py -- measure`, `Saved/Blender/Meshy/<scope>/optic.json`); the bodies were cut with
+  the same script (`-- cut`) and imported with `Tools/Import/import_optic_mounts.py`. The prep took each scope's slim end
+  for a muzzle: the US 4x, Reich 4x and Reich 2x are mounted turned round; the US 2x's eyepiece is its big flared end.
+  The hold is not touched (the sight point / cheek weld stays where the old sight's was).
+- **Through the lens** (`AZSHUD::DrawOpticPIP`, `zs.Optic.PIP` 1): the sight view puts the eye `zs.Optic.EyeRelief`
+  behind the eyepiece (0: each scope's own, so its glass is about 640 px across at 1080p). A scene capture owned by the HUD (made on first use, rendered by hand only while the eye is on
+  the glass, `zs.Optic.PIPRes` square) looks from the eye along the aim with the field of view that makes the picture the
+  scope's power times the plain view, and the HUD draws it into the eyepiece's glass where it projects this frame - so
+  the glass kicks and sways with the scope; the picture follows a share of the gun's quick movement off the aim
+  (`zs.Optic.PictureKick`: a shot throws the sight picture and it settles back onto the mark). The view round it closes only a little (`zs.Optic.ViewZoom`) and darkens
+  (`zs.Optic.OuterDim`); the look slows by `zs.Optic.Look` / power. The picture opens out of black as the eye comes on,
+  a black crescent comes in when the front glass sits off the eyepiece's middle (kick, sway, a fast turn), then the
+  eyepiece's housing shaded dark and soft (`zs.Optic.RimShade`; it is out of focus to an eye on the glass), the
+  vignette, coated rim, glare and the reticle (US: a fine cross with heavy outer posts, a lit blue centre and three range
+  ticks; Reich: the post with a red tip). `zs.Optic.PIP 0` (read when the gun is made) = the round-4 full-screen scope at
+  the mounted scope's power, the gun hidden.
+- **What the picture costs, and the cheap picture** (1080p, `t.MaxFPS 60`, `zs.Optic.Log 1`, the G41 + Reich 4x
+  from the same spot, test g5_optic3): off the glass GPU 10.4-11.2 ms, render thread 8.3-8.7 ms. The full picture
+  (`zs.Optic.PIPLite 0`, every frame) GPU 15.7-16.2, render 16.5-17.5 (58 fps) - over a 60 fps frame. It is the second
+  view's fixed work, not its size (`PIPRes` 448 or 512 saved 0.3 ms). Now:
+  `zs.Optic.PIPLite 1` drops what a small magnified picture does not show (Lumen GI and reflections - screen-space ones
+  instead - volumetric fog, AO, contact and capsule shadows, bloom, local exposure, grass; level of detail x2) and
+  `zs.Optic.PIPEvery 2` renders the picture every other frame (and at once when the eye comes back onto the glass; the
+  glass itself follows the gun every frame), and `zs.Optic.PIPShadows 0` leaves out the picture's own shadows (about
+  3 ms of GPU; the ground in the glass is sunlit throughout - the dark eyepiece ring hides the seam). Confirmed in
+  g5_optic4 from the same spot: frames alternate GPU 10.6-11.2 / 12.8-13.6 ms (mean about 11.9) and render thread
+  7.9-8.1 / 10.4-11.1 ms (mean about 9.4), against 10.5-10.9 and 8.0-8.7 off the glass. With the shadows
+  (`PIPShadows 1`): GPU 10.7-11.2 / 14.7-16.5, render 7.7-8.9 / 11.3-12.8 - a picture frame near 16.7 ms. Main 01:25: `PIPShadows` defaults to 1, because without its shadows the glass showed a flat-lit ground and a tank in black speckle (g5_optic4 picture 2).
+  `zs.Optic.PIPEvery 1` = the picture every frame (lite with shadows: GPU 15.2-15.8, render 11-12). The overlay
+  (`zs.Optic.PIP 0`, GPU 10.2-11.1, render 7.5-9.3) is one CVar away. At 2560x1440 the main view costs more; the
+  picture's share does not grow (it is 640 px whatever the screen).
+- **The eye rides the kick** (`zs.Optic.EyeRide` 0.75, UpdateViewModel): in a mounted scope the head moves back with the
+  stock by this share of a shot's kick, so the eyepiece no longer swells toward the eye on every shot.
+- **Breath, sway and the eye coming on** (`UZSWeaponComponent::CanHoldBreath`, `UpdateAimSway`, `UpdateADS`): the eye in a
+  mounted scope counts as a scope - the sprint key holds the breath, the sway is the scope's, plus a resting drift
+  (`zs.Optic.Sway`, a few pixels each way at x4; the held breath takes it to a tenth). The sight view comes on a little
+  slower the higher the power (`zs.Optic.InTime`). Hit markers sit on the scope's reticle (`GetAimScreenPoint`).
+- **HUD over the glass** (`zs.Hud.GlassClear`): the compass and its word step aside while a sight's glass or window is
+  up under them (ZSHUD_Raid.cpp, DrawRaid). The tank focus banner was already hidden on the sights.
+- **Iron sights lined up** (`zs.Aim.IronEye`, `UZSWeaponComponent::UpdateViewModel`): per gun, the eye's height and a
+  zero (degrees, the gun turned nose-up about the eye) so the line from the eye over the rear sight to the front post's
+  tip is the line of aim. Measured in the sight view: the Thompson's post was hidden behind its rear block, its tip about 3
+  degrees under the aim; raising the eye (18.2) hid the target behind the rear block, so the eye stays and the gun is
+  zeroed (now `,2.6`: at 1.8 the tip still sat about 0.8 degrees low); the BAR's post sat 0.55 degrees under it (`,0.55`: the eye kept). The rounds
+  always went to the aim; now the post shows where. In test steps write `Gun:eye/zero` (a comma splits the steps).
+- **The Reich scopes' eyepieces face the eye**: `optic_mount_prep.py -- clean` flattens the normal map wherever round 4
+  painted a stamp out of the colour (an eagle over a wreath still showed embossed on the DE 4x's eyepiece ring) and makes
+  the eyepiece ring plain steel; `Tools/Import/import_optic_clean.py` puts the textures in place (same names).
+- **Tests**: `zs.Optic.Log 1` logs, each second on the glass, the glass's size on screen, the capture's size and field
+  of view, the game-thread cost of the capture and the last GPU frame.
+
 ### Gun holds, round 4: the Blender reference and `zs.Hold.Period` (20 December, evening)
 - **`Tools/Blender/hold_reference.py`** poses the game's own rigged soldier (`Saved/Blender/Meshy/SK_ZS_US_T1`) with the six
   1947 guns (`Saved/Blender/Meshy/SM_ZS_<Gun>`) the way the period manuals and photographs hold them (the research note
@@ -3188,3 +3265,110 @@ that read every test log; each finding checked in the code before it was fixed.
   | `zs.War.MapCam X Y Z [Yaw] [Pitch] [FOV]` / `off` | A camera for pictures; the HUD is hidden |
 
   Draw colours: Probe red = snag, magenta = unseen, yellow = heap, orange = pocket; Reach green = reached, blue = cut off. The probe stands its capsule on a floor up to one step above the ground (the checkpoint's paving).
+
+### Round 5: the soldiers' motion (20 December, night)
+How it works: see War1947.md, "Round 5: how the soldiers move". The code is in ZSRaidSoldier.cpp. The body animation
+has two soldier-only inputs, `Hunch` and `Lower`.
+
+| Setting | Default | Does |
+|---|---|---|
+| `zs.Soldier.Motion` | 1 | Master switch. 0 = round 4's soldiers exactly |
+| `zs.Soldier.TurnRate` | 240 | Degrees a second a standing soldier turns in a fight (round 4: 420) |
+| `zs.Soldier.TurnDeadband` | 28 | Degrees the gun swings before the feet step round. 0 = the body always follows |
+| `zs.Soldier.Rush` | "13 11" | Running between covers: degrees bent forward, cm lower |
+| `zs.Soldier.RushSpeed` | 360 | Top speed running between covers in a fight (cm/s) |
+| `zs.Soldier.Bound` | 4.5 | Seconds each pair moves while the other covers. 0 = all move at once |
+| `zs.Soldier.Reload` | 1 | The hand-to-belt reload and a knee in the open |
+| `zs.Soldier.Idles` | 1 | Weight shift, arc scan, gun check |
+| `zs.Soldier.Wounded` | 0.45 | Below this share of health: slower, hunched, limping. 0 = never |
+| `zs.Soldier.Stagger` | 0.5 | Seconds of stagger after a heavy hit. 0 = none |
+| `zs.Soldier.Tiers` | 1 | Gaits by tier (tier 1 quick and low, tier 4 lumbering) |
+| `zs.Soldier.Signals` | 1 | The squad's lead signals your orders |
+| `zs.Soldier.BlindFire` | 0.3 | Chance every few seconds that a Reich soldier ducked in cover fires a blind burst over it. 0 = never |
+
+Dev (pictures):
+
+| Command | Does |
+|---|---|
+| `zs.Soldier.Cam N` | A camera on one soldier: 1 theirs (in a fight first), 2 our sections, 3 your squad, 4 their tier 4, 5 theirs in cover, 6 your squad's lead (who signals your orders); 0 = back to you. It stays on him 7 s after he falls, then takes the next man |
+| `zs.Soldier.CamView "D H R"` | The camera's distance and height (cm) and how far round from his front (deg, + = his right). Spaces, commas or underscores between (`430_115_-65` in a test step). Default "380 120 70". It looks for a clear line (other sides, then higher) and stays 1.4 m over the ground |
+| `zs.Soldier.Demo N` | The soldier on camera acts at once: 1 reload, 2 a heavy hit, 3 killed, 4 a gun check, 5 a point, 6 a fist. It resets to 0 |
+
+### QA round 5: loading ahead, the light grid (20-21 December, night)
+- `ZSWarPreload::Start` (`War/ZSWarPreload.cpp`, called first in `AZSGameMode_War::InitGame`; the handle is
+  `AZSGameMode_War::PreloadHandle`, held for the mission) asks `FStreamableManager` for every loot mesh
+  (`ZSWarMarket::LootTable`), the mission's blood (`UZSBloodSubsystem::EnsureRich` / `PackBlood`: the owner's 20 decals,
+  the oil, the pack's pools, splatters and sprays), the 1947 bodies (`ZSCharacterCatalog::Bodies`, US and Reich) and, in
+  Berlin, the Dread Commander's body and moves; the 1947 guns' bodies, the four scopes and the `A_ZS_Hand_<Gun>` clips.
+  Paths not on this PC are skipped. Log: `War preload: N assets in the
+  background (loot, blood, bodies, guns; M not on this PC)` and `War preload: done in X s`.
+
+  | Setting | Default | Does |
+  |---|---|---|
+  | `zs.War.Preload` | 1 | 0 = each loaded on the frame it is first wanted (the 0.5 s freezes at the first blood and the rifle case) |
+  | `r.Forward.MaxCulledLightsPerCell` (DefaultEngine.ini) | 64 | was the engine's 32: "Building light grid exceeded number of available entries" ~3 min into Alsace |
+
+- Tests: the first `shot` of a run costs ~590 ms (later ones ~200 ms). Put the first screenshot after the window you
+  measure, or read a "Raid hitch" at the first shot's time as the test's. Find a stall's cause with the log: lines of
+  the same frame number with a jump in the clock between them (`FlushAsyncLoading`, `Waiting on static mesh ... being
+  ready`, `Waiting for skinned assets`) are a load on the game thread.
+- If the background load is not done when the mission starts (a test that skips the briefing), `BeginInsertion` /
+  `StartMission` wait for the rest there (`FinishWarPreload`, at most 5 s): `War preload: not done at the start -
+  waited N ms for the rest.` Otherwise the first blood's sync load flushed the whole half-done preload in the fight.
+
+  | Command / setting | Default | Does |
+  |---|---|---|
+  | `zs.Raid.HitchMs` | 150 | frames longer than this are logged as `Raid hitch: N ms, T s into the mission`; 50-60 lists the small stutters |
+  | `ZSPause 3` | - | opens the pause menu, takes a picture of it halfway, and picks RESUME 3 s later on the real clock. `-ZSAutoSteps` run on world timers, which stop while the game is paused: a test step after a plain `ZSPause` never ran |
+  | `zs.War.DropClear` | 1 | their drop men land only under open sky with room to stand (a trace from 30 m up and a capsule test; up to 5 other spots round the same centre). 0 = wherever the circle puts them |
+
+### Round 5: each gun's own hold, and hands made in Blender (20-21 December, night)
+- **What it is.** Until now a hold was worked out per *kind* of gun (rifle, SMG, automatic rifle, MG), and the fingers
+  were closed by rule round an ellipse standing in for the grip. Now each of the seven 1947 guns (Garand, Thompson, BAR,
+  MP 40, MG 42, Gewehr 41, Gewehr 41 B) has its own row in a table and its own pair of hands, both made in Blender from
+  the game's soldier and the game's gun mesh.
+- **The Blender side** (`Tools/Blender/hand_poses.py`, which runs `hold_reference.py` as a library):
+  `blender -b --factory-startup --python Tools/Blender/hand_poses.py` stands `SK_ZS_US_T1` with each gun at the carry and
+  aimed, then (1) puts each palm on the mesh's real surface (ray casts), (2) moves the right hand up or down its grip
+  until the index pad reaches the trigger's face, (3) closes the middle, ring and little fingers joint by joint until
+  each segment meets the mesh, (4) searches the index onto the trigger without passing through the guard, (5) lays the
+  thumb over the stock's wrist / round the pistol grip / along the handguard's left, (6) turns each hand about its palm,
+  inside what still holds the thing, for the least wrist bend. It writes
+  `Source/Zombieshooter/Private/Weapons/ZSGunHoldTable.inl` (the table: do not edit by hand),
+  `Saved/Blender/Hands/A_ZS_Hand_<Gun>.fbx` (two frames - the carry, aimed - of finger bones), `hand_table.json`
+  (the measurements) and close-ups in `Saved/AB/blender_r5`.
+- **Into the editor**: `Tools/Import/import_hand_poses.py` (commandlet, as the other import scripts) imports the seven
+  clips onto the UE4 mannequin skeleton at `/Game/ZS_Imported/Animations/Hands` (derived, git-ignored) and logs a few
+  finger bones to `Saved/Blender/Hands/import_log.txt`.
+- **In the game**:
+  - `AZSWeaponBase::FindGunHold` / `GunHold` (set in `AZSWeapon_Collection::InitGun`): the gun's row. `MakeHolds` uses it
+    for the right hand's place along the grip, each palm's distance from the bar, the Gewehr 41s' real stock wrist
+    (`WristBar5`: their `~Grip` box sits on the trigger guard), the MP 40's housing and the MG 42's folded bipod legs as
+    the mesh has them. `FillBodyHandIK` takes each hand's turn about its palm (carry -> aimed) and the support hand's
+    place at the carry from it. `ZSPeriodCarry` takes the row's carry for the guns named in `zs.Hold.PerGunCarry`.
+  - `AZSWeaponBase::LoadHandPose` (BeginPlay) reads the 60 finger-bone rotations out of the gun's clip once and turns
+    them into each joint's bend from a straight finger (`FZSHandPoseData::Bend`). `FZSBodyAnimProxy::PostBlendHands`
+    closes the middle, ring and little fingers of the right hand (and, with `zs.Hold.PerGunLeft` 1, the left hand's four) by those bends, through the same hinge
+    the wrap uses, in place of the wrap's own solve against the stand-in ellipse; blended carry -> aimed as the gun
+    comes up. The trigger finger keeps its hook (`zs.Grip.TriggerBend`) and the thumbs their own lay. (Laying the
+    clip's rotations straight on the bones was tried first: the left hand came out open on every body - the hand bone
+    is turned by the hold code, not as in Blender - so the pose is carried as bends, which hold whichever way the bones
+    are turned.) Every body on the mannequin skeleton gets
+    them: the hero, the squad, the Reich's tiers. No clip imported = the wrap as before (the log says so:
+    "Hand pose <Gun>: ...").
+  - The support hand: `zs.Grip.LeftSlide` brings it back along the handguard when the arm cannot reach, then
+    `zs.Grip.LeftShoulderReach` (22 degrees at most) brings the left shoulder forward; `zs.Grip.ReachLog 3` logs both hands' gaps and the
+    slide every half second ("Grip reach, left: ...").
+- **The left hand is not switched over** (`zs.Hold.PerGunLeft` 0): with the table's left turn (35-45 degrees about the
+  palm) the game's left hand came out open under the fore-end at the carry on the Garand and Thompson, with the rule
+  wrap (a straight finger already touches the bar and is lifted off it) and with the Blender bends alike, though it sat
+  right on the Gewehr 41. The game's left hand does not land where Blender's does; that is the open item. With 0 the
+  left hand keeps its turn, its wrap and its place, on the table's corrected holds (MP 40 housing, MG 42 bipod legs),
+  and `FZSBodyHandIK::bPoseLeft` is false.
+- **A / B**: `zs.Hold.PerGun 0` + `zs.Grip.LeftSlide 0` is the hold exactly as it was (A). `zs.Grip.Pose 0` keeps the
+  table but wraps the fingers by rule.
+- **Cheek weld under a mounted scope** (`zs.Aim.OpticCheek` 1, `AZSWeaponBase` where `TPEyeAnchor` is set): with a 3D
+  scope mounted (`Stats.OpticPower > 0`) the third-person cheek point's height is the eyepiece's
+  (`Stats.OpticEyepiece.Z`), not the old `SightPoint`'s - G41 + Reich 4x 14.2 against 10.5, Garand + US 2x 12.1 against
+  10.0, G41B + US 4x no change. The sight view is computed from the cheek point, so it does not move. The whole gun
+  sits that much lower against the body with a high scope, at the carry too.

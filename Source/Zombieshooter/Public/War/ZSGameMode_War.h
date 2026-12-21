@@ -166,6 +166,8 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UNiagaraComponent>> Thrusters;
 	/** The blasts' and tanks' effects, loaded as the mission starts and held, so the first of each is not a hitch. */
 	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> WarmFX;
+	/** The loot, blood and bodies loading in the background from the moment the level opens (ZSWarPreload; QA round 5). */
+	TSharedPtr<struct FStreamableHandle> PreloadHandle;
 	UPROPERTY(Transient) TObjectPtr<class ACameraActor> DropCam;
 
 	EZSWarSide Side = EZSWarSide::US;

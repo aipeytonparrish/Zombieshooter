@@ -441,6 +441,19 @@ struct FZSWeaponStats
 	/** bSightWindow's housing: 0 a mini reflex (a hooded window with two guard ears), 1 an open frame sight (thin bars). */
 	uint8 SightWindowStyle = 0;
 
+	/** Round 5: one of the owner's 3D scopes mounted on the gun as a part of its own (zs.Optic.Mount): its power (0 = no
+	 *  such scope), the middle of its eyepiece's glass and the glass's radius (weapon space, cm), the middle of its front
+	 *  glass, and its reticle (0 the US's fine cross, 1 the Reich's post). With zs.Optic.PIP the sight view puts the eye
+	 *  behind the eyepiece and the HUD draws the magnified picture in the glass; else bSightScope's full-screen scope. */
+	float OpticPower = 0.f;
+	FVector OpticEyepiece = FVector::ZeroVector;
+	float OpticGlassRadius = 0.f;
+	FVector OpticObjective = FVector::ZeroVector;
+	uint8 OpticReticle = 0;
+	/** Round 5: iron sights zeroed - down the sights the gun turns this many degrees nose-up about the eye, so the line from
+	 *  the eye over the rear sight to the front post's tip is the line of aim (zs.Aim.IronEye). */
+	float SightZeroPitch = 0.f;
+
 	/** Barrel end (weapon space). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ViewModel")
 	FVector MuzzlePoint = FVector(30.f, 0.f, 8.f);

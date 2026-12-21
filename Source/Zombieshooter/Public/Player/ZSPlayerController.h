@@ -282,9 +282,10 @@ public:
 	/** Dev: inspect the gun in hand (X / D-pad right in play). */
 	UFUNCTION(Exec)
 	void ZSInspect();
-	/** Menu testing: open the pause menu as Start/Esc does. */
+	/** Menu testing: open the pause menu as Start/Esc does. ZSPause 3: and pick RESUME 3 s later on the real clock (a test's
+	 *  steps run on the game clock, which stops while paused). */
 	UFUNCTION(Exec)
-	void ZSPause();
+	void ZSPause(float ResumeAfter = 0.f);
 	/** HUD testing: 0 double kill, 1 triple, 2 excommunicated, 3 horde banner, 4 exotic drop, 5 headshot. */
 	UFUNCTION(Exec)
 	void ZSCallout(int32 Kind = 0);

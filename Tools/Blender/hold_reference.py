@@ -45,16 +45,21 @@ GUNS = {
                      left=(15 + 9, 5.5), body=((-42.5, -2.7, -17.1), (42.5, 2.7, 17.1)), butt=(-41, 2.0)),
     "BAR":      dict(grip=((-35, -1.6, -7), (-26, 1.6, 3)), guard=((2, -2.5, 5), (40, 2.5, 11)), sight=(-7, 16.4), relief=17,
                      left=(9 + 16, 3.5), carry_back=11.0, body=((-59.5, -3.5, -21.1), (59.5, 3.5, 21.1)), butt=(-58, 2.0)),
-    "MP40":     dict(grip=((-23, -1.6, -6), (-14, 1.6, 4)), guard=((14, -2, 8), (30, 2, 14)), sight=(-3.5, 17.5), relief=17,
+    "MP40":     dict(grip=((-23, -1.6, -6), (-14, 1.6, 4)), left_r5=(9.5, 5.0, 3.3, 2.0, 0.0), guard=((14, -2, 8), (30, 2, 14)), sight=(-3.5, 17.5), relief=17,
                      housing=((5.5, -1.9, 1), (14.5, 1.9, 9.2)), body=((-41.5, -3.85, -20.35), (41.5, 3.85, 20.35)), butt=(-40, 6.0)),
     "MG42":     dict(grip=((-35, -1.6, -7), (-27, 1.6, 3)), guard=((10, -3.2, 5), (40, 3.2, 13)), sight=(-10.5, 18.0), relief=17,
-                     left=(16, -2.5), bipod=True, body=((-61, -3.5, -20.75), (61, 3.5, 20.75)), butt=(-60, 2.0)),
-    "G41":      dict(grip=((-25, -1.6, -3), (-16, 1.6, 3)), guard=((0, -2.2, 1), (35, 2.2, 7)), sight=(-14.5, 10.5), relief=17,
+                     left=(16, -2.5), bipod=True, max_slide=3.0, left_r5=(21.0, 3.4, 3.4, 1.4, 70.0), body=((-61, -3.5, -20.75), (61, 3.5, 20.75)), butt=(-60, 2.0)),
+    "G41":      dict(grip=((-25, -1.6, -3), (-16, 1.6, 3)), grip_r5=((-38.3, -1.6, -3.5), (-21.7, 1.6, -1.0)), guard=((0, -2.2, 1), (35, 2.2, 7)), sight=(-14.5, 10.5), relief=17,
                      left=(9 + 16, 2.0), body=((-56.5, -3.6, -14.8), (56.5, 3.6, 14.8)), butt=(-55, -4.0)),
+    "G41B":     dict(grip=((-27, -1.6, -4), (-18, 1.6, 2)), grip_r5=((-38.3, -1.6, -3.5), (-21.7, 1.6, -1.0)), guard=((2, -2.2, 2), (35, 2.2, 7)), sight=(-9.5, 11.5), relief=17,
+                     left=(9 + 16, 0.5), body=((-56.5, -3.7, -15.65), (56.5, 3.7, 15.65)), butt=(-55, -4.0)),
 }
 RIGHT_DOWN, STOCK_WRIST, RIGHT_TILT, RIGHT_ALONG = 3.6, 1.0, 8.0, 0.72
 GUARD_ANGLE, GUARD_TILT, LEFT_ALONG, LEFT_BACK, PALM_GAP = 45.0, 12.0, 0.72, 10.0, 0.14
 
+TURN_RANGE = None  # (set by hand_poses.py: how far each hand may turn about its palm)
+USE_R5_GRIP = False
+FIT_REACH = None   # (set by Tools/Blender/hand_poses.py)
 def V(*a): return Vector(a if len(a) == 3 else a[0])
 def sq(v, axis): return (v - axis * v.dot(axis)).normalized()
 
@@ -84,7 +89,7 @@ def holds(g, left_back=LEFT_BACK):
         u = d.dot(across) / max(a, 0.1); v = d.dot(e2) / max(b, 0.1)
         return 1.0 / max(math.sqrt(u * u + v * v), 0.01)
     out = {}
-    G = grip_bar(*g["grip"])
+    G = grip_bar(*g.get("grip_r5" if USE_R5_GRIP else "grip", g["grip"]))   # (round 5: the Gewehr 41s held by the stock's real wrist)
     axis = (G["to"] - G["fr"]).normalized(); across = sq(Vector((0, 1, 0)), axis)
     ln = (G["to"] - G["fr"]).length
     wrist = STOCK_WRIST if axis.z < 0.65 else 0.0
@@ -96,6 +101,8 @@ def holds(g, left_back=LEFT_BACK):
     if "housing" in g:
         H = upright_bar(*g["housing"]); axis = (H["to"] - H["fr"]).normalized(); across = sq(Vector((0, 1, 0)), axis)
         pt = H["to"] - axis * min(1.0, (H["to"] - H["fr"]).length * 0.5)
+        if USE_R5_GRIP and "left_r5" in g:   # (round 5: the housing as the mesh has it - wider, shorter - held at its middle)
+            pt = Vector((g["left_r5"][0], 0, g["left_r5"][1])); H["a"], H["b"] = g["left_r5"][2], g["left_r5"][3]
         palm = sq(Vector((0, 1, 0)), axis)
         t = math.radians(RIGHT_TILT)
         fing = (ahead(axis, palm) * math.cos(t) + axis * math.sin(t)).normalized()
@@ -110,6 +117,9 @@ def holds(g, left_back=LEFT_BACK):
         if g.get("bipod") and g["left"][1] < min(Gd["fr"].z, Gd["to"].z) - Gd["b"]:
             pt = Vector((g["left"][0], 0, g["left"][1])); a, b = 2.4, 1.6
         up = math.radians(GUARD_ANGLE)
+        if USE_R5_GRIP and "left_r5" in g:   # (round 5: the folded legs where the mesh has them, the palm under them)
+            pt = Vector((g["left_r5"][0], 0, g["left_r5"][1])); a, b = g["left_r5"][2], g["left_r5"][3]
+            if g["left_r5"][4] > 0: up = math.radians(g["left_r5"][4])
         palm = sq(Vector((0, math.cos(up), math.sin(up))), axis)
         rnd = cross(axis, palm).normalized()
         if rnd.z > 0: rnd = -rnd
@@ -233,7 +243,7 @@ def curl_finger(s, finger, angles, palm):
         if K.length < 0.5: continue
         rot_about(n, Quaternion(K, math.radians(ang)))
 
-def wrap_hand(s, trigger):
+def wrap_hand(s, trigger, **ctx):   # (ctx: the gun, its placement and the hold - Tools/Blender/hand_poses.py fits the fingers to the mesh with them)
     F, P = hand_frame(s)
     if s == "r":
         curl_finger(s, "middle", (70, 80, 45), P); curl_finger(s, "ring", (74, 80, 45), P); curl_finger(s, "pinky", (78, 78, 40), P)
@@ -253,10 +263,11 @@ def wrap_hand(s, trigger):
 CARRY = {   #           ub  uo  fd  fi   pitch  yaw  roll
     "Garand":   dict(arm=(12, 12, 15, 22), gun=(5, -30, -8)),    # low port: level at the navel, butt by the right hip, muzzle across to the left
     "G41":      dict(arm=(12, 12, 18, 22), gun=(-6, -26, -8)),   # the same, the nose-heavy muzzle a little lower
+    "G41B":     dict(arm=(12, 12, 18, 22), gun=(-6, -26, -8)),   # the captured one: the same rifle under a scope
     "Thompson": dict(arm=(18, 10, 28, 12), gun=(2, -12, -4)),    # waist: grip at the right hip, butt under the forearm against the side
     "MP40":     dict(arm=(20, 10, 30, 12), gun=(-12, -18, -4)),  # hip ready: grip by the right hip, muzzle down 10-20 and across
     "BAR":      dict(arm=(14, 10, 36, 14), gun=(-3, -20, -6)),   # low port, lower and heavier: the weight straightens the arms
-    "MG42":     dict(arm=(8, 4, 20, 26), gun=(0, -34, -4)),       # slung at the hip: grip at the right hip, butt trailing behind, the left hand across on the bipod
+    "MG42":     dict(arm=(16, 6, 10, 38), gun=(2, -46, -4)),      # across the belt, the grip at the centre line, the muzzle well left: the only carry on this rig where the left hand reaches the bipod without sliding back into the drum (round 5; it was 8 4 20 26 / 0 -34 -4, 10 cm short)
 }
 SPRINT = dict(ub=-6, fd=-8, pitch=0)   # held tighter, a little higher, against the lean
 # (--carry "Gun:ub,uo,fd,fi,pitch,yaw,roll;Gun:...": try other carries without editing the table)
@@ -323,6 +334,7 @@ def place_row(gname, row):
     g = GUNS[gname]
     carry = row != "aimed" or gname == "MG42"
     hd = holds(g, LEFT_BACK + (g.get("carry_back", 6.0) if carry else 0.0))
+    if FIT_REACH: FIT_REACH(gname, hd)   # (hand_poses.py: each palm onto the gun's real surface)
     info = {}
     if row != "aimed" or gname == "MG42":
         if row == "aimed":     # the MG 42 aimed is the assault fire from the hip: butt clamped under the right forearm
@@ -376,7 +388,7 @@ def place_row(gname, row):
         if s == "l" and up_bar.x < 0: up_bar = -up_bar            # left: + turns the fingers toward the muzzle
         best = None
         keep = {bn: PB[bn].matrix_basis.copy() for bn in PB.keys() if bn.endswith("_" + s) and not bn.startswith(("thigh", "calf", "foot", "ball", "ik_"))}
-        for t in range(-50, 60, 5):
+        for t in (TURN_RANGE(s, h, row) if TURN_RANGE else range(-50, 60, 5)):
             for bn, m in keep.items(): PB[bn].matrix_basis = m
             upd()
             tr = math.radians(t)
@@ -391,7 +403,7 @@ def place_row(gname, row):
             if best is None or score < best[0]: best = (score, t, fx, bend)
         _, t, fx, bend = best
         if s == "l" and short > 0.5 and "housing" not in g:
-            slide = min(short + 1.0, 14.0)
+            slide = min(short + 1.0, g.get("max_slide", 14.0))
             h = dict(h); h["point"] = h["point"] - h["axis"] * slide
             info["left_slid_back_cm"] = round(slide, 1)
         for bn, m in keep.items(): PB[bn].matrix_basis = m
@@ -399,7 +411,7 @@ def place_row(gname, row):
         w = h["point"] - h["palm"] * (h["reach"] + PALM_GAP * HAND_LEN) - fx * (h["along"] * HAND_LEN)
         short, E = solve_arm(s, P.pt(w), pole)
         orient_hand(s, P.dir(fx), P.dir(h["palm"]))
-        wrap_hand(s, trigger=(s == "r"))
+        wrap_hand(s, trigger=(s == "r"), gname=gname, g=g, P=P, h=h, row=row, info=info)
         out[s] = dict(short=round(short, 2), elbow=E, tilt=t, bend=round(bend, 1))
     info["hand_turn_deg"] = {"r": out["r"]["tilt"], "l": out["l"]["tilt"]}
     info["wrist_bend_deg"] = {"r": out["r"]["bend"], "l": out["l"]["bend"]}
@@ -503,7 +515,7 @@ def shoot(view, path):
     bpy.ops.render.render(write_still=True)
 
 numbers = {}
-for gname in A["guns"].split(","):
+for gname in (A["guns"].split(",") if A.get("mode", "render") == "render" else []):   # (--mode lib: hand_poses.py runs the rows itself)
     for o in gun_obj.values(): o.hide_render = True
     gun_obj[gname].hide_render = False
     for ri, row in enumerate(A["rows"].split(",")):
@@ -520,5 +532,6 @@ for gname in A["guns"].split(","):
         log(gname, row, json.dumps(info))
         for vi, view in enumerate([v for v in A["views"].split(",") if v]):
             shoot(view, OUT + "%s_%d%s_%d%s.png" % (gname, ri + 1, row, vi + 1, view))
-json.dump(numbers, open(OUT + "hold_numbers.json", "w"), indent=1)
-log("done", OUT)
+if A.get("mode", "render") == "render":
+    json.dump(numbers, open(OUT + "hold_numbers.json", "w"), indent=1)
+    log("done", OUT)

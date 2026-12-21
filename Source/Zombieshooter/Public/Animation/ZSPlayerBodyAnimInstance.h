@@ -52,6 +52,15 @@ struct FZSBodyAnimInput
 	float StopDistance = 0.f;
 	bool bInCover = false;
 	bool bRollControlBack = false;
+	/** Round 5, the NPC soldiers only (the player leaves both at 0): degrees the spine bends forward over the gun and cm
+	 *  the hips come down, the knees bending under them - a man running bent low between covers, or a wounded one. */
+	float Hunch = 0.f;
+	float Lower = 0.f;
+	/** Round 5 (motion-r5): the mission's player only - soldiers leave it false and keep the old blends. Turns on the
+	 *  orientation warp, turn in place, distance-matched starts and the plant-and-pivot (each has its own zs.Anim CVar). */
+	bool bPlayerMotion = false;
+	/** The stick in the actor's frame (X forward, Y right; length 0..1). */
+	FVector LocalStick = FVector::ZeroVector;
 };
 
 /** A hand closing round a bar of the gun (body component space). The bar's centre line runs through Point along Axis;
@@ -66,6 +75,18 @@ struct FZSHandWrap
 	float B = 1.5f;
 	/** 0 = the hand's own pose (no wrap: the fixed curls are used) .. 1 = closed round the bar. */
 	float Alpha = 0.f;
+};
+
+/** Round 5: one gun's hands as posed in Blender on the game's skeleton and that gun's mesh (Tools/Blender/hand_poses.py,
+ *  imported by Tools/Import/import_hand_poses.py): the local rotations of each hand's fifteen finger bones - [0] at the
+ *  carry, [1] aimed; then [0] right, [1] left; then thumb, index, middle, ring, pinky; then the three joints. Static per
+ *  gun and read-only once loaded, so the worker thread may read it through a pointer. */
+struct FZSHandPoseData
+{
+	bool bValid = false;
+	FQuat Rot[2][2][5][3];
+	/** The same pose as each joint's bend from a straight finger (degrees; the first joint from the line of the hand), which is what the hands are closed by: it holds on any body, whichever way its finger bones are turned. */
+	float Bend[2][2][5][3] = {};
 };
 
 /** Hand targets in the body mesh's component space (the held gun's grips). */
@@ -89,6 +110,14 @@ struct FZSBodyHandIK
 	FZSHandWrap RightWrap, LeftWrap;
 	/** Right index finger: 0 = laid straight along the receiver, off the trigger .. 1 = on the trigger. */
 	float Trigger = 0.f;
+	/** Round 5 (zs.Grip.Pose): the gun's Blender-made finger poses, laid on the finger bones in place of the wrap; and how
+	 *  far from the carry's (0) to the aimed one (1). Null = the wrap. */
+	const FZSHandPoseData* Pose = nullptr;
+	/** The support hand's fingers take the pose too (zs.Hold.PerGunLeft); otherwise only the shooting hand's. */
+	bool bPoseLeft = false;
+	float PoseAim = 0.f;
+	/** Round 5 (zs.Grip.LeftSlide): cm the support hand may come back along what it holds when the arm cannot reach it. */
+	float LeftSlideMax = 0.f;
 	/** Sideways lean of the upper body from the hips (degrees, + = to the body's right): peeking round a corner. */
 	float Lean = 0.f;
 	/** Degrees the upper body bends forward over the gun (the MG 42 fired from the hip). */
@@ -120,6 +149,21 @@ struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 	float Lefty = 0.f;
 	/** Written by the arms: how far (cm) the shooting hand ended short of its grip on the gun last update (0 = on it). */
 	float RightGap = 0.f;
+	/** Round 5: the same for the support hand, and how far (cm) it slid back along the handguard to reach. */
+	float LeftGap = 0.f, LeftSlid = 0.f;
+	/** Round 5: the legs' yaw off the body (degrees about up, + = right, before the lefty mirror) - the orientation warp
+	 *  toward the way he goes, or the feet still planted while the body turned (turn in place). The spine takes it back
+	 *  out, so the chest, the head and the gun stay on the aim. */
+	float LegYaw = 0.f;
+	/** Round 5: the share of the run's up-and-down kept in the upper body (zs.Anim.Bounce; 1 = as the clip), this frame's
+	 *  time, and the hips' slow mean height it is measured from. */
+	float BounceKeep = 1.f;
+	float BounceDt = 0.f;
+	float PelvisZAvg = 0.f;
+	bool bHaveBounce = false;
+	/** Round 5: the crouch walk's strides lengthened by this (zs.Anim.CrouchStride), along this way (X forward, Y right). */
+	float StrideK = 1.f;
+	FVector2D StrideDir = FVector2D(1.f, 0.f);
 
 private:
 	void PostBlendHands(FPoseContext& Output);
@@ -157,6 +201,11 @@ public:
 	float GetLean() const { return LeanDegrees; }
 	float GetSprintAlpha() const { return SprintAlpha; }
 	float GetAimAlpha() const { return Input.AimAlpha; }
+	/** Round 5 (soldiers only): the forward bend and the hips' drop the soldier asked for (FZSBodyAnimInput::Hunch, Lower). */
+	float GetHunch() const { return Input.Hunch; }
+	float GetLower() const { return Input.Lower; }
+	/** The locomotion loops' shared stride phase (cycles; its fraction is where in the stride the feet are). */
+	float GetStridePhase() const { return StridePhase; }
 	/** Prone: 0 standing (or crouched) .. 1 the prone clips have the body (going down, lying, getting up). */
 	float GetProneAlpha() const { return ProneW; }
 	/** Lying flat and settled (not going down or getting up): 0 .. 1. */
@@ -216,11 +265,22 @@ public:
 	FVector2D GetMoveLean() const { return MoveLean; }
 	/** 0..1: the stopping steps' share of the standing body. */
 	float GetStopAlpha() const { return StopW; }
+	/** Round 5: the legs' yaw off the body (degrees, before the lefty mirror): the orientation warp plus turn in place. */
+	float GetLegYaw() const { return LegYaw; }
+	/** Round 5: the share of the run's bob kept in the chest (zs.Anim.Bounce, the player moving; 1 otherwise). */
+	float GetBounceKeep() const;
+	/** Round 5: how much longer the crouch walk's strides are drawn (1 = as the clip), and the way he goes (X forward, Y right). */
+	void GetStrideWarp(float& OutK, FVector2D& OutDir) const;
+	float GetCrouchStrideScale() const;
+	/** Round 5, dev: what the legs are doing (turn / start / pivot / warp), for the test log. */
+	FString GetMotionDebug() const;
 
 	/** Wrist to middle knuckle in this body's reference pose (cm): where the wrist goes for a palm on a grip scales with it. */
 	float GetHandLength() const { return HandLength; }
 	/** How far (cm) the shooting hand ended short of the gun's grip at the last update (0 = on it): dev checks. */
 	float GetRightGripGap() const;
+	float GetLeftGripGap() const;
+	float GetLeftGripSlide() const;
 
 	virtual void GatherLayers(FZSAnimLayerArray& Out) const override;
 
@@ -361,4 +421,76 @@ private:
 	/** Samples the root's ground covered over a clip (cm, from its start, evenly spaced in time). */
 	static TArray<float> RootTravel(const UAnimSequence* Clip, int32 Samples);
 	void UpdateStop(float Dt, const FVector2D& V, float Speed, bool bAir);
+
+	// ---- Round 5 (motion-r5): omni movement, turn in place, starts, pivots - the player's body only ----
+	/** The root's yaw turned since the clip's start (degrees, + = right), evenly spaced in time. */
+	static TArray<float> RootYaw(const UAnimSequence* Clip, int32 Samples);
+	/** How far the left foot is ahead of the right (cm, along the clip's forward), evenly spaced in time. */
+	static TArray<float> FootLead(const UAnimSequence* Clip, int32 Samples);
+	/** The time (s) at which a sampled, rising curve first reaches Value. */
+	static float TimeAtValue(const TArray<float>& Curve, float Value, float Length);
+	/** The loop's phase (0..1) whose foot lead matches the given one, moving the same way. */
+	static float MatchFootPhase(const UAnimSequence* Loop, float Lead, float Slope);
+	void UpdateDirection(float Dt, const FVector2D& V, float Speed);
+	void UpdateTurnInPlace(float Dt, float Speed, bool bAir);
+	void UpdateStart(float Dt, const FVector2D& V, float Speed, bool bAir);
+	void UpdatePivot(float Dt, const FVector2D& V, float Speed, bool bAir);
+	bool LegsFree(bool bAir) const;
+	float MirrorSign() const { return LeftyAlpha > 0.5f ? -1.f : 1.f; }
+	/** Loads the turn, start, pivot and crouch-strafe clips (ZSPlayerBodyMotion.cpp). */
+	void LoadMotionClips();
+	/** The orientation warp and the new turn in place are on for this body (the player, their CVars on). */
+	bool WarpOn() const;
+	bool TurnInPlaceOn() const;
+	/** The legs' layers this round adds - the start, the pivot (each a share of the standing body) - and the weight left
+	 *  for the usual standing layers. Called by GatherLayers. */
+	float GatherMotionLayers(FZSAnimLayerArray& Out, float StandAfterStop) const;
+
+	float LegYaw = 0.f;          // (sent to the proxy)
+	float WarpYaw = 0.f;
+	int32 DirSector = 0;         // (the one 8-way clip the legs are on; Dir8 springs to it)
+	float LastActorYaw = 0.f;
+	bool bHaveActorYaw = false;
+	float ActorYawRate = 0.f;
+	/** Turn in place: the feet's heading off the body (degrees, world sense: + = the feet face right of the body). */
+	float TurnOffset = 0.f;
+	UPROPERTY(Transient) TArray<TObjectPtr<UAnimSequence>> TurnClips;   // L90, R90, L180, R180, crouch L90, crouch R90
+	TArray<TArray<float>> TurnYawCurve;
+	int32 TurnClip = INDEX_NONE;
+	float TurnT = 0.f;
+	float TurnW = 0.f;
+	float TurnFeetFrom = 0.f;    // (world yaw of the feet when the turn began)
+	float TurnSettle = 0.f;      // (seconds the feet have stood off the body)
+	bool bTurnEnding = false;
+	bool bTurnCrouch = false;
+	/** Starts: forward, back, left, right, the sprint. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UAnimSequence>> StartClips;
+	TArray<TArray<float>> StartTravel;
+	TArray<float> StartHandoff;  // (cm: where each start has got up to its pace)
+	int32 StartClip = INDEX_NONE;
+	float StartT = 0.f;
+	float StartW = 0.f;
+	float StartDist = 0.f;
+	bool bStartEnding = false;
+	FVector2D StartStick = FVector2D::ZeroVector;
+	/** Pivots (MovementAnimsetPro's run turns): left with the left foot up, left / right foot, right / left, right / right. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UAnimSequence>> PivotClips;
+	TArray<TArray<float>> PivotYawCurve;
+	int32 PivotClip = INDEX_NONE;
+	float PivotT = 0.f;
+	float PivotW = 0.f;
+	float PivotFrom = 0.f;       // (world yaw of the body when the pivot began)
+	float PivotTurn = 0.f;       // (degrees he has to turn, signed)
+	float PivotCool = 0.f;
+	bool bPivotEnding = false;
+	/** The rifle set's eight crouch directions (F, FR, R, BR, B, BL, L, FL), for the warp. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UAnimSequence>> Crouch8;
+	bool bWasStillForStart = true;
+	float MotionLogT = 0.f;
+	FVector2D StrideDirNow = FVector2D(1.f, 0.f);
+	/** Round 5: the start clips' own turn (degrees, + = right; the 90 and 180 turn-starts), and a turn-start under way. */
+	TArray<TArray<float>> StartYawCurve;
+	bool bStartTurn = false;
+	float StartTurnFrom = 0.f;
+	float StartTurnTotal = 0.f;
 };

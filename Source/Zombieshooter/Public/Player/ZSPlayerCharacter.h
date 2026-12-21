@@ -329,6 +329,8 @@ private:
 	/** Round 4: cover - the body's turn into and out of it eases up (0 .. 1 over zs.Cover.TurnEase seconds). */
 	float CoverTurnEase = 1.f;
 	bool bCoverTurnWas = false;
+	/** Round 5: 0 .. 1, aiming down the sights (the walk slows by zs.Move.AimWalk). */
+	float AimWalkEase = 0.f;
 	FDelegateHandle LookChangedHandle;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> BodyIdle;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> BodyRun;

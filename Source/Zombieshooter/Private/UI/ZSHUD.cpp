@@ -48,6 +48,14 @@
 #include "World/ZSLootHouse.h"
 #include "World/ZSPickup.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "DynamicRHI.h"
+#include "Zombieshooter.h"
+
+// (Round 5: where a mounted scope's glass ended on screen this frame - DrawOpticPIP - so the breath hint goes under it.)
+static float GOpticGlassBottom = 0.f;
+static uint64 GOpticGlassFrame = 0;
+static FVector2D GOpticGlassCentre = FVector2D::ZeroVector;   // (the reticle: where the shots go, in the glass)
 
 static TAutoConsoleVariable<int32> CVarHudHolo(TEXT("zs.Hud.Holo"), 1,
 	TEXT("1947: 1 = the war's HUD look (dark glass panels with corner brackets and scanlines, the side's colour on them); 0 = the plain dark bands."));
@@ -566,7 +574,13 @@ void AZSHUD::DrawBreath(UZSWeaponComponent* Weapons, float Scale)
 	const bool bOverlay = Cur && Cur->bScopeOverlay && Cur->IsScopedView();
 	const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetOwningPawn());
 	const bool bPrompt = Char && Char->GetInteraction() && Char->GetInteraction()->GetFocused();   // the interact plate has that spot
-	const float CX = Canvas->ClipX * 0.5f + (bOverlay ? 90.f * Scale : 0.f), Y = Canvas->ClipY * 0.5f + (bPrompt ? 70.f : 96.f) * Scale;
+	const float CX = Canvas->ClipX * 0.5f + (bOverlay ? 90.f * Scale : 0.f);
+	float Y = Canvas->ClipY * 0.5f + (bPrompt ? 70.f : 96.f) * Scale;
+	if (GOpticGlassFrame == GFrameCounter)
+	{
+		// (In a mounted scope's glass: under the eyepiece, not across the picture.)
+		Y = FMath::Min(GOpticGlassBottom + 14.f * Scale, Canvas->ClipY - 150.f * Scale);
+	}
 	const float W = 110.f * Scale, H = 4.f * Scale;
 	const float Left = Weapons->GetBreathLeft();
 	auto Label = [this, Small, Scale, CX, Y, H, bPrompt](const FString& T, const FLinearColor& C)
@@ -812,6 +826,11 @@ FVector2D AZSHUD::GetAimScreenPoint() const
 		{
 			Out = S;
 		}
+	}
+	// (In a mounted scope's glass: its middle, the reticle - the scope rides the gun's kick and sway over the screen.)
+	if (GOpticGlassFrame == GFrameCounter)
+	{
+		Out = GOpticGlassCentre;
 	}
 	return Out;
 }
@@ -1457,6 +1476,268 @@ void AZSHUD::DrawSightScope(const AZSWeaponBase* Gun, float Alpha, float Scale)
 	CrossBottom = (C.Y - Canvas->ClipY * 0.5f) + 10.f * Scale;
 }
 
+// ---- Round 5: the picture in a mounted 3D scope's glass ----
+static TAutoConsoleVariable<int32> CVarOpticPIPRes(TEXT("zs.Optic.PIPRes"), 640,
+	TEXT("Round 5: the size (pixels, square) the picture in a mounted 3D scope's glass is rendered at, only while on the sights (256-1536; the glass is about 500 px across at 1080p)."));
+static TAutoConsoleVariable<float> CVarOpticGlassScale(TEXT("zs.Optic.GlassScale"), 1.f,
+	TEXT("Round 5: the drawn picture's radius against the scope's measured eyepiece glass (0.5-1.5; live)."));
+static TAutoConsoleVariable<int32> CVarOpticPIPLumen(TEXT("zs.Optic.PIPLumen"), 1,
+	TEXT("Round 5: the scope's picture keeps the main view's lighting (Lumen, with its own history); 0 = a cheaper capture without the global illumination (darker shade)."));
+static TAutoConsoleVariable<int32> CVarOpticPIPLite(TEXT("zs.Optic.PIPLite"), 1,
+	TEXT("Round 5: the picture in a mounted scope's glass is rendered lite - no Lumen GI or reflections (screen-space ones instead), volumetric fog, AO, contact or capsule shadows, bloom, local exposure or grass, coarser level of detail (0 = everything the main view has)."));
+static TAutoConsoleVariable<int32> CVarOpticPIPShadows(TEXT("zs.Optic.PIPShadows"), 1,
+	TEXT("Round 5: the picture in a mounted scope's glass renders its own shadows (1, main 01:25: without them the ground in the glass is flat-lit and a tank turns to black speckle; 0 = none, about 3 ms less GPU on a picture frame)."));
+static TAutoConsoleVariable<int32> CVarOpticPIPEvery(TEXT("zs.Optic.PIPEvery"), 2,
+	TEXT("Round 5: the scope's picture is rendered every Nth frame (1-4; the glass itself still follows the gun every frame)."));
+static TAutoConsoleVariable<int32> CVarOpticLog(TEXT("zs.Optic.Log"), 0,
+	TEXT("Round 5: log the scope picture each second while on the sights - its size, field of view and the frame's GPU time."));
+static TAutoConsoleVariable<float> CVarOpticOuterDim(TEXT("zs.Optic.OuterDim"), 0.22f,
+	TEXT("Round 5: how much the world round a mounted scope darkens while the eye is in it (0-0.6): the eye on the glass, the rest out of focus."));
+static TAutoConsoleVariable<float> CVarOpticRimShade(TEXT("zs.Optic.RimShade"), 0.8f,
+	TEXT("Round 5: the mounted scope's eyepiece housing round the glass, out of focus and in the shade of the brow - how dark (0 = the 3D rim as lit, a bright ring)."));
+static TAutoConsoleVariable<float> CVarOpticPictureKick(TEXT("zs.Optic.PictureKick"), 0.6f,
+	TEXT("Round 5: the share of the gun's quick movement (a shot's kick, a jolt) the picture in a mounted scope follows - the sight picture jumps with the shot and settles back (0 = the picture stays on the aim)."));
+static TAutoConsoleVariable<int32> CVarHudGlassClear(TEXT("zs.Hud.GlassClear"), 1,
+	TEXT("Round 5: the compass at the top (and the word under it) steps aside while a sight's glass or window is up under it - it showed through the scope's glass. 0 = drawn as before."));
+
+bool AZSHUD::DrawOpticPIP(const AZSWeaponBase* Gun, float Alpha, float Scale)
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (!Gun || !Canvas || !PC || !PC->PlayerCameraManager || Gun->Stats.OpticPower <= 0.f || Gun->IsHidden())
+	{
+		return false;
+	}
+	// The eyepiece's glass where it is on screen this frame: the scope is a real part of the gun, kicking and swaying with it.
+	const FTransform ToWorld = Gun->GetWeaponSpaceToWorld();
+	const FVector Glass = ToWorld.TransformPosition(Gun->Stats.OpticEyepiece);
+	const FVector Front = ToWorld.TransformPosition(Gun->Stats.OpticObjective);
+	const float Rg = Gun->Stats.OpticGlassRadius * FMath::Clamp(CVarOpticGlassScale.GetValueOnGameThread(), 0.5f, 1.5f);
+	const FVector Up = ToWorld.TransformVectorNoScale(FVector::UpVector), Side = ToWorld.TransformVectorNoScale(FVector::RightVector);
+	const FVector Pc = Canvas->Project(Glass), Pu = Canvas->Project(Glass + Up * Rg), Pr = Canvas->Project(Glass + Side * Rg), Pf = Canvas->Project(Front);
+	if (Pc.Z <= 0.f || Pu.Z <= 0.f || Pr.Z <= 0.f)
+	{
+		return false;
+	}
+	const FVector2D Ct(Pc.X, Pc.Y);
+	const float R = 0.5f * (FVector2D(Pu.X, Pu.Y) - Ct).Size() + 0.5f * (FVector2D(Pr.X, Pr.Y) - Ct).Size();
+	if (R < 6.f || R > Canvas->ClipY)
+	{
+		return false;
+	}
+	const float H = Canvas->ClipY;
+	const float Px = FMath::Max(1.f, H / 1080.f);
+	const float A = FMath::SmoothStep(0.35f, 0.95f, Alpha);
+
+	// The capture: from the eye along the aim (where the rounds go), the field of view that makes the picture in the glass
+	// the scope's power times the plain (80 degree) view, at a reduced size, only while the eye is on the glass.
+	if (!OpticCapture)
+	{
+		OpticCapture = NewObject<USceneCaptureComponent2D>(this, TEXT("OpticCapture"));
+		OpticCapture->bCaptureEveryFrame = false;
+		OpticCapture->bCaptureOnMovement = false;
+		OpticCapture->bAlwaysPersistRenderingState = true;   // (TSR / Lumen / exposure keep a history between frames)
+		OpticCapture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+		OpticCapture->ShowFlags.SetMotionBlur(false);
+		OpticCapture->ShowFlags.SetDepthOfField(false);
+		OpticCapture->RegisterComponent();
+	}
+	const int32 Res = FMath::Clamp(CVarOpticPIPRes.GetValueOnGameThread(), 256, 1536);
+	UTextureRenderTarget2D* RT = OpticCapture->TextureTarget;
+	if (!RT || RT->SizeX != Res)
+	{
+		RT = NewObject<UTextureRenderTarget2D>(OpticCapture);
+		RT->RenderTargetFormat = RTF_RGBA8;
+		RT->ClearColor = FLinearColor::Black;
+		RT->InitAutoFormat(Res, Res);
+		RT->UpdateResourceImmediate(true);
+		OpticCapture->TextureTarget = RT;
+	}
+	// (Lite: what a small magnified picture does not show is not rendered - its Lumen GI and reflections, volumetric fog,
+	// AO, contact and capsule shadows, bloom, local exposure, grass - and its level of detail is coarser. The capture never
+	// sizes the main view's scene textures.)
+	const bool bLite = CVarOpticPIPLite.GetValueOnGameThread() != 0;
+	{
+		FEngineShowFlags& SF = OpticCapture->ShowFlags;
+		SF.SetLumenGlobalIllumination(!bLite);
+		SF.SetLumenReflections(!bLite);
+		SF.SetVolumetricFog(!bLite);
+		SF.SetAmbientOcclusion(!bLite);
+		SF.SetDistanceFieldAO(!bLite);
+		SF.SetContactShadows(!bLite);
+		SF.SetCapsuleShadows(!bLite);
+		SF.SetBloom(!bLite);
+		SF.SetLocalExposure(!bLite);
+		SF.SetInstancedGrass(!bLite);
+		OpticCapture->LODDistanceFactor = bLite ? 2.f : 1.f;
+		OpticCapture->bExcludeFromSceneTextureExtents = true;
+	}
+	const bool bLumen = CVarOpticPIPLumen.GetValueOnGameThread() != 0 && !bLite;
+	OpticCapture->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = !bLumen;
+	OpticCapture->PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+	OpticCapture->PostProcessSettings.bOverride_ReflectionMethod = !bLumen;
+	OpticCapture->PostProcessSettings.ReflectionMethod = EReflectionMethod::ScreenSpace;
+	const FMinimalViewInfo& POV = PC->PlayerCameraManager->GetCameraCacheView();
+	// (The glass spans R px either side of its middle: its half-angle at the plain 80-degree view, divided by the power.)
+	const float GlassTan = FMath::Tan(FMath::DegreesToRadians(40.f)) * (R / (0.5f * Canvas->ClipX)) / Gun->Stats.OpticPower;
+	OpticCapture->FOVAngle = FMath::Clamp(2.f * FMath::RadiansToDegrees(FMath::Atan(GlassTan)), 1.f, 60.f);
+	// (The picture is what the scope points at: the aim, plus a share of the gun's quick movement off it - the kick of a
+	// shot throws the picture and the reticle with it, and it settles back onto the mark as the gun does. A slow, steady
+	// offset of the tube from the aim (the scope's own mount) is not followed: only the quick part.)
+	FRotator Look = PC->GetControlRotation();
+	{
+		static FRotator Base = FRotator::ZeroRotator;
+		static uint64 BaseFrame = 0;
+		const FRotator Rel = ((Front - Glass).Rotation() - Look).GetNormalized();
+		if (GFrameCounter - BaseFrame > 2)
+		{
+			Base = Rel;
+		}
+		BaseFrame = GFrameCounter;
+		Base = FMath::RInterpTo(Base, Rel, GetWorld()->GetDeltaSeconds(), 2.5f);
+		const float Share = FMath::Clamp(CVarOpticPictureKick.GetValueOnGameThread(), 0.f, 1.f);
+		const FRotator Off = (Rel - Base).GetNormalized();
+		Look += FRotator(FMath::Clamp(Off.Pitch, -6.f, 6.f), FMath::Clamp(Off.Yaw, -6.f, 6.f), 0.f) * Share;
+	}
+	OpticCapture->SetWorldLocationAndRotation(POV.Location, Look);
+	OpticCapture->HiddenActors.Reset();
+	OpticCapture->HiddenActors.Add(const_cast<AZSWeaponBase*>(Gun));
+	if (APawn* Me = GetOwningPawn()) { OpticCapture->HiddenActors.Add(Me); }
+	// (Cost knobs: the capture's own shadows - most of its render-thread time - and a capture every Nth frame, the glass
+	// still placed every frame.)
+	OpticCapture->ShowFlags.SetDynamicShadows(CVarOpticPIPShadows.GetValueOnGameThread() != 0);
+	// (Every Nth frame, and at once when the eye comes back onto the glass - never a stale picture from the last time.)
+	static uint64 LastCaptureFrame = 0;
+	const int32 Every = FMath::Clamp(CVarOpticPIPEvery.GetValueOnGameThread(), 1, 4);
+	const double T0 = FPlatformTime::Seconds();
+	if (GFrameCounter - LastCaptureFrame >= (uint64)Every)
+	{
+		OpticCapture->CaptureScene();
+		LastCaptureFrame = GFrameCounter;
+	}
+	const double CapMs = (FPlatformTime::Seconds() - T0) * 1000.0;
+	if (CVarOpticLog.GetValueOnGameThread() != 0)
+	{
+		static double LastLog = 0.0;
+		const double Now = FPlatformTime::Seconds();
+		if (Now - LastLog > 1.0)
+		{
+			LastLog = Now;
+			UE_LOG(LogZS, Log, TEXT("Optic PIP: %s x%.0f, glass %.0f px across at %s, capture %d px, FOV %.2f deg (view %.1f), game thread %.2f ms, last GPU frame %.2f ms."),
+				*Gun->Stats.DisplayName.ToString(), Gun->Stats.OpticPower, 2.f * R, *Ct.ToString(), Res, OpticCapture->FOVAngle, POV.FOV, CapMs,
+				FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+		}
+	}
+
+	// The world round the scope a little darker: the eye is on the glass.
+	const float Dim = FMath::Clamp(CVarOpticOuterDim.GetValueOnGameThread(), 0.f, 0.6f) * A;
+	const float Far = FMath::Sqrt(FMath::Square(Canvas->ClipX) + FMath::Square(Canvas->ClipY));
+	ZSSight::FTris G;
+	if (Dim > 0.f)
+	{
+		ZSSight::Ring(G, Ct, R * 1.05f, R * 2.4f, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, Dim), 96);
+		ZSSight::Ring(G, Ct, R * 2.4f, Far * 1.5f, FLinearColor(0.f, 0.f, 0.f, Dim), FLinearColor(0.f, 0.f, 0.f, Dim), 48);
+		G.Flush(Canvas);
+	}
+	// The picture, in the glass.
+	{
+		TArray<FCanvasUVTri> Tris;
+		constexpr int32 Seg = 96;
+		for (int32 i = 0; i < Seg; ++i)
+		{
+			const float A0 = 2.f * PI * i / Seg, A1 = 2.f * PI * (i + 1) / Seg;
+			const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
+			FCanvasUVTri& T = Tris.AddDefaulted_GetRef();
+			T.V0_Pos = Ct; T.V1_Pos = Ct + D0 * R; T.V2_Pos = Ct + D1 * R;
+			T.V0_UV = FVector2D(0.5f, 0.5f); T.V1_UV = FVector2D(0.5f, 0.5f) + D0 * 0.5f; T.V2_UV = FVector2D(0.5f, 0.5f) + D1 * 0.5f;
+			T.V0_Color = T.V1_Color = T.V2_Color = FLinearColor::White;
+		}
+		FCanvasTriangleItem Item(Tris, RT->GetResource());
+		Item.BlendMode = SE_BLEND_Opaque;
+		Canvas->DrawItem(Item);
+	}
+	// The eye coming onto the glass: the picture opens out of black as the scope comes up (a real eyepiece's eye box).
+	if (A < 0.999f)
+	{
+		ZSSight::SoftDisc(G, Ct, R, FLinearColor(0.f, 0.f, 0.f, 1.f - A), 1.f * Px, 64);
+	}
+	// The eye off the scope's axis (the kick, the sway, a fast turn): the black crescent comes in from the far side - from
+	// how far the front glass sits off the eyepiece's middle on screen.
+	const FVector2D Off = Pf.Z > 0.f ? FVector2D(Pf.X, Pf.Y) - Ct : FVector2D::ZeroVector;
+	const float Shade = FMath::Clamp(Off.Size() / (0.55f * R) - 0.08f, 0.f, 1.f);
+	{
+		const FVector2D Dir = Off.IsNearlyZero(0.01f) ? FVector2D(0.f, -1.f) : Off.GetSafeNormal();
+		const FVector2D Cs = Ct - Dir * R * 0.22f * Shade;
+		ZSSight::Ring(G, Cs, R * 0.9f, R * 1.25f, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.92f * Shade), 96);
+	}
+	// The eyepiece's housing round the glass: out of focus to an eye on the glass, and in the shade of the brow - a soft
+	// dark ring rather than the bright steel rim the light catches from outside.
+	const float RimShade = FMath::Clamp(CVarOpticRimShade.GetValueOnGameThread(), 0.f, 1.f) * A;
+	if (RimShade > 0.f)
+	{
+		ZSSight::Ring(G, Ct, R, R * 1.14f, FLinearColor(0.f, 0.f, 0.f, 0.92f * RimShade), FLinearColor(0.f, 0.f, 0.f, 0.72f * RimShade), 96);
+		ZSSight::Ring(G, Ct, R * 1.14f, R * 1.5f, FLinearColor(0.f, 0.f, 0.f, 0.72f * RimShade), FLinearColor(0.f, 0.f, 0.f, 0.f), 96);
+	}
+	// Vignette and the coated glass's rim.
+	ZSSight::Ring(G, Ct, R * 0.68f, R * 0.9f, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.18f), 96);
+	ZSSight::Ring(G, Ct, R * 0.9f, R, FLinearColor(0.f, 0.f, 0.f, 0.18f), FLinearColor(0.f, 0.f, 0.f, 0.85f), 96);
+	ZSSight::Ring(G, Ct, R * 0.965f, R * 0.985f, FLinearColor(0.2f, 0.5f, 1.f, 0.f), FLinearColor(0.2f, 0.5f, 1.f, 0.08f), 96);
+	ZSSight::Ring(G, Ct, R * 0.985f, R + 1.2f * Px, FLinearColor(1.f, 0.45f, 0.15f, 0.07f), FLinearColor(0.f, 0.f, 0.f, 0.f), 96);
+	// The reticle, in the scope's focal plane: it moves with the picture (the scope), its middle on the aim.
+	const float Fade = A * (1.f - 0.85f * Shade);
+	if (Gun->Stats.OpticReticle == 1)
+	{
+		// The Reich's post (Absehen 1): a thick post up to a fine point on the aim, two heavy bars in from the sides.
+		const FLinearColor Ink(0.012f, 0.012f, 0.012f, 0.95f * Fade);
+		const float PostW = FMath::Max(2.f * Px, 0.045f * R), BarW = FMath::Max(2.4f * Px, 0.055f * R), Gap = 0.2f * R, TipLen = 0.12f * R, F = 1.1f * Px;
+		for (int32 Sgn = -1; Sgn <= 1; Sgn += 2)
+		{
+			ZSSight::SoftLine(G, FVector2D(Ct.X + Sgn * R * 1.02f, Ct.Y), FVector2D(Ct.X + Sgn * Gap, Ct.Y), BarW, Ink, F);
+		}
+		const FVector2D Shoulder(Ct.X, Ct.Y + TipLen);
+		ZSSight::SoftLine(G, FVector2D(Ct.X, Ct.Y + R * 1.02f), Shoulder, PostW, Ink, F);
+		G.Tri(FVector2D(Ct.X - PostW * 0.5f, Shoulder.Y), FVector2D(Ct.X + PostW * 0.5f, Shoulder.Y), Ct, Ink, Ink, Ink);
+		ZSSight::SoftDisc(G, Ct + FVector2D(0.f, 1.2f * Px), 1.3f * Px, FLinearColor(1.f, 0.25f, 0.2f, 0.9f * Fade), 0.8f * Px, 16);
+	}
+	else
+	{
+		// The US's fine cross with heavy outer posts (a 1940s Lyman / Weaver duplex) and a small lit blue centre.
+		const FLinearColor Ink(0.01f, 0.01f, 0.012f, 0.92f * Fade);
+		const float Fine = FMath::Max(1.2f * Px, 0.006f * R), Heavy = FMath::Max(3.f * Px, 0.035f * R), Mid = 0.45f * R, F = 1.f * Px;
+		for (int32 Sgn = -1; Sgn <= 1; Sgn += 2)
+		{
+			ZSSight::SoftLine(G, FVector2D(Ct.X + Sgn * Mid, Ct.Y), FVector2D(Ct.X + Sgn * 0.018f * R, Ct.Y), Fine, Ink, F);
+			ZSSight::SoftLine(G, FVector2D(Ct.X, Ct.Y + Sgn * Mid), FVector2D(Ct.X, Ct.Y + Sgn * 0.018f * R), Fine, Ink, F);
+			ZSSight::SoftLine(G, FVector2D(Ct.X + Sgn * R * 1.02f, Ct.Y), FVector2D(Ct.X + Sgn * Mid, Ct.Y), Heavy, Ink, F);
+			ZSSight::SoftLine(G, FVector2D(Ct.X, Ct.Y + Sgn * R * 1.02f), FVector2D(Ct.X, Ct.Y + Sgn * Mid), Heavy, Ink, F);
+		}
+		ZSSight::SoftDisc(G, Ct, 1.6f * Px, FLinearColor(0.35f, 0.7f, 1.f, 0.9f * Fade), 0.9f * Px, 16);
+		// (Range ticks down the lower fine wire.)
+		for (int32 k = 1; k <= 3; ++k)
+		{
+			const float Y = Ct.Y + k * 0.11f * R, Half = (k == 2 ? 0.05f : 0.03f) * R;
+			ZSSight::SoftLine(G, FVector2D(Ct.X - Half, Y), FVector2D(Ct.X + Half, Y), Fine, Ink, F);
+		}
+	}
+	// Glare on the eyepiece's upper left.
+	for (int32 i = 0; i < 20; ++i)
+	{
+		const float A0 = FMath::DegreesToRadians(200.f + 65.f * i / 20.f), A1 = FMath::DegreesToRadians(200.f + 65.f * (i + 1) / 20.f);
+		const float W0 = FMath::Sin(PI * i / 20.f), W1 = FMath::Sin(PI * (i + 1) / 20.f);
+		const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
+		const FLinearColor G0(0.9f, 0.95f, 1.f, 0.07f * W0 * A), G1(0.9f, 0.95f, 1.f, 0.07f * W1 * A);
+		G.Quad(Ct + D0 * R * 0.8f, Ct + D0 * R * 0.95f, Ct + D1 * R * 0.95f, Ct + D1 * R * 0.8f, ZSSight::Clear(G0), G0, G1, ZSSight::Clear(G1));
+	}
+	G.Flush(Canvas);
+	// (The tank bars and banners keep out of the glass and its housing; the breath hint goes under it.)
+	SightHoloRect = FBox2D(Ct - FVector2D(R * 1.22f + 6.f), Ct + FVector2D(R * 1.22f + 6.f));
+	SightHoloFrame = GFrameCounter;
+	CrossBottom = (Ct.Y + R - Canvas->ClipY * 0.5f) + 10.f * Scale;
+	GOpticGlassBottom = Ct.Y + R * 1.22f;
+	GOpticGlassFrame = GFrameCounter;
+	GOpticGlassCentre = Ct;
+	return true;
+}
+
 void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 {
 	const float ADS = Weapons->GetADSAlpha();
@@ -1464,6 +1745,14 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 	if (Weapons->IsWeaponLowered() || (Cur && Cur->bScopeOverlay && Cur->IsScopedView()))
 	{
 		return;
+	}
+	if (Cur && Cur->Stats.OpticPower > 0.f && !Cur->Stats.bSightScope && Weapons->GetSightAlpha() > 0.35f)
+	{
+		// (Round 5: looking into a mounted 3D scope - the magnified picture in its glass.)
+		if (DrawOpticPIP(Cur, Weapons->GetSightAlpha(), Scale))
+		{
+			return;
+		}
 	}
 	if (Cur && (Cur->Stats.bSightOver || Cur->Stats.bSightWindow) && Weapons->GetSightAlpha() > 0.05f)
 	{
@@ -1475,7 +1764,7 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 	if (Cur && Cur->Stats.bSightScope && Weapons->GetSightAlpha() > 0.05f && CVarHudSightScope.GetValueOnGameThread() != 0)
 	{
 		// (A real scope only on a gun whose glass truly magnifies, the captured G41; the rest have holographic sights.)
-		if (CVarHudSightHolo.GetValueOnGameThread() != 0 && Cur->Stats.ADSFOVMultiplier >= 0.65f)
+		if (CVarHudSightHolo.GetValueOnGameThread() != 0 && Cur->Stats.ADSFOVMultiplier >= 0.65f && Cur->Stats.OpticPower <= 0.f)
 		{
 			DrawSightHolo(Cur, Weapons->GetSightAlpha(), Scale);
 		}
@@ -5626,13 +5915,23 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				const float CW = bRightCol ? 330.f * K : FMath::Min(380.f * K, W - CX - 48.f * K);
 				const float CY = bRightCol ? RootCardY : FMath::Max(ListTop, 214.f * K);
 				const float Pad = 16.f * K;
-				const float HS = TS(Cond, 12.f), BS = TS(Body, 14.f);
+				const float HS = TS(Cond, 12.f);
+				float BS = TS(Body, 14.f);
 				const float HH = Measure(TEXT("A"), Cond, HS).Y;
-				const float BL = Measure(TEXT("A"), Body, BS).Y * 1.15f;
-				const TArray<FString> Lines = Text.IsEmpty() ? TArray<FString>() : Wrap(Text, CW - Pad * 2.f, Body, BS);
+				float BL = Measure(TEXT("A"), Body, BS).Y * 1.15f;
+				TArray<FString> Lines = Text.IsEmpty() ? TArray<FString>() : Wrap(Text, CW - Pad * 2.f, Body, BS);
 				const float BarRow = 21.f * K;
 				const float BarsH = Item.Stats.Num() > 0 ? Item.Stats.Num() * BarRow + 10.f * K : 0.f;
-				const int32 MaxLines = FMath::Max(1, FMath::FloorToInt((H - 140.f * K - CY - BarsH) / BL) - (Img ? 9 : 2));
+				int32 MaxLines = FMath::Max(1, FMath::FloorToInt((H - 140.f * K - CY - BarsH) / BL) - (Img ? 9 : 2));
+				// (A long text lost its last lines off the card's foot - the war's contract page cut "LOOT: ... it is yours to"
+				// mid-sentence. It takes a smaller hand first, down to 80%, and only then is cut. QA round 5.)
+				for (int32 Step = 1; Lines.Num() > MaxLines && Step <= 4; ++Step)
+				{
+					BS = TS(Body, 14.f) * (1.f - 0.05f * Step);
+					BL = Measure(TEXT("A"), Body, BS).Y * 1.15f;
+					Lines = Wrap(Text, CW - Pad * 2.f, Body, BS);
+					MaxLines = FMath::Max(1, FMath::FloorToInt((H - 140.f * K - CY - BarsH) / BL) - (Img ? 9 : 2));
+				}
 				const int32 Shown = FMath::Min(Lines.Num(), MaxLines);
 				// Pictures keep their own shape (a gun is 2:1), no taller than 16:9.
 				const float IH = Img ? (CW - Pad * 2.f) / FMath::Max(16.f / 9.f, static_cast<float>(Img->GetSizeX()) / FMath::Max(1, Img->GetSizeY())) : 0.f;

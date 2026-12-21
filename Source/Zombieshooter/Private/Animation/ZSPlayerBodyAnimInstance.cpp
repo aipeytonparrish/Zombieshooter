@@ -95,6 +95,8 @@ static TAutoConsoleVariable<float> CVarZSGripShoulderDrop(TEXT("zs.Grip.Shoulder
 	TEXT("Gun-holding arms: the collarbones turned this many degrees down before the arms reach for the gun (the shoulders relaxed, not shrugged). 20 since 20 Dec: at 8 and 14 the aimed shoulder still rode up against the helmet."));
 static TAutoConsoleVariable<float> CVarZSGripShoulderDropAim(TEXT("zs.Grip.ShoulderDropAim"), 10.f,
 	TEXT("Gun-holding arms: the firing shoulder's drop once the gun is up at the cheek (degrees; zs.Grip.ShoulderDrop with it at the hip). Less, so the shoulder stays under the butt: at the full drop the stock floated over a sunken shoulder (a review of the B pictures, 20 Dec). 20, 14, 10 and 6 compared on the BAR, G41 and Garand: 10 - lower and the shrug of before comes back."));
+static TAutoConsoleVariable<float> CVarZSGripLeftShoulderReach(TEXT("zs.Grip.LeftShoulderReach"), 22.f,
+	TEXT("Gun-holding arms: when the support hand is still short of its hold after sliding back (zs.Grip.LeftSlide), the left shoulder comes forward toward it by up to this many degrees of the collarbone (0 = off, as it was)."));
 static TAutoConsoleVariable<int32> CVarZSGripReachLog(TEXT("zs.Grip.ReachLog"), 0,
 	TEXT("Dev: 1 = log (twice a second at most) when the player's shooting hand ends more than 1.5 cm short of the gun's grip, with his stance and move."));
 static TAutoConsoleVariable<float> CVarZSGripStretch(TEXT("zs.Grip.Stretch"), 1.f,
@@ -428,6 +430,8 @@ void UZSPlayerBodyAnimInstance::LoadClips()
 			}
 		}
 		bStopsLogged = true;
+		// (Round 5, motion-r5: the turn, start, pivot and crouch-strafe clips are loaded by the player's body only, on its
+		// first update - LoadMotionClips in NativeUpdateAnimation; the soldiers never use them.)
 	}
 }
 
@@ -621,7 +625,9 @@ void UZSPlayerBodyAnimInstance::UpdateFeet(float Dt)
 	if (bOn)
 	{
 		// The floor the clips stand on is the capsule's bottom; each foot goes to the ground under it instead.
-		const float Base = Char->GetActorLocation().Z - Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		// (Round 5: the player's body eased over a step stands that far off the capsule - zs.Move.StepSmooth.)
+		const UZSMovementComponent* ZSMove = Cast<UZSMovementComponent>(Move);
+		const float Base = Char->GetActorLocation().Z - Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + (ZSMove ? ZSMove->GetStepSmoothZ() : 0.f);
 		const float Scale = FMath::Max(Mesh->GetComponentScale().Z, 0.1f);
 		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSFootIK), false, Char);
 		const FCollisionObjectQueryParams Obj(ECC_WorldStatic);
@@ -878,6 +884,13 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		MoveLean = FVector2D(FMath::Clamp(MoveLean.X, -12.f, 12.f), FMath::Clamp(MoveLean.Y, -12.f, 12.f));
 	}
 	UpdateStop(Dt, V, Speed, bAir);
+	// Round 5 (motion-r5, the player only): the start steps and the plant-and-pivot (ZSPlayerBodyMotion.cpp).
+	if (Input.bPlayerMotion)
+	{
+		LoadMotionClips();   // (once: the player's body only)
+		UpdateStart(Dt, V, Speed, bAir);
+		UpdatePivot(Dt, V, Speed, bAir);
+	}
 	// Into cover and out of it: a short crossfade from the pose he had (zs.Anim.CoverBlend).
 	if (Input.bInCover != bWasInCover)
 	{
@@ -906,15 +919,28 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		const int32 I0 = FMath::FloorToInt(Sector) % 8;
 		const int32 I1 = (I0 + 1) % 8;
 		const float T = Sector - FMath::FloorToFloat(Sector);
-		for (int32 i = 0; i < 8; ++i)
+		for (int32 i = 0; i < 8 && !WarpOn(); ++i)   // (round 5: the player's legs pick one clip and warp - UpdateDirection)
 		{
 			const float Want = (i == I0 ? 1.f - T : 0.f) + (i == I1 ? T : 0.f);
 			Dir8[i] += (Want - Dir8[i]) * Alpha;
 		}
 	}
+	// Round 5 (motion-r5): the player's orientation warp, the feet planted while the body turns (turn in place), and the
+	// legs' yaw off the body that both make - the proxy turns the legs by it and the spine back.
+	if (WarpOn())
+	{
+		UpdateDirection(Dt, V, Speed);
+	}
+	else
+	{
+		WarpYaw = 0.f;
+	}
+	UpdateTurnInPlace(Dt, Speed, bAir);
+	LegYaw = Input.bPlayerMotion ? FMath::Clamp(WarpYaw + TurnOffset * MirrorSign(), -110.f, 110.f) : 0.f;
 
-	// Stepping turn in place when the body swings round while standing still.
-	const bool bCanTurn = !bAir && CrouchAlpha < 0.5f && Speed < 60.f && FMath::Abs(Input.YawRate) > 35.f;
+	// Stepping turn in place when the body swings round while standing still. (Round 5: not for the player while the new
+	// turn in place has his feet.)
+	const bool bCanTurn = !bAir && CrouchAlpha < 0.5f && Speed < 60.f && FMath::Abs(Input.YawRate) > 35.f && !TurnInPlaceOn();
 	TurnAlpha = FMath::FInterpTo(TurnAlpha, bCanTurn ? FMath::Clamp(FMath::Abs(Input.YawRate) / 110.f, 0.f, 1.f) : 0.f, Dt, bCanTurn ? 10.f : 5.f);
 	if (FMath::Abs(Input.YawRate) > 35.f)
 	{
@@ -972,8 +998,9 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	FireAlpha = FMath::FInterpTo(FireAlpha, Input.FireAlpha, Dt, Input.FireAlpha > FireAlpha ? 30.f : 8.f);
 	FireTime += Dt;
 
-	// One stride phase for every loop, advanced by real ground speed.
-	const float Stride = FMath::Lerp(FMath::Lerp(FMath::Lerp(WalkStride, RunStride, RunAlpha), SprintStride, SprintAlpha), CrouchStride, CrouchAlpha);
+	// One stride phase for every loop, advanced by real ground speed. (Round 5: the player's crouch strides drawn longer and
+	// played slower to match - zs.Anim.CrouchStride, the proxy carries the feet.)
+	const float Stride = FMath::Lerp(FMath::Lerp(FMath::Lerp(WalkStride, RunStride, RunAlpha), SprintStride, SprintAlpha), CrouchStride * GetCrouchStrideScale(), CrouchAlpha);
 	StridePhase += Dt * FMath::Max(Speed, 0.f) / FMath::Max(Stride, 10.f);
 	StridePhase = FMath::Fmod(StridePhase, 1000.f);
 	// The crawl: its own phase (a crawl cycle is a long pull), forward or back by the way he goes.
@@ -1041,7 +1068,8 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	// (Round 4: the stopping steps take their share of the standing body.)
 	const float StandAll = Ground * (1.f - CrouchAlpha) * (1.f - ProneW);
 	const float StopLayer = StopClip != INDEX_NONE ? StandAll * StopW : 0.f;
-	const float Stand = StandAll - StopLayer;
+	// (Round 5: the player's start steps and plant-and-pivot take their share of what the stop leaves.)
+	const float Stand = Input.bPlayerMotion ? GatherMotionLayers(Out, StandAll - StopLayer) : StandAll - StopLayer;
 	if (StopLayer > 0.f && StopClips.IsValidIndex(StopClip))
 	{
 		const int32 Before = Out.Num();
@@ -1057,13 +1085,26 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	// Standing.
 	const float StandStill = Stand * (1.f - MoveAlpha);
 	const float Turn = (TurnLeft && TurnRight) ? TurnAlpha : 0.f;
-	const float StandIdle = StandStill * (1.f - Turn);
+	// (Round 5, the player: the rifle set's root-motion turn stepping the feet round, root locked - the turn itself is the
+	// legs' yaw. Crouched, its crouch turn in the crouch's share below.)
+	const bool bStepTurn = TurnClip != INDEX_NONE && TurnClips.IsValidIndex(TurnClip) && TurnClips[TurnClip] && TurnW > 0.f;
+	const float StepTurn = bStepTurn && !bTurnCrouch ? TurnW : 0.f;
+	const float StandIdle = StandStill * (1.f - Turn) * (1.f - StepTurn);
 	AddLayer(Out, Idle, IdleTime, StandIdle * (1.f - LoweredAlpha), true);
 	AddLayer(Out, IdleLowered, IdleTime, StandIdle * LoweredAlpha, true);
 	if (Turn > 0.f)
 	{
-		const UAnimSequence* TurnClip = TurnSide > 0.f ? TurnRight.Get() : TurnLeft.Get();
-		AddLayer(Out, TurnClip, FMath::Frac(TurnPhase) * TurnClip->GetPlayLength(), StandStill * Turn, true);
+		const UAnimSequence* TurnLoop = TurnSide > 0.f ? TurnRight.Get() : TurnLeft.Get();
+		AddLayer(Out, TurnLoop, FMath::Frac(TurnPhase) * TurnLoop->GetPlayLength(), StandStill * Turn, true);
+	}
+	if (StepTurn > 0.f)
+	{
+		const int32 Before = Out.Num();
+		AddLayer(Out, TurnClips[TurnClip], TurnT, StandStill * StepTurn, false);
+		if (Out.Num() > Before)
+		{
+			Out.Last().bLockRoot = true;
+		}
 	}
 	const float StandMove = Stand * MoveAlpha * (1.f - SprintAlpha);
 	for (int32 i = 0; i < 8; ++i)
@@ -1080,10 +1121,32 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	// crouch he sits up into it; the old clip threw him right over onto his left side.)
 	const float SlideLayer = Crouch * SlideW * (CVarZSSlidePose.GetValueOnGameThread() >= 2.f ? 1.f : (CVarZSSlidePose.GetValueOnGameThread() >= 1.f ? 0.7f : 0.8f));   // (the knee slide: all of it)
 	const float CrouchOnly = Crouch - SlideLayer;
-	AddLayer(Out, CrouchIdle, IdleTime, CrouchOnly * (1.f - MoveAlpha), true);
-	for (int32 i = 0; i < 4; ++i)
+	// (Round 5, the player: the crouch's own turn stepping round, and its eight directions with the warp - zs.Anim.Crouch8.)
+	const float CrouchTurn = bStepTurn && bTurnCrouch ? TurnW : 0.f;
+	AddLayer(Out, CrouchIdle, IdleTime, CrouchOnly * (1.f - MoveAlpha) * (1.f - CrouchTurn), true);
+	if (CrouchTurn > 0.f)
 	{
-		if (CrouchWalk.IsValidIndex(i)) { AddLayer(Out, CrouchWalk[i], Loop(CrouchWalk[i]), CrouchOnly * MoveAlpha * DirWeights[i], true); }
+		const int32 Before = Out.Num();
+		AddLayer(Out, TurnClips[TurnClip], TurnT, CrouchOnly * (1.f - MoveAlpha) * CrouchTurn, false);
+		if (Out.Num() > Before)
+		{
+			Out.Last().bLockRoot = true;
+		}
+	}
+	static IConsoleVariable* Crouch8Var = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Anim.Crouch8"));
+	if (WarpOn() && Crouch8.Num() == 8 && Crouch8[0] && Crouch8Var && Crouch8Var->GetInt() != 0)
+	{
+		for (int32 i = 0; i < 8; ++i)
+		{
+			AddLayer(Out, Crouch8[i] ? Crouch8[i].Get() : nullptr, Loop(Crouch8[i]), CrouchOnly * MoveAlpha * Dir8[i], true);
+		}
+	}
+	else
+	{
+		for (int32 i = 0; i < 4; ++i)
+		{
+			if (CrouchWalk.IsValidIndex(i)) { AddLayer(Out, CrouchWalk[i], Loop(CrouchWalk[i]), CrouchOnly * MoveAlpha * DirWeights[i], true); }
+		}
 	}
 	if (SlideLayer > 0.f && (SlideStart || SlideClip))
 	{
@@ -1195,6 +1258,16 @@ float UZSPlayerBodyAnimInstance::GetRightGripGap() const
 	return GetProxyOnAnyThread<FZSBodyAnimProxy>().RightGap;   // (a dev check: last update's, no wait on the worker)
 }
 
+float UZSPlayerBodyAnimInstance::GetLeftGripGap() const
+{
+	return GetProxyOnAnyThread<FZSBodyAnimProxy>().LeftGap;
+}
+
+float UZSPlayerBodyAnimInstance::GetLeftGripSlide() const
+{
+	return GetProxyOnAnyThread<FZSBodyAnimProxy>().LeftSlid;
+}
+
 static TAutoConsoleVariable<float> CVarZSProneSpread(TEXT("zs.Prone.Spread"), 38.f,
 	TEXT("Lying prone: each foot is moved out to at least this far (cm) from the hips' centre line - legs apart about 20 degrees each, not together (0 = as the clip lies; 24 changed nothing visible)."));
 static TAutoConsoleVariable<float> CVarZSStanceNarrow(TEXT("zs.Stance.Narrow"), 22.f,
@@ -1236,6 +1309,10 @@ void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 			SprintBack -= Weight.X;
 			IK.Lean += Weight.Y * (1.f - 2.f * Lefty);
 		}
+		// Round 5 (soldiers-r5): an NPC soldier bent low on the run or hurt - the spine forward and the hips down (the legs
+		// bend under them in the feet pass). Both 0 for the player, who never sets them.
+		SprintBack -= FMath::Clamp(Body->GetHunch(), -10.f, 35.f);
+		PelvisDrop -= FMath::Clamp(Body->GetLower(), 0.f, 30.f) * (1.f - Body->GetProneAlpha()) * (1.f - Body->GetDeathWeight());
 		bKeepLastPose = true;   // (the crossfades into and out of cover)
 		{
 			// The cheek on the stock: aiming, the head goes over to the right and down onto the comb (mirrored like the lean).
@@ -1263,6 +1340,12 @@ void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 			CheekRoll *= 1.f - Dying;
 			CheekPitch *= 1.f - Dying;
 		}
+		// Round 5 (motion-r5): the legs' yaw off the body - the warp toward the way he goes, or the feet still planted
+		// while the body turned. 0 for the soldiers.
+		LegYaw = Body->GetLegYaw() * (1.f - Body->GetDeathWeight());
+		BounceKeep = Body->GetBounceKeep();
+		BounceDt = DeltaSeconds;
+		Body->GetStrideWarp(StrideK, StrideDir);
 	}
 }
 
@@ -1346,14 +1429,20 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 {
 	RightGap = 0.f;
 	const bool bLean = FMath::Abs(IK.Lean) >= 0.05f;
-	const bool bFeet = FMath::Abs(PelvisDrop) > 0.2f || FMath::Abs(FootL) > 0.2f || FMath::Abs(FootR) > 0.2f || Narrow > 0.01f || Spread > 0.01f;
+	const bool bFeet = FMath::Abs(PelvisDrop) > 0.2f || FMath::Abs(FootL) > 0.2f || FMath::Abs(FootR) > 0.2f || Narrow > 0.01f || Spread > 0.01f || StrideK > 1.001f;
 	// (Back up while sprinting; forward over the MG 42 at the hip.)
 	const float SpineBack = SprintBack - IK.ForwardLean;
 	const bool bUpright = FMath::Abs(SpineBack) > 0.2f;
 	const float KickDeg = HitKick.Size();
 	const bool bKick = KickDeg > 0.15f;
 	const bool bCheek = FMath::Abs(CheekRoll) > 0.1f || FMath::Abs(CheekPitch) > 0.1f;
-	if (IK.RightAlpha <= 0.001f && IK.LeftAlpha <= 0.001f && !bLean && !bFeet && !bUpright && !bKick && !bCheek)
+	const bool bLegYaw = FMath::Abs(LegYaw) >= 0.05f;
+	const bool bBounce = BounceKeep < 0.999f;
+	if (!bBounce)
+	{
+		bHaveBounce = false;
+	}
+	if (IK.RightAlpha <= 0.001f && IK.LeftAlpha <= 0.001f && !bLean && !bFeet && !bUpright && !bKick && !bCheek && !bLegYaw && !bBounce)
 	{
 		return;
 	}
@@ -1367,6 +1456,56 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 
 	FCSPose<FCompactPose> CS;
 	CS.InitPose(Output.Pose);
+
+	if (bLegYaw)
+	{
+		// Round 5 (motion-r5): the legs turned off the body - toward the way he really goes (the orientation warp), or
+		// still where the feet are planted while the body turned with the aim (turn in place). The whole body turns about
+		// the root, then the spine turns it back out, a third at each joint, so the chest, the head and the gun stay on
+		// the aim. First of all: the lean, the feet and the arms below work on the result.
+		const FCompactPoseBoneIndex Root(0);
+		FTransform R = CS.GetComponentSpaceTransform(Root);
+		const FQuat LegTurn(FVector::ZAxisVector, FMath::DegreesToRadians(LegYaw));
+		R.SetRotation((LegTurn * R.GetRotation()).GetNormalized());
+		R.SetTranslation(LegTurn.RotateVector(R.GetTranslation()));
+		TArray<FBoneTransform> SetR = { FBoneTransform(Root, R) };
+		CS.SafeSetCSBoneTransforms(SetR);
+		static const TPair<const TCHAR*, float> Back[] = { { TEXT("spine_01"), 0.3f }, { TEXT("spine_02"), 0.35f }, { TEXT("spine_03"), 0.35f } };
+		for (const TPair<const TCHAR*, float>& J : Back)
+		{
+			const FCompactPoseBoneIndex B = Find(J.Key);
+			if (B.GetInt() == INDEX_NONE)
+			{
+				continue;
+			}
+			FTransform T = CS.GetComponentSpaceTransform(B);
+			T.SetRotation((FQuat(FVector::ZAxisVector, -FMath::DegreesToRadians(LegYaw * J.Value)) * T.GetRotation()).GetNormalized());
+			TArray<FBoneTransform> Set = { FBoneTransform(B, T) };
+			CS.SafeSetCSBoneTransforms(Set);
+		}
+	}
+	if (bBounce)
+	{
+		// Round 5 (motion-r5): the weight - the run's up-and-down stays in the hips and legs, but the chest, the head and the
+		// gun ride it at zs.Anim.Bounce of its size: a heavy man's carriage, the shoulders level. Measured from the hips'
+		// slow mean height (a third of a second), at most 3.5 cm either way, so a crouch or a step down is not held up.
+		const FCompactPoseBoneIndex Pelvis = Find(TEXT("pelvis")), Spine = Find(TEXT("spine_01"));
+		if (Pelvis.GetInt() != INDEX_NONE && Spine.GetInt() != INDEX_NONE)
+		{
+			const float Z = static_cast<float>(CS.GetComponentSpaceTransform(Pelvis).GetLocation().Z);
+			if (!bHaveBounce)
+			{
+				PelvisZAvg = Z;
+				bHaveBounce = true;
+			}
+			PelvisZAvg += (Z - PelvisZAvg) * FMath::Clamp(BounceDt / 0.33f, 0.f, 1.f);
+			const float Off = -FMath::Clamp(Z - PelvisZAvg, -3.5f, 3.5f) * (1.f - BounceKeep);
+			FTransform T = CS.GetComponentSpaceTransform(Spine);
+			T.AddToTranslation(FVector(0.f, 0.f, Off));
+			TArray<FBoneTransform> Set = { FBoneTransform(Spine, T) };
+			CS.SafeSetCSBoneTransforms(Set);
+		}
+	}
 
 	if (bLean)
 	{
@@ -1503,6 +1642,18 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 				}
 			}
 		}
+		if (bOk && StrideK > 1.001f)
+		{
+			// Round 5 (motion-r5): the crouch walk's strides drawn longer - each foot carried further fore and aft of the
+			// hips along the way he goes, while UpdateAnim plays the clip slower by the same share, so the planted foot
+			// still holds the ground (zs.Anim.CrouchStride). The mesh faces +Y; his right is -X.
+			const FVector Way(-StrideDir.Y, StrideDir.X, 0.f);
+			const FVector Mid = CS.GetComponentSpaceTransform(Pelvis).GetLocation();
+			for (int32 i = 0; i < 2; ++i)
+			{
+				FootAt[i] += Way * (FVector::DotProduct(FootAt[i] - Mid, Way) * (StrideK - 1.f));
+			}
+		}
 		if (bOk)
 		{
 			FTransform P = CS.GetComponentSpaceTransform(Pelvis);
@@ -1629,8 +1780,57 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 		return FVector::Dist(TC.GetLocation(), Effector);
 	};
 	RightGap = Solve(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), IK.Right, IK.RightAlpha, IK.RightFingers, ElbowFollow, ElbowDownR, CVarZSGripElbowAngle.GetValueOnAnyThread());
+	// (Round 5, zs.Grip.LeftSlide: where the support arm cannot reach its hold - the gun low at the hip, a long handguard -
+	// the hand comes back along what it holds, toward the receiver, just far enough to reach, and the fingers close there:
+	// on the gun, not short of it in the air. The owner: the hands on the gun, always.)
+	FVector LeftTarget = IK.Left;
+	FZSHandWrap LeftWrapUse = IK.LeftWrap;
+	LeftSlid = 0.f;
+	if (IK.LeftAlpha > 0.5f && IK.LeftSlideMax > 0.1f && IK.LeftWrap.Alpha > 0.5f)
+	{
+		const FCompactPoseBoneIndex SA = Find(TEXT("upperarm_l")), SB = Find(TEXT("lowerarm_l")), SC = Find(TEXT("hand_l"));
+		if (SA.GetInt() != INDEX_NONE && SB.GetInt() != INDEX_NONE && SC.GetInt() != INDEX_NONE)
+		{
+			const FVector Sh = CS.GetComponentSpaceTransform(SA).GetLocation();
+			const FVector El = CS.GetComponentSpaceTransform(SB).GetLocation();
+			const float Reach = (FVector::Dist(Sh, El) + FVector::Dist(El, CS.GetComponentSpaceTransform(SC).GetLocation())) * 0.995f;
+			FVector Back = -IK.LeftWrap.Axis.GetSafeNormal();
+			if (FVector::DotProduct(Back, IK.Gun.GetAxisX()) > 0.f) { Back = -Back; }   // (toward the butt)
+			float Best = 0.f, BestD = FVector::Dist(Sh, LeftTarget);
+			for (float S = 0.5f; BestD > Reach && S <= IK.LeftSlideMax + 0.01f; S += 0.5f)
+			{
+				const float D = FVector::Dist(Sh, LeftTarget + Back * S);
+				if (D < BestD) { BestD = D; Best = S; }
+			}
+			LeftSlid = Best;
+			LeftTarget += Back * Best;
+			LeftWrapUse.Point += Back * Best;
+			// (zs.Grip.LeftShoulderReach: still short - the MG 42 fired from the hip - the support shoulder comes forward
+			// toward the hold, as a man's does reaching: the collarbone turned a few degrees, no further than it needs.)
+			const FCompactPoseBoneIndex Cl = Find(TEXT("clavicle_l"));
+			const float MaxDeg = FMath::Clamp(CVarZSGripLeftShoulderReach.GetValueOnAnyThread(), 0.f, 25.f);
+			if (BestD > Reach && MaxDeg > 0.5f && Cl.GetInt() != INDEX_NONE)
+			{
+				FTransform TCl = CS.GetComponentSpaceTransform(Cl);
+				const FVector Out = Sh - TCl.GetLocation();
+				const FVector Axis = FVector::CrossProduct(Out, LeftTarget - TCl.GetLocation()).GetSafeNormal();
+				if (!Axis.IsNearlyZero())
+				{
+					float Deg = 0.f;
+					for (float D = 1.f; D <= MaxDeg + 0.01f; D += 1.f)
+					{
+						Deg = D;
+						if (FVector::Dist(TCl.GetLocation() + FQuat(Axis, FMath::DegreesToRadians(D)).RotateVector(Out), LeftTarget) <= Reach) { break; }
+					}
+					TCl.SetRotation((FQuat(Axis, FMath::DegreesToRadians(Deg)) * TCl.GetRotation()).GetNormalized());
+					TArray<FBoneTransform> Set = { FBoneTransform(Cl, TCl) };
+					CS.SafeSetCSBoneTransforms(Set);
+				}
+			}
+		}
+	}
 	// (The support arm half as far: a review saw the left elbow flare up to the chin at the full setting.)
-	Solve(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), IK.Left, IK.LeftAlpha, IK.LeftFingers, ElbowFollow * 0.5f, ElbowDownL, CVarZSGripElbowAngleL.GetValueOnAnyThread());
+	LeftGap = Solve(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), LeftTarget, IK.LeftAlpha, IK.LeftFingers, ElbowFollow * 0.5f, ElbowDownL, CVarZSGripElbowAngleL.GetValueOnAnyThread());
 
 	if (IK.bHasGun && CVarZSBodyGrip.GetValueOnAnyThread() != 0)
 	{
@@ -1663,7 +1863,7 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 			{
 				return;
 			}
-			const FZSHandWrap& Wrap = bRight ? IK.RightWrap : IK.LeftWrap;
+			const FZSHandWrap& Wrap = bRight ? IK.RightWrap : LeftWrapUse;
 			const bool bWrap = bWrapOn && Wrap.Alpha > 0.01f;
 			// Which way the bone rule below points: out of the back of the right hand and the palm of the left (mirror images,
 			// checked on screen). The wrap needs the true palm; the old fixed curls kept the old rule.
@@ -1727,8 +1927,12 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 			const float Pad = PadShare * HandLen;
 
 			TArray<FBoneTransform> FingerSet;
+			// (Round 5, zs.Grip.Pose: this gun's own finger pose, made in Blender against its mesh - see FZSHandPoseData.)
+			const bool bPose = bWrap && IK.Pose && IK.Pose->bValid;
+			int32 FingerIndex = -1;
 			for (const TCHAR* Finger : { TEXT("thumb"), TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") })
 			{
+				++FingerIndex;
 				const bool bThumb = Finger[0] == TEXT('t');
 				const bool bIndex = Finger[0] == TEXT('i');
 				// A positive turn about (finger x palm) bends the finger toward the palm (checked on screen).
@@ -1842,7 +2046,11 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 								}
 								return Lo;
 							};
-							Bend = bTrigger ? FMath::Lerp(OffTrigger, (bTriggerHook ? TriggerBend[FMath::Min(j, 2)] : Solve(Pad + TriggerReach)), FMath::Clamp(IK.Trigger, 0.f, 1.f)) : Solve(Pad);
+							// (The posed fingers, zs.Grip.Pose: this joint's bend as made in Blender against the gun's mesh, the carry's
+							// to the aimed one as the gun comes up. The trigger finger keeps its hook and the thumb its own lay.)
+							const bool bPosed = bPose && (bRight || IK.bPoseLeft) && !bThumb && !bTrigger && j < 3;
+							const float Posed = bPosed ? FMath::Clamp(FMath::Lerp(IK.Pose->Bend[0][bRight ? 0 : 1][FingerIndex][j], IK.Pose->Bend[1][bRight ? 0 : 1][FingerIndex][j], FMath::Clamp(IK.PoseAim, 0.f, 1.f)), 0.f, MaxBend) : 0.f;
+							Bend = bTrigger ? FMath::Lerp(OffTrigger, (bTriggerHook ? TriggerBend[FMath::Min(j, 2)] : Solve(Pad + TriggerReach)), FMath::Clamp(IK.Trigger, 0.f, 1.f)) : (bPosed ? Posed : Solve(Pad));
 							// (From straight, as solved, to the turn from the rest pose; none at all as the wrap fades out.)
 							Bend = (Bend - RestCurl) * FMath::Clamp(Wrap.Alpha, 0.f, 1.f);
 						}

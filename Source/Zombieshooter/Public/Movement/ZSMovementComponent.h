@@ -58,6 +58,10 @@ public:
 	void SetExternalSpeedScale(float Scale) { ExternalSpeedScale = FMath::Clamp(Scale, 0.1f, 2.f); }
 	/** Cover: slower shuffling along the wall (applies on top of the weapon's ADS scale). */
 	void SetCoverSpeedScale(float Scale) { CoverSpeedScale = FMath::Clamp(Scale, 0.1f, 1.f); }
+	/** Round 5: the walk while aiming (zs.Move.AimWalk, the mission's player): on top of the gun's own aiming speed. */
+	void SetAimMoveScale(float Scale) { AimMoveScale = FMath::Clamp(Scale, 0.3f, 1.f); }
+	/** Round 5: how far the body (mesh) is held below (-) or above (+) the capsule, easing out a step up or down (zs.Move.StepSmooth). */
+	float GetStepSmoothZ() const { return StepSmoothZ; }
 
 	void SetSprintInput(bool bWantsSprint) { bWantsToSprint = bWantsSprint; }
 	/** Prone (the character's): a slow crawl at zs.Prone.Speed; held still while going down or getting up. */
@@ -168,6 +172,8 @@ protected:
 	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
 	virtual void PhysCustom(float DeltaTime, int32 Iterations) override;
 	virtual void SetPostLandedPhysics(const FHitResult& Hit) override;
+	/** Round 5: eases the body over a step the capsule took in one frame (zs.Move.StepSmooth). */
+	void UpdateStepSmoothing(float DeltaSeconds);
 
 public:
 	/**
@@ -417,6 +423,13 @@ public:
 
 	float ExternalSpeedScale = 1.f;
 	float CoverSpeedScale = 1.f;
+	float AimMoveScale = 1.f;
+	float StepSmoothZ = 0.f;
+	FVector StepPrevLoc = FVector::ZeroVector;
+	FVector StepPrevFloorN = FVector::UpVector;
+	bool bStepPrevWalking = false;
+	TWeakObjectPtr<const UPrimitiveComponent> StepLastBase;
+	FVector StepLastBaseLoc = FVector::ZeroVector;
 	bool bProneMove = false;
 	bool bProneHeld = false;
 

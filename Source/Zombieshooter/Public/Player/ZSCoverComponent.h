@@ -145,4 +145,33 @@ private:
 	FVector VaultEnd = FVector::ZeroVector;
 	float VaultPeakZ = 0.f;
 	float VaultTimeLeft = 0.f;
+
+	// ---- Round 5 (motion-r5): the cover-to-cover marker and the turn round a corner ----
+public:
+	/** The small marker on the cover the cover button would run him to (settled in cover), or is running him to; the
+	 *  raid HUD calls it once a frame (zs.Cover.C2CMarker). */
+	void DrawCoverToCoverMarker(class UCanvas* Canvas, float Scale) const;
+	/** True while he is going round a corner of his cover onto its next face. */
+	bool IsTurningCorner() const { return bCornerPath && State == EZSCoverState::Entering; }
+	/** Round a corner: the way the curve carries him (cm/s; the legs step it). Zero otherwise. */
+	FVector GetCornerVelocity() const { return IsTurningCorner() ? CornerVel : FVector::ZeroVector; }
+private:
+	/** Where cover to cover would take him from here (the place by the next cover, the wall point the marker sits on,
+	 *  round this cover's end first or not). bLog: say why not. */
+	bool FindCoverToCover(FVector& OutTarget, FVector& OutMark, bool& bOutLow, bool& bOutVia, FVector& OutVia, bool bLog) const;
+	/** At an edge, pushing on into it: round the corner onto the cover's next face (zs.Cover.Corner). */
+	bool TryCornerTurn(float Side);
+	bool bC2CPreview = false;
+	FVector C2CMark = FVector::ZeroVector;
+	float C2CPreviewTimer = 0.f;
+	float C2CMarkAlpha = 0.f;
+	float CornerHold = 0.f;
+	/** The way in is a curve round a corner (start, this control point, the target). */
+	bool bCornerPath = false;
+	FVector EnterVia = FVector::ZeroVector;
+	FVector CornerVel = FVector::ZeroVector;
+	/** Round 5: round a corner, the stick still held the way it was (now straight off the new face) is not a pull away: it is
+	 * ignored until it is let go or moved. */
+	bool bCornerLatch = false;
+	FVector CornerLatchDir = FVector::ZeroVector;
 };

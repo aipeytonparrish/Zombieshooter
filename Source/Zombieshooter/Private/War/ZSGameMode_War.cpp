@@ -53,6 +53,8 @@
 #include "War/ZSWarLoot.h"
 #include "War/ZSWarMarket.h"
 #include "War/ZSWarAir.h"
+#include "War/ZSWarPreload.h"
+#include "Engine/StreamableManager.h"
 
 #define LOCTEXT_NAMESPACE "ZSWar"
 
@@ -84,6 +86,32 @@ static TAutoConsoleVariable<float> CVarWarWaveEvery(TEXT("zs.War.WaveEvery"), 75
 	TEXT("1947: seconds between the other side's reinforcement drops (a little either way)."));
 static TAutoConsoleVariable<int32> CVarWarWaveCap(TEXT("zs.War.WaveCap"), 24,
 	TEXT("1947: no reinforcement drop while this many of the other side are still standing."));
+static TAutoConsoleVariable<int32> CVarWarDropClear(TEXT("zs.War.DropClear"), 1,
+	TEXT("1947 (QA round 5): their drop men land only under open sky with room to stand - up to 5 tries for each (0: wherever the circle puts them, roofs and walls included; one in Berlin stood stuck in the cathedral's stone the rest of the mission)."));
+
+/** Open sky over the spot and room for a man on it (SendWave's landing spots). */
+static bool ZSWarDropClear(const UWorld* World, const FVector2D& At, FString* Why = nullptr)
+{
+	const float Ground = AZSRaidTerrain::HeightAt(At.X, At.Y);
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSWarDropClear), false);
+	FHitResult Hit;
+	if (World->LineTraceSingleByChannel(Hit, FVector(At.X, At.Y, Ground + 3000.f), FVector(At.X, At.Y, Ground + 60.f), ECC_Visibility, Q))
+	{
+		if (Why)   // (a roof, an arch, a wall top over it)
+		{
+			const UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(Hit.GetComponent());
+			*Why = FString::Printf(TEXT("%s (%s) %.1f m over it"), *GetNameSafe(Hit.GetActor()),
+				SMC && SMC->GetStaticMesh() ? *SMC->GetStaticMesh()->GetName() : *GetNameSafe(Hit.GetComponent()), (Hit.ImpactPoint.Z - Ground) / 100.f);
+		}
+		return false;
+	}
+	if (World->OverlapBlockingTestByChannel(FVector(At.X, At.Y, Ground + 125.f), FQuat::Identity, ECC_WorldStatic, FCollisionShape::MakeCapsule(36.f, 88.f), Q))
+	{
+		if (Why) { *Why = TEXT("no room to stand"); }
+		return false;
+	}
+	return true;
+}
 static TAutoConsoleVariable<float> CVarWarHold(TEXT("zs.War.HoldTime"), 60.f,
 	TEXT("1947: seconds the squad holds the landing zone before the ship is overhead."));
 static TAutoConsoleVariable<float> CVarWarFlakCharge(TEXT("zs.War.FlakCharge"), 4.f,
@@ -178,6 +206,9 @@ void AZSGameMode_War::InitGame(const FString& MapName, const FString& Options, F
 	Side = ZSWar::PlayerSide(this);
 	Territory = ZSWar::MissionTerritory(this);
 	Kind = static_cast<uint8>(ZSWarCampaign::MissionKind(this));
+	// (First, so it loads while the town is built: the loot, the blood and the bodies, each a half-second freeze in the
+	// fight when it was loaded on the frame it was first wanted - QA round 5.)
+	PreloadHandle = ZSWarPreload::Start(Kind == uint8(ZSWarCampaign::EKind::Final));
 	AZSRaidTerrain::SetWarTheatre(true);
 	{
 		// The hour and the weather, by where the fighting is: rain off the sea and over the Low Countries, a misty dawn
@@ -608,11 +639,29 @@ void AZSGameMode_War::SendWave(bool bToLandingZone)
 	}
 	const int32 Count = 4 + (GS->WarStrength > 60.f ? 2 : 1);
 	FRandomStream Rng(WavesSent * 7919 + 13);
-	int32 Sent = 0;
+	int32 Sent = 0, Moved = 0;
+	const bool bClear = CVarWarDropClear.GetValueOnGameThread() != 0;
 	for (int32 i = 0; i < Count; ++i)
 	{
 		const float Ang = (i / float(Count)) * UE_TWO_PI + Rng.FRandRange(-0.3f, 0.3f);
-		const FVector2D At = Centre + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Rng.FRandRange(250.f, 520.f);
+		FVector2D At = Centre + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Rng.FRandRange(250.f, 520.f);
+		// (Not under a roof or into a wall: no collision on the way down, so he stood where he landed, stuck. QA round 5.)
+		FString Why;
+		if (bClear && !ZSWarDropClear(GetWorld(), At, &Why))
+		{
+			UE_LOG(LogZS, Log, TEXT("War drop: the spot at (%.0f, %.0f) is not clear - %s."), At.X, At.Y, *Why);
+			for (int32 Try = 1; Try <= 5; ++Try)
+			{
+				const float A2 = Ang + Try * 1.3f;
+				const FVector2D Alt = Centre + FVector2D(FMath::Cos(A2), FMath::Sin(A2)) * (250.f + 220.f * Try);
+				if (ZSWarDropClear(GetWorld(), Alt))
+				{
+					At = Alt;
+					++Moved;
+					break;
+				}
+			}
+		}
 		// (Round 4: the Reich's mix, as the garrison's - was one in six tier 3 or 4, a third of those knights.)
 		const int32 Tier = PickWarTier(true, Rng);
 		const FVector Feet(At.X, At.Y, AZSRaidTerrain::HeightAt(At.X, At.Y));
@@ -633,7 +682,8 @@ void AZSGameMode_War::SendWave(bool bToLandingZone)
 	{
 		++DefendWavesSent;
 	}
-	UE_LOG(LogZS, Log, TEXT("War: reinforcement drop %d, %d men from the %s (%d of theirs standing)."), WavesSent, Sent, bWaveFromEast ? TEXT("east, down the cross street") : TEXT("north, behind the cathedral"), CountFit(EZSRaidTeam::Hostile));
+	UE_LOG(LogZS, Log, TEXT("War: reinforcement drop %d, %d men from the %s (%d of theirs standing; %d landing spots moved off a roof or a wall)."), WavesSent, Sent,
+		bWaveFromEast ? TEXT("east, down the cross street") : TEXT("north, behind the cathedral"), CountFit(EZSRaidTeam::Hostile), Moved);
 	LogUnits(TEXT("a drop"));
 	if (Sent > 0 && !IsMissionOver())
 	{
@@ -938,8 +988,22 @@ void AZSGameMode_War::Landed(ACharacter* Who, const FVector& Feet)
 	}
 }
 
+/** The background load begun in InitGame (ZSWarPreload), finished now if it is not done yet: a mission begun at once (a
+ *  test, the briefing skipped) waits for the rest on the frame the men are placed - a frame that already stalls for them -
+ *  not at the first blood a second later, in the fight. After a briefing it is long done and costs nothing. (QA round 5.) */
+static void FinishWarPreload(const TSharedPtr<FStreamableHandle>& Handle, const TCHAR* Where)
+{
+	if (Handle.IsValid() && Handle->IsLoadingInProgress())
+	{
+		const double Began = FPlatformTime::Seconds();
+		Handle->WaitUntilComplete(5.f);
+		UE_LOG(LogZS, Log, TEXT("War preload: not done at %s - waited %.0f ms for the rest."), Where, (FPlatformTime::Seconds() - Began) * 1000.0);
+	}
+}
+
 void AZSGameMode_War::BeginInsertion()
 {
+	FinishWarPreload(PreloadHandle, TEXT("the drop"));
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -1086,6 +1150,7 @@ bool AZSGameMode_War::TickIntro(float DeltaSeconds)
 
 void AZSGameMode_War::StartMission()
 {
+	FinishWarPreload(PreloadHandle, TEXT("the start"));
 	bMissionStarted = true;
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
@@ -2052,8 +2117,8 @@ void AZSGameMode_War::ApplyWarResult()
 		}
 	}
 	LootLine = CarriedLoot.Num() == 0 ? FString(TEXT("NONE CARRIED"))
-		: bBanked ? FString::Printf(TEXT("%d PIECES  %s  BANKED"), CarriedLoot.Num(), *ZSWarMarket::Money(LootValue))
-		: FString::Printf(TEXT("%d PIECES  %s  LOST WITH YOU"), CarriedLoot.Num(), *ZSWarMarket::Money(LootValue));
+		: bBanked ? FString::Printf(TEXT("%d %s  %s  BANKED"), CarriedLoot.Num(), CarriedLoot.Num() == 1 ? TEXT("PIECE") : TEXT("PIECES"), *ZSWarMarket::Money(LootValue))
+		: FString::Printf(TEXT("%d %s  %s  LOST WITH YOU"), CarriedLoot.Num(), CarriedLoot.Num() == 1 ? TEXT("PIECE") : TEXT("PIECES"), *ZSWarMarket::Money(LootValue));   // (not "1 PIECES"; QA round 5)
 	const FZSWarState* WarAfter = ZSWar::State(this);
 	PayLine = R.bWon ? FString::Printf(TEXT("%s   CREDITS %s"), *ZSWarMarket::Money(Pay), *ZSWarMarket::Money(WarAfter ? WarAfter->Credits : 0)) : FString(TEXT("NOTHING: YOU DID NOT GET OUT"));
 	UE_LOG(LogZS, Log, TEXT("Market: the mission %s - pay %s; loot: %s."), R.bWon ? TEXT("won") : TEXT("lost"), *ZSWarMarket::Money(Pay), *LootLine);
@@ -2138,6 +2203,13 @@ FString AZSGameMode_War::MakeVerdict() const
 	for (const FZSRaidMate& Mate : GS->Mates)
 	{
 		Lost += Mate.Status == FZSRaidMate::Lost ? 1 : 0;
+	}
+	if (Kind == uint8(ZSWarCampaign::EKind::Defend))
+	{
+		// (Paris asks for no cores: "Every man and every core out of Paris" read wrong. QA round 5.)
+		return Lost > 0
+			? FString::Printf(TEXT("The Reich broke at %s and %s lives. We left %d of ours in its streets. Their places are filled by morning."), *Where, *ZSWarCampaign::PresidentName(), Lost)
+			: FString::Printf(TEXT("The Reich broke at %s and %s lives. Every man of ours came through. The labs will have new soldiers for you by morning."), *Where, *ZSWarCampaign::PresidentName());
 	}
 	if (Lost > 0)
 	{

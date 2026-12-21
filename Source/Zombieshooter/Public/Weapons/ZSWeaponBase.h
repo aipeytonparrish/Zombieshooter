@@ -15,6 +15,23 @@ class USkeletalMeshComponent;
 class UZSFPAnimInstance;
 class UAnimSequence;
 struct FZSBodyHandIK;
+struct FZSHandPoseData;
+
+/** Round 5: one gun's row of the per-gun hold table (ZSGunHoldTable.inl, made by Tools/Blender/hand_poses.py from the
+ *  game's soldier and that gun's mesh). Used with zs.Hold.PerGun 1. */
+struct FZSGunHold
+{
+	const TCHAR* Gun;
+	float Carry[6];        // zs.Hold.Period: the grip from the right collarbone (forward, right, up cm at a 58.3 cm arm), pitch, yaw, roll
+	float RightTurn[2];    // degrees the right hand turns about its palm: the carry, aimed (the least wrist bend)
+	float LeftTurn[2];
+	float RightReach;      // cm the right palm sits further out from the grip's centre line than the box put it (the mesh's surface)
+	float LeftReach;
+	float LeftBack;        // cm the left hand comes back along the handguard at the carry
+	float RightUp;         // cm the right hand sits further up (+) or down (-) its grip, so the index reaches the trigger
+	float Wrist[4];        // the stock wrist really held, where the box was not it (X0 Z0 rear low, X1 Z1 front high); zeros = the box
+	float LeftHold[5];     // the support hold on the mesh: X, Z, half width, half depth, palm angle (0 = the setting); zeros = the game's
+};
 
 /** A part of a gun a hand closes round, as a bar: centre line From -> To, and across it an ellipse HalfWidth to the
  *  side (Y) by HalfDepth the other way. */
@@ -176,6 +193,13 @@ public:
 	 *  mesh's own space (bGripBarsInMeshSpace), which PrepareThirdPerson moves into weapon space. Unset ones are made
 	 *  from the wrist positions. */
 	FZSGripBar GripBar, GuardBar, ForeGripBar;
+	/** Round 5 (zs.Hold.PerGun): this gun's row of the per-gun hold table, the stock wrist it gives in place of GripBar (the
+	 *  Gewehr 41s), and the finger poses made for it in Blender (static data, never freed); null / unset = none. */
+	const FZSGunHold* GunHold = nullptr;
+	FZSGripBar WristBar5;
+	const FZSHandPoseData* HandPose = nullptr;
+	static const FZSGunHold* FindGunHold(const TCHAR* Gun);
+	static const FZSHandPoseData* LoadHandPose(const TCHAR* Gun);
 	/** The gun's table gives its support hand's place (Stats.LeftHand): the hand holds the handguard there, not at zs.Grip.GuardAt. */
 	bool bLeftHoldFromSpec = false;
 	/** ForeGripBar is part of the gun itself (the MP40's magazine housing), not a fitted vertical grip: always held. */

@@ -109,6 +109,9 @@ AActor* AZSGameMode_Raid::ChoosePlayerStart_Implementation(AController* Player)
 	return Super::ChoosePlayerStart_Implementation(Player);
 }
 
+static TAutoConsoleVariable<float> CVarRaidHitchMs(TEXT("zs.Raid.HitchMs"), 150.f,
+	TEXT("Tests (QA round 5): a frame longer than this many ms is logged as \"Raid hitch\" with the mission time (150; 50 finds the smaller stutters)."));
+
 void AZSGameMode_Raid::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -131,7 +134,7 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	DevFrameTime += FApp::GetDeltaTime();
 	DevWorstFrame = FMath::Max(DevWorstFrame, float(FApp::GetDeltaTime()));
 	// (Each hitch, with when it came, so a slow frame can be traced to what was happening: a spawn, a first effect.)
-	if (FApp::GetDeltaTime() > 0.15 && DevFrames > 30)
+	if (FApp::GetDeltaTime() * 1000.0 > CVarRaidHitchMs.GetValueOnGameThread() && DevFrames > 30)
 	{
 		const AZSGameState_Raid* HitchGS = GetGameState<AZSGameState_Raid>();
 		UE_LOG(LogZS, Log, TEXT("Raid hitch: %.0f ms, %.1f s into the mission (phase %d)."), FApp::GetDeltaTime() * 1000.0, HitchGS ? double(HitchGS->MissionTime) : DevFrameTime,   // (the mission clock: DevFrameTime restarts at each "ZSRaid fps")

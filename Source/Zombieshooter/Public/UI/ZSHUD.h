@@ -176,6 +176,10 @@ private:
 	void DrawSightHolo(const class AZSWeaponBase* Gun, float Alpha, float Scale);
 	/** The sight view over a reflex-sighted 1947 gun (Stats.bSightOver): only the projected reticle, the gun in view under it. */
 	void DrawSightReticle(const class AZSWeaponBase* Gun, float Alpha, float Scale);
+	/** Round 5: the magnified picture in a mounted 3D scope's eyepiece (Stats.OpticPower, zs.Optic.PIP): a scene capture
+	 *  drawn in the glass where it is on screen, the reticle over it. False if the glass is not in view. */
+	bool DrawOpticPIP(const class AZSWeaponBase* Gun, float Alpha, float Scale);
+	UPROPERTY(Transient) TObjectPtr<class USceneCaptureComponent2D> OpticCapture;
 	/** How far below the screen's middle the crosshair's bottom tick reached last drawn (the reload bar keeps under it). */
 	float CrossBottom = 0.f;
 	/** Where the reload bar goes, below the screen's middle (pixels): under the crosshair however far it opens. */

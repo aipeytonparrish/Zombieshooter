@@ -2153,9 +2153,40 @@ void AZSPlayerController::ZSCallout(int32 Kind)
 #endif
 }
 
-void AZSPlayerController::ZSPause()
+void AZSPlayerController::ZSPause(float ResumeAfter)
 {
 	Input_Pause(FInputActionValue());
+#if !UE_BUILD_SHIPPING
+	// (Tests: the -ZSAutoSteps run on world timers, which stop with the game - a test that paused never came back. "ZSPause 3"
+	// picks RESUME on the real clock instead, through the menu as a player would. QA round 5.)
+	if (ResumeAfter > 0.f)
+	{
+		TWeakObjectPtr<AZSPlayerController> WeakThis(this);
+		if (ResumeAfter >= 1.f)
+		{
+			// (And a picture of the menu once it has slid in: a "shot" in the same step as ZSPause caught its first frame, empty.)
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+			{
+				if (AZSPlayerController* PC = WeakThis.Get()) { PC->ConsoleCommand(TEXT("HighResShot 1")); }
+				return false;
+			}), ResumeAfter * 0.5f);
+		}
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+		{
+			if (AZSPlayerController* PC = WeakThis.Get())
+			{
+				const bool bWas = PC->IsPaused();
+				if (bWas)
+				{
+					PC->ZSMenuPick(0, 1);   // (RESUME, the pause menu's first row; nothing picked if it was closed already)
+				}
+				UE_LOG(LogZS, Log, TEXT("ZSPause: RESUME picked on the real clock - the game was %s, now %s."),
+					bWas ? TEXT("paused") : TEXT("running"), PC->IsPaused() ? TEXT("paused") : TEXT("running"));
+			}
+			return false;
+		}), ResumeAfter);
+	}
+#endif
 }
 
 void AZSPlayerController::ZSInspect()

@@ -174,8 +174,8 @@ namespace ZSWarMenus
 			Map.Icon = B47Icon(bDanger ? TEXT("T_B47_Icon_Radio") : TEXT("T_B47_Icon_CampaignMap"));
 			// The market (20 Dec, evening): sell the loot you brought out, buy guns, gear and implants.
 			FZSMenuItem& Mkt = P.Items.Emplace_GetRef(LOCTEXT("MmMarket", "MARKET"), [PC]() { OpenMarket(PC.Get()); }, FText::FromString(ZSWarMarket::Money(War->Credits)),
-				FText::Format(LOCTEXT("MmMarketD", "THE MARKET\nMagpie buys the loot you carried out. Rusty sells guns, the quartermaster helmets and plate, and Doc Voss fits implants.\n\nCREDITS {0}.   STASH {1} PIECES, WORTH {2}."),
-					FText::FromString(ZSWarMarket::Money(War->Credits)), FText::AsNumber(War->Stash.Num()), FText::FromString(ZSWarMarket::Money(ZSWarMarket::StashValue(*War)))));
+				FText::Format(LOCTEXT("MmMarketD", "THE MARKET\nMagpie buys the loot you carried out. Rusty sells guns, the quartermaster helmets and plate, and Doc Voss fits implants.\n\nCREDITS {0}.   STASH {1} {1}|plural(one=PIECE,other=PIECES), WORTH {2}."),
+					FText::FromString(ZSWarMarket::Money(War->Credits)), War->Stash.Num(), FText::FromString(ZSWarMarket::Money(ZSWarMarket::StashValue(*War)))));
 			Mkt.Icon = B47Icon(TEXT("T_B47_Stat_Weight"));
 			if (War->Stash.Num() > 0) { Mkt.Accent = GWaiting; }
 			// The soldier: "LEVEL 7  +2" (the points waiting to be spent) and "1,240 / 1,800 XP" across the row (the root's
@@ -594,7 +594,7 @@ namespace ZSWarMenus
 			}
 			const int32 Free = ZSWarProgress::PointsFree(*War);
 			P.Subtitle = FText::Format(LOCTEXT("SoldierSub", "{0}.   {1}"), FText::FromString(ZSWarProgress::LevelLine(*War)),
-				Free > 0 ? FText::Format(LOCTEXT("SoldierSubFree", "{0} POINTS TO SPEND."), FText::AsNumber(Free)) : LOCTEXT("SoldierSubNone", "A POINT EVERY LEVEL."));
+				Free > 0 ? FText::Format(LOCTEXT("SoldierSubFree", "{0} {0}|plural(one=POINT,other=POINTS) TO SPEND."), Free) : LOCTEXT("SoldierSubNone", "A POINT EVERY LEVEL."));
 			// A row a stat: select to put a point in it (one a level, ten at most in each).
 			for (const ZSWarProgress::FStat& S : ZSWarProgress::Stats())
 			{
@@ -754,8 +754,8 @@ namespace ZSWarMenus
 
 	static FText CreditsSub(const FZSWarState& War, const FString& Who)
 	{
-		return FText::Format(LOCTEXT("MktSub", "{0}.   CREDITS {1}.   STASH {2} PIECES, WORTH {3}."), FText::FromString(Who), FText::FromString(ZSWarMarket::Money(War.Credits)),
-			FText::AsNumber(War.Stash.Num()), FText::FromString(ZSWarMarket::Money(ZSWarMarket::StashValue(War))));
+		return FText::Format(LOCTEXT("MktSub", "{0}.   CREDITS {1}.   STASH {2} {2}|plural(one=PIECE,other=PIECES), WORTH {3}."), FText::FromString(Who), FText::FromString(ZSWarMarket::Money(War.Credits)),
+			War.Stash.Num(), FText::FromString(ZSWarMarket::Money(ZSWarMarket::StashValue(War))));
 	}
 
 	/** Magpie's: the loot in the stash, dearest first; select a piece to sell it, or sell the lot. */
@@ -784,11 +784,11 @@ namespace ZSWarMenus
 					const int32 Pieces = W2->Stash.Num();
 					const int32 Got = ZSWarMarket::SellAll(*W2);
 					SaveWar(PC);
-					Cheer(PC, FString::Printf(TEXT("SOLD %d PIECES TO MAGPIE"), Pieces), FString::Printf(TEXT("+%s, you have %s"), *ZSWarMarket::Money(Got), *ZSWarMarket::Money(W2->Credits)));
+					Cheer(PC, FString::Printf(TEXT("SOLD %d %s TO MAGPIE"), Pieces, Pieces == 1 ? TEXT("PIECE") : TEXT("PIECES")), FString::Printf(TEXT("+%s, you have %s"), *ZSWarMarket::Money(Got), *ZSWarMarket::Money(W2->Credits)));
 				}
 			}, FText::FromString(ZSWarMarket::Money(All)),
 				FText::Format(LOCTEXT("FenceAllD", "MAGPIE'S PAWN\n{0}\n\n{1}"), FText::FromString(ZSWarMarket::MerchantLine(ZSWarMarket::EMerchant::Fence)),
-					War->Stash.Num() > 0 ? FText::Format(LOCTEXT("FenceAllD2", "Sell all {0} pieces for {1}."), FText::AsNumber(War->Stash.Num()), FText::FromString(ZSWarMarket::Money(All)))
+					War->Stash.Num() > 0 ? FText::Format(LOCTEXT("FenceAllD2", "Sell all {0} {0}|plural(one=piece,other=pieces) for {1}."), War->Stash.Num(), FText::FromString(ZSWarMarket::Money(All)))
 						: LOCTEXT("FenceEmpty", "Your stash is empty. Bring something out of the next contract: the fallen drop loot, and a pillar of light marks it. Walk over it to carry it - it is yours only if you get out.")),
 				War->Stash.Num() > 0);
 			Lot.Accent = GGold;

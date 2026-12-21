@@ -11,6 +11,8 @@ class UZSHealthComponent;
 class UZSPlayerBodyAnimInstance;
 class USoundBase;
 class USoundAttenuation;
+struct FZSBodyAnimInput;
+struct FZSBodyHandIK;
 
 UENUM()
 enum class EZSRaidTeam : uint8
@@ -423,4 +425,49 @@ protected:
 	void PutOnMilitiaKit();
 	bool bHunter = false;
 	bool bGunAwake = true;
+
+	// ---- Round 5: how he moves - trained infantry, not a game bot (zs.Soldier.*, ZSRaidSoldier.cpp) ----
+	/** zs.Soldier.Motion: the round 5 behaviour and motion are on (0 = round 4's soldiers, exactly). */
+	static bool MotionOn();
+	/** His gait by the war's tiers, from his toughness: 1 grenadier (quick, low) .. 4 machine knight (lumbering). */
+	int32 GaitTier() const;
+	/** The reload: a knee in the open, its timing for the hands (zs.Soldier.Reload). */
+	void StartReload(double Now, double Until);
+	/** Each frame: the anim's soldier inputs (the weight's lean, the stop, bent low on the run, hurt) and the carry. */
+	void UpdateMotionInput(FZSBodyAnimInput& In, float Dt);
+	/** Each frame: the gun's place for the reload, a gun check and a hand signal - offsets on the hold (world). */
+	void MotionGunOffset(FVector& Anchor, FQuat& Rot, float Dt);
+	/** Each frame: the left hand off the gun for the reload (to the belt and back) or a hand signal. */
+	void MotionHands(FZSBodyHandIK& IK, const FTransform& BodyXf);
+	/** zs.Soldier.Cam: a dev camera on one soldier for pictures; zs.Soldier.Demo makes him act (once a frame, any soldier). */
+	void TickSoldierCam(float Dt);
+	/** He is the one these bounding men wait for: his pair's turn to move (zs.Soldier.Bound). */
+	bool IsBoundTurn(double Now);
+	bool bRushing = false;
+	bool bTurningInPlace = false;
+	bool bReloadKnee = false;
+	bool bBoundHold = false;
+	int32 BoundGroup = -1;
+	double ReloadStart = -100.0;
+	double GunCheckStart = -100.0;
+	double NextGunCheck = 0.0;
+	double NextScan = 0.0;
+	double StaggerUntil = 0.0;
+	FVector StaggerDir = FVector::ZeroVector;
+	double SignalStart = -100.0;
+	uint8 SignalKind = 0;
+	FVector SignalAt = FVector::ZeroVector;
+	int32 SeenOrderSerial = -1;
+	double OrderNoticed = -1.0;
+	FVector PrevVelocity = FVector::ZeroVector;
+	float HunchNow = 0.f, LowerNow = 0.f, LeanNow = 0.f;
+	float LimpPhase = 0.f;
+	float IdleSeed = 0.f;
+	float ScanOff = 0.f;
+	float CheckW = 0.f;
+	/** The Reich's blind fire over his cover (zs.Soldier.BlindFire): until when, the next try, the shot in hand. */
+	double BlindUntil = 0.0;
+	double NextBlindTry = 0.0;
+	bool bBlindShot = false;
+	float BlindW = 0.f;
 };

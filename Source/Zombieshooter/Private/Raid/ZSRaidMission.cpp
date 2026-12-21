@@ -16,12 +16,25 @@
 #include "Movement/ZSMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
+#include "Camera/PlayerCameraManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Zombieshooter.h"
+
+static TAutoConsoleVariable<int32> CVarRaidCheckpoints(TEXT("zs.Raid.Checkpoints"), 1,
+	TEXT("Raid: 1 = each new objective is a checkpoint: go down and you are back there a few seconds later, the team with you, the fight as it stands (the debrief counts it). 0 = going down ends the mission."));
+static TAutoConsoleVariable<float> CVarRaidCheckpointGrace(TEXT("zs.Raid.CheckpointGrace"), 3.f,
+	TEXT("Raid: seconds back at a checkpoint in which nothing hurts you (to get into cover)."));
+static TAutoConsoleVariable<int32> CVarRaidEnemyChatter(TEXT("zs.Raid.EnemyChatter"), 1,
+	TEXT("The garrison's shouts to each other, close by, as subtitles in translation (contact, reloading, grenade, man down, pinned). 0 = off."));
 
 #define LOCTEXT_NAMESPACE "ZSRaid"
 
@@ -99,6 +112,7 @@ void AZSGameMode_Raid::StartMission()
 
 	// ---- The Sarab Network's men: 35 at their posts and on their rounds, and the Broker in his room ----
 	SpawnGarrison();   // (once: already there if they were placed on the dismount's cut)
+	SpawnCivilians();
 
 	// ---- Kestrel: three partners round the team leader (already here if they rode in with him) ----
 	SpawnSquad();
@@ -133,25 +147,19 @@ void AZSGameMode_Raid::SetPhase(EZSRaidPhase NewPhase)
 		DevFrames = 0;
 		DevFrameTime = 0.0;
 		DevWorstFrame = 0.f;
-		GS->Objective = LOCTEXT("ObjApproach", "Move up on the compound");
-		GS->ObjectiveLabel = LOCTEXT("LblGate", "GATE");
-		GS->ObjectivePoint = AZSRaidTerrain::OnGround(ZSRaidLayout::Gate, 150.f);
+		SetObjective(LOCTEXT("ObjApproach", "Move up on the compound with the team"), LOCTEXT("LblGate", "GATE"), AZSRaidTerrain::OnGround(ZSRaidLayout::Gate, 150.f));
 		break;
 	case EZSRaidPhase::Assault:
-		GS->Objective = LOCTEXT("ObjAssault", "Find the Broker and take him down");
-		GS->ObjectiveLabel = LOCTEXT("LblHouse", "MAIN HOUSE");
-		GS->ObjectivePoint = FVector(1050.f, 500.f, 200.f);
+		bHuntingBroker = false;
+		AssaultStart = GetWorld()->GetTimeSeconds();
+		SetObjective(LOCTEXT("ObjAssault", "Clear the main house"), LOCTEXT("LblHouse", "MAIN HOUSE"), FVector(1050.f, 500.f, 200.f));
 		if (GS->Tally.GateTime < 0.f) { GS->Tally.GateTime = GS->MissionTime; }
 		break;
 	case EZSRaidPhase::Confirm:
-		GS->Objective = LOCTEXT("ObjConfirm", "Confirm the Broker is down");
-		GS->ObjectiveLabel = LOCTEXT("LblBroker", "THE BROKER");
-		GS->ObjectivePoint = GetBrokerLocation() + FVector(0.f, 0.f, 60.f);
+		SetObjective(LOCTEXT("ObjConfirm", "Confirm the kill: stand over the Broker"), LOCTEXT("LblBroker", "THE BROKER"), GetBrokerLocation() + FVector(0.f, 0.f, 60.f));
 		break;
 	case EZSRaidPhase::Exfil:
-		GS->Objective = LOCTEXT("ObjExfil", "Get the team to the extraction point");
-		GS->ObjectiveLabel = LOCTEXT("LblExfil", "EXTRACTION");
-		GS->ObjectivePoint = AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction, 150.f);
+		SetObjective(LOCTEXT("ObjExfil", "Get the team to the extraction point"), LOCTEXT("LblExfil", "EXTRACTION"), AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction, 150.f));
 		if (GS->Tally.JackpotTime < 0.f) { GS->Tally.JackpotTime = GS->MissionTime; }
 		break;
 	default:
@@ -179,6 +187,114 @@ void AZSGameMode_Raid::SetPhase(EZSRaidPhase NewPhase)
 		GS->SquadUp, GS->SquadTotal);
 }
 
+void AZSGameMode_Raid::SetObjective(const FText& Text, const FText& Label, const FVector& Point)
+{
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (!GS)
+	{
+		return;
+	}
+	if (!GS->Objective.EqualTo(Text))
+	{
+		GS->PrevObjective = GS->Objective;
+		GS->Objective = Text;
+		GS->ObjectiveTime = GetWorld()->GetTimeSeconds();
+		LastNudge = GetWorld()->GetTimeSeconds();
+		Nudges = 0;
+		UE_LOG(LogZS, Log, TEXT("Raid objective: %s"), *Text.ToString());
+		TakeCheckpoint();
+	}
+	GS->ObjectiveLabel = Label;
+	GS->ObjectivePoint = Point;
+	GS->bObjectivePoint = true;
+}
+
+bool AZSGameMode_Raid::SpawnIntel(const FVector& Near)
+{
+	// The Broker's ledger (names, money, routes) and loose papers, on the floor beside him.
+	UStaticMesh* Book = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/UndergroundBunker/Meshes/SM_Book_1.SM_Book_1"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Book)
+	{
+		return false;
+	}
+	const AActor* Me = UGameplayStatics::GetPlayerCharacter(this, 0);
+	FVector At = Near;
+	// (On the floor he lies on: beside him, toward you, so it is in plain view.)
+	const FVector Side = Me ? (Me->GetActorLocation() - Near).GetSafeNormal2D() : FVector::ForwardVector;
+	FHitResult Floor;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidIntel), false);
+	if (IsValid(Broker)) { Q.AddIgnoredActor(Broker); }
+	const FVector From = Near + Side * 70.f + FVector(0.f, 0.f, 80.f);
+	if (GetWorld()->LineTraceSingleByChannel(Floor, From, From - FVector(0.f, 0.f, 320.f), ECC_Visibility, Q))
+	{
+		At = Floor.ImpactPoint;
+	}
+	auto Prop = [this](UStaticMesh* Mesh, const FVector& Where, float Yaw, float Scale)
+	{
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>(Where, FRotator(0.f, Yaw, 0.f), SP);
+		if (!A)
+		{
+			return;
+		}
+		A->SetMobility(EComponentMobility::Movable);
+		A->GetStaticMeshComponent()->SetStaticMesh(Mesh);
+		A->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		A->SetActorScale3D(FVector(Scale));
+		IntelProps.Add(A);
+	};
+	Prop(Book, At + FVector(0.f, 0.f, 1.f), FMath::FRandRange(0.f, 360.f), 1.f);
+	for (const TCHAR* Paper : { TEXT("/Game/UndergroundBunker/Meshes/SM_Paper01.SM_Paper01"), TEXT("/Game/UndergroundBunker/Meshes/SM_Paper03.SM_Paper03") })
+	{
+		if (UStaticMesh* P = LoadObject<UStaticMesh>(nullptr, Paper, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			Prop(P, At + FVector(FMath::FRandRange(-35.f, 35.f), FMath::FRandRange(-35.f, 35.f), 0.5f), FMath::FRandRange(0.f, 360.f), 1.f);
+		}
+	}
+	IntelPoint = At;
+	UE_LOG(LogZS, Log, TEXT("Raid: the Broker's ledger is on the floor at %s."), *At.ToCompactString());
+	return true;
+}
+
+void AZSGameMode_Raid::NudgeTowardObjective()
+{
+	// Where it is, from where you stand: ahead, left, right or behind, how far, and up or down a floor.
+	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0);
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	if (!GS || !Me || !PC || !GS->bObjectivePoint || GS->Objective.IsEmpty())
+	{
+		return;
+	}
+	const FVector To = GS->ObjectivePoint - Me->GetActorLocation();
+	const float Metres = To.Size2D() / 100.f;
+	const float Rel = FMath::FindDeltaAngleDegrees(PC->GetControlRotation().Yaw, To.Rotation().Yaw);
+	const TCHAR* Way = FMath::Abs(Rel) < 40.f ? TEXT("dead ahead") : (FMath::Abs(Rel) > 140.f ? TEXT("behind you") : (Rel > 0.f ? TEXT("on your right") : TEXT("on your left")));
+	// (Floors only inside the compound's walls: out on the sand a point up a dune is "up the rise", not a floor.)
+	const bool bIndoorsish = FMath::Abs(GS->ObjectivePoint.X) < ZSRaidLayout::CompoundHalfX && FMath::Abs(GS->ObjectivePoint.Y) < ZSRaidLayout::CompoundHalfY;
+	const TCHAR* Floor = bIndoorsish ? (To.Z > 230.f ? TEXT(", one floor up") : (To.Z < -280.f ? TEXT(", below us") : TEXT("")))
+		: (To.Z > 300.f ? TEXT(", up the rise") : TEXT(""));
+	// (The place, said as a man would say it - "Gate's dead ahead" - not the objective's own sentence read out over the
+	// radio: "Move up on the compound with the team: dead ahead, 22 metres.")
+	FString Place = GS->ObjectiveLabel.ToString().ToLower();
+	if (Place.IsEmpty())
+	{
+		Place = TEXT("the objective");
+	}
+	Place = Place.Replace(TEXT("broker"), TEXT("Broker"));
+	Place[0] = FChar::ToUpper(Place[0]);
+	FString Line;
+	switch (Nudges % 3)
+	{
+	case 0: Line = FString::Printf(TEXT("One, we need to move. %s, %s, %.0f metres%s."), *Place, Way, Metres, Floor); break;
+	case 1: Line = FString::Printf(TEXT("Eyes up, One. %s is %s, %.0f metres%s."), *Place, Way, Metres, Floor); break;
+	default: Line = FString::Printf(TEXT("Clock's running. %s: %.0f metres, %s%s."), *Place, Metres, Way, Floor); break;
+	}
+	++Nudges;
+	Radio(SquadVoice(), Line);
+}
+
 void AZSGameMode_Raid::Radio(const TCHAR* Who, const FString& Line)
 {
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
@@ -195,6 +311,58 @@ void AZSGameMode_Raid::Radio(const TCHAR* Who, const FString& Line)
 	}
 	AudioRadio(Line);
 	UE_LOG(LogZS, Log, TEXT("Raid radio: %s: %s"), Who, *Line);
+}
+
+void AZSGameMode_Raid::EnemyShout(const AZSRaidSoldier* Who, EShout Kind)
+{
+	if (CVarRaidEnemyChatter.GetValueOnGameThread() == 0 || !Who || Who->Team != EZSRaidTeam::Hostile || !Who->IsFit() || IsMissionOver())
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastEnemyShout < (Kind == EShout::Grenade ? 1.0 : 3.5))
+	{
+		return;
+	}
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const float Metres = Cam ? FVector::Dist(Cam->GetCameraLocation(), Who->GetActorLocation()) / 100.f : 1000.f;
+	if (Metres > (Kind == EShout::Alarm ? 60.f : 35.f))
+	{
+		return;
+	}
+	// Plain, short, what men in a fight actually shout; in Pashto, given here as the subtitle would give it.
+	static const TCHAR* Contact[] = { TEXT("There! By the wall!"), TEXT("They're here! Get up, get up!"), TEXT("Soldiers! Shoot!"), TEXT("Over there, in the open!") };
+	static const TCHAR* Reload[] = { TEXT("Reloading! Cover me!"), TEXT("I'm empty! Cover!"), TEXT("Magazine! Keep shooting!") };
+	static const TCHAR* Grenade[] = { TEXT("Grenade! Throwing!"), TEXT("Take this! Grenade!") };
+	static const TCHAR* ManDown[] = { TEXT("They got him! He's down!"), TEXT("Brother's hit! Help him!"), TEXT("Man down! Man down!"), TEXT("He's dead! Fall back to the house!") };
+	static const TCHAR* Pinned[] = { TEXT("Too much fire! Stay down!"), TEXT("I can't get up!"), TEXT("Where are they shooting from?") };
+	static const TCHAR* Alarm[] = { TEXT("Up! To the walls! To the walls!"), TEXT("Wake up! Soldiers outside!") };
+	static const TCHAR* Flank[] = { TEXT("Go round! Go round the side!"), TEXT("I'm going round, keep him down!"), TEXT("Get on his side, quick!") };
+	// 1947: soldiers in a village, not militia on a wall.
+	static const TCHAR* WarContact[] = { TEXT("Contact! In the street!"), TEXT("There! By the tank!"), TEXT("Open fire! Open fire!"), TEXT("Movement by the houses!") };
+	static const TCHAR* WarManDown[] = { TEXT("Man down! Medic!"), TEXT("They got him! Pull him back!"), TEXT("He's down! Keep firing!"), TEXT("Lost another one!") };
+	static const TCHAR* WarAlarm[] = { TEXT("Alarm! Everyone up!"), TEXT("To the guns! They're in the town!") };
+	const bool bWarLines = IsWar();
+	TArrayView<const TCHAR* const> Lines;
+	switch (Kind)
+	{
+	case EShout::Contact: Lines = bWarLines ? TArrayView<const TCHAR* const>(WarContact) : TArrayView<const TCHAR* const>(Contact); break;
+	case EShout::ManDown: Lines = bWarLines ? TArrayView<const TCHAR* const>(WarManDown) : TArrayView<const TCHAR* const>(ManDown); break;
+	case EShout::Alarm: Lines = bWarLines ? TArrayView<const TCHAR* const>(WarAlarm) : TArrayView<const TCHAR* const>(Alarm); break;
+	case EShout::Reload: Lines = Reload; break;
+	case EShout::Grenade: Lines = Grenade; break;
+	case EShout::Pinned: Lines = Pinned; break;
+	case EShout::Flank: Lines = Flank; break;
+	default: Lines = Alarm; break;
+	}
+	const FString Line = Lines[(ShoutTurn++ + int32(GetTypeHash(Who->GetFName()) & 0xff)) % Lines.Num()];
+	LastEnemyShout = Now;
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
+	{
+		GS->ShoutLine = Line;
+		GS->ShoutTime = GetWorld()->GetTimeSeconds();
+	}
+	UE_LOG(LogZS, Log, TEXT("Raid shout (%s, %.0f m): %s"), *Who->CallSign.ToString(), Metres, *Line);
 }
 
 void AZSGameMode_Raid::CodeWord(const TCHAR* Word, const TCHAR* Meaning)
@@ -309,6 +477,10 @@ FString AZSGameMode_Raid::MakeVerdict() const
 	{
 		return FString();
 	}
+	if (GS->bRulesBroken)
+	{
+		return TEXT("You were sent in to get one man, not to shoot the people who live next door to him. Hand in your badge.");
+	}
 	TArray<FString> Lost;
 	int32 Hurt = 0;
 	for (const FZSRaidMate& Mate : GS->Mates)
@@ -330,9 +502,10 @@ FString AZSGameMode_Raid::MakeVerdict() const
 			return Lost.Num() >= 3 ? TEXT("The Broker is finished. Nobody from Kestrel came back. We are going in to bring them home.")
 				: TEXT("The Broker is finished. Kestrel One did not come back. The team is bringing him home.");
 		}
+		const TCHAR* BrokerLine = GS->bBrokerDown ? TEXT("The Broker was hit, but nobody confirmed him.") : TEXT("The Broker is still out there.");
 		return Lost.Num() > 0
-			? FString::Printf(TEXT("Kestrel One and %s. The Broker is still out there. We go again."), *LostNames)
-			: FString(TEXT("Kestrel One is down and the Broker is still out there. We go again."));
+			? FString::Printf(TEXT("We lost Kestrel One and %s. %s We go again."), *LostNames, BrokerLine)
+			: FString::Printf(TEXT("Kestrel One is down. %s We go again."), BrokerLine);
 	}
 	if (Lost.Num() > 0)
 	{
@@ -355,6 +528,122 @@ bool AZSGameMode_Raid::IsMissionOver() const
 	return GS && (GS->Phase == EZSRaidPhase::Success || GS->Phase == EZSRaidPhase::Failed);
 }
 
+void AZSGameMode_Raid::TakeCheckpoint()
+{
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	if (CVarRaidCheckpoints.GetValueOnGameThread() == 0 || !GS || !Me || !PC || bMissionOff || IsMissionOver()
+		|| GS->Phase < EZSRaidPhase::Approach || GS->Phase > EZSRaidPhase::Exfil)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	// Not now, but soon: in mid-air, down (or on the way back from it), or in the middle of a fight; a checkpoint taken
+	// with a man shooting at him would only bring him back to be shot again. It waits up to a minute for a quiet moment.
+	bool bWait = GS->IsRetrying(Now) || (Me->GetHealthComponent() && Me->GetHealthComponent()->IsDead());
+	const UCharacterMovementComponent* CM = Me->GetCharacterMovement();
+	bWait = bWait || !CM || !CM->IsMovingOnGround() || Now - Me->GetLastDamageTime() < 4.0;
+	if (!bWait)
+	{
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidCheckpoint), false, Me);
+		for (const AZSRaidSoldier* S : Soldiers)
+		{
+			if (!S || !S->IsFit() || S->Team != EZSRaidTeam::Hostile)
+			{
+				continue;
+			}
+			const float D = FVector::Dist(S->GetActorLocation(), Me->GetActorLocation());
+			FHitResult Hit;
+			Q.ClearIgnoredSourceObjects();
+			Q.AddIgnoredActor(Me);
+			Q.AddIgnoredActor(S);
+			if (D < 900.f || (D < 2500.f && !GetWorld()->LineTraceSingleByChannel(Hit, S->GetActorLocation() + FVector(0.f, 0.f, 60.f), Me->GetActorLocation() + FVector(0.f, 0.f, 60.f), ECC_Visibility, Q)))
+			{
+				bWait = true;   // (a fighter close, or one in plain sight of him)
+				break;
+			}
+		}
+	}
+	if (bWait)
+	{
+		if (CheckpointDueUntil < 0.f)
+		{
+			CheckpointDueUntil = Now + 60.f;
+		}
+		return;
+	}
+	CheckpointDueUntil = -1.f;
+	CheckpointFeet = Me->GetActorLocation() - FVector(0.f, 0.f, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	CheckpointView = PC->GetControlRotation();
+	bHasCheckpoint = true;
+	GS->CheckpointTime = GetWorld()->GetTimeSeconds();
+	UE_LOG(LogZS, Log, TEXT("Raid checkpoint at %s (%s)."), *CheckpointFeet.ToCompactString(), PhaseName(GS->Phase));
+}
+
+void AZSGameMode_Raid::RetryFromCheckpoint()
+{
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	if (!GS || !Me || IsMissionOver())
+	{
+		return;
+	}
+	Me->RaidRevive(CheckpointFeet, CheckpointView, CVarRaidCheckpointGrace.GetValueOnGameThread());
+	GS->RadioLine.Empty();   // ("One is down" stayed under him for a second after he was back on his feet.)
+	// The partners who are still fit come back to him (those near him already stay where they are).
+	const FVector Ahead = CheckpointView.Vector().GetSafeNormal2D();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Ahead);
+	const FVector Spots[] = { -Ahead * 220.f + Right * 120.f, -Ahead * 260.f - Right * 140.f, -Ahead * 420.f };
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	// (A man lying wounded gets up with the retry: his bleed-out kept running through the fade, and a retry could
+	// quietly cost the team a man.)
+	for (AZSRaidSoldier* Mate : Squad)
+	{
+		if (IsValid(Mate) && Mate->IsDown())
+		{
+			Mate->GetUp(0.6f);
+		}
+	}
+	for (int32 i = 0, k = 0; i < Squad.Num(); ++i)
+	{
+		AZSRaidSoldier* Mate = Squad[i];
+		if (!IsValid(Mate) || !Mate->IsFit() || FVector::Dist2D(Mate->GetActorLocation(), CheckpointFeet) < 1500.f)
+		{
+			continue;
+		}
+		// A spot on the NavMesh that he can see from where One stands (not the far side of a wall, not off a roof's edge);
+		// the nearer ones if the planned one will not do; and if none will, he stays where he is.
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidRetry), false, Me);
+		Q.AddIgnoredActor(Mate);
+		const FVector Tries[] = { Spots[k % UE_ARRAY_COUNT(Spots)], -Ahead * 160.f + Right * 90.f, -Ahead * 160.f - Right * 90.f, -Ahead * 120.f };
+		++k;
+		bool bPlaced = false;
+		for (const FVector& Try : Tries)
+		{
+			FNavLocation On;
+			FHitResult Hit;
+			if (!Nav || !Nav->ProjectPointToNavigation(CheckpointFeet + Try, On, FVector(120.f, 120.f, 150.f)) || FMath::Abs(On.Location.Z - CheckpointFeet.Z) > 150.f
+				|| GetWorld()->LineTraceSingleByChannel(Hit, CheckpointFeet + FVector(0.f, 0.f, 100.f), On.Location + FVector(0.f, 0.f, 100.f), ECC_Visibility, Q))
+			{
+				continue;
+			}
+			Mate->TeleportTo(On.Location + FVector(0.f, 0.f, Mate->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4.f), FRotator(0.f, CheckpointView.Yaw, 0.f));
+			bPlaced = true;
+			break;
+		}
+		if (!bPlaced)
+		{
+			UE_LOG(LogZS, Log, TEXT("Raid retry: no clear spot by the checkpoint for %s: he stays where he is."), *Mate->GetName());
+		}
+	}
+	// (Back to following him: a standing Hold or Breach order would walk them straight back into the fight.)
+	SquadOrder = EZSRaidOrder::Follow;
+	bSquadRun = false;
+	GS->DeathCamTime = -100.f;
+	UE_LOG(LogZS, Log, TEXT("Raid: back to the checkpoint (%d time%s)."), GS->Retries, GS->Retries == 1 ? TEXT("") : TEXT("s"));
+}
+
 bool AZSGameMode_Raid::HandlePlayerDeath(AZSPlayerCharacter* Player)
 {
 	if (bMissionOff)
@@ -362,6 +651,16 @@ bool AZSGameMode_Raid::HandlePlayerDeath(AZSPlayerCharacter* Player)
 		return false;   // the empty desert: the sandbox's respawn
 	}
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (GS && !IsMissionOver() && bHasCheckpoint && CVarRaidCheckpoints.GetValueOnGameThread() != 0 && GS->Phase >= EZSRaidPhase::Approach && GS->Phase <= EZSRaidPhase::Exfil)
+	{
+		// Down, with a checkpoint to go back to: the camera rises off him, the screen goes black, and he is back there.
+		GS->RetryDeathTime = GetWorld()->GetTimeSeconds();
+		++GS->Retries;
+		Radio(SquadVoice(), TEXT("Anchor, Kestrel. Kestrel One is down. I say again, One is down."));
+		GetWorldTimerManager().SetTimer(RetryTimer, this, &AZSGameMode_Raid::RetryFromCheckpoint, AZSGameState_Raid::RetryAt, false);
+		UE_LOG(LogZS, Log, TEXT("Raid: Kestrel One is down; back to the checkpoint in %.1f s."), AZSGameState_Raid::RetryAt);
+		return true;
+	}
 	if (GS && !IsMissionOver())
 	{
 		GS->EndReason = LOCTEXT("FailDead", "Kestrel One is down. The team pulled out without the Broker.");
@@ -374,6 +673,10 @@ bool AZSGameMode_Raid::HandlePlayerDeath(AZSPlayerCharacter* Player)
 			GS->EndReason = LOCTEXT("FailDeadUnconfirmed", "Kestrel One is down. The Broker was hit, but nobody confirmed him.");
 		}
 		SetPhase(EZSRaidPhase::Failed);
+		// The camera rises off him for a few seconds before the debrief comes up (everything that counts from the
+		// end counts from then).
+		GS->DeathCamTime = GetWorld()->GetTimeSeconds();
+		GS->EndTime = GS->DeathCamTime + 2.8f;
 		if (CountFit(EZSRaidTeam::Seal) > 0)
 		{
 			Radio(SquadVoice(), TEXT("Anchor, Kestrel. Kestrel One is down. I say again, One is down."));
@@ -393,6 +696,26 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 	{
 		return;
 	}
+	if (const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0))
+	{
+		// (Where he has dug in, and since when: the garrison sends a man round the side of a man who stays put.)
+		if (FVector::DistSquared2D(Me->GetActorLocation(), CampAnchor) > FMath::Square(300.f))
+		{
+			CampAnchor = Me->GetActorLocation();
+			CampSince = GetWorld()->GetTimeSeconds();
+		}
+	}
+	if (CheckpointDueUntil > 0.f)
+	{
+		if (GetWorld()->GetTimeSeconds() > CheckpointDueUntil)
+		{
+			CheckpointDueUntil = -1.f;
+		}
+		else
+		{
+			TakeCheckpoint();
+		}
+	}
 	if (IsMissionOver())
 	{
 		// The end screen: ENTER / A (the controller's menu-confirm) is back to the bunker; R / Y is again. Nothing
@@ -409,6 +732,7 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 		}
 		return;
 	}
+	TickSearchlights(DeltaSeconds);
 	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
 	if (!Me)
 	{
@@ -450,6 +774,7 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 				S->StandTo(AlarmWhere, true);
 			}
 		}
+		LightTowers();
 		if (!IsMissionOver())
 		{
 			Radio(SquadVoice(), TEXT("They know we're here. Whole compound is standing to."));
@@ -487,12 +812,70 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 		if (GS->Phase == EZSRaidPhase::Approach || GS->Phase == EZSRaidPhase::Assault)
 		{
 			SetPhase(EZSRaidPhase::Confirm);
-			Radio(SquadVoice(), TEXT("That's him. Broker is down. Get eyes on and confirm."));
+			GS->RadioLine.Empty();   // (The line before - "the outside stair" - hung on under CONFIRM THE KILL.)
+			// (Once he has hit the floor: called the instant the round landed, he was still on one knee in the doorway.)
+			FTimerHandle Call;
+			GetWorldTimerManager().SetTimer(Call, FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				if (!IsMissionOver())
+				{
+					Radio(SquadVoice(), TEXT("That's him. Broker is down. Get eyes on and confirm."));
+				}
+			}), 1.1f, false);
+			SlowForBroker(IsValid(Broker) ? Broker->GetActorLocation() : BrokerLastSpot);
+		}
+	}
+
+	// No headway on the objective for a while (and not near it): the team says where it is.
+	{
+		const double NowS = GetWorld()->GetTimeSeconds();
+		if (bAlive && !IsMissionOver() && GS->bObjectivePoint && NowS - LastNudge > (Nudges == 0 ? 40.0 : 55.0)
+			&& FVector::Dist(P, GS->ObjectivePoint) > 1200.f && (GS->Phase != EZSRaidPhase::Exfil || GS->bMuleWaiting))
+		{
+			LastNudge = NowS;
+			NudgeTowardObjective();
 		}
 	}
 
 	switch (GS->Phase)
 	{
+	case EZSRaidPhase::Assault:
+	{
+		// In the house (or after a while), the hunt narrows: the marker goes on the Broker, wherever he has gone to ground.
+		const double NowS = GetWorld()->GetTimeSeconds();
+		const FVector Him = IsValid(Broker) ? Broker->GetActorLocation() : BrokerLastSpot;
+		const bool bInHouse = FVector::Dist2D(P, FVector(1050.f, 500.f, 0.f)) < 1400.f;
+		if (!bHuntingBroker && (bInHouse || NowS - AssaultStart > 50.0))
+		{
+			bHuntingBroker = true;
+			// (Upstairs: the door to the upper room, at the head of the outside stair. Otherwise the room he was in.)
+			BrokerHuntPoint = Him.Z > 250.f ? FVector(1920.f, 500.f, 355.f + 150.f) : Him + FVector(0.f, 0.f, 90.f);
+			SetObjective(LOCTEXT("ObjFind", "Find the Broker and take him down"), LOCTEXT("LblBrokerHunt", "THE BROKER"), BrokerHuntPoint);
+			GS->PrevObjective = FText::GetEmpty();   // (the house is not cleared: the hunt narrows, nothing is done)
+			// (Said from outside too, when the hunt starts on the clock: "not on this floor" was heard in the yard.)
+			const bool bUp = Him.Z - P.Z > 230.f;
+			// (Inside its walls, not just near its door: the hunt starts 14 m out, in the yard in front of it.)
+			const bool bInside = P.X > 1050.f && P.X < 2750.f && P.Y > -150.f && P.Y < 1150.f;
+			Radio(SquadVoice(), bInside ? (bUp ? TEXT("He's not on this floor. He went up - take the stairs.")
+					: TEXT("Broker's in here somewhere. Slow down, check every room."))
+				: (bUp ? TEXT("Broker's gone up top in the main house. Outside stair - we take it together.")
+					: TEXT("Broker's gone to ground in the main house. We go in and dig him out.")));
+		}
+		if (bHuntingBroker)
+		{
+			// The marker goes once he is close to it or can see the man: from there it is his eyes, not a diamond.
+			bool bSees = false;
+			if (IsValid(Broker) && FVector::DistSquared(P, Him) < FMath::Square(1500.f))
+			{
+				FHitResult Hit;
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidHunt), false, UGameplayStatics::GetPlayerPawn(this, 0));
+				bSees = !GetWorld()->LineTraceSingleByChannel(Hit, P + FVector(0.f, 0.f, 60.f), Him + FVector(0.f, 0.f, 40.f), ECC_Visibility, Q) || Hit.GetActor() == Broker;
+			}
+			GS->ObjectivePoint = BrokerHuntPoint;
+			GS->bObjectivePoint = !bSees && FVector::DistSquared(P, BrokerHuntPoint) > FMath::Square(450.f);
+		}
+		break;
+	}
 	case EZSRaidPhase::Approach:
 	{
 		const float ToGate = FVector2D::Distance(FVector2D(P), ZSRaidLayout::Gate);
@@ -512,6 +895,31 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 	}
 	case EZSRaidPhase::Confirm:
 	{
+		if (GS->bConfirmed)
+		{
+			// Then his ledger, from the floor beside him: stand over it a moment.
+			GS->ObjectivePoint = IntelPoint + FVector(0.f, 0.f, 50.f);
+			const bool bAtIntel = bAlive && FVector::Dist2D(P, IntelPoint) < 210.f && FMath::Abs(P.Z - IntelPoint.Z) < 230.f;
+			ConfirmHeld = bAtIntel ? ConfirmHeld + DeltaSeconds : FMath::Max(0.f, ConfirmHeld - DeltaSeconds * 2.f);
+			GS->ConfirmProgress = FMath::Clamp(ConfirmHeld / 1.3f, 0.f, 1.f);
+			GS->ProgressLabel = TEXT("TAKING THE LEDGER");
+			if (GS->ConfirmProgress >= 1.f)
+			{
+				GS->bIntelTaken = true;
+				GS->ConfirmProgress = 0.f;
+				GS->ProgressLabel.Empty();
+				ConfirmHeld = 0.f;
+				for (AActor* Prop : IntelProps)
+				{
+					if (IsValid(Prop)) { Prop->Destroy(); }
+				}
+				IntelProps.Reset();
+				SetPhase(EZSRaidPhase::Exfil);
+				CodeWord(TEXT("LEDGER"), TEXT("the intel is in hand"));
+				Radio(TEXT("ANCHOR"), TEXT("Good copy on the ledger. Clear the wall and call DELTA. Mule meets you at the point."));
+			}
+			break;
+		}
 		// Stand over him for a moment: the face against the picture you were given.
 		const FVector Body = GetBrokerLocation();
 		GS->ObjectivePoint = Body + FVector(0.f, 0.f, 60.f);
@@ -524,9 +932,19 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 		{
 			GS->bConfirmed = true;
 			GS->ConfirmProgress = 0.f;
-			SetPhase(EZSRaidPhase::Exfil);
+			ConfirmHeld = 0.f;
 			CodeWord(TEXT("JACKPOT"), TEXT("the Broker is confirmed"));
-			Radio(TEXT("ANCHOR"), TEXT("Copy JACKPOT. Get clear of the wall and call DELTA: Mule will meet you at the extraction point."));
+			if (SpawnIntel(Body))
+			{
+				GS->bIntelStep = true;
+				SetObjective(LOCTEXT("ObjIntel", "Take the Broker's ledger"), LOCTEXT("LblIntel", "LEDGER"), IntelPoint + FVector(0.f, 0.f, 50.f));
+				Radio(TEXT("ANCHOR"), TEXT("Copy JACKPOT. He keeps a ledger - names, money, routes. It's on him. Bring it out."));
+			}
+			else
+			{
+				SetPhase(EZSRaidPhase::Exfil);
+				Radio(TEXT("ANCHOR"), TEXT("Copy JACKPOT. Clear the wall and call DELTA. Mule meets you at the point."));
+			}
 		}
 		break;
 	}
@@ -539,6 +957,22 @@ void AZSGameMode_Raid::TickMission(float DeltaSeconds)
 }
 
 // ---- The test bot ------------------------------------------------------------------------------------------------
+
+FVector AZSGameMode_Raid::BotGoal() const
+{
+	return GetBrokerLocation();
+}
+
+FVector AZSGameMode_Raid::BotExfilGoal() const
+{
+	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	return Truck && GS && GS->bMuleWaiting ? Truck->GetActorLocation() : AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction);
+}
+
+const TArray<FVector>& AZSGameMode_Raid::GetAmmoPoints() const
+{
+	return AZSRaidCompound::AmmoPoints();
+}
 
 void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 {
@@ -560,6 +994,52 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		Weapons->SetADSHeld(false);
 		if (Move) { Move->SetSprintInput(false); }
 		return;
+	}
+	// (A watchdog over everything below: playing the mission and no 1.5 m from where he was in 20 s, whatever he was
+	// doing, he is put on the navigation mesh 3 to 6 m on toward his goal. A whole-mission test stood a minute pressed
+	// against a squad mate at the gate, in a branch the stuck check below never reached. The test bot only.)
+	if (bMission && GS->Phase < EZSRaidPhase::Exfil)
+	{
+		const FVector Here = Char->GetActorLocation();
+		if (BotWatchSince < 0.0 || FVector::Dist2D(Here, BotWatchAt) > 150.f)
+		{
+			BotWatchAt = Here;
+			BotWatchSince = Now;
+		}
+		else if (Now - BotWatchSince > 20.0 && FVector::Dist2D(Here, BotGoal()) > 400.f)
+		{
+			BotWatchSince = Now;
+			const FVector Toward = (BotGoal() - Here).GetSafeNormal2D();
+			UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+			bool bPut = false;
+			for (int32 Turn = 0; Turn < 8 && Nav && !bPut && !Toward.IsNearlyZero(); ++Turn)
+			{
+				const float Yaw = (Turn % 2 == 0 ? 1.f : -1.f) * 45.f * float((Turn + 1) / 2);
+				const FVector Way = Toward.RotateAngleAxis(Yaw, FVector::UpVector);
+				for (float Far = 300.f; Far <= 600.f && !bPut; Far += 150.f)
+				{
+					// (In the war, on the ground under that point: a whole-mission test stood frozen 2.2 m up on a ledge,
+					// and a search 2 m round his middle never reached the ground.)
+					FVector P = Here + Way * Far;
+					FVector Box(100.f, 100.f, 200.f);
+					const bool bWar = AZSRaidTerrain::IsWarTheatre();
+					const float G = bWar ? AZSRaidTerrain::HeightAt(P.X, P.Y) : 0.f;
+					if (bWar)
+					{
+						P.Z = G + 50.f;
+						Box = FVector(100.f, 100.f, 120.f);
+					}
+					FNavLocation On;
+					if (Nav->ProjectPointToNavigation(P, On, Box) && (!bWar || On.Location.Z - G < 120.f))
+					{
+						Char->TeleportTo(On.Location + FVector(0.f, 0.f, Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f), Char->GetActorRotation(), false, true);
+						UE_LOG(LogZS, Log, TEXT("Raid bot: no 1.5 m in 20 s at %s; put %.0f m on at %s (the test bot only)."), *Here.ToCompactString(), Far / 100.f, *On.Location.ToCompactString());
+						BotNextPath = 0.0;
+						bPut = true;
+					}
+				}
+			}
+		}
 	}
 	// The nearest guard the shot can reach. (Playing the mission, he fights what is close and walks past the rest.)
 	const FVector Dir = PC->GetControlRotation().Vector();
@@ -643,6 +1123,37 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	{
 		BotDrySince = bBotDryGaveUp ? BotDrySince : -1.0;
 	}
+	// (Going for the ship, only what is close stops him: in the last mission the drops kept coming and he stood in the
+	// square shooting at men 30 m off till the test ran out.)
+	if (bMission && Best && GS->Phase >= EZSRaidPhase::Exfil && BestD > 1500.f)
+	{
+		Best = nullptr;
+	}
+	// (And the close ones only for a while: holding for the lift a whole-mission test stood 262 m off the landing zone for
+	// five minutes, putting down man after man as they came - 20 Dec. After 8 s of standing to fight on the way out, he
+	// walks on for 5 s past whoever is there.)
+	if (bMission && GS->Phase >= EZSRaidPhase::Exfil)
+	{
+		if (Now < BotWalkOnUntil)
+		{
+			Best = nullptr;
+		}
+		else if (!Best)
+		{
+			BotOutFightSince = -1.0;
+		}
+		else if (BotOutFightSince < 0.0)
+		{
+			BotOutFightSince = Now;
+		}
+		else if (Now - BotOutFightSince > 8.0)
+		{
+			BotWalkOnUntil = Now + 5.0;
+			BotOutFightSince = -1.0;
+			Best = nullptr;
+			UE_LOG(LogZS, Log, TEXT("Raid bot: 8 s fighting on the way out; walking on toward the lift (the test bot only)."));
+		}
+	}
 	// (Gave up on the ammunition and nothing at all left in the gun: nothing to aim, so he keeps walking.)
 	if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); bMission && bBotDryGaveUp && W && !W->HasInfiniteReserve() && W->GetReserveAmmo() <= 0 && W->GetAmmoInMag() <= 0)
 	{
@@ -666,7 +1177,10 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		const float Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, Want.Vector()), -1.0, 1.0)));
 		Weapons->SetADSHeld(BestD > 1200.f);
 		// Short bursts, as a person would.
-		Weapons->SetTriggerHeld(Off < 1.0f && FMath::Fmod(Now, 0.5) < 0.3);
+		// (Never with a civilian on the line: he waits for the shot to clear, like anyone on the team.)
+		// (And not with one behind him either: a miss carries on, and a round can go through.)
+		const FVector Beyond = BestAt + (BestAt - From).GetSafeNormal() * 1500.f;
+		Weapons->SetTriggerHeld(Off < 1.0f && FMath::Fmod(Now, 0.5) < 0.3 && !IsCivilianInLine(From, Beyond, 110.f));
 		if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); W && W->GetAmmoInMag() <= 0)
 		{
 			Weapons->RequestReload();
@@ -690,13 +1204,13 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	FVector Goal;
 	switch (GS->Phase)
 	{
-	case EZSRaidPhase::Exfil: Goal = Truck && GS->bMuleWaiting ? Truck->GetActorLocation() : AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction); break;
-	default: Goal = GetBrokerLocation(); break;
+	case EZSRaidPhase::Exfil: Goal = BotExfilGoal(); break;
+	default: Goal = BotGoal(); break;
 	}
 	if (bDry)
 	{
 		float Nearest = 1.e12f;
-		for (const FVector& Tin : AZSRaidCompound::AmmoPoints())
+		for (const FVector& Tin : GetAmmoPoints())
 		{
 			if (const float D2 = FVector::DistSquared2D(Tin, Char->GetActorLocation()); D2 < Nearest)
 			{
@@ -738,6 +1252,131 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	const FVector Next = BotPath.IsValidIndex(BotPathIndex) ? BotPath[BotPathIndex] : Goal;
 	FVector Step = Next - Feet;
 	Step.Z = 0.f;
+	// (Short of the body over the confirm, and of Mule's hull at the mount-up, as a player stops: walking on to the
+	// point itself, the test stood on the Broker and pressed the camera into the armour.)
+	// (On the same floor: with the Broker dead upstairs, stopping under him on the floor below stalled the run.)
+	const bool bShort = (GS->Phase == EZSRaidPhase::Confirm && FVector::Dist2D(Feet, Goal) < 170.f && FMath::Abs(Char->GetActorLocation().Z - Goal.Z) < 200.f)
+		|| (GS->Phase == EZSRaidPhase::Exfil && GS->bMuleWaiting && FVector::Dist2D(Feet, Goal) < 450.f);
+	if (bShort)
+	{
+		Step = FVector::ZeroVector;
+	}
+	// (The path done at his feet with the goal still a few metres off on the same level - a codex orb in a gap of the
+	// navigation mesh held a whole-mission test 2.5 m short of it for sixteen minutes, and the stuck check below needs a
+	// step to take: straight at the goal, and the stuck check takes over if something is really in the way.)
+	else if (Step.SizeSquared() < FMath::Square(25.f))
+	{
+		const float Left2D = FVector::Dist2D(Feet, Goal);
+		if (Left2D > 120.f && Left2D < 600.f && FMath::Abs(Goal.Z - Feet.Z) < 250.f)
+		{
+			Step = Goal - Feet;
+			Step.Z = 0.f;
+		}
+	}
+	// (Up on a roof or a wall top with no way down on the navigation mesh: a whole-mission test chased a soldier up onto
+	// one and stood there through the exfil, its path only the spot it stood on - so the stuck check below, which needs
+	// a step to take, never ran. In the war, more than 2.5 m over the ground with a goal on the ground and no nearer it
+	// for 6 s, he is put on the ground close by, toward the goal if he can be. The test bot only.)
+	if (AZSRaidTerrain::IsWarTheatre())
+	{
+		const float OverGround = Feet.Z - AZSRaidTerrain::HeightAt(Feet.X, Feet.Y);
+		const float ToGoal = FVector::Dist2D(Feet, Goal);
+		const bool bGoalLow = Goal.Z - AZSRaidTerrain::HeightAt(Goal.X, Goal.Y) < 150.f;
+		if (OverGround > 170.f && ToGoal > 300.f && bGoalLow)   // (250 to 170: a whole-mission test stood frozen on a ledge 2.2 m up)
+		{
+			if (BotHighSince < 0.0 || ToGoal < BotHighBest - 100.f)
+			{
+				BotHighSince = Now;
+				BotHighBest = ToGoal;
+			}
+			else if (Now - BotHighSince > 6.0)
+			{
+				BotHighSince = -1.0;
+				UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+				const FVector Toward = (Goal - Feet).GetSafeNormal2D();
+				bool bPut = false;
+				for (int32 Turn = 0; Turn < 8 && Nav && !bPut; ++Turn)
+				{
+					// (Toward the goal first, then either side of it, then back.)
+					const float Yaw = (Turn % 2 == 0 ? 1.f : -1.f) * 45.f * float((Turn + 1) / 2);
+					const FVector Way = Toward.RotateAngleAxis(Yaw, FVector::UpVector);
+					for (int32 k = 1; k <= 10 && !bPut; ++k)
+					{
+						const FVector P = Feet + Way * (200.f * k);
+						const float G = AZSRaidTerrain::HeightAt(P.X, P.Y);
+						FNavLocation On;
+						if (Nav->ProjectPointToNavigation(FVector(P.X, P.Y, G + 50.f), On, FVector(150.f, 150.f, 120.f)) && On.Location.Z - G < 120.f)
+						{
+							Char->TeleportTo(On.Location + FVector(0.f, 0.f, Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f), Char->GetActorRotation(), false, true);
+							UE_LOG(LogZS, Log, TEXT("Raid bot: up %.0f m with no way down at %s; put on the ground at %s (the test bot only)."), OverGround / 100.f, *Feet.ToCompactString(), *On.Location.ToCompactString());
+							BotNextPath = 0.0;
+							bPut = true;
+						}
+					}
+				}
+				if (!bPut)
+				{
+					UE_LOG(LogZS, Warning, TEXT("Raid bot: up %.0f m at %s and no ground near to put him on."), OverGround / 100.f, *Feet.ToCompactString());
+				}
+			}
+		}
+		else
+		{
+			BotHighSince = -1.0;
+		}
+	}
+	// (Stuck against something the path runs through - our own tank parked at the gate held a whole-mission test against
+	// its side for minutes: after two seconds without getting anywhere, step off sideways and back for two and a half seconds.)
+	if (Step.SizeSquared() > FMath::Square(25.f))
+	{
+		if (FVector::Dist2D(Feet, BotStuckAt) > 60.f)
+		{
+			BotStuckAt = Feet;
+			BotStuckSince = Now;
+		}
+		else if (BotStuckSince > 0.0 && Now - BotStuckSince > 2.0 && Now >= BotSidestepUntil)
+		{
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, Step.GetSafeNormal()) * (FMath::RandBool() ? 1.f : -1.f);
+			BotSidestep = (Side - Step.GetSafeNormal() * 0.6f).GetSafeNormal();
+			BotSidestepUntil = Now + 2.5;
+			BotStuckSince = Now;
+			UE_LOG(LogZS, Log, TEXT("Raid bot: stuck at %s; stepping round."), *Feet.ToCompactString());
+			// (Up on a heap of debris between two props, a whole-mission test stepped round for minutes, two short of the
+			// quota: the second time in the same place he jumps as well, and the fifth he is put on his path.)
+			if (FVector::Dist2D(Feet, BotStuckFirst) > 200.f)
+			{
+				BotStuckFirst = Feet;
+				BotStuckTries = 0;
+			}
+			++BotStuckTries;
+			if (BotStuckTries >= 2)
+			{
+				Char->Jump();
+			}
+			if (BotStuckTries >= 5)
+			{
+				FVector To = BotPath.IsValidIndex(BotPathIndex) ? BotPath[BotPathIndex] : Goal;
+				if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld()))
+				{
+					FNavLocation On;
+					// (A little short of the path point, toward where he stands: not into whatever the point is round.)
+					const FVector Short = To + (Feet - To).GetSafeNormal2D() * FMath::Min(150.f, FVector::Dist2D(Feet, To) * 0.5f);
+					if (Nav->ProjectPointToNavigation(Short, On, FVector(200.f, 200.f, 300.f)))
+					{
+						To = On.Location;
+					}
+				}
+				Char->TeleportTo(To + FVector(0.f, 0.f, Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f), Char->GetActorRotation(), false, true);
+				BotStuckTries = 0;
+				BotSidestepUntil = -1.0;
+				UE_LOG(LogZS, Log, TEXT("Raid bot: wedged at %s; put on his path at %s (the test bot only)."), *Feet.ToCompactString(), *To.ToCompactString());
+			}
+		}
+	}
+	if (Now < BotSidestepUntil)
+	{
+		Step = BotSidestep * 100.f;
+	}
 	if (Step.SizeSquared() > FMath::Square(25.f))
 	{
 		Step.Normalize();

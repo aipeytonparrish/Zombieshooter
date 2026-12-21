@@ -99,6 +99,10 @@ AZSWeapon_RD704::AZSWeapon_RD704()
 	AddPart(TEXT("Reticle"),     false, FVector(-19.6f, -0.2f, 19.6f), FVector(-19.4f, 0.2f, 20.f), FLinearColor::Red);
 	// Attachment parts (only shown when bought for this gun).
 	AddPart(TEXT("ForeGrip"),    false, FVector(14.6f, -1.5f, 2.6f), FVector(19.2f, 1.5f, 9.f), Dark, TEXT("UB_VGRIP"));
+	// Third person: what the hands close round.
+	GripBar = FZSGripBar::Grip(FVector(-22.f, -1.5f, -1.f), FVector(-16.f, 1.5f, 8.f));
+	GuardBar = FZSGripBar::Guard(FVector(3.f, -2.2f, 8.5f), FVector(27.f, 2.2f, 15.8f));
+	ForeGripBar = FZSGripBar::Upright(FVector(14.6f, -1.5f, 2.6f), FVector(19.2f, 1.5f, 9.f));
 	AddPart(TEXT("MuzzleBrake"), false, FVector(29.f, -1.6f, 10.2f), FVector(34.7f, 1.6f, 13.4f), Dark, TEXT("MUZ_BRAKE"));
 	AddPart(TEXT("Suppressor"),  false, FVector(29.f, -2.f, 9.6f),   FVector(48.f, 2.f, 14.f), Dark, TEXT("MUZ_SUPPRESSOR"));
 }

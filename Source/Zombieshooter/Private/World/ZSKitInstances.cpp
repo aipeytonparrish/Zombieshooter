@@ -47,7 +47,7 @@ void AZSKitInstances::Rebuild()
 		{
 			static TSet<FName> Warned;
 			const UMaterial* Base = Slot.MaterialInterface ? Slot.MaterialInterface->GetMaterial() : nullptr;
-			if (Base && !Base->bUsedWithInstancedStaticMeshes && !Warned.Contains(Base->GetFName()))
+			if (Base && !Base->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes) && !Warned.Contains(Base->GetFName()))
 			{
 				Warned.Add(Base->GetFName());
 				UE_LOG(LogZS, Warning, TEXT("Kit: %s (on %s) lacks the instanced-mesh usage flag - run Tools/Import/flag_city_materials.py"), *Base->GetPathName(), *Batch.Mesh->GetName());

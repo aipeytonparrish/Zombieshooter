@@ -7,18 +7,25 @@ void FZSLayeredAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSe
 {
 	FAnimInstanceProxy::PreUpdate(InAnimInstance, DeltaSeconds);
 	Layers.Reset();
+	ProxyDelta = DeltaSeconds;
 	if (const UZSLayeredAnimInstance* Layered = Cast<UZSLayeredAnimInstance>(InAnimInstance))
 	{
 		Layered->GatherLayers(Layers);
+		if (Layered->PoseBlendSerial != PoseBlendSeen)
+		{
+			PoseBlendSeen = Layered->PoseBlendSerial;
+			PoseBlendDur = Layered->PoseBlendSeconds;
+			bPoseBlendCapture = bKeepLastPose && PoseBlendDur > 0.01f;
+		}
 	}
 }
 
 std::atomic<const USkeleton*> FZSLayeredAnimProxy::RootLockSkeleton{ nullptr };
 
-void FZSLayeredAnimProxy::LockRoot(FCompactPose& Pose, const UAnimSequence* Clip) const
+void FZSLayeredAnimProxy::LockRoot(FCompactPose& Pose, const UAnimSequence* Clip, bool bAlways) const
 {
 	const USkeleton* Only = RootLockSkeleton.load(std::memory_order_relaxed);
-	if (!bLockRootTranslation || Pose.GetNumBones() <= 0 || (Only && (!Clip || Clip->GetSkeleton() != Only)))
+	if (Pose.GetNumBones() <= 0 || (!bAlways && (!bLockRootTranslation || (Only && (!Clip || Clip->GetSkeleton() != Only)))))
 	{
 		return;
 	}
@@ -43,7 +50,7 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 		{
 			FAnimationPoseData OutData(Output);
 			L.Anim->GetAnimationPose(OutData, Ctx);
-			LockRoot(Output.Pose, L.Anim);
+			LockRoot(Output.Pose, L.Anim, L.bLockRoot);
 			Accumulated = L.Weight;
 		}
 		else
@@ -51,7 +58,7 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 			FPoseContext Temp(Output);
 			FAnimationPoseData TempData(Temp);
 			L.Anim->GetAnimationPose(TempData, Ctx);
-			LockRoot(Temp.Pose, L.Anim);
+			LockRoot(Temp.Pose, L.Anim, L.bLockRoot);
 			FAnimationPoseData OutData(Output);
 			const float Total = Accumulated + L.Weight;
 			FAnimationRuntime::BlendTwoPosesTogetherInPlace(OutData, TempData, Accumulated / Total);
@@ -119,6 +126,50 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 		FAnimationPoseData OutData(Output);
 		FAnimationRuntime::AccumulateAdditivePose(OutData, AdditiveData, FMath::Min(L.Weight, 1.f), L.Anim->GetAdditiveAnimType());
 		Output.Pose.NormalizeRotations();
+	}
+
+	// Round 4: the crossfade out of the pose last shown (before the IK, which runs again on the result), so a change the
+	// layers make at once - into cover, out of it, into a roll - eases over a fifth of a second instead of popping.
+	if (bKeepLastPose)
+	{
+		const int32 Num = Output.Pose.GetNumBones();
+		const uint16 Serial = Output.Pose.GetBoneContainer().GetSerialNumber();
+		if (bPoseBlendCapture)
+		{
+			bPoseBlendCapture = false;
+			if (LastPose.Num() == Num && LastPoseSerial == Serial && Num > 0)
+			{
+				FromPose = LastPose;
+				PoseBlendT = 0.f;
+				bPoseBlendActive = true;
+			}
+		}
+		if (bPoseBlendActive)
+		{
+			PoseBlendT += FMath::Min(ProxyDelta, 0.1f);
+			const float U = PoseBlendT / FMath::Max(PoseBlendDur, 0.01f);
+			if (U >= 1.f || FromPose.Num() != Num || LastPoseSerial != Serial)
+			{
+				bPoseBlendActive = false;
+			}
+			else
+			{
+				const float A = U * U * (3.f - 2.f * U);
+				for (const FCompactPoseBoneIndex I : Output.Pose.ForEachBoneIndex())
+				{
+					FTransform Mixed;
+					Mixed.Blend(FromPose[I.GetInt()], Output.Pose[I], A);
+					Output.Pose[I] = Mixed;
+				}
+				Output.Pose.NormalizeRotations();
+			}
+		}
+		LastPose.SetNum(Num);
+		for (const FCompactPoseBoneIndex I : Output.Pose.ForEachBoneIndex())
+		{
+			LastPose[I.GetInt()] = Output.Pose[I];
+		}
+		LastPoseSerial = Serial;
 	}
 	PostBlend(Output);
 	return true;

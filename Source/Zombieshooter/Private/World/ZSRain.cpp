@@ -2,6 +2,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
+#include "GameFramework/Pawn.h"
+#include "Engine/World.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
@@ -49,6 +51,7 @@ void AZSRain::BeginPlay()
 	MID->SetScalarParameterValue(TEXT("Height"), 0.f);
 	MID->SetScalarParameterValue(TEXT("Wind"), 0.f);
 	Drops->SetMaterial(0, MID);
+	DropsMID = MID;
 
 	// Drops live in world space inside a box around the camera and wrap around it as it moves.
 	FRandomStream Rand(1337);
@@ -144,6 +147,34 @@ FTransform AZSRain::DropTransform(int32 i) const
 	return FTransform(FRotator(90.f - Lean, Yaws[i], 0.f), Positions[i], FVector(StreakSize.X / 100.f, StreakSize.Y / 100.f, 1.f));
 }
 
+void AZSRain::UpdateRoof(const FVector& Camera, float DeltaSeconds)
+{
+	RoofCheckIn -= DeltaSeconds;
+	if (RoofCheckIn <= 0.f && GetWorld())
+	{
+		RoofCheckIn = 0.25f;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRainRoof), false, this);
+		if (APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			Q.AddIgnoredActor(Pawn);
+		}
+		// (Three, a metre and a half apart: a lamp, a wire or a branch over the lens is not a roof.)
+		int32 Hits = 0;
+		for (const FVector& Off : { FVector::ZeroVector, FVector(150.f, 0.f, 0.f), FVector(0.f, 150.f, 0.f) })
+		{
+			FHitResult Hit;
+			Hits += GetWorld()->LineTraceSingleByChannel(Hit, Camera + Off, Camera + Off + FVector(0.f, 0.f, 2500.f), ECC_Visibility, Q) ? 1 : 0;
+		}
+		bUnderRoof = Hits == 3;
+	}
+	const float Was = RoofFade;
+	RoofFade = FMath::FInterpConstantTo(RoofFade, bUnderRoof ? 0.f : 1.f, DeltaSeconds, 3.f);
+	if (DropsMID && RoofFade != Was)
+	{
+		DropsMID->SetScalarParameterValue(TEXT("Opacity"), Opacity * RoofFade);
+	}
+}
+
 void AZSRain::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -155,6 +186,7 @@ void AZSRain::Tick(float DeltaSeconds)
 	UpdateLightning(DeltaSeconds);
 	const FVector C = Cam->GetCameraLocation();
 	SetActorLocation(C);   // keeps the component bounds around the camera
+	UpdateRoof(C, DeltaSeconds);
 
 	const FVector Step(FallSpeed * Wind * DeltaSeconds, 0.f, -FallSpeed * DeltaSeconds);
 	auto Wrap = [](double V, double Mid, double Ext) { const double D = V - Mid; return D > Ext ? V - 2.0 * Ext : (D < -Ext ? V + 2.0 * Ext : V); };

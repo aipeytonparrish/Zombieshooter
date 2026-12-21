@@ -7,6 +7,7 @@
 #include "HAL/IConsoleManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Raid/ZSGameMode_Raid.h"
 
 static TAutoConsoleVariable<int32> CVarZSTracers(TEXT("zs.Tracers"), 1, TEXT("Visible bullet tracers (0 = off)."));
 static TAutoConsoleVariable<float> CVarZSTracerSpeedScale(TEXT("zs.TracerSpeedScale"), 1.f, TEXT("Dev: tracer speed multiplier (0.02 = slow enough to screenshot)."));
@@ -48,7 +49,7 @@ bool UZSTracerSubsystem::Setup()
 	Hot->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.55f, 0.35f, 1.f));
 	Hot->SetScalarParameterValue(TEXT("Emissive"), 80.f);
 
-	Pool.SetNum(48);
+	Pool.SetNum(128);
 	for (FTracer& T : Pool)
 	{
 		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(A, NAME_None, RF_Transient);
@@ -77,7 +78,7 @@ UMaterialInterface* UZSTracerSubsystem::TintedMaterial(const FLinearColor& Tint)
 		return Tinted[Found];
 	}
 	UMaterialInterface* Paint = Warm ? Warm->Parent.Get() : nullptr;
-	if (!Paint || Tinted.Num() >= 16)
+	if (!Paint || Tinted.Num() >= 24)
 	{
 		return Warm;
 	}
@@ -89,7 +90,7 @@ UMaterialInterface* UZSTracerSubsystem::TintedMaterial(const FLinearColor& Tint)
 	return M;
 }
 
-void UZSTracerSubsystem::Fire(const FVector& Start, const FVector& End, bool bHot, float Speed, float Length, FLinearColor Tint)
+void UZSTracerSubsystem::Fire(const FVector& Start, const FVector& End, bool bHot, float Speed, float Length, FLinearColor Tint, float MinThick)
 {
 	if (CVarZSTracers.GetValueOnGameThread() <= 0 || !Setup())
 	{
@@ -126,6 +127,7 @@ void UZSTracerSubsystem::Fire(const FVector& Start, const FVector& End, bool bHo
 	Use->Travelled = 0.f;
 	Use->Speed = Speed * FMath::Max(CVarZSTracerSpeedScale.GetValueOnGameThread(), 0.001f);
 	Use->Length = Length;
+	Use->MinThick = MinThick;
 	Use->bActive = true;
 	UE_LOG(LogTemp, Verbose, TEXT("Tracer %s -> %s (%.0f cm at %.0f cm/s)"), *Start.ToCompactString(), *End.ToCompactString(), Total, Use->Speed);
 	if (CVarZSTracerSpeedScale.GetValueOnGameThread() < 0.5f)
@@ -142,6 +144,9 @@ void UZSTracerSubsystem::Tick(float DeltaTime)
 	{
 		ViewPoint = PC->PlayerCameraManager->GetCameraLocation();
 	}
+	// (The mission's shoulder camera only: in first person, tracers to a target a few metres off, and the forged rounds'
+	// chain bolts from a zombie at arm's length, were never drawn.)
+	const bool bCullNearLens = GetWorld() && Cast<AZSGameMode_Raid>(GetWorld()->GetAuthGameMode()) != nullptr;
 	for (FTracer& T : Pool)
 	{
 		UStaticMeshComponent* TM = T.Mesh.Get();
@@ -163,9 +168,16 @@ void UZSTracerSubsystem::Tick(float DeltaTime)
 		const FVector A = T.Start + T.Dir * Tail;
 		const FVector B = T.Start + T.Dir * Head;
 		const float Len = Head - Tail;
+		// (Passing within two metres of the lens, a streak spans half the screen - a white beam through your own head -
+		// not a tracer: the round is still there, the streak is not drawn.)
+		if (bCullNearLens && FMath::PointDistToSegment(ViewPoint, A, B) < 200.f)
+		{
+			TM->SetVisibility(false);
+			continue;
+		}
 		// The engine cylinder is 100 cm tall along Z and 100 cm across. Thicker with distance so it stays a line on screen.
 		const float CamDist = FVector::Dist((A + B) * 0.5f, ViewPoint);
-		const float Thick = 0.011f * FMath::Clamp(CamDist / 1500.f, 1.f, 5.f);
+		const float Thick = FMath::Max(0.011f * FMath::Clamp(CamDist / 1500.f, 1.f, 5.f), T.MinThick / 100.f);
 		TM->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(T.Dir).ToQuat(), (A + B) * 0.5f, FVector(Thick, Thick, Len / 100.f)));
 		TM->SetVisibility(true);
 	}

@@ -1,20 +1,79 @@
 #include "Raid/ZSRaidTruck.h"
 #include "Raid/ZSRaidTerrain.h"
+#include "Raid/ZSGameMode_Raid.h"
+#include "Raid/ZSRaidSoldier.h"
+#include "Weapons/ZSWeaponBase.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
+#include "NiagaraFunctionLibrary.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Modules/ModuleManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Zombieshooter.h"
+
+static TAutoConsoleVariable<int32> CVarRaidVehicle(TEXT("zs.Raid.Vehicle"), 1,
+	TEXT("Raid: Mule is the M1134 armoured vehicle with turning wheels (1, when its parts are imported) or the pickup (0)."));
+static TAutoConsoleVariable<float> CVarRaidVehicleLength(TEXT("zs.Raid.VehicleLength"), 695.f,
+	TEXT("Raid: the M1134's length in cm (it is drawn to this size whatever the model's units)."));
+static TAutoConsoleVariable<float> CVarRaidWheelSpin(TEXT("zs.Raid.WheelSpin"), 1.f,
+	TEXT("Raid: the vehicle's wheel turning (1 = rolling with the ground, -1 = the other way if a model's axes are flipped, 0 = still)."));
+static TAutoConsoleVariable<float> CVarRaidWheelDust(TEXT("zs.Raid.WheelDust"), 1.f,
+	TEXT("Raid: the dust the armoured vehicle's back wheels throw up as it drives (size; 0 = none)."));
+static TAutoConsoleVariable<float> CVarRaidWheelTravel(TEXT("zs.Raid.WheelTravel"), 11.f,
+	TEXT("Raid: how far (cm) each of the vehicle's wheels rides up and down over the ground under it."));
 
 namespace
 {
+	/** Men (and what they carry) hidden while they ride inside the armoured vehicle: only what was showing, so a
+	 *  holstered gun that was hidden stays hidden when they step out. */
+	TSet<TWeakObjectPtr<AActor>> HiddenRiders;
+
+	void HideRider(AActor* Who, bool bHide)
+	{
+		if (!Who)
+		{
+			return;
+		}
+		TArray<AActor*> All;
+		All.Add(Who);
+		Who->GetAttachedActors(All, false, true);
+		// (A partner's rifle is placed by hand each frame, not attached: it hung inside the hull, through its sides.)
+		if (const AZSRaidSoldier* Mate = Cast<AZSRaidSoldier>(Who); Mate && Mate->GetGun())
+		{
+			All.AddUnique(Mate->GetGun());
+		}
+		for (AActor* A : All)
+		{
+			if (!A)
+			{
+				continue;
+			}
+			if (bHide && !A->IsHidden())
+			{
+				A->SetActorHiddenInGame(true);
+				HiddenRiders.Add(A);
+			}
+			else if (!bHide && HiddenRiders.Remove(A) > 0)
+			{
+				A->SetActorHiddenInGame(false);
+			}
+		}
+	}
+
 	const float TruckScale = 0.78f;
 	// (The pack's cars are modelled lengthways along their local Y.)
 	const float MeshYaw = -90.f;
 }
+
+static TAutoConsoleVariable<float> CVarRaidHeadlights(TEXT("zs.Raid.Headlights"), 0.f,
+	TEXT("Raid: Mule's headlights (0 = off, as a vehicle on a raid runs dark; 0.3 = dim; 1 = full road lights). Three reviews running saw them as a white pool or streak on the sand, even at 0.3; the MULE marker finds the truck. Read when the truck is made."));
 
 AZSRaidTruck::AZSRaidTruck()
 {
@@ -47,6 +106,245 @@ AZSRaidTruck::AZSRaidTruck()
 	}
 }
 
+void AZSRaidTruck::BeginPlay()
+{
+	Super::BeginPlay();
+	if (CVarRaidVehicle.GetValueOnGameThread() != 0 && BuildArmoured())
+	{
+		Body->SetStaticMesh(nullptr);
+		Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		// Its dust is thrown up by the back wheels (UpdateWheels), not the pickup's puff of steam.
+		WheelDust = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Sand/NS_Impact_Sand_Med.NS_Impact_Sand_Med"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (Dust && WheelDust)
+		{
+			Dust->Deactivate();
+			Dust->SetAsset(nullptr);
+		}
+		else if (Dust)
+		{
+			Dust->SetRelativeLocation(FVector(-Size.X * 0.5f, 0.f, 25.f));
+			Dust->SetRelativeScale3D(FVector(3.2f));
+		}
+	}
+	// Headlights: at dusk the team could not find Mule on the extraction point. Two warm beams, shadowless (local
+	// lights cast no shadows in the mission), that show in the dust.
+	if (CVarRaidHeadlights.GetValueOnGameThread() > 0.f && Cast<AZSGameMode_Raid>(GetWorld()->GetAuthGameMode()))
+	{
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			USpotLightComponent* Lamp = NewObject<USpotLightComponent>(this);
+			Lamp->SetupAttachment(Root);
+			Lamp->SetRelativeLocation(FVector(Size.X * 0.5f - 15.f, Side * Size.Y * 0.32f, Size.Z * 0.42f));
+			Lamp->SetRelativeRotation(FRotator(-6.f, Side * 3.f, 0.f));
+			Lamp->SetIntensityUnits(ELightUnits::Candelas);
+			// (9000, 1300, then 600 made hard white pools on the sand; at 350 a review still saw a near-white hard-edged
+			// ellipse that began a metre clear of the bumper, sparkling: dimmer, an old tungsten yellow, and soft from
+			// the middle out.)
+			Lamp->SetIntensity(200.f * CVarRaidHeadlights.GetValueOnGameThread());
+			Lamp->SetAttenuationRadius(2600.f);
+			Lamp->SetInnerConeAngle(3.f);
+			Lamp->SetOuterConeAngle(48.f);
+			Lamp->SetSourceRadius(8.f);
+			Lamp->SetLightColor(FLinearColor(1.f, 0.7f, 0.42f));
+			Lamp->SetCastShadows(false);
+			Lamp->SetVolumetricScatteringIntensity(1.f);   // (the beam itself, in the dust)
+			Lamp->RegisterComponent();
+		}
+	}
+}
+
+bool AZSRaidTruck::BuildArmoured()
+{
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	TArray<FAssetData> Found;
+	Registry.GetAssetsByPath(FName(TEXT("/Game/ZS_Imported/Props/M1134/Parts")), Found, false);
+	struct FPart { UStaticMesh* Mesh; int32 Axle; bool bLeft; };
+	TArray<FPart> Parts;
+	int32 WheelCount = 0;
+	for (const FAssetData& A : Found)
+	{
+		if (A.AssetClassPath != UStaticMesh::StaticClass()->GetClassPathName())
+		{
+			continue;
+		}
+		const FString Name = A.AssetName.ToString();
+		if (Name.Contains(TEXT("Plane")))
+		{
+			continue;   // (a ground plane under the model: the sand is ours)
+		}
+		UStaticMesh* Mesh = Cast<UStaticMesh>(A.GetAsset());
+		if (!Mesh)
+		{
+			continue;
+		}
+		// Wheels are FrontL / FrontR, Front2L ... Front4R: front to back, left and right.
+		FPart P{ Mesh, -1, false };
+		const int32 At = Name.Find(TEXT("Front"), ESearchCase::CaseSensitive);
+		if (At != INDEX_NONE)
+		{
+			int32 i = At + 5;
+			int32 AxleNo = 0;
+			if (i < Name.Len() && FChar::IsDigit(Name[i]))
+			{
+				AxleNo = Name[i] - TEXT('1');
+				++i;
+			}
+			if (i < Name.Len() && (Name[i] == TEXT('L') || Name[i] == TEXT('R')))
+			{
+				P.Axle = FMath::Clamp(AxleNo, 0, 3);
+				P.bLeft = Name[i] == TEXT('L');
+				++WheelCount;
+			}
+		}
+		Parts.Add(P);
+	}
+	if (WheelCount < 4 || Parts.Num() <= WheelCount)
+	{
+		if (Found.Num() > 0)
+		{
+			UE_LOG(LogZS, Warning, TEXT("Raid truck: the M1134 parts are incomplete (%d meshes, %d wheels): the pickup it is."), Parts.Num(), WheelCount);
+		}
+		return false;
+	}
+	// ---- Which way it points and how big it is (from the wheels: front axle minus back axle) ----
+	FBox All(ForceInit);
+	FVector FrontC = FVector::ZeroVector, BackC = FVector::ZeroVector;
+	int32 NF = 0, NB = 0, MinAxle = 3, MaxAxle = 0;
+	float WheelBottom = TNumericLimits<float>::Max();
+	for (const FPart& P : Parts)
+	{
+		const FBox B = P.Mesh->GetBoundingBox();
+		All += B;
+		if (P.Axle >= 0)
+		{
+			MinAxle = FMath::Min(MinAxle, P.Axle);
+			MaxAxle = FMath::Max(MaxAxle, P.Axle);
+			WheelBottom = FMath::Min(WheelBottom, float(B.Min.Z));
+		}
+	}
+	for (const FPart& P : Parts)
+	{
+		if (P.Axle == MinAxle) { FrontC += P.Mesh->GetBoundingBox().GetCenter(); ++NF; }
+		if (P.Axle == MaxAxle) { BackC += P.Mesh->GetBoundingBox().GetCenter(); ++NB; }
+	}
+	FrontC /= FMath::Max(NF, 1);
+	BackC /= FMath::Max(NB, 1);
+	FVector Fwd = FVector(FrontC.X - BackC.X, FrontC.Y - BackC.Y, 0.f);
+	if (Fwd.SizeSquared() < 1.f)
+	{
+		return false;
+	}
+	Fwd.Normalize();
+	Axle = FVector::CrossProduct(FVector::UpVector, Fwd);
+	const float LengthK = FMath::Abs(FVector::DotProduct(All.GetExtent(), FVector(FMath::Abs(Fwd.X), FMath::Abs(Fwd.Y), 0.f))) * 2.f;
+	KitScale = FMath::Clamp(CVarRaidVehicleLength.GetValueOnGameThread(), 300.f, 1500.f) / FMath::Max(LengthK, 1.f);
+	const FRotator KitRot(0.f, -Fwd.Rotation().Yaw, 0.f);
+	const FVector Mid(All.GetCenter().X, All.GetCenter().Y, 0.f);
+	const FVector Offset = -KitRot.RotateVector(Mid * KitScale) - FVector(0.f, 0.f, WheelBottom * KitScale);
+	Kit = NewObject<USceneComponent>(this, TEXT("Armoured"));
+	Kit->SetupAttachment(Root);
+	Kit->SetMobility(EComponentMobility::Movable);
+	Kit->RegisterComponent();
+	Kit->SetRelativeTransform(FTransform(KitRot, Offset, FVector(KitScale)));
+	const FVector Ext = All.GetExtent() * 2.f * KitScale;
+	Size = FVector(LengthK * KitScale, FMath::Abs(FVector::DotProduct(Ext, FVector(FMath::Abs(Axle.X), FMath::Abs(Axle.Y), 0.f))), All.Max.Z * KitScale - WheelBottom * KitScale);
+	WheelBase = FVector::Dist2D(FrontC, BackC) * KitScale;
+
+	// ---- The parts: the hull's at the kit's origin; each wheel on a pivot at its own middle ----
+	for (const FPart& P : Parts)
+	{
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetStaticMesh(P.Mesh);
+		C->SetCanEverAffectNavigation(false);
+		if (P.Axle < 0)
+		{
+			C->SetupAttachment(Kit);
+			C->SetCollisionProfileName(TEXT("BlockAll"));
+			C->RegisterComponent();
+			KitParts.Add(C);
+			continue;
+		}
+		const FBox B = P.Mesh->GetBoundingBox();
+		USceneComponent* Pivot = NewObject<USceneComponent>(this);
+		Pivot->SetupAttachment(Kit);
+		Pivot->SetMobility(EComponentMobility::Movable);
+		Pivot->SetRelativeLocation(B.GetCenter());
+		Pivot->RegisterComponent();
+		C->SetupAttachment(Pivot);
+		C->SetRelativeLocation(-B.GetCenter());
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->RegisterComponent();
+		KitParts.Add(Pivot);
+		KitParts.Add(C);
+		FWheel W;
+		W.Pivot = Pivot;
+		W.Rest = B.GetCenter();
+		W.Radius = B.GetExtent().Z * KitScale;
+		W.Axle = P.Axle - MinAxle;
+		Wheels.Add(W);
+	}
+	bArmoured = true;
+	LastYaw = GetActorRotation().Yaw;
+	UE_LOG(LogZS, Log, TEXT("Raid truck: the M1134, %d parts, %d wheels (radius %.0f cm), %.0f x %.0f x %.0f cm, wheelbase %.0f cm (model scale %.3f)."),
+		Parts.Num(), Wheels.Num(), Wheels.Num() ? Wheels[0].Radius : 0.f, Size.X, Size.Y, Size.Z, WheelBase, KitScale);
+	return true;
+}
+
+void AZSRaidTruck::UpdateWheels(float DeltaSeconds)
+{
+	if (!bArmoured || DeltaSeconds <= 0.f)
+	{
+		return;
+	}
+	// Rolling: the ground covered over the wheel's radius (the first wheel's: they are all one size).
+	const float R = Wheels.Num() ? FMath::Max(Wheels[0].Radius, 10.f) : 45.f;
+	WheelAngle = FMath::Fmod(WheelAngle + FMath::RadiansToDegrees(Speed * DeltaSeconds / R) * CVarRaidWheelSpin.GetValueOnGameThread(), 360.f);
+	// Steering: what the turn rate asks of the front axle (a bicycle's geometry), eased; the second axle half as much.
+	const float Yaw = GetActorRotation().Yaw;
+	const float YawRate = FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(LastYaw, Yaw)) / DeltaSeconds;
+	LastYaw = Yaw;
+	const float Want = Speed > 50.f ? FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(YawRate * WheelBase / Speed)), -26.f, 26.f) : Steer;
+	Steer = FMath::FInterpTo(Steer, Want, DeltaSeconds, 4.f);
+	const float Travel = FMath::Max(CVarRaidWheelTravel.GetValueOnGameThread(), 0.f);
+	const FTransform KitXf = Kit->GetComponentTransform();
+	for (FWheel& W : Wheels)
+	{
+		const float SteerHere = W.Axle == 0 ? Steer : (W.Axle == 1 ? Steer * 0.55f : 0.f);
+		// The ground under this wheel: it rides up over a hump and drops into a dip, within its travel.
+		const FVector RestW = KitXf.TransformPosition(W.Rest);
+		const float Gap = (AZSRaidTerrain::HeightAt(RestW.X, RestW.Y) + W.Radius) - RestW.Z;
+		W.Bounce = FMath::FInterpTo(W.Bounce, FMath::Clamp(Gap, -Travel, Travel), DeltaSeconds, 14.f);
+		W.Pivot->SetRelativeLocation(W.Rest + FVector(0.f, 0.f, W.Bounce / FMath::Max(KitScale, 0.001f)));
+		const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(SteerHere));
+		// (A positive turn about Up x Forward carries the top of the wheel forward: a forward roll.)
+		const FQuat Roll(Axle, FMath::DegreesToRadians(WheelAngle));
+		W.Pivot->SetRelativeRotation(Turn * Roll);
+	}
+	// Dust: a burst of sand behind one of the back wheels every so often, more often the faster it goes; it hangs in
+	// the air behind as a trail.
+	if (WheelDust && Speed > 250.f && Wheels.Num() && CVarRaidWheelDust.GetValueOnGameThread() > 0.f)
+	{
+		DustTimer -= DeltaSeconds;
+		if (DustTimer <= 0.f)
+		{
+			const float Fast = FMath::Clamp(Speed / 1600.f, 0.f, 1.f);
+			DustTimer = FMath::Lerp(0.16f, 0.055f, Fast);
+			int32 LastAxle = 0;
+			for (const FWheel& W : Wheels) { LastAxle = FMath::Max(LastAxle, W.Axle); }
+			TArray<int32, TInlineAllocator<4>> Back;
+			for (int32 i = 0; i < Wheels.Num(); ++i) { if (Wheels[i].Axle >= LastAxle - 1) { Back.Add(i); } }
+			const FWheel& W = Wheels[Back[DustWheel++ % Back.Num()]];
+			const FVector Hub = W.Pivot->GetComponentLocation();
+			const FVector At(Hub.X, Hub.Y, AZSRaidTerrain::HeightAt(Hub.X, Hub.Y) + 8.f);
+			// Thrown up and back (the pack's strikes point out of the surface along their X).
+			const FVector Out = (FVector::UpVector * 0.8f - GetActorForwardVector() * 0.6f).GetSafeNormal();
+			const float S = CVarRaidWheelDust.GetValueOnGameThread() * FMath::Lerp(2.2f, 3.6f, Fast) * FMath::FRandRange(0.85f, 1.15f);
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), WheelDust, At, Out.Rotation(), FVector(S), true, true, ENCPoolMethod::AutoRelease);
+		}
+	}
+}
+
 void AZSRaidTruck::StartRun(const TArray<FVector2D>& Points, float CruiseSpeed, bool bStartMoving)
 {
 	Path.Points.Reset();
@@ -69,6 +367,8 @@ void AZSRaidTruck::StartRun(const TArray<FVector2D>& Points, float CruiseSpeed, 
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
 	Place(0.f, true);
+	LastYaw = GetActorRotation().Yaw;   // (else the first frame reads the jump to the start as a hard turn)
+	Steer = 0.f;
 	if (Dust && Dust->GetAsset())
 	{
 		Dust->Activate(true);
@@ -140,6 +440,7 @@ void AZSRaidTruck::Tick(float DeltaSeconds)
 		}
 	}
 	Place(DeltaSeconds, false);
+	UpdateWheels(DeltaSeconds);
 }
 
 void AZSRaidTruck::Place(float DeltaSeconds, bool bSnap)
@@ -167,11 +468,16 @@ void AZSRaidTruck::Place(float DeltaSeconds, bool bSnap)
 
 bool AZSRaidTruck::HasBody() const
 {
-	return Body && Body->GetStaticMesh() != nullptr;
+	return bArmoured || (Body && Body->GetStaticMesh() != nullptr);
 }
 
 FVector AZSRaidTruck::GetSeat(int32 Index) const
 {
+	if (bArmoured)
+	{
+		// Inside the hull, on the benches either side of the troop compartment (out of sight).
+		return FVector(-Size.X * 0.08f - (Index / 2) * 70.f, (Index % 2 == 0 ? -1.f : 1.f) * Size.Y * 0.18f, Size.Z * 0.3f);
+	}
 	// Four in the bed: two against the cab, two at the tailgate, facing outboard.
 	const float Along = Index < 2 ? -Size.X * 0.16f : -Size.X * 0.36f;
 	const float Side = (Index % 2 == 0 ? -1.f : 1.f) * Size.Y * 0.21f;
@@ -197,6 +503,10 @@ void AZSRaidTruck::Seat(ACharacter* Who, int32 Index)
 	// (A man kneeling on the bed's floor: his capsule's middle is that far above it.)
 	Who->SetActorRelativeLocation(Seat + FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight()));
 	Who->SetActorRelativeRotation(FRotator(0.f, Index % 2 == 0 ? -35.f : 35.f, 0.f));
+	if (bArmoured)
+	{
+		HideRider(Who, true);
+	}
 }
 
 void AZSRaidTruck::Unseat(ACharacter* Who, const FVector& Feet, float Yaw)
@@ -206,6 +516,7 @@ void AZSRaidTruck::Unseat(ACharacter* Who, const FVector& Feet, float Yaw)
 		return;
 	}
 	UCapsuleComponent* Capsule = Who->GetCapsuleComponent();
+	HideRider(Who, false);
 	if (AActor* Was = Who->GetAttachParentActor())
 	{
 		Who->RemoveTickPrerequisiteActor(Was);

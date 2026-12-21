@@ -31,7 +31,12 @@
 #include "Camera/PlayerCameraManager.h"
 #include "EngineUtils.h"
 #include "Bunker/ZSStation.h"
+#include "Dev/ZSIconStudio.h"
 #include "Bunker/ZSBunkerMenus.h"
+#include "War/ZSWar.h"
+#include "War/ZSWarProgress.h"
+#include "War/ZSWarMarket.h"
+#include "Profile/ZSProfileTypes.h"
 #include "UI/ZSFonts.h"
 #include "World/ZSLootItem.h"
 #include "Rounds/ZSGameMode_Expedition.h"
@@ -43,6 +48,17 @@
 #include "World/ZSLootHouse.h"
 #include "World/ZSPickup.h"
 #include "Engine/TextureRenderTarget2D.h"
+
+static TAutoConsoleVariable<int32> CVarHudHolo(TEXT("zs.Hud.Holo"), 1,
+	TEXT("1947: 1 = the war's HUD look (dark glass panels with corner brackets and scanlines, the side's colour on them); 0 = the plain dark bands."));
+static TAutoConsoleVariable<float> CVarHudGlass(TEXT("zs.Hud.Glass"), 0.72f,
+	TEXT("1947: how dark the HUD's glass panels are (0-1; 0.72: at 0.62 a bright sky still washed out the squad's words)."));
+static TAutoConsoleVariable<int32> CVarHudVisor(TEXT("zs.Hud.Visor"), 1,
+	TEXT("1947: 1 = the visor's frame round the screen (faint corner brackets, a read-out along the foot); 0 = none."));
+static TAutoConsoleVariable<int32> CVarHudSightHolo(TEXT("zs.Hud.SightHolo"), 1,
+	TEXT("1947: 1 = a gun whose sight is a solid lump and does not magnify much (all but the captured G41) shows a holographic sight from behind - a steel hood, the street round it, a ring-and-dot reticle; 0 = the old scope picture."));
+static TAutoConsoleVariable<int32> CVarHudSightScope(TEXT("zs.Hud.SightScope"), 1,
+	TEXT("1947: 1 = the tapped sight view on a gun whose sight is a solid lump draws a scope (ring, dark surround, reticle in the gun's colour); 0 = a plain dot."));
 
 namespace
 {
@@ -164,8 +180,10 @@ void AZSHUD::DrawHUD()
 		// (The briefing's black, drawn here so it is also behind the pause menu.)
 		DrawRect(FLinearColor(0.003f, 0.003f, 0.004f, 1.f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
 	}
-	const bool bRaidOver = bRaidIntro || (RaidState && (RaidState->Phase == EZSRaidPhase::Success || RaidState->Phase == EZSRaidPhase::Failed));
-	if (Char && !Bunker && !(GS && GS->bShowResults) && !bInsertionBars && !bRaidOver)   // the debrief owns the screen
+	const bool bRaidOver = bRaidIntro || (RaidState && (RaidState->Phase == EZSRaidPhase::Success || RaidState->Phase == EZSRaidPhase::Failed
+		|| RaidState->IsRetrying(GetWorld()->GetTimeSeconds())));
+	// (Nor in the set shot over the Broker: it sat in the letterbox bar.)
+	if (Char && !Bunker && !(GS && GS->bShowResults) && !bInsertionBars && !bRaidOver && !Char->IsInConfirmShot())   // the debrief owns the screen
 	{
 		DrawHealth(Char, Scale);
 	}
@@ -210,9 +228,9 @@ void AZSHUD::DrawHUD()
 	if (const AZSGameState_Raid* RaidGS = GetWorld()->GetGameState<AZSGameState_Raid>())
 	{
 		DrawRaid(RaidGS, Char, Scale);
-		if (RaidGS->Phase == EZSRaidPhase::Success || RaidGS->Phase == EZSRaidPhase::Failed || bRaidIntro)
+		if (RaidGS->Phase == EZSRaidPhase::Success || RaidGS->Phase == EZSRaidPhase::Failed || bRaidIntro || RaidGS->IsRetrying(GetWorld()->GetTimeSeconds()))
 		{
-			return;   // the end screen / the briefing has it
+			return;   // the end screen / the briefing / the way back to a checkpoint has it
 		}
 	}
 	UZSWeaponComponent* Weapons = Char ? Char->GetWeaponComponent() : nullptr;
@@ -228,7 +246,10 @@ void AZSHUD::DrawHUD()
 	{
 		return;   // the pause menu has the screen: no crosshair or ammo over it
 	}
-	if (!Weapons->IsInspecting())   // a clean view of the gun
+	// (The mission's set shots - the confirm over the Broker - are film: no crosshair or ammo over them.)
+	const bool bSetShot = Char && Char->IsRaid() && Char->GetConfirmCam() > 0.2f;
+	CrossBottom = 0.f;   // (set again by the crosshair when it is drawn: none drawn, none to keep clear of)
+	if (!Weapons->IsInspecting() && !bSetShot)   // a clean view of the gun
 	{
 		DrawCrosshair(Weapons, Scale);
 		DrawBreath(Weapons, Scale);
@@ -242,7 +263,10 @@ void AZSHUD::DrawHUD()
 	{
 		DrawDamageNumbers(Weapons, Scale);
 	}
-	DrawAmmo(Weapons, Scale);
+	if (!bSetShot)
+	{
+		DrawAmmo(Weapons, Scale);
+	}
 }
 
 void AZSHUD::NotifyDamageFrom(const APawn* Player, const FVector& From, float Damage)
@@ -566,7 +590,7 @@ void AZSHUD::DrawBreath(UZSWeaponComponent* Weapons, float Scale)
 	else if (Weapons->CanHoldBreath())
 	{
 		// The sights are swinging and there is air to hold: say how.
-		Label(TEXT("SPRINT: HOLD BREATH"), FLinearColor(0.9f, 0.88f, 0.82f, 0.75f));
+		Label(TEXT("HOLD BREATH  (SPRINT KEY)"), FLinearColor(0.9f, 0.88f, 0.82f, 0.75f));   // (it read as an order to sprint; then "hold sprint to steady" read as a riddle)
 	}
 }
 
@@ -639,6 +663,84 @@ void AZSHUD::DrawPlate(float X, float Y, float W, float H, const FLinearColor& T
 	DrawRect(Edge, X, Y + H - 1.f, W, 1.f);
 	DrawRect(Edge, X, Y, 1.f, H);
 	DrawRect(Edge, X + W - 1.f, Y, 1.f, H);
+}
+
+bool AZSHUD::IsWarHud() const
+{
+	const AZSGameState_Raid* GS = GetWorld() ? GetWorld()->GetGameState<AZSGameState_Raid>() : nullptr;
+	return GS && GS->bWar && CVarHudHolo.GetValueOnGameThread() != 0;
+}
+
+void AZSHUD::DrawHolo(float X, float Y, float W, float H, const FLinearColor& Accent, float Alpha, float Scale)
+{
+	if (Alpha <= 0.f || W <= 0.f || H <= 0.f)
+	{
+		return;
+	}
+	if (IsB47Hud())
+	{
+		// Bionic 47: a riveted plate - dark canvas in a steel frame with brass corners - and a short tab of the accent.
+		DrawNine(B47(TEXT("T_B47_Panel_Dialog")), X - 5.f * Scale, Y - 5.f * Scale, W + 10.f * Scale, H + 10.f * Scale, 118.f, 118.f, 118.f, 118.f, 0.085f * Scale, FLinearColor(1.f, 1.f, 1.f, 0.93f * Alpha));
+		DrawRect(FLinearColor(Accent.R, Accent.G, Accent.B, 0.8f * Alpha), X + 16.f * Scale, Y + 2.f * Scale, FMath::Min(40.f * Scale, W * 0.25f), 2.f * Scale);
+		return;
+	}
+	// The glass: deep blue-black, darker at the foot (a soft step down in four bands).
+	const float Glass = FMath::Clamp(CVarHudGlass.GetValueOnGameThread(), 0.f, 1.f);
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const float Y0 = Y + H * i / 4.f;
+		DrawRect(FLinearColor(0.010f, 0.017f, 0.025f, Glass * Alpha * (0.86f + 0.05f * i)), X, Y0, W, H / 4.f + (i < 3 ? 0.f : 0.5f));
+	}
+	// A wash of the accent along the top, fading down.
+	for (int32 i = 0; i < 5; ++i)
+	{
+		DrawRect(FLinearColor(Accent.R, Accent.G, Accent.B, 0.07f * Alpha * (1.f - i / 5.f)), X, Y + i * 3.f * Scale, W, 3.f * Scale);
+	}
+	// Scanlines.
+	const float Step = FMath::Max(3.f, 4.f * Scale);
+	for (float SY = Y + Step; SY < Y + H - 1.f; SY += Step)
+	{
+		DrawRect(FLinearColor(0.6f, 0.75f, 0.9f, 0.028f * Alpha), X, SY, W, 1.f);
+	}
+	// The edge, a hairline; the corners, brackets.
+	const FLinearColor Edge(Accent.R, Accent.G, Accent.B, 0.28f * Alpha);
+	DrawRect(Edge, X, Y, W, 1.f);
+	DrawRect(Edge, X, Y + H - 1.f, W, 1.f);
+	DrawRect(Edge, X, Y, 1.f, H);
+	DrawRect(Edge, X + W - 1.f, Y, 1.f, H);
+	const FLinearColor Br(Accent.R, Accent.G, Accent.B, 0.92f * Alpha);
+	const float L = FMath::Min(14.f * Scale, FMath::Min(W, H) * 0.35f), T = FMath::Max(1.5f, 2.f * Scale);
+	DrawRect(Br, X, Y, L, T);                 DrawRect(Br, X, Y, T, L);
+	DrawRect(Br, X + W - L, Y, L, T);         DrawRect(Br, X + W - T, Y, T, L);
+	DrawRect(Br, X, Y + H - T, L, T);         DrawRect(Br, X, Y + H - L, T, L);
+	DrawRect(Br, X + W - L, Y + H - T, L, T); DrawRect(Br, X + W - T, Y + H - L, T, L);
+	// The tab on the top edge, and three small ticks beside it.
+	DrawRect(Br, X + 22.f * Scale, Y - 2.f * Scale, FMath::Min(46.f * Scale, W * 0.3f), 3.f * Scale);
+	for (int32 i = 0; i < 3; ++i)
+	{
+		DrawRect(FLinearColor(Accent.R, Accent.G, Accent.B, 0.55f * Alpha), X + 74.f * Scale + i * 6.f * Scale, Y - 1.f * Scale, 3.f * Scale, 2.f * Scale);
+	}
+}
+
+void AZSHUD::DrawVisorFrame(const AZSGameState_Raid* GS, float Scale)
+{
+	if (!Canvas || !GS || CVarHudVisor.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+	const float W = Canvas->ClipX, H = Canvas->ClipY;
+	const FLinearColor Accent = ZSWar::SideColor(EZSWarSide(GS->WarSide));
+	const FLinearColor C(Accent.R * 0.6f + 0.4f, Accent.G * 0.6f + 0.4f, Accent.B * 0.6f + 0.4f, 0.22f);
+	const float M = 20.f * Scale, L = 46.f * Scale, T = FMath::Max(1.f, 1.5f * Scale);
+	DrawRect(C, M, M, L, T);                 DrawRect(C, M, M, T, L);
+	DrawRect(C, W - M - L, M, L, T);         DrawRect(C, W - M - T, M, T, L);
+	DrawRect(C, M, H - M - T, L, T);         DrawRect(C, M, H - M - L, T, L);
+	DrawRect(C, W - M - L, H - M - T, L, T); DrawRect(C, W - M - T, H - M - L, T, L);
+	// A read-out along the foot, left: the unit's net, the clock of the mission, the link up to command.
+	const int32 Clock = FMath::FloorToInt32(GS->MissionTime);
+	const FString Line = FString::Printf(TEXT("%s NET  //  T+%02d:%02d  //  UPLINK %s"), GS->TeamName.IsEmpty() ? TEXT("SQUAD") : *GS->TeamName.ToUpper(), Clock / 60, Clock % 60,
+		FMath::Fmod(GetWorld()->GetRealTimeSeconds(), 2.f) < 1.6f ? TEXT("OK") : TEXT("--"));
+	DrawText(Line, FLinearColor(C.R, C.G, C.B, 0.42f), M + 12.f * Scale, H - M - 22.f * Scale, ZSFonts::Condensed(), 0.72f * Scale);
 }
 
 void AZSHUD::DrawSmear(float X, float Y, float W, float H, float Alpha)
@@ -714,12 +816,685 @@ FVector2D AZSHUD::GetAimScreenPoint() const
 	return Out;
 }
 
+float AZSHUD::ReloadBarDrop(float Scale) const
+{
+	// (The mission: lower, clear of the crosshair's bottom tick when it opens up on the move - it cut through RELOADING;
+	// and always under that tick, however far it has opened: walking it still cut the bar.)
+	const AZSPlayerCharacter* BarChar = Cast<AZSPlayerCharacter>(GetOwningPawn());
+	const float BarDrop = BarChar && BarChar->IsRaid() ? 84.f : 60.f;
+	return FMath::Max(BarDrop * Scale, CrossBottom + 14.f * Scale);
+}
+
+void AZSHUD::DrawSightHolo(const AZSWeaponBase* Gun, float Alpha, float Scale)
+{
+	// The 1947 guns' sights are solid lumps in one mesh, so the eye sits just ahead of the lump and the HUD draws the
+	// sight: a holographic sight seen from behind - a steel hood round a clear window on a riveted base, the street in
+	// full round it (no dark surround, no scope), and the reticle - a ring with a dot, as on a real holographic sight -
+	// lit in the colour of the side whose gun it is.
+	const float A = FMath::SmoothStep(0.05f, 1.f, Alpha);
+	if (A <= 0.f)
+	{
+		return;
+	}
+	auto WithA = [](FLinearColor Col, float Al) { Col.A *= Al; return Col; };
+	const EZSWarSide Side = ZSWar::GunSide(Gun->ItemId);
+	const AZSGameState_Raid* GS = GetWorld()->GetGameState<AZSGameState_Raid>();
+	const EZSWarSide Use = Side != EZSWarSide::None ? Side : (GS ? EZSWarSide(GS->WarSide) : EZSWarSide::US);
+	const FLinearColor Glow = FMath::Lerp(ZSWar::SideColor(Use == EZSWarSide::None ? EZSWarSide::US : Use), FLinearColor::White, 0.3f);
+	const float H = Canvas->ClipY;
+	const FVector2D Aim = GetAimScreenPoint();
+	const FVector2D C = Aim + FVector2D(0.f, FMath::Square(1.f - A) * H * 0.55f);   // (it comes up into the eye)
+	// (Sized as a real one looks at the cheek: the window a third of the screen's height across.)
+	const float WW = 0.34f * H, WH = 0.23f * H;   // the window
+	const float WX = C.X - WW * 0.5f, WY = C.Y - WH * 0.46f;
+	const float Fr = 0.027f * H, Px = FMath::Max(1.f, 0.0022f * H);   // the hood's frame (0.036: a review found the riveted border heavier than the sight in it), a pixel
+	const float BaseW = WW * 0.72f, BaseT = 0.06f * H, BaseY = WY + WH + Fr;
+	SightHoloRect = FBox2D(FVector2D(WX - Fr - 4.f, WY - Fr - 4.f), FVector2D(WX + WW + Fr + 4.f, BaseY + BaseT));
+	SightHoloFrame = GFrameCounter;
+	const FLinearColor SteelLo(0.012f, 0.012f, 0.014f, 0.98f * A), SteelHi(0.13f, 0.13f, 0.12f, 0.9f * A);
+	// The glass: the faintest tint of the emitter and a sheen at the top.
+	DrawRect(WithA(Glow, 0.03f * A), WX, WY, WW, WH);
+	for (int32 b = 0; b < 6; ++b)
+	{
+		DrawRect(FLinearColor(0.8f, 0.85f, 0.9f, 0.016f * A * (6 - b) / 6.f), WX, WY + b * WH * 0.03f, WW, WH * 0.03f);
+	}
+	// The base under it: a mount going down onto the gun (fading out well above the subtitles) and on it a riveted
+	// plate with the gun's name - the pack's steel where it is loaded, plain dark steel where not.
+	UTexture2D* const Plate = IsB47Hud() ? B47(TEXT("T_B47_Panel_Dialog")) : nullptr;
+	for (int32 b = 0; b < 6; ++b)
+	{
+		const float T0 = b / 6.f, BW2 = FMath::Lerp(BaseW * 0.55f, BaseW * 0.8f, T0);
+		DrawRect(FLinearColor(0.012f, 0.012f, 0.014f, 0.9f * A * (1.f - T0)), C.X - BW2 * 0.5f, BaseY + BaseT - 2.f * Px + b * 0.01f * H, BW2, 0.01f * H);
+	}
+	if (Plate)
+	{
+		DrawNine(Plate, C.X - BaseW * 0.5f, BaseY - 3.f * Px, BaseW, BaseT, 118.f, 118.f, 118.f, 118.f, BaseT * 0.45f / 118.f, FLinearColor(0.8f, 0.8f, 0.8f, A));
+	}
+	else
+	{
+		DrawRect(SteelLo, C.X - BaseW * 0.5f, BaseY - 2.f * Px, BaseW, BaseT);
+		DrawRect(WithA(SteelHi, 0.5f), C.X - BaseW * 0.5f, BaseY - 2.f * Px, BaseW, Px);
+	}
+	// The hood: the pack's riveted steel frame round the window (its canvas left out: that is the glass); without the
+	// pack, a plain steel one.
+	if (UTexture2D* const Frame = IsB47Hud() ? B47(TEXT("T_B47_Panel_Dialog")) : nullptr)
+	{
+		DrawRect(SteelLo, WX - Fr * 0.4f, WY - Fr * 0.4f, Fr * 0.4f, WH + Fr * 0.8f);   // (no light through the frame's edge)
+		DrawRect(SteelLo, WX + WW, WY - Fr * 0.4f, Fr * 0.4f, WH + Fr * 0.8f);
+		DrawNine(Frame, WX - Fr, WY - Fr, WW + 2.f * Fr, WH + 2.f * Fr, 118.f, 118.f, 118.f, 118.f, Fr / 118.f, FLinearColor(0.78f, 0.78f, 0.78f, A), true);
+	}
+	else
+	{
+		const FLinearColor Steel(0.032f, 0.034f, 0.036f, 0.98f * A);
+		DrawRect(Steel, WX - Fr, WY - Fr, WW + 2.f * Fr, Fr);
+		DrawRect(Steel, WX - Fr, WY + WH, WW + 2.f * Fr, Fr);
+		DrawRect(Steel, WX - Fr, WY, Fr, WH);
+		DrawRect(Steel, WX + WW, WY, Fr, WH);
+		DrawRect(SteelHi, WX - Fr, WY - Fr, WW + 2.f * Fr, Px);
+	}
+	// A dark lip just inside the window.
+	DrawRect(SteelLo, WX, WY, WW, 2.f * Px);
+	DrawRect(SteelLo, WX, WY, 2.f * Px, WH);
+	DrawRect(SteelLo, WX + WW - 2.f * Px, WY, 2.f * Px, WH);
+	// The gun's name stamped on the base, and the glass's power.
+	{
+		const float FOVNow = GetOwningPlayerController() && GetOwningPlayerController()->PlayerCameraManager ? GetOwningPlayerController()->PlayerCameraManager->GetFOVAngle() : 70.f;
+		const FString Info = FString::Printf(TEXT("%s   x%.1f"), *Gun->Stats.DisplayName.ToString().ToUpper(), 80.f / FMath::Max(10.f, FOVNow));
+		float TW = 0.f, TH = 0.f;
+		GetTextSize(Info, TW, TH, ZSFonts::Condensed(), 0.7f * Scale);
+		DrawText(Info, Plate ? FLinearColor(0.93f, 0.8f, 0.52f, 0.9f * A) : FLinearColor(0.55f, 0.53f, 0.48f, 0.75f * A), C.X - TW * 0.5f, BaseY + (BaseT - TH) * 0.5f - 3.f * Px, ZSFonts::Condensed(), 0.7f * Scale);
+	}
+	// The reticle, on the point of aim: a soft bloom, a thin ring with four short ticks, the dot.
+	const float RR = 0.025f * H, RT = FMath::Max(1.5f, 0.0022f * H);
+	constexpr int32 Seg = 48;
+	auto RingAt = [&](float R0, float R1, const FLinearColor& Col)
+	{
+		for (int32 i = 0; i < Seg; ++i)
+		{
+			const float A0 = 2.f * PI * i / Seg, A1 = 2.f * PI * (i + 1) / Seg;
+			const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
+			DrawQuad(Aim + D0 * R0, Aim + D0 * R1, Aim + D1 * R1, Aim + D1 * R0, Col);
+		}
+	};
+	auto Disc = [&](const FVector2D& P, float R, const FLinearColor& Col)
+	{
+		for (int32 i = 0; i < 20; ++i)
+		{
+			const float A0 = 2.f * PI * i / 20, A1 = 2.f * PI * (i + 1) / 20;
+			DrawTri(P, P + FVector2D(FMath::Cos(A0), FMath::Sin(A0)) * R, P + FVector2D(FMath::Cos(A1), FMath::Sin(A1)) * R, Col);
+		}
+	};
+	const float RA = FMath::Clamp((A - 0.6f) / 0.4f, 0.f, 1.f);   // (lit once the sight is up)
+	if (RA > 0.f)
+	{
+		RingAt(RR - RT * 2.5f, RR + RT * 2.5f, WithA(Glow, 0.12f * RA));
+		RingAt(RR - RT * 0.5f, RR + RT * 0.5f, WithA(Glow, 0.95f * RA));
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const FVector2D D(k == 0 ? 1.f : (k == 1 ? -1.f : 0.f), k == 2 ? 1.f : (k == 3 ? -1.f : 0.f));
+			const FVector2D P0 = Aim + D * (RR + RT * 0.5f), P1 = Aim + D * (RR + RT * 0.5f + 0.008f * H);
+			DrawThickLine(P0.X, P0.Y, P1.X, P1.Y, RT, WithA(Glow, 0.9f * RA));
+		}
+		Disc(Aim, RT * 2.2f, WithA(Glow, 0.25f * RA));
+		Disc(Aim, RT * 1.1f, WithA(FMath::Lerp(Glow, FLinearColor::White, 0.5f), RA));
+	}
+	CrossBottom = (Aim.Y - Canvas->ClipY * 0.5f) + 10.f * Scale;
+}
+
+// ---- Round 4: sights drawn crisp at the screen's own resolution, and moving with the gun ----
+static TAutoConsoleVariable<int32> CVarHudScopeLook(TEXT("zs.Hud.ScopeLook"), 1,
+	TEXT("Round 4 scope (the captured G41's x3): 1 = a real glass - a German post reticle drawn crisp (anti-aliased) with its tip lit in the gun's colour, the lens's tint, vignette and glare, the eye-relief shadow, the tube kicking with each round and swaying with the breath; 0 = the scope as before (A/B)."));
+static TAutoConsoleVariable<float> CVarHudSightKick(TEXT("zs.Hud.SightKick"), 1.f,
+	TEXT("Round 4: how far the drawn sight (the scope's tube, a reflex sight's housing) kicks with each round and sways with the breath and the walk (0 = held still as before)."));
+
+namespace ZSSight
+{
+	/** Triangles with a colour at each corner, drawn in one go: soft (anti-aliased) edges and smooth shading. */
+	struct FTris
+	{
+		TArray<FCanvasUVTri> T;
+		void Tri(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FLinearColor& CA, const FLinearColor& CB, const FLinearColor& CC)
+		{
+			FCanvasUVTri& X = T.AddDefaulted_GetRef();
+			X.V0_Pos = A; X.V1_Pos = B; X.V2_Pos = C;
+			X.V0_UV = X.V1_UV = X.V2_UV = FVector2D::ZeroVector;
+			X.V0_Color = CA; X.V1_Color = CB; X.V2_Color = CC;
+		}
+		void Quad(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D, const FLinearColor& CA, const FLinearColor& CB, const FLinearColor& CC, const FLinearColor& CD)
+		{
+			Tri(A, B, C, CA, CB, CC);
+			Tri(A, C, D, CA, CC, CD);
+		}
+		void Flush(UCanvas* Canvas)
+		{
+			if (T.Num() > 0 && Canvas)
+			{
+				FCanvasTriangleItem Item(T, GWhiteTexture);
+				Item.BlendMode = SE_BLEND_Translucent;
+				Canvas->DrawItem(Item);
+			}
+			T.Reset();
+		}
+	};
+
+	FLinearColor Clear(FLinearColor C) { C.A = 0.f; return C; }
+
+	/** A ring round C from R0 (colour C0) to R1 (colour C1). */
+	void Ring(FTris& Out, const FVector2D& C, float R0, float R1, const FLinearColor& C0, const FLinearColor& C1, int32 Seg = 128)
+	{
+		for (int32 i = 0; i < Seg; ++i)
+		{
+			const float A0 = 2.f * PI * i / Seg, A1 = 2.f * PI * (i + 1) / Seg;
+			const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
+			Out.Quad(C + D0 * R0, C + D0 * R1, C + D1 * R1, C + D1 * R0, C0, C1, C1, C0);
+		}
+	}
+
+	/** A ring with soft edges: solid from R0 to R1, fading to nothing over Feather px either side. */
+	void SoftRing(FTris& Out, const FVector2D& C, float R0, float R1, const FLinearColor& Col, float Feather = 1.f, int32 Seg = 96)
+	{
+		Ring(Out, C, FMath::Max(0.f, R0 - Feather), R0, Clear(Col), Col, Seg);
+		Ring(Out, C, R0, R1, Col, Col, Seg);
+		Ring(Out, C, R1, R1 + Feather, Col, Clear(Col), Seg);
+	}
+
+	/** A disc with soft edges. */
+	void SoftDisc(FTris& Out, const FVector2D& C, float R, const FLinearColor& Col, float Feather = 1.f, int32 Seg = 32)
+	{
+		for (int32 i = 0; i < Seg; ++i)
+		{
+			const float A0 = 2.f * PI * i / Seg, A1 = 2.f * PI * (i + 1) / Seg;
+			const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
+			Out.Tri(C, C + D0 * R, C + D1 * R, Col, Col, Col);
+			Out.Quad(C + D0 * R, C + D0 * (R + Feather), C + D1 * (R + Feather), C + D1 * R, Col, Clear(Col), Clear(Col), Col);
+		}
+	}
+
+	/** A line Thick px wide with Feather px of soft edge all round (ends too). */
+	void SoftLine(FTris& Out, const FVector2D& P0, const FVector2D& P1, float Thick, const FLinearColor& Col, float Feather = 1.f)
+	{
+		const FVector2D D = (P1 - P0).GetSafeNormal();
+		const FVector2D N(-D.Y, D.X);
+		const float H = Thick * 0.5f;
+		const FVector2D A = P0 + N * H, B = P1 + N * H, C = P1 - N * H, E = P0 - N * H;
+		const FLinearColor Z = Clear(Col);
+		Out.Quad(A, B, C, E, Col, Col, Col, Col);
+		Out.Quad(A + N * Feather, B + N * Feather, B, A, Z, Z, Col, Col);
+		Out.Quad(E, C, C - N * Feather, E - N * Feather, Col, Col, Z, Z);
+		Out.Quad(B, B + D * Feather, C + D * Feather, C, Col, Z, Z, Col);
+		Out.Quad(E, E - D * Feather, A - D * Feather, A, Col, Z, Z, Col);
+	}
+
+	/** Where the drawn sight is against the eye this frame: kicked by the round just fired (a damped spring), swaying with
+	 *  the breath and stepping with the walk. Off in screen heights; Zoom > 1 when the kick brings it to the eye. */
+	struct FMotion
+	{
+		FVector2D Off = FVector2D::ZeroVector;
+		float Zoom = 1.f;
+		float Shade = 0.f;   // 0..1: how far off the eye is from the glass's axis (the scope's shadow)
+	};
+	struct FSpring
+	{
+		FVector Pos = FVector::ZeroVector;
+		FVector Vel = FVector::ZeroVector;
+		double LastShot = -100.0;
+		double LastTime = -1.0;
+		float Breath = 0.f;
+		float Walk = 0.f;
+	};
+	FSpring GSpring;
+
+	FMotion Step(const UZSWeaponComponent* WC, const AZSWeaponBase* Gun, const APawn* Pawn, double Now)
+	{
+		FMotion M;
+		const float Dt = GSpring.LastTime < 0.0 || Now < GSpring.LastTime ? 0.f : FMath::Clamp(float(Now - GSpring.LastTime), 0.f, 0.05f);
+		GSpring.LastTime = Now;
+		const float K = FMath::Clamp(CVarHudSightKick.GetValueOnGameThread(), 0.f, 3.f);
+		if (!WC || !Gun || K <= 0.f)
+		{
+			GSpring.Pos = GSpring.Vel = FVector::ZeroVector;
+			return M;
+		}
+		// A new round: the tube jumps up (a little to the side) and back at the eye, by the gun's own kick.
+		const float Since = WC->GetTimeSinceShot();
+		const double ShotAt = Now - Since;
+		if (ShotAt > GSpring.LastShot + 0.002)
+		{
+			GSpring.LastShot = ShotAt;
+			if (Since < 0.1f)
+			{
+				const float KP = FMath::Clamp(Gun->Stats.VisualKickPitch / 3.2f, 0.2f, 1.5f), KB = FMath::Clamp(Gun->Stats.VisualKickBack / 3.8f, 0.2f, 1.5f);
+				GSpring.Vel.Y -= 0.04f * 26.f * KP * K;
+				GSpring.Vel.X += FMath::FRandRange(-0.4f, 0.4f) * 0.04f * 26.f * KP * K;
+				GSpring.Vel.Z += 0.06f * 30.f * KB * K;
+			}
+		}
+		for (float Left = Dt; Left > 0.f; Left -= 1.f / 240.f)
+		{
+			const float S = FMath::Min(Left, 1.f / 240.f);
+			auto Spring = [S](double& X, double& V, float W, float Z) { V += (-W * W * X - 2.f * Z * W * V) * S; X += V * S; };
+			Spring(GSpring.Pos.X, GSpring.Vel.X, 22.f, 0.42f);
+			Spring(GSpring.Pos.Y, GSpring.Vel.Y, 24.f, 0.4f);
+			Spring(GSpring.Pos.Z, GSpring.Vel.Z, 30.f, 0.55f);
+		}
+		// The breath (slow, a little figure-eight; nearly still while it is held) and the step of the walk.
+		GSpring.Breath = FMath::Fmod(GSpring.Breath + Dt * 2.f * PI * 0.23f, 4.f * PI);
+		const float Speed = Pawn ? Pawn->GetVelocity().Size2D() : 0.f;
+		GSpring.Walk = FMath::Fmod(GSpring.Walk + Dt * 2.f * PI * FMath::Lerp(1.5f, 2.1f, FMath::Clamp(Speed / 400.f, 0.f, 1.f)), 4.f * PI);
+		const float Breath = (WC->IsHoldingBreath() ? 0.15f : 1.f) * (0.0014f + FMath::Min(WC->GetAimSwayAmount(), 0.6f) * 0.006f) * K;
+		const float Walk = FMath::Clamp(Speed / 350.f, 0.f, 1.f) * 0.005f * K;
+		M.Off = FVector2D(GSpring.Pos.X + FMath::Sin(GSpring.Breath * 0.5f + 1.3f) * Breath * 0.7f + FMath::Sin(GSpring.Walk * 0.5f) * Walk * 0.8f,
+			GSpring.Pos.Y + FMath::Sin(GSpring.Breath) * Breath + FMath::Abs(FMath::Sin(GSpring.Walk * 0.5f)) * Walk);
+		M.Zoom = 1.f + FMath::Clamp(float(GSpring.Pos.Z), -0.05f, 0.12f);
+		M.Shade = FMath::Clamp(float(M.Off.Size()) * 10.f + FMath::Abs(float(GSpring.Pos.Z)) * 3.f, 0.f, 1.f);
+		return M;
+	}
+}
+
+// The reticle a gun shows in the sight view (its gun level's choice, once the campaign keeps one).
+static int32 ReticleStyleFor(const AZSWeaponBase* Gun)
+{
+	return Gun ? ZSWarProgress::ReticleFor(Gun, Gun->ItemId) : 0;   // (the style picked on the gun's record, if its level has it)
+}
+
+static TAutoConsoleVariable<float> CVarHudWindowSize(TEXT("zs.Hud.WindowSize"), 1.f,
+	TEXT("The sight view through a reflex / frame sight (Stats.bSightWindow): the drawn window's size, times the usual (about a third of the screen's height tall; 0.5-2)."));
+
+static TAutoConsoleVariable<int32> CVarHudReticle(TEXT("zs.Hud.Reticle"), -1,
+	TEXT("The sight view's reticle over a reflex-sighted 1947 gun: -1 the gun's own (its level's choice), 0 ring and dot, 1 dot, 2 chevron, 3 ring with a cross."));
+
+void AZSHUD::DrawSightReticle(const AZSWeaponBase* Gun, float Alpha, float Scale)
+{
+	// A holographic reticle seen over the top of the sight, lit in the colour of the side whose gun it is: no hood, no
+	// frame, so the sight, the receiver and the barrel stay in view under it.
+	// (bSightWindow - since 20 Dec 15:00, the owner: "we have to be able to actually see through the scopes": the eye is on
+	// the sight's own axis, just past its solid glass, the gun ahead of it in view; this draws the sight round the eye - its
+	// steel housing round a clear window, the faintest tint of the glass - and the reticle in the window's middle.)
+	const bool bWindow = Gun->Stats.bSightWindow;
+	float A = FMath::SmoothStep(0.35f, 1.f, Alpha);
+	const float FA = FMath::SmoothStep(0.05f, 1.f, Alpha);   // (the housing: in from the start of the move to the eye)
+	if (bWindow ? FA <= 0.f : A <= 0.f)
+	{
+		return;
+	}
+	auto WithA = [](FLinearColor Col, float Al) { Col.A *= Al; return Col; };
+	const EZSWarSide Side = ZSWar::GunSide(Gun->ItemId);
+	const AZSGameState_Raid* GS = GetWorld()->GetGameState<AZSGameState_Raid>();
+	const EZSWarSide Use = Side != EZSWarSide::None ? Side : (GS ? EZSWarSide(GS->WarSide) : EZSWarSide::US);
+	const FLinearColor Glow = FMath::Lerp(ZSWar::SideColor(Use == EZSWarSide::None ? EZSWarSide::US : Use), FLinearColor::White, 0.35f);
+	const float H = Canvas->ClipY;
+	const FVector2D Aim = GetAimScreenPoint();
+	if (bWindow)
+	{
+		// The sight round the eye (it comes up into the eye with the gun): a window - a superellipse, square-cornered on the
+		// Gewehr 41's open frame sight, rounder and narrowing to its hood on a mini reflex sight - the housing's steel band
+		// round it, a short body under it (the gun ahead of the sight stays in view round all of it).
+		const bool bFrame = Gun->Stats.SightWindowStyle == 1;
+		// (Round 4: the housing kicks with each round and sways with the breath and the walk; the reticle, collimated,
+		// stays on the point of aim.)
+		const APawn* SightPawn = GetOwningPawn();
+		const AZSPlayerCharacter* SightChar = Cast<AZSPlayerCharacter>(SightPawn);
+		const ZSSight::FMotion Mo = ZSSight::Step(SightChar ? SightChar->GetWeaponComponent() : nullptr, Gun, SightPawn, GetWorld()->GetTimeSeconds());
+		const FVector2D C = Aim + FVector2D(0.f, FMath::Square(1.f - FA) * H * 0.55f + 0.012f * H) + Mo.Off * H;   // (the dot a hair over the window's middle)
+		const float WS = FMath::Clamp(CVarHudWindowSize.GetValueOnGameThread(), 0.5f, 2.f) * Mo.Zoom;
+		const float WA = WS * (bFrame ? 0.215f : 0.235f) * H;   // the window's half width
+		const float WB = WS * (bFrame ? 0.17f : 0.162f) * H;    // ...and half height
+		const float Fr = (bFrame ? 0.013f : 0.03f) * H * Mo.Zoom, FrUp = Fr * (bFrame ? 1.6f : 1.3f);   // the housing's band (the hood a little heavier)
+		const float Px = FMath::Max(1.f, 0.0022f * H);
+		const float N = bFrame ? 10.f : 5.f;          // (how square the corners)
+		const float Taper = bFrame ? 0.f : 0.09f;     // (a mini reflex narrows toward its hood)
+		constexpr int32 WSeg = 96;
+		auto Edge = [&](float Ang, float Ax, float By) -> FVector2D
+		{
+			const float Cs = FMath::Cos(Ang), Sn = FMath::Sin(Ang);
+			const float X = Ax * FMath::Sign(Cs) * FMath::Pow(FMath::Abs(Cs), 2.f / N);
+			const float Y = By * FMath::Sign(Sn) * FMath::Pow(FMath::Abs(Sn), 2.f / N);
+			return C + FVector2D(X * (1.f - Taper * FMath::Max(0.f, -Y / FMath::Max(By, 1.f))), Y);
+		};
+		// Steel lit from above: dark under, a little light on the hood; a dark lip just inside, the hood's shadow down the
+		// window's upper rim, a light line along the top and a dark edge round the outside (it reads against the sky).
+		const FLinearColor SteelDark(0.007f, 0.0075f, 0.009f, 0.99f * FA), SteelLit(0.055f, 0.056f, 0.058f, 0.99f * FA);
+		const FLinearColor SteelHi(0.2f, 0.2f, 0.19f, 0.7f * FA), SteelLo(0.004f, 0.004f, 0.005f, 0.95f * FA);
+		auto SteelAt = [&](float Ang) { const float K = 0.5f - 0.5f * FMath::Sin(Ang); return FMath::Lerp(SteelDark, SteelLit, K * K); };
+		const float Coat = 0.011f * H, Hood = 0.02f * H;
+		for (int32 i = 0; i < WSeg; ++i)
+		{
+			const float A0 = 2.f * PI * i / WSeg, A1 = 2.f * PI * (i + 1) / WSeg, AM = (A0 + A1) * 0.5f;
+			const FVector2D I0 = Edge(A0, WA, WB), I1 = Edge(A1, WA, WB);
+			// The glass: the faintest tint of the emitter, and the coating's blue-amber cast at its rim.
+			DrawTri(C, I0, I1, WithA(Glow, 0.02f * FA));
+			const FLinearColor Tint = FMath::Lerp(FLinearColor(0.3f, 0.6f, 1.f, 0.11f * FA), FLinearColor(1.f, 0.65f, 0.3f, 0.07f * FA), 0.5f + 0.5f * FMath::Sin(A0));
+			DrawQuad(I0, Edge(A0, WA - Coat, WB - Coat), Edge(A1, WA - Coat, WB - Coat), I1, Tint);
+			if (!bFrame && FMath::Sin(AM) < 0.f)
+			{
+				DrawQuad(I0, Edge(A0, WA - Hood, WB - Hood), Edge(A1, WA - Hood, WB - Hood), I1, FLinearColor(0.f, 0.f, 0.f, 0.28f * FA * -FMath::Sin(AM)));
+			}
+			// The housing's band.
+			const FVector2D O0 = Edge(A0, WA + Fr, WB + FrUp), O1 = Edge(A1, WA + Fr, WB + FrUp);
+			DrawQuad(I0, O0, O1, I1, SteelAt(AM));
+			DrawQuad(I0, Edge(A0, WA - 2.f * Px, WB - 2.f * Px), Edge(A1, WA - 2.f * Px, WB - 2.f * Px), I1, SteelLo);
+			DrawQuad(O0, Edge(A0, WA + Fr + 1.5f * Px, WB + FrUp + 1.5f * Px), Edge(A1, WA + Fr + 1.5f * Px, WB + FrUp + 1.5f * Px), O1, FLinearColor(0.f, 0.f, 0.f, 0.55f * FA));
+			if (FMath::Sin(AM) < -0.15f)
+			{
+				DrawQuad(O0, Edge(A0, WA + Fr - 1.5f * Px, WB + FrUp - 1.5f * Px), Edge(A1, WA + Fr - 1.5f * Px, WB + FrUp - 1.5f * Px), O1, WithA(SteelHi, FMath::Min(1.f, -FMath::Sin(AM) * 1.3f)));
+			}
+		}
+		// (Round 4: soft edges, a pixel and a half, inside the glass and round the outside - no stair-steps on the curves.)
+		{
+			ZSSight::FTris Soft;
+			const float F = 1.5f;
+			const FLinearColor Lip = SteelLo, Rim(0.f, 0.f, 0.f, 0.55f * FA);
+			for (int32 i = 0; i < WSeg; ++i)
+			{
+				const float A0 = 2.f * PI * i / WSeg, A1 = 2.f * PI * (i + 1) / WSeg;
+				Soft.Quad(Edge(A0, WA - 2.f * Px, WB - 2.f * Px), Edge(A0, WA - 2.f * Px - F, WB - 2.f * Px - F), Edge(A1, WA - 2.f * Px - F, WB - 2.f * Px - F), Edge(A1, WA - 2.f * Px, WB - 2.f * Px),
+					Lip, ZSSight::Clear(Lip), ZSSight::Clear(Lip), Lip);
+				const float RO = 1.5f * Px;
+				Soft.Quad(Edge(A0, WA + Fr + RO, WB + FrUp + RO), Edge(A0, WA + Fr + RO + F, WB + FrUp + RO + F), Edge(A1, WA + Fr + RO + F, WB + FrUp + RO + F), Edge(A1, WA + Fr + RO, WB + FrUp + RO),
+					Rim, ZSSight::Clear(Rim), ZSSight::Clear(Rim), Rim);
+			}
+			Soft.Flush(Canvas);
+		}
+		// A sheen across the glass's upper left.
+		DrawQuad(C + FVector2D(-0.8f * WA, -0.05f * WB), C + FVector2D(-0.5f * WA, -0.82f * WB), C + FVector2D(-0.36f * WA, -0.82f * WB), C + FVector2D(-0.66f * WA, -0.05f * WB),
+			FLinearColor(0.85f, 0.9f, 1.f, 0.035f * FA));
+		DrawQuad(C + FVector2D(-0.6f * WA, -0.05f * WB), C + FVector2D(-0.3f * WA, -0.82f * WB), C + FVector2D(-0.26f * WA, -0.82f * WB), C + FVector2D(-0.56f * WA, -0.05f * WB),
+			FLinearColor(0.85f, 0.9f, 1.f, 0.025f * FA));
+		// Under the window, short and fading onto the gun (the gun ahead of the sight stays in view under it): a mini
+		// reflex's body, narrowing; the frame sight's two posts on a thin base.
+		const float Bot = C.Y + WB + FrUp * 0.7f;
+		float Low = Bot;
+		constexpr int32 Bands = 8;
+		if (bFrame)
+		{
+			const float PostW = Fr * 1.4f, PostH = 0.045f * H, BaseH = 0.022f * H;
+			for (int32 b = 0; b < Bands; ++b)
+			{
+				const float T0 = b / float(Bands), Y0 = Bot + T0 * PostH, BH = PostH / Bands + 0.5f;
+				const FLinearColor Col = WithA(FMath::Lerp(SteelLit, SteelDark, T0), 1.f);
+				DrawRect(Col, C.X - WA * 0.82f - PostW * 0.5f, Y0, PostW, BH);
+				DrawRect(Col, C.X + WA * 0.82f - PostW * 0.5f, Y0, PostW, BH);
+			}
+			for (int32 b = 0; b < Bands; ++b)
+			{
+				const float T0 = b / float(Bands);
+				DrawRect(WithA(SteelDark, 1.f - T0 * T0), C.X - WA * 0.98f, Bot + PostH + T0 * BaseH, WA * 1.96f, BaseH / Bands + 0.5f);
+			}
+			DrawRect(WithA(SteelHi, 0.4f), C.X - WA * 0.98f, Bot + PostH, WA * 1.96f, Px);
+			Low = Bot + PostH + BaseH;
+		}
+		else
+		{
+			const float BodyW = (WA + Fr) * 1.9f, BodyH = 0.05f * H;
+			for (int32 b = 0; b < Bands; ++b)
+			{
+				const float T0 = b / float(Bands), T1 = (b + 1) / float(Bands);
+				const float W0 = BodyW * FMath::Lerp(1.f, 0.82f, T0) * 0.5f, W1 = BodyW * FMath::Lerp(1.f, 0.82f, T1) * 0.5f;
+				const float Y0 = Bot + T0 * BodyH, Y1 = Bot + T1 * BodyH + 0.5f;
+				const FLinearColor Col = WithA(FMath::Lerp(SteelLit, SteelDark, FMath::Min(1.f, T0 * 1.6f)), T0 < 0.55f ? 1.f : 1.f - (T0 - 0.55f) / 0.45f);
+				DrawQuad(FVector2D(C.X - W0, Y0), FVector2D(C.X - W1, Y1), FVector2D(C.X + W1, Y1), FVector2D(C.X + W0, Y0), Col);
+			}
+			DrawRect(WithA(SteelHi, 0.3f), C.X - BodyW * 0.47f, Bot + BodyH * 0.18f, BodyW * 0.94f, Px);   // (a seam)
+			Low = Bot + BodyH;
+		}
+		SightHoloRect = FBox2D(FVector2D(C.X - WA - Fr - 4.f, C.Y - WB - FrUp - 4.f), FVector2D(C.X + WA + Fr + 4.f, Low + 4.f));
+		SightHoloFrame = GFrameCounter;
+		A = FMath::Clamp((FA - 0.6f) / 0.4f, 0.f, 1.f);   // (the reticle lit once the sight is up)
+		if (A <= 0.f)
+		{
+			return;
+		}
+	}
+	int32 Style = CVarHudReticle.GetValueOnGameThread();
+	if (Style < 0)
+	{
+		Style = ReticleStyleFor(Gun);
+	}
+	const float RR = 0.021f * H, RT = FMath::Max(1.4f, 0.0019f * H);
+	// (Round 4: drawn with soft edges at the screen's own resolution - a clean ring and dot, no stair-steps - and a glow
+	// that falls off smoothly round them, as an emitter's light does on the glass.)
+	ZSSight::FTris Ret;
+	const FLinearColor Core = WithA(Glow, 0.9f * A), Halo = WithA(Glow, 0.16f * A);
+	if (Style == 0 || Style == 3)
+	{
+		ZSSight::Ring(Ret, Aim, RR - RT * 3.f, RR, ZSSight::Clear(Halo), Halo, 64);
+		ZSSight::Ring(Ret, Aim, RR, RR + RT * 3.f, Halo, ZSSight::Clear(Halo), 64);
+		ZSSight::SoftRing(Ret, Aim, RR - RT * 0.5f, RR + RT * 0.5f, Core, 1.f, 96);
+	}
+	if (Style == 3)
+	{
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const FVector2D D(k == 0 ? 1.f : (k == 1 ? -1.f : 0.f), k == 2 ? 1.f : (k == 3 ? -1.f : 0.f));
+			ZSSight::SoftLine(Ret, Aim + D * (RR * 0.35f), Aim + D * (RR * 0.85f), RT, WithA(Glow, 0.85f * A));
+		}
+	}
+	if (Style == 2)
+	{
+		// A chevron: its point on the point of aim.
+		const float W2 = 0.012f * H;
+		ZSSight::SoftLine(Ret, FVector2D(Aim.X - W2, Aim.Y + W2 * 0.9f), Aim, RT * 1.2f, WithA(Glow, 0.92f * A));
+		ZSSight::SoftLine(Ret, Aim, FVector2D(Aim.X + W2, Aim.Y + W2 * 0.9f), RT * 1.2f, WithA(Glow, 0.92f * A));
+	}
+	else
+	{
+		const float DotR = RT * (Style == 1 ? 1.6f : 1.1f);
+		ZSSight::Ring(Ret, Aim, DotR, DotR + RT * (Style == 1 ? 3.f : 2.2f), WithA(Glow, 0.3f * A), ZSSight::Clear(Glow), 32);
+		ZSSight::SoftDisc(Ret, Aim, DotR, WithA(FMath::Lerp(Glow, FLinearColor::White, 0.5f), A), 1.f, 32);
+	}
+	Ret.Flush(Canvas);
+	CrossBottom = (Aim.Y - Canvas->ClipY * 0.5f) + 10.f * Scale;
+}
+
+void AZSHUD::DrawSightScope(const AZSWeaponBase* Gun, float Alpha, float Scale)
+{
+	// The 1947 guns' sights are solid lumps in one mesh: the eye sits just ahead of the lump and this is the sight - a
+	// round field, the rest of the screen dark glass, a ring and a reticle lit in the colour of the side whose gun it is.
+	const float A = FMath::SmoothStep(0.05f, 1.f, Alpha);
+	auto WithA = [](FLinearColor Col, float Al) { Col.A *= Al; return Col; };
+	const EZSWarSide Side = ZSWar::GunSide(Gun->ItemId);
+	const AZSGameState_Raid* GS = GetWorld()->GetGameState<AZSGameState_Raid>();
+	const EZSWarSide Use = Side != EZSWarSide::None ? Side : (GS ? EZSWarSide(GS->WarSide) : EZSWarSide::US);
+	const FLinearColor Glow = FMath::Lerp(ZSWar::SideColor(Use == EZSWarSide::None ? EZSWarSide::US : Use), FLinearColor::White, 0.18f);
+	const FVector2D C = GetAimScreenPoint();
+	const float R = Canvas->ClipY * 0.41f;
+	const float Far = FMath::Sqrt(FMath::Square(Canvas->ClipX) + FMath::Square(Canvas->ClipY));
+	if (CVarHudScopeLook.GetValueOnGameThread() != 0)
+	{
+		// ---- Round 4: a real glass, drawn crisp at the screen's own resolution ----
+		// (The picture in the glass is the game's own view at full resolution - no render target, 100% screen percentage -
+		// sharpened while the eye is on the sights: zs.Aim.SightSharpen.) The tube kicks with each round and sways with the
+		// breath; the reticle, in the glass's focal plane and free of parallax, stays on the point of aim; an eye off the
+		// glass's axis throws the eye-relief shadow in from the far side.
+		const float H = Canvas->ClipY;
+		const APawn* SightPawn = GetOwningPawn();
+		const AZSPlayerCharacter* SightChar = Cast<AZSPlayerCharacter>(SightPawn);
+		const ZSSight::FMotion Mo = ZSSight::Step(SightChar ? SightChar->GetWeaponComponent() : nullptr, Gun, SightPawn, GetWorld()->GetTimeSeconds());
+		const FVector2D Ct = C + Mo.Off * H;          // the tube's middle
+		const float RT = H * 0.425f * Mo.Zoom;         // the field's radius
+		const float Px = FMath::Max(1.f, H / 1080.f);
+		const FLinearColor Black(0.f, 0.f, 0.f, A);
+		ZSSight::FTris G;
+		// The lens: a faint cool cast of a 1940s coated glass over the field.
+		ZSSight::SoftDisc(G, Ct, RT, FLinearColor(0.78f, 0.86f, 0.9f, 0.045f * A), 0.f, 96);
+		// The reticle (Absehen 1, the German post): a thick post up from below to a fine point on the aim, two heavy bars
+		// in from the sides that stop short of it. Black, with soft edges; the post's tip lit faintly in the gun's colour.
+		{
+			const FLinearColor Ink(0.012f, 0.012f, 0.012f, 0.96f * A);
+			const float PostW = 0.0105f * H, BarW = 0.0125f * H, Gap = 0.105f * RT, TipLen = 0.06f * RT, F = 1.1f * Px;
+			const float Reach = RT * 1.25f + Mo.Off.Size() * H;
+			// Side bars.
+			for (int32 Sgn = -1; Sgn <= 1; Sgn += 2)
+			{
+				ZSSight::SoftLine(G, FVector2D(C.X + Sgn * Reach, C.Y), FVector2D(C.X + Sgn * Gap, C.Y), BarW, Ink, F);
+			}
+			// The post: its shaft, then the taper to the point.
+			const FVector2D Base(C.X, C.Y + Reach), Shoulder(C.X, C.Y + TipLen);
+			ZSSight::SoftLine(G, Base, Shoulder, PostW, Ink, F);
+			const FVector2D L(C.X - PostW * 0.5f, Shoulder.Y), Rr(C.X + PostW * 0.5f, Shoulder.Y), Tip(C.X, C.Y);
+			G.Tri(L, Rr, Tip, Ink, Ink, Ink);
+			const FVector2D NL = FVector2D(-(Tip - L).Y, (Tip - L).X).GetSafeNormal() * -F, NR = FVector2D(-(Rr - Tip).Y, (Rr - Tip).X).GetSafeNormal() * -F;
+			G.Quad(L, Tip, Tip + NL, L + NL, Ink, Ink, ZSSight::Clear(Ink), ZSSight::Clear(Ink));
+			G.Quad(Tip, Rr, Rr + NR, Tip + NR, Ink, Ink, ZSSight::Clear(Ink), ZSSight::Clear(Ink));
+			// The lit tip (the 1947 Reich's tritium dot, or the side's colour on a captured gun).
+			const FLinearColor TipGlow = WithA(Glow, 0.95f * A);
+			ZSSight::Ring(G, Tip + FVector2D(0.f, 1.2f * Px), 0.f, 5.5f * Px, WithA(Glow, 0.35f * A), ZSSight::Clear(Glow), 24);
+			ZSSight::SoftDisc(G, Tip + FVector2D(0.f, 1.2f * Px), 1.3f * Px, TipGlow, 0.8f * Px, 16);
+		}
+		// Glare: a soft arc of light on the eyepiece's upper left and a faint streak across it.
+		for (int32 i = 0; i < 24; ++i)
+		{
+			const float A0 = FMath::DegreesToRadians(198.f + 70.f * i / 24.f), A1 = FMath::DegreesToRadians(198.f + 70.f * (i + 1) / 24.f);
+			const float W0 = FMath::Sin(PI * i / 24.f), W1 = FMath::Sin(PI * (i + 1) / 24.f);
+			const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
+			const FLinearColor G0(0.9f, 0.95f, 1.f, 0.075f * W0 * A), G1(0.9f, 0.95f, 1.f, 0.075f * W1 * A);
+			G.Quad(Ct + D0 * RT * 0.8f, Ct + D0 * RT * 0.955f, Ct + D1 * RT * 0.955f, Ct + D1 * RT * 0.8f, ZSSight::Clear(G0), G0, G1, ZSSight::Clear(G1));
+		}
+		{
+			const FLinearColor S0(1.f, 1.f, 1.f, 0.f), S1(1.f, 1.f, 1.f, 0.022f * A);
+			const FVector2D U = FVector2D(1.f, 1.f).GetSafeNormal(), N(-U.Y, U.X);
+			const FVector2D P = Ct - U * RT * 0.5f + N * RT * 0.18f;
+			G.Quad(P - N * RT * 0.06f, P + U * RT * 0.55f - N * RT * 0.06f, P + U * RT * 0.55f, P, S0, S0, S1, S1);
+			G.Quad(P, P + U * RT * 0.55f, P + U * RT * 0.55f + N * RT * 0.06f, P + N * RT * 0.06f, S1, S1, S0, S0);
+		}
+		// The vignette: the field darkens smoothly toward the tube's edge, then a coloured fringe right on it.
+		ZSSight::Ring(G, Ct, RT * 0.62f, RT * 0.86f, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.16f * A), 128);
+		ZSSight::Ring(G, Ct, RT * 0.86f, RT * 0.975f, FLinearColor(0.f, 0.f, 0.f, 0.16f * A), FLinearColor(0.f, 0.f, 0.f, 0.62f * A), 128);
+		ZSSight::Ring(G, Ct, RT * 0.975f, RT - 1.5f * Px, FLinearColor(0.f, 0.f, 0.f, 0.62f * A), FLinearColor(0.f, 0.f, 0.f, 0.9f * A), 128);
+		ZSSight::Ring(G, Ct, RT * 0.968f, RT * 0.982f, FLinearColor(0.2f, 0.5f, 1.f, 0.f), FLinearColor(0.2f, 0.5f, 1.f, 0.07f * A), 128);
+		ZSSight::Ring(G, Ct, RT * 0.982f, RT * 0.994f, FLinearColor(1.f, 0.45f, 0.15f, 0.08f * A), FLinearColor(1.f, 0.45f, 0.15f, 0.f), 128);
+		ZSSight::Ring(G, Ct, RT - 1.5f * Px, RT + 0.5f * Px, FLinearColor(0.f, 0.f, 0.f, 0.9f * A), Black, 128);
+		// The eye-relief shadow: a soft dark crescent in from the side away from where the tube has moved.
+		{
+			const float Sh = FMath::Clamp(0.12f + Mo.Shade, 0.f, 1.f);
+			const FVector2D Dir = Mo.Off.IsNearlyZero(1e-5f) ? FVector2D(0.f, -1.f) : Mo.Off.GetSafeNormal();
+			const FVector2D Cs = Ct + Dir * RT * 0.09f * Sh;
+			ZSSight::Ring(G, Cs, RT * 0.86f, RT, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.f, 0.f, 0.f, 0.85f * Sh * A), 128);
+			ZSSight::Ring(G, Cs, RT, RT * 1.12f, FLinearColor(0.f, 0.f, 0.f, 0.85f * Sh * A), FLinearColor(0.f, 0.f, 0.f, 0.85f * Sh * A), 128);
+		}
+		// The housing: black out to the screen's corners, a dull steel lip on the eyepiece catching the light from above.
+		ZSSight::Ring(G, Ct, RT + 0.5f * Px, RT * 1.045f, FLinearColor(0.035f, 0.036f, 0.04f, A), FLinearColor(0.004f, 0.004f, 0.005f, A), 128);
+		for (int32 i = 0; i < 32; ++i)
+		{
+			const float A0 = FMath::DegreesToRadians(220.f + 100.f * i / 32.f), A1 = FMath::DegreesToRadians(220.f + 100.f * (i + 1) / 32.f);
+			const float W0 = FMath::Sin(PI * i / 32.f), W1 = FMath::Sin(PI * (i + 1) / 32.f);
+			const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
+			const FLinearColor L0(0.5f, 0.52f, 0.56f, 0.11f * W0 * A), L1(0.5f, 0.52f, 0.56f, 0.11f * W1 * A);
+			G.Quad(Ct + D0 * (RT + 1.f * Px), Ct + D0 * RT * 1.022f, Ct + D1 * RT * 1.022f, Ct + D1 * (RT + 1.f * Px), L0, ZSSight::Clear(L0), ZSSight::Clear(L1), L1);
+		}
+		ZSSight::Ring(G, Ct, RT * 1.045f, Far * 1.5f, FLinearColor(0.004f, 0.004f, 0.005f, A), FLinearColor(0.002f, 0.002f, 0.003f, A), 64);
+		G.Flush(Canvas);
+		// (The tank bars keep out of the glass, as out of the reflex sights' windows.)
+		SightHoloRect = FBox2D(Ct - FVector2D(RT + 4.f), Ct + FVector2D(RT + 4.f));
+		SightHoloFrame = GFrameCounter;
+		// A read-out under the field, small and dim: the gun, and the glass's power.
+		if (A > 0.5f)
+		{
+			const float FOVNow = GetOwningPlayerController() && GetOwningPlayerController()->PlayerCameraManager ? GetOwningPlayerController()->PlayerCameraManager->GetFOVAngle() : 70.f;
+			const FString Info = FString::Printf(TEXT("%s  //  x%.1f"), *Gun->Stats.DisplayName.ToString().ToUpper(), 80.f / FMath::Max(10.f, FOVNow));
+			float TW = 0.f, TH = 0.f;
+			GetTextSize(Info, TW, TH, ZSFonts::Condensed(), 0.62f * Scale);
+			DrawText(Info, WithA(Glow, 0.5f * A), C.X - TW * 0.5f, C.Y + RT + 14.f * Scale, ZSFonts::Condensed(), 0.62f * Scale);
+		}
+		CrossBottom = (C.Y - Canvas->ClipY * 0.5f) + 10.f * Scale;
+		return;
+	}
+	constexpr int32 Seg = 64;
+	auto At = [&C](float Rad, float Ang) { return C + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Rad; };
+	auto Ring = [&](float R0, float R1, const FLinearColor& Col)
+	{
+		for (int32 i = 0; i < Seg; ++i)
+		{
+			const float A0 = 2.f * PI * i / Seg, A1 = 2.f * PI * (i + 1) / Seg;
+			DrawQuad(At(R0, A0), At(R1, A0), At(R1, A1), At(R0, A1), Col);
+		}
+	};
+	// The housing: a soft inner shadow, then black out to the screen's corners - a real scope's picture, the world clear
+	// only in the glass (20 Dec 15:00: it was a see-through dark grey, 0.84, and the scope did not read as one).
+	Ring(R * 0.84f, R * 0.92f, FLinearColor(0.f, 0.f, 0.f, 0.08f * A));
+	Ring(R * 0.92f, R * 0.97f, FLinearColor(0.f, 0.f, 0.f, 0.24f * A));
+	Ring(R * 0.97f, R, FLinearColor(0.f, 0.f, 0.f, 0.6f * A));
+	Ring(R, R * 1.06f, FLinearColor(0.f, 0.f, 0.f, 0.99f * A));
+	Ring(R * 1.06f, Far, FLinearColor(0.002f, 0.002f, 0.003f, 0.985f * A));
+	// The lit ring and its ticks (every 15 degrees, long at the quarters).
+	const float T = FMath::Max(1.5f, 2.f * Scale);
+	Ring(R - T, R, WithA(Glow, 0.75f * A));
+	for (int32 k = 0; k < 24; ++k)
+	{
+		const float Ang = 2.f * PI * k / 24.f;
+		const float L = (k % 6 == 0 ? 22.f : 9.f) * Scale;
+		const FVector2D P0 = At(R - T, Ang), P1 = At(R - T - L, Ang);
+		DrawThickLine(P0.X, P0.Y, P1.X, P1.Y, k % 6 == 0 ? T : T * 0.6f, WithA(Glow, (k % 6 == 0 ? 0.8f : 0.45f) * A));
+	}
+	// The reticle: a chevron under the point of aim, a pip on it, stadia lines out to the sides and down.
+	const float Gap = 16.f * Scale, Th = FMath::Max(1.f, 1.4f * Scale);
+	const FLinearColor Line = WithA(Glow, 0.7f * A);
+	DrawThickLine(C.X - R * 0.88f, C.Y, C.X - Gap * 2.f, C.Y, Th, Line);
+	DrawThickLine(C.X + Gap * 2.f, C.Y, C.X + R * 0.88f, C.Y, Th, Line);
+	DrawThickLine(C.X, C.Y + Gap * 2.2f, C.X, C.Y + R * 0.88f, Th, Line);
+	for (int32 k = 1; k <= 4; ++k)
+	{
+		const float Y = C.Y + Gap * 2.2f + k * R * 0.14f;
+		const float Half = (k % 2 ? 7.f : 12.f) * Scale;
+		DrawThickLine(C.X - Half, Y, C.X + Half, Y, Th, WithA(Glow, 0.55f * A));
+	}
+	const float Ch = 11.f * Scale;
+	DrawThickLine(C.X - Ch, C.Y + Ch * 1.1f, C.X, C.Y + 1.f * Scale, Th * 1.4f, WithA(Glow, 0.95f * A));
+	DrawThickLine(C.X, C.Y + 1.f * Scale, C.X + Ch, C.Y + Ch * 1.1f, Th * 1.4f, WithA(Glow, 0.95f * A));
+	const float Dot = FMath::Max(2.f, 3.f * Scale);
+	FCanvasTileItem Pin(C - FVector2D(Dot * 0.5f), FVector2D(Dot), WithA(FLinearColor(1.f, 0.96f, 0.9f), 0.9f * A));
+	Pin.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Pin);
+	// A read-out under the field: the gun, and the glass's power.
+	if (A > 0.5f)
+	{
+		const float FOVNow = GetOwningPlayerController() && GetOwningPlayerController()->PlayerCameraManager ? GetOwningPlayerController()->PlayerCameraManager->GetFOVAngle() : 70.f;
+		const FString Info = FString::Printf(TEXT("%s  //  x%.1f"), *Gun->Stats.DisplayName.ToString().ToUpper(), 80.f / FMath::Max(10.f, FOVNow));
+		float TW = 0.f, TH = 0.f;
+		GetTextSize(Info, TW, TH, ZSFonts::Condensed(), 0.72f * Scale);
+		DrawText(Info, WithA(Glow, 0.8f * A), C.X - TW * 0.5f, C.Y + R + 12.f * Scale, ZSFonts::Condensed(), 0.72f * Scale);
+	}
+	CrossBottom = (C.Y - Canvas->ClipY * 0.5f) + 10.f * Scale;
+}
+
 void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 {
 	const float ADS = Weapons->GetADSAlpha();
 	const AZSWeaponBase* Cur = Weapons->GetCurrentWeapon();
 	if (Weapons->IsWeaponLowered() || (Cur && Cur->bScopeOverlay && Cur->IsScopedView()))
 	{
+		return;
+	}
+	if (Cur && (Cur->Stats.bSightOver || Cur->Stats.bSightWindow) && Weapons->GetSightAlpha() > 0.05f)
+	{
+		// (Looking over the top of the sight: the gun stays in the picture and only the reticle is drawn. Looking through
+		// it - bSightWindow: the sight's housing round a clear window, the reticle in it, the gun ahead of it in view.)
+		DrawSightReticle(Cur, Weapons->GetSightAlpha(), Scale);
+		return;
+	}
+	if (Cur && Cur->Stats.bSightScope && Weapons->GetSightAlpha() > 0.05f && CVarHudSightScope.GetValueOnGameThread() != 0)
+	{
+		// (A real scope only on a gun whose glass truly magnifies, the captured G41; the rest have holographic sights.)
+		if (CVarHudSightHolo.GetValueOnGameThread() != 0 && Cur->Stats.ADSFOVMultiplier >= 0.65f)
+		{
+			DrawSightHolo(Cur, Weapons->GetSightAlpha(), Scale);
+		}
+		else
+		{
+			DrawSightScope(Cur, Weapons->GetSightAlpha(), Scale);
+		}
+		return;
+	}
+	if (Weapons->GetSightAlpha() > 0.6f)
+	{
+		// Down the iron sights the sights are the reticle: only a pin-prick where the round goes, faint, for a gun whose
+		// sights sit a hair off.
+		const FVector2D At = GetAimScreenPoint();
+		const float Dot = FMath::Max(2.f, 2.5f * Scale);
+		FCanvasTileItem Pin(At - FVector2D(Dot * 0.5f), FVector2D(Dot), FLinearColor(1.f, 1.f, 1.f, 0.45f * (Weapons->GetSightAlpha() - 0.6f) / 0.4f));
+		Pin.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Pin);
+		CrossBottom = (At.Y - Canvas->ClipY * 0.5f) + 10.f * Scale;
 		return;
 	}
 
@@ -736,9 +1511,14 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 	const float Gap = FMath::Max(SpreadPx, 3.f * Scale);
 	const float Len = FMath::Lerp(9.f, 6.f, ADS) * Scale;
 	const float Thick = 2.f * Scale;
+	CrossBottom = (CY - HalfH) + Gap + Len;
 	FLinearColor Color = HudWhite;
 	// Third person: if the gun's own line to the target is blocked (a wall at the shoulder, the lip of cover), go red.
-	if (const AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetOwningPawn()); Char && Cur && !Char->IsFirstPerson())
+	// (In the mission only with the gun up - aimed or firing: at the low ready the muzzle points at the ground a few
+	// metres on, and the red X sat on a wall corner or on Mule's hull, far off the crosshair, for no shot at all.)
+	const AZSPlayerCharacter* XChar = Cast<AZSPlayerCharacter>(GetOwningPawn());
+	const bool bGunUp = !XChar || !XChar->IsRaid() || ((Weapons->IsADSHeld() || Weapons->IsTriggerHeld()) && Weapons->GetReloadProgress() <= 0.f);
+	if (const AZSPlayerCharacter* Char = XChar; Char && Cur && !Char->IsFirstPerson() && bGunUp)
 	{
 		const FVector Muzzle = Cur->GetMuzzleWorldLocation();
 		const FVector Target = Char->GetAimPoint(8000.f);
@@ -759,6 +1539,24 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 		}
 	}
 
+	if (UTexture2D* const XH = (IsB47Hud() ? B47(TEXT("T_B47_XH_Cross_Dot")) : nullptr))
+	{
+		// Bionic 47: the pack's cross-and-dot, cut into its four ticks and its dot so the ticks still open with the spread.
+		// (In the 256 art a tick runs 27 px out from 11 px off the centre, 7 px thick; the dot is about 10 px.)
+		const float S = Len / 27.f, T0 = 1.f / 256.f;
+		auto Piece = [&](float X, float Y, float U, float V, float UL, float VL, const FLinearColor& C)
+		{
+			DrawTexture(XH, X + 1.5f, Y + 1.5f, UL * S, VL * S, U * T0, V * T0, UL * T0, VL * T0, FLinearColor(0.f, 0.f, 0.f, 0.55f * C.A), BLEND_Translucent);
+			DrawTexture(XH, X, Y, UL * S, VL * S, U * T0, V * T0, UL * T0, VL * T0, C, BLEND_Translucent);
+		};
+		Piece(CX - Gap - 28.f * S, CY - 4.f * S, 90.f, 124.f, 28.f, 8.f, Color);     // left
+		Piece(CX + Gap, CY - 4.f * S, 138.f, 124.f, 28.f, 8.f, Color);               // right
+		Piece(CX - 4.f * S, CY - Gap - 28.f * S, 124.f, 90.f, 8.f, 28.f, Color);     // top
+		Piece(CX - 4.f * S, CY + Gap, 124.f, 138.f, 8.f, 28.f, Color);               // bottom
+		const float DS = S * 0.6f;   // (the dot a little smaller than the art's: it sat heavy at the centre)
+		DrawTexture(XH, CX - 6.f * DS, CY - 6.f * DS, 12.f * DS, 12.f * DS, 122.f * T0, 122.f * T0, 12.f * T0, 12.f * T0, Color, BLEND_Translucent);
+		return;
+	}
 	auto Line = [this, Thick](float X1, float Y1, float X2, float Y2, const FLinearColor& C)
 	{
 		DrawLine(X1 + 1.f, Y1 + 1.f, X2 + 1.f, Y2 + 1.f, HudShadow * FLinearColor(1, 1, 1, C.A), Thick + 1.f);
@@ -788,6 +1586,39 @@ void AZSHUD::DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale)
 		}
 	}
 	const float Age = bKill ? Now - NewestKill : Now - Newest;
+	if (const AZSPlayerCharacter* Shooter = Cast<AZSPlayerCharacter>(Weapons->GetOwner()); Shooter && Shooter->IsRaid())
+	{
+		// The SEAL mission: four short ticks, small and brief; a kill is the same mark, tinted red, a moment longer.
+		const float Dur = bKill ? 0.2f : 0.14f;
+		if (Age < 0.f || Age > Dur)
+		{
+			return;
+		}
+		const float A = 0.8f * (1.f - FMath::Square(Age / Dur));
+		const FVector2D At = GetAimScreenPoint();
+		const float U = Canvas->ClipY;
+		const float In = 0.007f * U, Out = 0.019f * U;
+		const FLinearColor Tick = bKill ? FLinearColor(1.f, 0.42f, 0.36f, A) : (bHead ? FLinearColor(HeadGold.R, HeadGold.G, HeadGold.B, A) : FLinearColor(1.f, 1.f, 1.f, A));
+		if (UTexture2D* const HM = (IsB47Hud() ? B47(bKill ? TEXT("T_B47_XH_KillMarker") : TEXT("T_B47_XH_HitMarker")) : nullptr))
+		{
+			// Bionic 47: the pack's hit marker (ticks reach 37 px from the centre of the 256 art) and kill marker (43).
+			const float Pop = 1.f + 0.25f * FMath::Square(FMath::Clamp(1.f - Age / 0.06f, 0.f, 1.f));
+			const float Sz = 256.f * (bKill ? Out * 1.15f / 43.f : Out / 37.f) * Pop;
+			DrawTexture(HM, At.X - Sz * 0.5f + 1.5f, At.Y - Sz * 0.5f + 1.5f, Sz, Sz, 0.f, 0.f, 1.f, 1.f, FLinearColor(0.f, 0.f, 0.f, 0.5f * A), BLEND_Translucent);
+			DrawTexture(HM, At.X - Sz * 0.5f, At.Y - Sz * 0.5f, Sz, Sz, 0.f, 0.f, 1.f, 1.f, Tick, BLEND_Translucent);
+			return;
+		}
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			for (int32 i = 0; i < 4; ++i)
+			{
+				const float SX = (i & 1) ? 1.f : -1.f, SY = (i & 2) ? 1.f : -1.f;
+				DrawThickLine(At.X + SX * In, At.Y + SY * In, At.X + SX * Out, At.Y + SY * Out,
+					Pass == 0 ? 3.6f * Scale : 1.8f * Scale, Pass == 0 ? FLinearColor(0.f, 0.f, 0.f, 0.5f * A) : Tick);
+			}
+		}
+		return;
+	}
 	const float Duration = bKill ? 0.4f : 0.2f;
 	if (Age < 0.f || Age > Duration)
 	{
@@ -1353,11 +2184,26 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 	// Weapon card, bottom right: a grungy plate with the name, a big magazine count, reserve, and a row of rounds.
 	const float CardW = 380.f * Scale, CardH = 112.f * Scale;
 	const float CardX = Canvas->ClipX - 40.f * Scale - CardW, CardY = Canvas->ClipY - 36.f * Scale - CardH;
-	DrawPlate(CardX, CardY, CardW, CardH, PlateTint);
+	// (1947: the glass card, in the colour of the side whose gun it is - a picked-up gun of theirs shows theirs.)
+	const bool bWarCard = IsWarHud();
+	FLinearColor GunAccent = FLinearColor(0.18f, 0.48f, 1.f);
+	if (bWarCard)
+	{
+		const AZSGameState_Raid* CardGS = GetWorld()->GetGameState<AZSGameState_Raid>();
+		const EZSWarSide GunSide = ZSWar::GunSide(W->ItemId);
+		GunAccent = ZSWar::SideColor(GunSide != EZSWarSide::None ? GunSide : EZSWarSide(CardGS->WarSide));
+		DrawHolo(CardX, CardY, CardW, CardH, GunAccent, 1.f, Scale);
+	}
+	else
+	{
+		DrawPlate(CardX, CardY, CardW, CardH, PlateTint);
+	}
 	const float Right = CardX + CardW - 22.f * Scale;
 	const float Bottom = CardY + CardH - 16.f * Scale;
-	// Loot rarity: a coloured edge and name (Common stays plain).
-	const bool bRare = W->Rarity != EZSRarity::Common;
+	// Loot rarity: a coloured edge and name (Common stays plain). The mission has no loot, levels or rarities.
+	const AZSPlayerCharacter* CardChar = Cast<AZSPlayerCharacter>(GetOwningPawn());
+	const bool bMissionCard = CardChar && CardChar->IsRaid();
+	const bool bRare = !bMissionCard && W->Rarity != EZSRarity::Common;
 	const FLinearColor RareCol = bRare ? ZSLoot::RarityColor(W->Rarity) : LabelColor;
 	if (bRare)
 	{
@@ -1366,7 +2212,14 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 
 	const int32 Mag = W->GetAmmoInMag();
 	const int32 MagSize = FMath::Max(1, W->Stats.MagSize);
-	const FLinearColor MagColor = Mag == 0 ? KillRed : (Mag <= MagSize / 4 ? HeadGold : FLinearColor(0.95f, 0.93f, 0.88f, 1.f));
+	// (Amber at three tenths of a magazine, red at one tenth: the study's thresholds.)
+	const FLinearColor MagColor = bMissionCard
+		? (Mag <= FMath::Max(MagSize / 10, 1) ? KillRed : (Mag * 10 <= MagSize * 3 ? HeadGold : FLinearColor(0.95f, 0.93f, 0.88f, 1.f)))
+		: (Mag == 0 ? KillRed : (Mag <= MagSize / 4 ? HeadGold : FLinearColor(0.95f, 0.93f, 0.88f, 1.f)));
+	// Bionic 47: the count on a green CRT, amber and red as it runs down.
+	const bool bCrt = bWarCard && IsB47Hud();
+	const FLinearColor CrtGreen(0.43f, 1.f, 0.47f, 1.f);
+	const FLinearColor ShownMagColor = bCrt ? (MagColor == KillRed ? KillRed : (MagColor == HeadGold ? FLinearColor(1.f, 0.69f, 0.24f, 1.f) : CrtGreen)) : MagColor;
 	const FString MagText = FString::Printf(TEXT("%d"), Mag);
 	const FString ReserveText = W->HasInfiniteReserve() ? FString(TEXT("∞")) : FString::Printf(TEXT("%d"), W->GetReserveAmmo());
 
@@ -1376,14 +2229,25 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 	const float ResX = Right - ResW;
 	const float MagX = ResX - MagW - 18.f * Scale;
 	const float MagY = Bottom - MagH + 10.f * Scale;
-	DrawText(MagText, HudShadow, MagX + 3.f, MagY + 3.f, Big, 3.6f * Scale);
-	DrawText(MagText, MagColor, MagX, MagY, Big, 3.6f * Scale);
+	if (bCrt)
+	{
+		// The screen behind the numbers: dark glass in the pack's CRT bezel, faint scan lines.
+		const float SX0 = MagX - 16.f * Scale, SY0 = Bottom - MagH * 0.98f, SW0 = Right + 12.f * Scale - SX0, SH0 = MagH * 0.98f + 8.f * Scale;
+		DrawRect(FLinearColor(0.004f, 0.02f, 0.006f, 0.9f), SX0, SY0, SW0, SH0);
+		for (float SL = SY0 + 3.f * Scale; SL < SY0 + SH0; SL += 3.f * Scale)
+		{
+			DrawRect(FLinearColor(0.3f, 1.f, 0.35f, 0.035f), SX0, SL, SW0, 1.f);
+		}
+		DrawNine(B47(TEXT("T_B47_Frame_CRT")), SX0 - 7.f * Scale, SY0 - 7.f * Scale, SW0 + 14.f * Scale, SH0 + 14.f * Scale, 150.f, 150.f, 150.f, 150.f, 0.07f * Scale, FLinearColor::White);
+	}
+	DrawText(MagText, bCrt ? FLinearColor(0.f, 0.f, 0.f, 0.f) : HudShadow, MagX + 3.f, MagY + 3.f, Big, 3.6f * Scale);
+	DrawText(MagText, ShownMagColor, MagX, MagY, Big, 3.6f * Scale);
 	DrawRect(FLinearColor(0.7f, 0.65f, 0.55f, 0.5f), ResX - 10.f * Scale, Bottom - MagH * 0.75f, 2.f * Scale, MagH * 0.6f);   // divider
 	DrawText(ReserveText, HudShadow, ResX + 2.f, Bottom - ResH - 4.f * Scale + 2.f, Small, 1.8f * Scale);
-	DrawText(ReserveText, LabelColor, ResX, Bottom - ResH - 4.f * Scale, Small, 1.8f * Scale);
+	DrawText(ReserveText, bCrt ? FLinearColor(CrtGreen.R, CrtGreen.G, CrtGreen.B, 0.75f) : LabelColor, ResX, Bottom - ResH - 4.f * Scale, Small, 1.8f * Scale);
 
 	FString Name = W->Stats.DisplayName.ToString().ToUpper();
-	if (const UZSProfileSubsystem* Pr = UZSProfileSubsystem::Get(this); Pr && !W->ItemId.IsNone())
+	if (const UZSProfileSubsystem* Pr = UZSProfileSubsystem::Get(this); Pr && !W->ItemId.IsNone() && !bMissionCard)
 	{
 		Name += FString::Printf(TEXT("   LV %d"), Pr->GetWeaponLevel(W->ItemId));
 		int32 XP = 0, Needed = 0;
@@ -1407,7 +2271,8 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 	if (const AZSPlayerCharacter* GChar = Cast<AZSPlayerCharacter>(GetOwningPawn()))
 	{
 		const float GX = Right - ModeW - 22.f * Scale;
-		for (int32 g = 0; g < AZSPlayerCharacter::MaxGrenades; ++g)
+		const int32 Pips = bMissionCard ? 2 : AZSPlayerCharacter::MaxGrenades;   // the mission issues two
+		for (int32 g = 0; g < Pips; ++g)
 		{
 			const bool bHave = g < GChar->Grenades;
 			const float X = GX - (g + 1) * 11.f * Scale;
@@ -1421,7 +2286,7 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 				: (W->Stats.ArmorDamageScale > 1.01f ? FLinearColor(0.55f, 0.75f, 1.f, 1.f) : FLinearColor(1.f, 0.35f, 0.3f, 1.f));
 			float LW, LH;
 			GetTextSize(Load, LW, LH, Small, 0.9f * Scale);
-			const float LX = GX - AZSPlayerCharacter::MaxGrenades * 11.f * Scale - LW - 18.f * Scale;
+			const float LX = GX - Pips * 11.f * Scale - LW - 18.f * Scale;
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), LX - 5.f * Scale, CardY + 14.f * Scale, LW + 10.f * Scale, ModeH + 2.f * Scale);
 			DrawRect(LoadCol, LX - 5.f * Scale, CardY + 14.f * Scale + ModeH, LW + 10.f * Scale, 2.f * Scale);
 			DrawText(Load, LoadCol, LX, CardY + 15.f * Scale, Small, 0.9f * Scale);
@@ -1440,16 +2305,22 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 		{
 			const bool bFull = (i + 0.5f) * PerPip <= Mag;
 			const float PX = CardX + 22.f * Scale + i * (PipW + 2.f * Scale);
-			DrawRect(bFull ? FLinearColor(0.85f, 0.7f, 0.35f, 0.95f) : FLinearColor(0.2f, 0.18f, 0.15f, 0.7f), PX, PipY, PipW, PipH);
+			// (1947: the rounds lit in the gun's colour, a pale core over a glow.)
+			const FLinearColor Full = bCrt ? FLinearColor(1.f, 0.72f, 0.3f, 0.95f)   // (brass rounds)
+				: bWarCard ? FLinearColor(FMath::Lerp(GunAccent.R, 1.f, 0.45f), FMath::Lerp(GunAccent.G, 1.f, 0.45f), FMath::Lerp(GunAccent.B, 1.f, 0.45f), 0.95f)
+				: FLinearColor(0.85f, 0.7f, 0.35f, 0.95f);
+			DrawRect(bFull ? Full : FLinearColor(0.2f, 0.18f, 0.15f, 0.7f), PX, PipY, PipW, PipH);
 		}
 	}
 
-	// Reload bar under the crosshair.
+	// Reload bar under the crosshair. (Not over the mission's own hold bars - CONFIRMING TARGET sat on top of it.)
 	const float Progress = Weapons->GetReloadProgress();
-	if (Progress > 0.f)
+	const AZSGameState_Raid* BarGS = GetWorld()->GetGameState<AZSGameState_Raid>();
+	const bool bHoldBar = BarGS && (BarGS->ConfirmProgress > 0.f || BarGS->HelpProgress > 0.f);
+	if (Progress > 0.f && !bHoldBar)
 	{
 		const float BarW = 160.f * Scale, BarH = 6.f * Scale;
-		const float X = Canvas->ClipX * 0.5f - BarW * 0.5f, Y = Canvas->ClipY * 0.5f + 60.f * Scale;
+		const float X = Canvas->ClipX * 0.5f - BarW * 0.5f, Y = Canvas->ClipY * 0.5f + ReloadBarDrop(Scale);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X, Y, BarW, BarH);
 		DrawRect(HudWhite, X, Y, BarW * Progress, BarH);
 		const FString Label = TEXT("RELOADING");
@@ -1494,6 +2365,48 @@ void AZSHUD::DrawHealth(const AZSPlayerCharacter* Char, float Scale)
 			DrawRect(C, O, O + Band, Band, Canvas->ClipY - 2.f * O - 2.f * Band);      // left
 			DrawRect(C, Canvas->ClipX - O - Band, O + Band, Band, Canvas->ClipY - 2.f * O - 2.f * Band); // right
 		}
+	}
+
+	// The SEAL mission keeps the screen clear: the card only shows while he is hurt, or for a few seconds after a hit.
+	if (Char->IsRaid() && Frac >= 0.9f && Now - Char->GetLastDamageTime() > 5.f)
+	{
+		// (The damage trail keeps up while hidden, so the first hit after does not drain from a stale value.)
+		HealthTrail = LastHealthSeen = Health->GetHealth();
+		HealthTrailHold = 0.f;
+		return;
+	}
+
+	// The SEAL mission: a slim bar and no number (a review of the frames: the card, 440 px with a number in it, was the
+	// heaviest thing on the screen). Full health, it fades four seconds after the last hit.
+	if (Char->IsRaid())
+	{
+		const float Real = Health->GetHealth();
+		if (HealthTrail < 0.f) { HealthTrail = Real; LastHealthSeen = Real; }
+		if (Real < LastHealthSeen) { HealthTrailHold = 0.5f; }
+		LastHealthSeen = Real;
+		const float Dt = FMath::Clamp(GetWorld()->GetDeltaSeconds(), 0.f, 0.1f);
+		if (HealthTrailHold > 0.f) { HealthTrailHold -= Dt; }
+		else { HealthTrail = FMath::FInterpConstantTo(HealthTrail, Real, Dt, Health->MaxHealth * 0.6f); }
+		HealthTrail = FMath::Max(HealthTrail, Real);
+		const float TrailFrac = FMath::Clamp(HealthTrail / FMath::Max(Health->MaxHealth, 1.f), 0.f, 1.f);
+		const float A = Frac >= 0.9f ? FMath::Clamp(5.f - (Now - Char->GetLastDamageTime()), 0.f, 1.f) : 1.f;
+		// (Amber from half, red under 30%: at 40% - "you're hit bad" - the bar was still white.)
+		const FLinearColor HC = Frac > 0.5f ? HealthColor(1.f) : (Frac > 0.3f ? FLinearColor(FColor(255, 160, 60)) : FLinearColor(FColor(216, 50, 42)));
+		const float BW = 280.f * Scale, BH = 7.f * Scale;
+		const float BX = 48.f * Scale, BY = Canvas->ClipY - 58.f * Scale;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f * A), BX - 2.f, BY - 2.f, BW + 4.f, BH + 4.f);
+		DrawRect(FLinearColor(0.9f, 0.88f, 0.85f, 0.7f * A), BX, BY, BW * TrailFrac, BH);
+		DrawRect(FLinearColor(HC.R * 0.85f, HC.G * 0.85f, HC.B * 0.85f, A), BX, BY, BW * Frac, BH);
+		for (int32 i = 1; i < 4; ++i)
+		{
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * A), BX + BW * i / 4.f, BY, 1.f, BH);
+		}
+		if (Frac <= 0.24f)
+		{
+			const float Pulse = 0.65f + 0.35f * FMath::Sin(Now * 7.f);
+			DrawText(TEXT("CRITICAL - GET TO COVER"), FLinearColor(0.95f, 0.2f, 0.12f, Pulse), BX, BY - 26.f * Scale, ZSFonts::Condensed(), 1.05f * Scale);
+		}
+		return;
 	}
 
 	// Survivor card, bottom left (Left 4 Dead style): name, big health number and bar in green / yellow / red,
@@ -1542,7 +2455,7 @@ void AZSHUD::DrawHealth(const AZSPlayerCharacter* Char, float Scale)
 	}
 	if (Frac <= 0.24f)
 	{
-		const FString Warn = TEXT("BLEEDING OUT");
+		const FString Warn = Char->IsRaid() ? TEXT("CRITICAL - GET TO COVER") : TEXT("BLEEDING OUT");
 		DrawText(Warn, FLinearColor(0.95f, 0.2f, 0.12f, Pulse), X, Y - 26.f * Scale, Small, 1.05f * Scale);
 	}
 
@@ -1664,6 +2577,11 @@ void AZSHUD::DrawToasts(float Scale)
 		Head = Text;
 		Sub.Reset();
 	}
+	// (In the menus - the market's "SOLD 12 PIECES" and "FITTED IRON HEART" - twice the size and lower, under the soldier's
+	// belt: at the play size it was a caption nobody saw. 20 Dec.)
+	const AZSPlayerController* ToastPC = Cast<AZSPlayerController>(GetOwningPlayerController());
+	const float Big = (ToastPC && ToastPC->IsMenuOpen()) ? 1.9f : 1.f;
+	Scale *= Big;
 	const float TS = 1.35f * Scale, SS = 1.05f * Scale;
 	float HW, HH, SW = 0.f, SH = 0.f;
 	GetTextSize(Head, HW, HH, Font, TS);
@@ -1674,7 +2592,7 @@ void AZSHUD::DrawToasts(float Scale)
 	const float TW = FMath::Max(HW, SW);
 	const float TH = HH + (Sub.IsEmpty() ? 0.f : SH + 2.f * Scale);
 	const float X = Canvas->ClipX * 0.5f - TW * 0.5f + (1.f - In) * -40.f * Scale;
-	const float Y = Canvas->ClipY * 0.66f;
+	const float Y = Canvas->ClipY * (Big > 1.f ? 0.8f : 0.66f);
 	// A solid dark plate under a brush stroke with a gold notch: the menus' look, in the match.
 	DrawRect(FLinearColor(0.02f, 0.012f, 0.012f, 0.6f * A), X - 30.f * Scale, Y - 8.f * Scale, TW + 60.f * Scale, TH + 16.f * Scale);
 	DrawStroke(X - 46.f * Scale, Y - 10.f * Scale, TW + 92.f * Scale, TH + 20.f * Scale, FLinearColor(0.04f, 0.02f, 0.02f, 0.85f * A));
@@ -1734,6 +2652,11 @@ void AZSHUD::DrawInteractPrompt(const AZSPlayerCharacter* Char, float Scale)
 	const float X = X0 + PicW;
 	DrawRect(FLinearColor(0.02f, 0.015f, 0.015f, 0.6f), X - 10.f * Scale, Y - 6.f * Scale, ChipW + Gap + TW + 20.f * Scale, TH + 12.f * Scale);
 	DrawRect(FLinearColor(0.88f, 0.84f, 0.76f, 0.95f), X, Y - 1.f * Scale, ChipW, TH + 2.f * Scale);
+	// A hold: the plate fills under the text as the key is held.
+	if (const float Hold = Char->GetInteractHoldProgress(); Hold > 0.f)
+	{
+		DrawRect(FLinearColor(0.85f, 0.62f, 0.2f, 0.95f), X + ChipW + Gap, Y + TH + 3.f * Scale, TW * Hold, 3.f * Scale);
+	}
 	DrawText(Key, FLinearColor(0.06f, 0.05f, 0.05f, 1.f), X + (ChipW - KW) * 0.5f, Y, Font, TS);
 	DrawText(Text, HudShadow, X + ChipW + Gap + 2.f, Y + 2.f, Font, TS);
 	DrawText(Text, HeadGold, X + ChipW + Gap, Y, Font, TS);
@@ -1879,7 +2802,7 @@ void AZSHUD::DrawBunker(AZSBunkerGameMode* GM, float Scale)
 {
 	const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this);
 	const AZSPlayerController* PC = Cast<AZSPlayerController>(GetOwningPlayerController());
-	if (!Profile || (PC && PC->IsMenuOpen()))
+	if (!Profile || (PC && PC->IsMenuOpen()) || GM->bFrontEnd)   // (the front end draws its own screens: no card flashing up before it opens)
 	{
 		return;
 	}
@@ -2028,6 +2951,18 @@ void AZSHUD::DrawTask(const AZSGameState_Survival* GS, float Scale)
 	}
 }
 
+bool AZSHUD::IsUnderRoof(const AActor* Who) const
+{
+	if (!Who || !GetWorld())
+	{
+		return false;
+	}
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSHudRoof), false, Who);
+	const FVector From = Who->GetActorLocation() + FVector(0.f, 0.f, 100.f);
+	return GetWorld()->LineTraceSingleByChannel(Hit, From, From + FVector(0.f, 0.f, 600.f), ECC_Visibility, Q);
+}
+
 void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const FLinearColor& Color, float Scale, bool bPinToEdge)
 {
 	const APlayerController* PC = GetOwningPlayerController();
@@ -2041,7 +2976,15 @@ void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const F
 	const FVector ToMarker = World - PC->PlayerCameraManager->GetCameraLocation();
 	const bool bBehind = FVector::DotProduct(ToMarker, PC->PlayerCameraManager->GetCameraRotation().Vector()) < 0.f;
 	const float M = 56.f * Scale;
+	// (The mission: kept clear of the compass and the alert word under it - "MULE 6 m" sat jammed against LOCKDOWN.)
+	const AZSPlayerCharacter* MarkChar = Cast<AZSPlayerCharacter>(PC->GetPawn());
+	const float MTop = (MarkChar && MarkChar->IsRaid()) ? 112.f * Scale : M;
 	bool bEdge = false;
+	// (On screen but up among the compass: held just under it where it is, not thrown round to the edge circle.)
+	if (bOnScreen && !bBehind && P.X >= M && P.X <= Canvas->ClipX - M && P.Y >= M && P.Y < MTop)
+	{
+		P.Y = MTop;
+	}
 	if (!bOnScreen || bBehind || P.X < M || P.X > Canvas->ClipX - M || P.Y < M || P.Y > Canvas->ClipY - M)
 	{
 		if (!bPinToEdge)
@@ -2053,26 +2996,73 @@ void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const F
 		const FVector2D Dir = FVector2D(Local.Y, -Local.Z).GetSafeNormal();
 		const FVector2D Mid(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f);
 		const float Reach = FMath::Min(Canvas->ClipX * 0.5f - M, Canvas->ClipY * 0.5f - M);
-		P = Mid + (bBehind && FMath::Abs(Dir.X) < 0.2f ? FVector2D(Local.Y >= 0.f ? 1.f : -1.f, 0.f) : Dir) * Reach;
+		// (Behind you: on the left or right edge, half way up - the way to turn. Up or down hardly matters there, and
+		// with it the marker went up under the compass whenever the objective stood a little higher than the camera.)
+		P = Mid + (bBehind ? FVector2D(Local.Y >= 0.f ? 1.f : -1.f, FMath::Clamp(-Local.Z / FMath::Max(ToMarker.Size(), 1.f), -0.3f, 0.3f)).GetSafeNormal() : Dir) * Reach;
+		P.Y = FMath::Max(P.Y, MTop);
 		bEdge = true;
 	}
 	const float D = 12.f * Scale;
+	// (The mission, as CoD does it: the marker fades back when you look straight at it - the crosshair's top tick cut
+	// through "GATE 25 m" every time you aimed toward the objective.)
+	float Fade = 1.f;
+	if (MarkChar && MarkChar->IsRaid() && !bEdge)
+	{
+		const float FromMid = FVector2D::Distance(P, GetAimScreenPoint());   // (where the crosshair is: the body cam moves it)
+		Fade = FMath::GetMappedRangeValueClamped(FVector2D(45.f * Scale, 150.f * Scale), FVector2D(0.28f, 1.f), FromMid);
+		// (Over your own man - "FLAK 48 m" sat on his helmet: it fades back there too, so he and it both read.)
+		// (Not when the body is hidden from the camera, close against a wall or in the scope: there is no one there to see.)
+		if (const USkeletalMeshComponent* Body = MarkChar->GetMesh(); Body && Body->IsVisible() && !Body->bOwnerNoSee)
+		{
+			FVector2D Top, Low;
+			const FVector Head = Body->DoesSocketExist(TEXT("head")) ? Body->GetSocketLocation(TEXT("head")) : MarkChar->GetActorLocation() + FVector(0.f, 0.f, 70.f);
+			if (PC->ProjectWorldLocationToScreen(Head + FVector(0.f, 0.f, 25.f), Top, false) &&
+				PC->ProjectWorldLocationToScreen(MarkChar->GetActorLocation() - FVector(0.f, 0.f, 40.f), Low, false))
+			{
+				// (Capped: a camera close behind the head projects the head and feet far off screen, and the box would be the
+				// whole screen.)
+				const float HalfW = FMath::Min(FMath::Max(40.f * Scale, (Low.Y - Top.Y) * 0.32f), Canvas->ClipX * 0.2f);
+				if (P.Y > Top.Y - 14.f * Scale && P.Y < Low.Y && FMath::Abs(P.X - Top.X) < HalfW)
+				{
+					Fade = FMath::Min(Fade, 0.38f);
+				}
+			}
+		}
+	}
+	const FLinearColor Shade(HudShadow.R, HudShadow.G, HudShadow.B, HudShadow.A * Fade);
 	// A diamond with a pulse ring; on the edge, a chevron pointing out.
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 4.f);
-	DrawQuad(FVector2D(P.X, P.Y - D), FVector2D(P.X + D, P.Y), FVector2D(P.X, P.Y + D), FVector2D(P.X - D, P.Y), FLinearColor(Color.R, Color.G, Color.B, 0.85f));
+	DrawQuad(FVector2D(P.X, P.Y - D), FVector2D(P.X + D, P.Y), FVector2D(P.X, P.Y + D), FVector2D(P.X - D, P.Y), FLinearColor(Color.R, Color.G, Color.B, 0.85f * Fade));
 	const float R = D * (1.6f + 0.5f * Pulse);
-	DrawLine(P.X, P.Y - R, P.X + R, P.Y, FLinearColor(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse)), 2.f);
-	DrawLine(P.X + R, P.Y, P.X, P.Y + R, FLinearColor(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse)), 2.f);
-	DrawLine(P.X, P.Y + R, P.X - R, P.Y, FLinearColor(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse)), 2.f);
-	DrawLine(P.X - R, P.Y, P.X, P.Y - R, FLinearColor(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse)), 2.f);
+	const FLinearColor Ring(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse) * Fade);
+	DrawLine(P.X, P.Y - R, P.X + R, P.Y, Ring, 2.f);
+	DrawLine(P.X + R, P.Y, P.X, P.Y + R, Ring, 2.f);
+	DrawLine(P.X, P.Y + R, P.X - R, P.Y, Ring, 2.f);
+	DrawLine(P.X - R, P.Y, P.X, P.Y - R, Ring, 2.f);
 	const float Dist = PC->GetPawn() ? FVector::Dist(PC->GetPawn()->GetActorLocation(), World) / 100.f : 0.f;
 	const FString Text = FString::Printf(TEXT("%s  %.0f m"), *Label, Dist);
 	float TW, TH;
 	GetTextSize(Text, TW, TH, Font, 1.05f * Scale);
 	const float TX = FMath::Clamp(P.X - TW * 0.5f, 8.f, Canvas->ClipX - TW - 8.f);
-	const float TY = bEdge && P.Y > Canvas->ClipY * 0.5f ? P.Y - D - TH - 6.f : P.Y + D + 6.f;
-	DrawText(Text, HudShadow, TX + 2.f, TY + 2.f, Font, 1.05f * Scale);
-	DrawText(Text, Color, TX, TY, Font, 1.05f * Scale);
+	// (Over it only at the bottom of the edge circle: from halfway down, the label jumped over the diamond as the marker
+	// went from the edge to the picture at the same spot.)
+	float TY = bEdge && P.Y > Canvas->ClipY * 0.75f ? P.Y - D - TH - 6.f : P.Y + D + 6.f;
+	// (The mission: the label goes over the diamond when under it would sit on the reload bar below the crosshair - the
+	// bar ran straight through "EXTRACTION 97 m".)
+	// (Only while the bar is up: always, the label flipped over and back as the marker crossed that band.)
+	const UZSWeaponComponent* MarkWeapons = MarkChar ? MarkChar->GetWeaponComponent() : nullptr;
+	if (MarkChar && MarkChar->IsRaid() && MarkWeapons && MarkWeapons->GetReloadProgress() > 0.f
+		&& FMath::Abs(TX + TW * 0.5f - Canvas->ClipX * 0.5f) < 80.f * Scale + TW * 0.5f
+		&& TY + TH > Canvas->ClipY * 0.5f + ReloadBarDrop(Scale) - 10.f * Scale && TY < Canvas->ClipY * 0.5f + ReloadBarDrop(Scale) + 40.f * Scale)
+	{
+		TY = P.Y - D - TH - 6.f;
+	}
+	// (A dark plate under it: thin amber letters on a hazy sky or a smoke column read as nothing - a review of the
+	// 1947 frames could not make out "LANDING ZONE 95 m".)
+	const float Pad = 5.f * Scale;
+	DrawRect(FLinearColor(0.02f, 0.02f, 0.02f, 0.5f * Fade), TX - Pad, TY - Pad * 0.4f, TW + Pad * 2.f, TH + Pad * 0.8f);
+	DrawText(Text, Shade, TX + 2.f, TY + 2.f, Font, 1.05f * Scale);
+	DrawText(Text, FLinearColor(Color.R, Color.G, Color.B, Color.A * Fade), TX, TY, Font, 1.05f * Scale);
 }
 
 void AZSHUD::DrawCompass(const AZSGameState_Survival* GS, float Scale)
@@ -3176,6 +4166,14 @@ UTexture2D* AZSHUD::GetMenuImage(const FString& Path)
 	{
 		return nullptr;
 	}
+	if (Path.StartsWith(TEXT("live:")))
+	{
+		// "live:<gun>:<finish>": the 1947 gunsmith's picture of a gun in its finish, shot in the level (not kept here:
+		// it arrives a moment after it is first asked for).
+		FString Gun, Finish;
+		Path.RightChop(5).Split(TEXT(":"), &Gun, &Finish);
+		return AZSIconStudio::LivePicture(GetWorld(), FName(*Gun), FName(*Finish));
+	}
 	if (const TObjectPtr<UTexture2D>* Found = MenuImages.Find(Path))
 	{
 		return Found->Get();
@@ -3202,6 +4200,61 @@ UTexture2D* AZSHUD::GetMenuImage(const FString& Path)
 	return Tex;
 }
 
+
+static TAutoConsoleVariable<int32> CVarZSMenuB47(TEXT("zs.Menu.B47"), 1,
+	TEXT("1947: the menus in the Bionic 47 look - riveted plates for the rows and cards, the logo on the main menu, the status line on a green CRT strip (0 = the flat look)."));
+static TAutoConsoleVariable<int32> CVarZSWarMapTable(TEXT("zs.WarMap.Table"), 1,
+	TEXT("1947 war map (Bionic 47 look): 1 = the pack's war-room table round the map (its rails, lamp and props), the territories as coloured regions, moving front lines, tokens and attack arrows; 0 = the plain riveted panel."));
+static TAutoConsoleVariable<int32> CVarZSHudB47(TEXT("zs.Hud.B47"), 1,
+	TEXT("1947: the HUD in the Bionic 47 look - brass compass and minimap housings, CRT read-outs for ammunition, plated health bars, the pack's crosshairs and hit markers (0 = the glass panels)."));
+
+UTexture2D* AZSHUD::B47(const TCHAR* Name)
+{
+	return GetMenuImage(FString::Printf(TEXT("/Game/ZS_Imported/Bionic47/%s.%s"), Name, Name));
+}
+
+bool AZSHUD::IsB47Menu()
+{
+	return ZSWar::IsOn() && CVarZSMenuB47.GetValueOnGameThread() != 0 && B47(TEXT("T_B47_Button_Normal")) != nullptr;
+}
+
+bool AZSHUD::IsB47Hud()
+{
+	return IsWarHud() && CVarZSHudB47.GetValueOnGameThread() != 0 && B47(TEXT("T_B47_Compass_Housing")) != nullptr;
+}
+
+void AZSHUD::DrawNine(UTexture2D* Tex, float X, float Y, float W, float H, float L, float T, float R, float B, float Scale, const FLinearColor& Tint, bool bSkipCentre)
+{
+	if (!Tex || W <= 1.f || H <= 1.f || Tint.A <= 0.f)
+	{
+		return;
+	}
+	const float TW = static_cast<float>(Tex->GetSizeX()), TH = static_cast<float>(Tex->GetSizeY());
+	if (TW < 2.f || TH < 2.f)
+	{
+		return;
+	}
+	// The corners keep their shape; on a box too small for them they shrink together.
+	float DL = L * Scale, DR = R * Scale, DT = T * Scale, DB = B * Scale;
+	if (DL + DR > W) { const float F = W / (DL + DR); DL *= F; DR *= F; }
+	if (DT + DB > H) { const float F = H / (DT + DB); DT *= F; DB *= F; }
+	// Whole pixels, so the nine pieces meet without a seam.
+	const float SX[4] = { 0.f, L, TW - R, TW }, SY[4] = { 0.f, T, TH - B, TH };
+	const float DX[4] = { FMath::RoundToFloat(X), FMath::RoundToFloat(X + DL), FMath::RoundToFloat(X + W - DR), FMath::RoundToFloat(X + W) };
+	const float DY[4] = { FMath::RoundToFloat(Y), FMath::RoundToFloat(Y + DT), FMath::RoundToFloat(Y + H - DB), FMath::RoundToFloat(Y + H) };
+	for (int32 j = 0; j < 3; ++j)
+	{
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const float DW = DX[i + 1] - DX[i], DH = DY[j + 1] - DY[j];
+			if (DW <= 0.f || DH <= 0.f || SX[i + 1] <= SX[i] || SY[j + 1] <= SY[j] || (bSkipCentre && i == 1 && j == 1))
+			{
+				continue;
+			}
+			DrawTexture(Tex, DX[i], DY[j], DW, DH, SX[i] / TW, SY[j] / TH, (SX[i + 1] - SX[i]) / TW, (SY[j + 1] - SY[j]) / TH, Tint, BLEND_Translucent);
+		}
+	}
+}
 float AZSHUD::DrawWrapped(const FString& Text, float X, float Y, float MaxW, UFont* Font, float TextScale, float LineH, const FLinearColor& Color)
 {
 	const float Y0 = Y;
@@ -3267,11 +4320,31 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	const FLinearColor PanelC = bMil ? FLinearColor(0.0058f, 0.0068f, 0.0050f, 0.84f) : FLinearColor(0.0062f, 0.0070f, 0.0080f, 0.86f);
 	const bool bRoot = Page->bRoot;
 	const bool bFront = PC->IsFrontEnd();
+	// 1947 (zs.War): the same layout, the war's words.
+	const bool bWarGame = bMil && ZSWar::IsOn();
+	const FZSWarState* WarNow = bWarGame ? ZSWar::State(this) : nullptr;
+	const EZSWarSide WarSide = WarNow ? static_cast<EZSWarSide>(WarNow->Side) : EZSWarSide::None;
+	// 1947 in the Bionic 47 look (zs.Menu.B47): riveted brass-and-olive plates under the rows and cards, the logo on the main
+	// menu, cream stencil capitals, the status line on a green CRT strip.
+	const bool bB47 = bWarGame && IsB47Menu();
+	const FLinearColor Cream(FColor(232, 214, 170)), CreamHi(FColor(255, 243, 212)), Amber(FColor(255, 176, 60)), Crt(FColor(110, 255, 120));
+	// A Bionic 47 panel (the dialog plate: dark canvas in a brass-cornered steel frame) round a box, a little outside it.
+	auto B47Panel = [this, K](float X, float Y, float PW, float PH, float A)
+	{
+		DrawNine(B47(TEXT("T_B47_Panel_Dialog")), X - 14.f * K, Y - 12.f * K, PW + 28.f * K, PH + 24.f * K, 118.f, 118.f, 118.f, 118.f, 0.17f * K, FLinearColor(1.f, 1.f, 1.f, A));
+	};
 	bool bBenchGun = false;   // a gun on the bench: the hints say it can be turned
 	if (bFront)
 	{
 		for (TActorIterator<AZSStation> It(GetWorld()); It && !bBenchGun; ++It) { bBenchGun = It->HasWeaponPreview(); }
 	}
+	// The 1947 gunsmith's studio: its gun stands in the middle of the screen, so the list's dark backing stays off it.
+	AZSStation* StudioBench = nullptr;
+	if (bFront)
+	{
+		for (TActorIterator<AZSStation> It(GetWorld()); It; ++It) { if (It->IsStudio()) { StudioBench = *It; break; } }
+	}
+	const bool bStudioView = StudioBench && Page->bShowcase;
 
 	// Text sized in mockup pixels (CSS font size).
 	auto TS = [this, K](UFont* F, float Px)
@@ -3365,11 +4438,11 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		// Solid dark under the list, fading out across the detail card. (Strip edges land on whole pixels and never
 		// overlap: an overlap of one pixel showed as a faint line down the screen at every strip.)
 		const int32 Strips = 64;
-		const float Reach = W * (bFront ? 0.62f : 0.66f);
+		const float Reach = W * (bStudioView ? 0.3f : bFront ? 0.62f : 0.66f);
 		for (int32 i = 0; i < Strips; ++i)
 		{
 			const float T = static_cast<float>(i) / Strips;
-			const float A = T < 0.45f ? 0.9f : 0.9f * FMath::Pow(1.f - (T - 0.45f) / 0.55f, 1.4f);
+			const float A = (bStudioView ? 0.62f : 1.f) * (T < 0.45f ? 0.9f : 0.9f * FMath::Pow(1.f - (T - 0.45f) / 0.55f, 1.4f));
 			const float XA = FMath::FloorToFloat(static_cast<float>(i) / Strips * Reach), XB = FMath::FloorToFloat(static_cast<float>(i + 1) / Strips * Reach);
 			DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, A), XA, 0.f, XB - XA, H);
 		}
@@ -3402,16 +4475,26 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	const float X0 = 64.f * K;
 	float Y = 48.f * K;
 	{
-		FString Kicker = bMil ? TEXT("NAVY SEAL OPERATIONS") : TEXT("ZOMBIESHOOTER");
+		FString Kicker = bWarGame ? TEXT("THE SECOND WAR FOR EUROPE") : bMil ? TEXT("NAVY SEAL OPERATIONS") : TEXT("ZOMBIESHOOTER");
 		if (!bRoot)
 		{
-			Kicker = bMil ? TEXT("KESTREL") : TEXT("DEAD CITY");
+			Kicker = bWarGame ? TEXT("1947") : bMil ? TEXT("KESTREL") : TEXT("DEAD CITY");
 			const TArray<FZSMenuPage>& Stack = PC->GetMenuStack();
 			for (int32 i = 0; i < Stack.Num() - 1; ++i)
 			{
 				if (!Stack[i].bRoot && !Stack[i].Title.IsEmpty()) { Kicker += TEXT("  /  ") + Stack[i].Title.ToString().ToUpper(); }
 			}
 		}
+		// 1947's main menu in the Bionic 47 look: the logo plate stands in for the kicker and the title.
+		UTexture2D* const LogoTex = (bB47 && bRoot) ? B47(TEXT("T_B47_Logo")) : nullptr;
+		if (LogoTex)
+		{
+			const float LW = 330.f * K, LH = LW * LogoTex->GetSizeY() / FMath::Max(1, LogoTex->GetSizeX());
+			DrawTexture(LogoTex, X0 - 16.f * K - (1.f - In) * 40.f * K, 20.f * K, LW, LH, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, In), BLEND_Translucent);
+			Y = 20.f * K + LH + 4.f * K;
+		}
+		else
+		{
 		const float KS = TS(Cond, 13.f);
 		float KX = X0 - (1.f - In) * 30.f * K;
 		if (bMil)
@@ -3430,14 +4513,29 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		}
 		DrawText(Spaced(Kicker), WithA(Grey, In), KX, Y, Cond, KS);
 		Y += Measure(TEXT("A"), Cond, KS).Y + 4.f * K;
-		const FString Title = bRoot ? (bMil ? TEXT("KESTREL") : TEXT("DEAD CITY")) : Page->Title.ToString().ToUpper();
+		const FString Title = bRoot ? (bWarGame ? TEXT("1947") : bMil ? TEXT("KESTREL") : TEXT("DEAD CITY")) : Page->Title.ToString().ToUpper();
 		const float TSz = TS(Cond, bRoot ? 64.f : 46.f);
 		const float TX = X0 - (1.f - In) * 60.f * K;
 		DrawText(Title, FLinearColor(0.f, 0.f, 0.f, 0.6f * In), TX + 2.f * K, Y + 2.f * K, Cond, TSz);
-		DrawText(Title, WithA(Bone, In), TX, Y, Cond, TSz);
+		DrawText(Title, WithA(bB47 ? Cream : Bone, In), TX, Y, Cond, TSz);
 		Y += Measure(Title, Cond, TSz).Y + 4.f * K;
-		DrawRect(Orange, X0, Y + 6.f * K, 40.f * K * In, 2.f * K);
-		FString Sub = bRoot ? Spaced(bMil ? TEXT("TASK UNIT KESTREL  /  SOUTHWEST ASIA") : TEXT("ASHFORD QUARANTINE ZONE")) : Page->Subtitle.ToString().TrimStartAndEnd();
+		DrawRect(bB47 ? Amber : Orange, X0, Y + 6.f * K, 40.f * K * In, 2.f * K);
+		}
+		FString WarSub;
+		if (bWarGame)
+		{
+			if (WarSide == EZSWarSide::None || !WarNow)
+			{
+				WarSub = TEXT("CHOOSE YOUR SIDE");
+			}
+			else
+			{
+				int32 Held = 0;
+				for (const ZSWar::FTerritory& T : ZSWar::Territories()) { Held += ZSWar::HolderOf(*WarNow, T.Id) == WarSide ? 1 : 0; }
+				WarSub = FString::Printf(TEXT("%s  /  %d OF %d HELD  /  %d ORBS"), *ZSWar::SquadName(WarSide), Held, ZSWar::Territories().Num(), WarNow->Orbs);
+			}
+		}
+		FString Sub = bRoot ? Spaced(bWarGame ? WarSub : bMil ? TEXT("TASK UNIT KESTREL  /  SOUTHWEST ASIA") : TEXT("ASHFORD QUARANTINE ZONE")) : Page->Subtitle.ToString().TrimStartAndEnd();
 		Sub.ReplaceInline(TEXT("     "), TEXT("   "));
 		if (!Sub.IsEmpty())
 		{
@@ -3446,19 +4544,244 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			const float LH = Measure(TEXT("A"), Cond, SS).Y;
 			for (int32 i = 0; i < Lines.Num() && i < 3; ++i)
 			{
-				DrawText(Lines[i], WithA(i == 0 && !bRoot ? Bone : Grey, In), X0 + (i == 0 ? 52.f * K : 0.f), Y + (i == 0 ? -1.f * K : 2.f * K + i * LH), Cond, SS);
+				DrawText(Lines[i], WithA(LogoTex ? Amber : (i == 0 && !bRoot ? (bB47 ? Cream : Bone) : Grey), In), X0 + (i == 0 && !LogoTex ? 52.f * K : 0.f), Y + (i == 0 ? -1.f * K : 2.f * K + i * LH), Cond, SS);
 			}
 			Y += FMath::Min(3, Lines.Num()) * LH + 6.f * K;
 		}
 		Y += 14.f * K;
 	}
 
-	if (Page->GridCols <= 0)
+	if (Page->bGunBench)
+	{
+		// ---- 1947 gunsmith: the gun on the bench in the middle (the studio's own 3D gun, turned by the right stick or the
+		// mouse), its parts called out round it - a box each, a line to the part on the gun - the gun's level and bars
+		// bottom left, the highlighted part's words and CARRY IT bottom right.
+		AZSWeaponBase* BGun = StudioBench ? StudioBench->GetPreviewWeapon() : nullptr;
+		const FTransform GunXf = BGun ? BGun->GetWeaponSpaceToWorld() : FTransform::Identity;
+		auto Seg = [this](const FVector2D& P0, const FVector2D& P1, const FLinearColor& C, float T)
+		{
+			FCanvasLineItem L(P0, P1);
+			L.SetColor(C);
+			L.LineThickness = T;
+			Canvas->DrawItem(L);
+		};
+		struct FCall { int32 Item = 0; FVector2D At = FVector2D::ZeroVector; bool bSeen = false; };
+		TArray<FCall> CallRows[2];
+		const FZSMenuItem* Button = nullptr;
+		int32 PerksOn = 0, Perks = 0;
+		for (int32 i = 0; i < Page->Items.Num(); ++i)
+		{
+			const FZSMenuItem& It = Page->Items[i];
+			if (It.Callout < 1 || It.Callout > 2)
+			{
+				if (!Button) { Button = &It; }
+				continue;
+			}
+			if (!It.bEnabled && !It.Tag.IsEmpty())
+			{
+				++Perks;
+				PerksOn += It.Tag.ToString() != TEXT("LOCKED") ? 1 : 0;
+			}
+			FCall C;
+			C.Item = i;
+			if (BGun && Canvas)
+			{
+				const FVector S = Canvas->Project(GunXf.TransformPosition(It.GunPoint));
+				C.At = FVector2D(S.X, S.Y);
+				C.bSeen = S.Z > 0.f;
+			}
+			CallRows[It.Callout - 1].Add(C);
+		}
+		const float BoxW = 190.f * K, BoxH = 44.f * K;   // (K: pixels per 1280 x 720 mockup pixel)
+		const float CallY[2] = { 168.f * K, H * 0.605f };   // (the lower row ends above the panels in the corners)
+		const float SpanL[2] = { W * 0.5f - 390.f * K, W * 0.5f - 310.f * K }, SpanR[2] = { W * 0.5f + 390.f * K, W * 0.5f + 310.f * K };
+		const float SlotS = TS(Cond, 11.f), SlotH = Measure(TEXT("A"), Cond, SlotS).Y;
+		for (int32 r = 0; r < 2; ++r)
+		{
+			TArray<FCall>& Row = CallRows[r];
+			// In the gun's own order, butt to muzzle (stable while it turns).
+			Row.Sort([Page](const FCall& A, const FCall& B) { return Page->Items[A.Item].GunPoint.X < Page->Items[B.Item].GunPoint.X; });
+			const int32 N = Row.Num();
+			for (int32 c = 0; c < N; ++c)
+			{
+				const FCall& C = Row[c];
+				const FZSMenuItem& It = Page->Items[C.Item];
+				const bool bSel = C.Item == Page->Index;
+				const bool bLocked = It.Tag.ToString() == TEXT("LOCKED");
+				const float CIn = EaseOut((Age - 0.06f - (r * 3 + c) * 0.04f) / 0.25f);
+				const float BX = FMath::Lerp(SpanL[r], SpanR[r], N > 1 ? (c + 0.5f) / N : 0.5f) - BoxW * 0.5f;
+				const float BY = CallY[r] + (1.f - CIn) * (r == 0 ? -18.f : 18.f) * K;
+				if (C.bSeen)
+				{
+					// The line: straight out of the box, then to the part, with a ring and a dot on it.
+					const FVector2D From(BX + BoxW * 0.5f, r == 0 ? BY + BoxH : BY);
+					const FVector2D Knee(From.X, From.Y + (r == 0 ? 16.f : -16.f) * K);
+					const FLinearColor LC = WithA(bSel ? Amber : FLinearColor(Cream.R, Cream.G, Cream.B, 0.42f), CIn);
+					const float LT = (bSel ? 2.f : 1.2f) * K;
+					Seg(From, Knee, LC, LT);
+					Seg(Knee, C.At, LC, LT);
+					DrawRect(LC, C.At.X - 2.5f * K, C.At.Y - 2.5f * K, 5.f * K, 5.f * K);
+					Frame(C.At.X - 7.f * K, C.At.Y - 7.f * K, 14.f * K, 14.f * K, LC, 1.f * K);
+				}
+				DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, (bSel ? 0.9f : 0.72f) * CIn), BX, BY, BoxW, BoxH);
+				Frame(BX, BY, BoxW, BoxH, WithA(bSel ? Amber : FLinearColor(Cream.R, Cream.G, Cream.B, 0.26f), CIn), (bSel ? 2.f : 1.f) * K);
+				if (bSel)
+				{
+					DrawRect(WithA(Amber, CIn), BX, BY, 4.f * K, BoxH);
+				}
+				// The icon in a dark well: the reticle, the finish, the perk (a padlock while the gun's level is short of it).
+				const float IS = BoxH - 12.f * K, IX = BX + 8.f * K, IY = BY + 6.f * K;
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f * CIn), IX - 2.f * K, IY - 2.f * K, IS + 4.f * K, IS + 4.f * K);
+				if (UTexture2D* Ico = GetMenuImage(It.Icon))
+				{
+					const float IA = static_cast<float>(Ico->GetSizeX()) / FMath::Max(1, Ico->GetSizeY());
+					float DW = IS, DH = IS / IA;
+					if (DH > IS) { DH = IS; DW = IS * IA; }
+					const float IL = bLocked ? 0.5f : 1.f;
+					DrawTexture(Ico, IX + (IS - DW) * 0.5f, IY + (IS - DH) * 0.5f, DW, DH, 0.f, 0.f, 1.f, 1.f, FLinearColor(IL, IL, IL, CIn), BLEND_Translucent);
+				}
+				// The words: which part (small, spaced), and what is on it (big).
+				const float TX = IX + IS + 9.f * K, TW = BX + BoxW - TX - 16.f * K;
+				DrawText(Spaced(It.Label.ToString().ToUpper()), WithA(bSel ? Amber : Grey, CIn), TX, BY + 5.f * K, Cond, SlotS);
+				FString V = It.Value.ToString().ToUpper();
+				float VS = TS(Cond, 17.f);
+				const float VW0 = Measure(V, Cond, VS).X;
+				if (VW0 > TW && TW > 20.f * K) { VS *= FMath::Max(0.72f, TW / VW0); }
+				while (V.Len() > 3 && Measure(V, Cond, VS).X > TW) { V = V.LeftChop(2) + TEXT("."); }
+				DrawText(V, FLinearColor(0.f, 0.f, 0.f, 0.8f * CIn), TX + 1.f * K, BY + 7.f * K + SlotH + 1.f * K, Cond, VS);
+				DrawText(V, WithA(bLocked ? DimGrey : (bSel ? CreamHi : Cream), CIn), TX, BY + 6.f * K + SlotH, Cond, VS);
+				// Top right: a + where there is a choice to make; a lamp where a perk is fitted.
+				if (It.bEnabled)
+				{
+					const float PS = TS(Cond, 15.f);
+					DrawText(TEXT("+"), WithA(Amber, CIn), BX + BoxW - 12.f * K, BY + 1.f * K, Cond, PS);
+				}
+				else if (It.Accent.A > 0.f)
+				{
+					DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f * CIn), BX + BoxW - 12.f * K, BY + 5.f * K, 7.f * K, 7.f * K);
+					DrawRect(WithA(It.Accent, CIn), BX + BoxW - 11.f * K, BY + 6.f * K, 5.f * K, 5.f * K);
+				}
+			}
+		}
+		// ---- Bottom left: the gun's level and experience, its perks, its bars (the highlighted part's gain in green).
+		const FZSMenuItem* SelIt = Page->Items.IsValidIndex(Page->Index) ? &Page->Items[Page->Index] : nullptr;
+		const float PanW = 280.f * K, PanPad = 12.f * K, PanH = 190.f * K;
+		const float PanY = H - 46.f * K - PanH;
+		{
+			const float PX = X0, PY = PanY + (1.f - In) * 30.f * K;
+			DrawRect(WithA(PanelC, In), PX, PY, PanW, PanH);
+			Frame(PX, PY, PanW, PanH, WithA(Line, In), 1.f * K);
+			DrawRect(WithA(Amber, In), PX - 1.f * K, PY - 1.f * K, 28.f * K, 2.f * K);
+			float IY = PY + PanPad;
+			const FName Gun = BGun ? BGun->ItemId : NAME_None;
+			int32 Into = 0, Need = 0, GLv = 1;
+			if (WarNow && !Gun.IsNone())
+			{
+				ZSWarProgress::GunLevelProgress(*WarNow, Gun, Into, Need);
+				GLv = ZSWarProgress::GunLevel(*WarNow, Gun);
+			}
+			const float LvS = TS(Cond, 17.f), SmS = TS(Cond, 11.f);
+			const FString LvT = FString::Printf(TEXT("GUN LEVEL %d"), GLv);
+			DrawText(LvT, WithA(Cream, In), PX + PanPad, IY, Cond, LvS);
+			const FString XpT = GLv >= ZSWarProgress::MaxGunLevel ? FString(TEXT("TOP")) : FString::Printf(TEXT("%d / %d XP"), Into, Need);
+			DrawText(XpT, WithA(Amber, In), PX + PanW - PanPad - Measure(XpT, Cond, SmS).X, IY + 6.f * K, Cond, SmS);
+			IY += Measure(TEXT("A"), Cond, LvS).Y + 4.f * K;
+			const float XpW = PanW - PanPad * 2.f;
+			DrawRect(WithA(Line, In), PX + PanPad, IY, XpW, 4.f * K);
+			DrawRect(WithA(Amber, In), PX + PanPad, IY, XpW * (Need > 0 ? FMath::Clamp(static_cast<float>(Into) / Need, 0.f, 1.f) : 1.f), 4.f * K);
+			IY += 10.f * K;
+			// Perks: a pip each, lit when fitted.
+			DrawText(FString::Printf(TEXT("PERKS  %d / %d"), PerksOn, Perks), WithA(Grey, In), PX + PanPad, IY, Cond, SmS);
+			for (int32 p = 0; p < Perks; ++p)
+			{
+				const float PipX = PX + PanW - PanPad - (Perks - p) * 12.f * K;
+				DrawRect(WithA(Line, In), PipX, IY + 1.f * K, 8.f * K, 8.f * K);
+				if (p < PerksOn) { DrawRect(WithA(Amber, In), PipX + 1.5f * K, IY + 2.5f * K, 5.f * K, 5.f * K); }
+			}
+			IY += Measure(TEXT("A"), Cond, SmS).Y + 6.f * K;
+			if (SelIt && SelIt->Stats.Num() > 0)
+			{
+				const FLinearColor Gain(FColor(111, 191, 74)), Loss(FColor(217, 70, 43));
+				const float BarRow = 16.f * K, LabelW = 70.f * K;
+				const float TrackX = PX + PanPad + LabelW, TrackW = PanW - PanPad * 2.f - LabelW, TrackH = 5.f * K;
+				const float Grow = EaseOut((Age - 0.08f) / 0.35f);
+				for (const FZSMenuItem::FStat& St : SelIt->Stats)
+				{
+					const float LH2 = Measure(TEXT("A"), Cond, SmS).Y;
+					DrawText(St.Label, WithA(Grey, In), PX + PanPad, IY + (BarRow - LH2) * 0.5f - 2.f * K, Cond, SmS);
+					const float BY = IY + (BarRow - TrackH) * 0.5f - 1.f * K;
+					DrawRect(WithA(Line, In), TrackX, BY, TrackW, TrackH);
+					const float Vv = FMath::Clamp(St.Value, 0.f, 1.f) * Grow;
+					if (St.Base >= 0.f && FMath::Abs(St.Value - St.Base) > 0.005f)
+					{
+						const float B = FMath::Clamp(St.Base, 0.f, 1.f) * Grow;
+						const float Lo = FMath::Min(Vv, B), Hi = FMath::Max(Vv, B);
+						DrawRect(WithA(Cream, In), TrackX, BY, TrackW * Lo, TrackH);
+						DrawRect(WithA(St.Value > St.Base ? Gain : Loss, In), TrackX + TrackW * Lo, BY, TrackW * (Hi - Lo), TrackH);
+					}
+					else
+					{
+						DrawRect(WithA(Cream, In), TrackX, BY, TrackW * Vv, TrackH);
+					}
+					for (int32 t = 1; t < 5; ++t)
+					{
+						DrawRect(WithA(PanelC, In), TrackX + TrackW * t / 5.f - 0.5f * K, BY, 1.f * K, TrackH);
+					}
+					IY += BarRow;
+				}
+			}
+		}
+		// ---- Bottom right: CARRY IT, and the highlighted part's words.
+		{
+			const float PX = W - 56.f * K - PanW + (1.f - In) * 30.f * K, PY = PanY;
+			float IY = PY;
+			if (Button)
+			{
+				const bool bSelB = SelIt == Button;
+				const float BH2 = 30.f * K;
+				DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, 0.85f * In), PX, IY, PanW, BH2);
+				if (bSelB) { DrawRect(WithA(Amber, In), PX, IY, PanW, BH2); }
+				Frame(PX, IY, PanW, BH2, WithA(bSelB ? Amber : FLinearColor(Cream.R, Cream.G, Cream.B, 0.35f), In), (bSelB ? 2.f : 1.f) * K);
+				const FString BL = Button->Label.ToString().ToUpper();
+				const float BS = TS(Cond, 16.f);
+				const FVector2D BM = Measure(BL, Cond, BS);
+				DrawText(BL, WithA(bSelB ? Ink : (Button->bEnabled ? Cream : DimGrey), In), PX + 12.f * K, IY + (BH2 - BM.Y) * 0.5f, Cond, BS);
+				const FString BV = Button->Value.ToString().ToUpper();
+				if (!BV.IsEmpty())
+				{
+					const float VS2 = TS(Cond, 12.f);
+					DrawText(BV, WithA(bSelB ? Ink : Amber, In), PX + PanW - 12.f * K - Measure(BV, Cond, VS2).X, IY + (BH2 - Measure(BV, Cond, VS2).Y) * 0.5f, Cond, VS2);
+				}
+				IY += BH2 + 7.f * K;
+			}
+			const float DH = PY + PanH - IY;
+			DrawRect(WithA(PanelC, In), PX, IY, PanW, DH);
+			Frame(PX, IY, PanW, DH, WithA(Line, In), 1.f * K);
+			if (SelIt)
+			{
+				FString Head, Text = SelIt->Detail.ToString();
+				if (!Text.Split(TEXT("\n"), &Head, &Text)) { Head = Text; Text.Reset(); }
+				const float HS = TS(Cond, 15.f), BS = TS(Body, 12.f);
+				float TY = IY + 9.f * K;
+				DrawText(Head.ToUpper(), WithA(Amber, In), PX + PanPad, TY, Cond, HS);
+				TY += Measure(TEXT("A"), Cond, HS).Y + 6.f * K;
+				const float BLH = Measure(TEXT("A"), Body, BS).Y * 1.12f;
+				for (const FString& Ln : Wrap(Text.TrimStart(), PanW - PanPad * 2.f, Body, BS))
+				{
+					if (TY + BLH > IY + DH - 8.f * K) { break; }
+					DrawText(Ln, WithA(Ln.IsEmpty() ? Grey : Bone, In), PX + PanPad, TY, Body, BS);
+					TY += BLH;
+				}
+			}
+		}
+	}
+	else if (Page->GridCols <= 0)
+
 	{
 		// ---- The list.
 		const float ListX = X0;
-		const float ListW = (bRoot ? 300.f : 450.f) * K;
-		const float RowH = (bRoot ? 35.f : 34.f) * K;
+		const float ListW = (bRoot ? (bB47 ? 330.f : 300.f) : 450.f) * K;
+		const float RowH = (bB47 ? (bRoot ? 44.f : 37.f) : (bRoot ? 35.f : 34.f)) * K;
 		const float ListTop = FMath::Max(bRoot ? 196.f * K : 176.f * K, Y);
 		const float LabelS = TS(Cond, bRoot ? 22.f : 19.f);
 		const float ValueS = TS(Cond, bRoot ? 15.f : 15.f);
@@ -3481,12 +4804,38 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				RY += (bFeature && i == 0) ? FeatH + 10.f * K : RowH;
 			}
 		}
+		// Bionic 47: every row on a riveted plate (olive; grey steel when it can't be chosen), under the highlight. The
+		// plate is stretched along its length only: its riveted ends keep their shape.
+		const float PlateInset = 3.f * K, PlateH = RowH - 2.f * PlateInset;
+		auto RowPlate = [&](const TCHAR* Name, float PX, float PY, float PW, float A, float Lum)
+		{
+			if (UTexture2D* P = B47(Name))
+			{
+				DrawNine(P, PX, PY + PlateInset - 1.f * K, PW, PlateH, 150.f, 0.f, 150.f, 0.f, PlateH / FMath::Max(1, P->GetSizeY()), FLinearColor(Lum, Lum, Lum, A));
+			}
+		};
+		if (bB47)
+		{
+			for (int32 i = First; i < Last; ++i)
+			{
+				if (bFeature && i == 0) { continue; }
+				const float PIn = EaseOut((Age - 0.03f - (i - First) * 0.03f) / 0.2f);
+				const bool bOn = Page->Items[i].bEnabled;
+				RowPlate(bOn ? TEXT("T_B47_Button_Normal") : TEXT("T_B47_Button_Disabled"), ListX - (1.f - PIn) * 36.f * K, RowY[i - First], ListW, 0.96f * PIn, bOn ? 0.74f : 0.55f);
+			}
+		}
 		if (Page->Items.IsValidIndex(Page->Index) && Page->Index >= First && Page->Index < Last)
 		{
 			const float TargetY = RowY[Page->Index - First];
 			MenuSelY = MenuSelY < 0.f ? TargetY : MenuSelY + (TargetY - MenuSelY) * FMath::Min(1.f, MenuDt * 22.f);
 			const float SelIn = EaseOut((Age - 0.05f) / 0.22f);
-			if (!(bFeature && Page->Index == 0))   // (the card lights itself)
+			if (bB47)
+			{
+				// Bionic 47: the brass-edged plate glides to the row.
+				const float Glow = 0.93f + 0.07f * FMath::Sin(static_cast<float>(FMath::Fmod(RealNow, 3600.0)) * 3.f);
+				RowPlate(TEXT("T_B47_Button_Hovered"), ListX, MenuSelY, ListW, SelIn, Glow);
+			}
+			else if (!(bFeature && Page->Index == 0))   // (the card lights itself)
 			{
 			DrawRect(WithA(Orange, SelIn), ListX, MenuSelY, ListW * SelIn, RowH - 2.f * K);
 			{
@@ -3521,7 +4870,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				DrawRect(Line, ListX + 14.f * K, Top - 7.f * K, ListW - 28.f * K, 1.f * K);
 			}
 			const float RowIn = EaseOut((Age - 0.03f - (i - First) * 0.03f) / 0.2f);
-			const float RX = ListX + 14.f * K - (1.f - RowIn) * 36.f * K;
+			const float RX = ListX + (bB47 ? 30.f : 14.f) * K - (1.f - RowIn) * 36.f * K;
 			if (bFeature && i == 0)
 			{
 				// The operation's picture, cropped to the card, darkened toward the words; framed in the signal colour
@@ -3563,13 +4912,31 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			// main menu's OPTIONS / QUIT, dim grey when it can't be chosen.
 			FLinearColor C = bSel ? (Item.bEnabled ? Ink : FLinearColor(Ink.R, Ink.G, Ink.B, 0.5f))
 				: (!Item.bEnabled ? DimGrey : ((bRoot && i >= Page->Items.Num() - 2) ? Grey : Bone));
+			if (bB47)
+			{
+				C = !Item.bEnabled ? FLinearColor(0.36f, 0.35f, 0.31f, 1.f) : (bSel ? CreamHi : Cream);
+			}
+			// Bionic 47: the row's icon in a dark well at the plate's right end (the value moves left of it).
+			float IconW = 0.f;
+			if (bB47 && !Item.Icon.IsEmpty())
+			{
+				if (UTexture2D* Ico = GetMenuImage(Item.Icon))
+				{
+					const float IS = PlateH - 12.f * K;
+					const float IX = ListX + ListW - 24.f * K - IS - (1.f - RowIn) * 36.f * K, IY = Top + PlateInset - 1.f * K + (PlateH - IS) * 0.5f;
+					DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.42f * RowIn), IX - 2.f * K, IY - 2.f * K, IS + 4.f * K, IS + 4.f * K);
+					const float IL = Item.bEnabled ? (bSel ? 1.f : 0.8f) : 0.45f;
+					DrawTexture(Ico, IX, IY, IS, IS, 0.f, 0.f, 1.f, 1.f, FLinearColor(IL, IL, IL, RowIn), BLEND_Translucent);
+					IconW = IS + 10.f * K;
+				}
+			}
 			const FString V = Item.Value.ToString().ToUpper();
 			const float VW = V.IsEmpty() ? 0.f : Measure(V, Cond, ValueS).X;
 			// The label never runs into the value: it shrinks (to 3/4 size), then is cut short with "...".
 			FString L = Item.Label.ToString().ToUpper();
 			float LS = LabelS;
 			{
-				const float Avail = ListW - 14.f * K - (V.IsEmpty() ? (bSel ? 34.f : 14.f) * K : VW + (bSel ? 28.f : 14.f) * K + 14.f * K);
+				const float Avail = ListW - (bB47 ? 30.f + IconW / K : 14.f) * K - (V.IsEmpty() ? (bSel ? 34.f : 14.f) * K : VW + (bSel ? 28.f : 14.f) * K + 14.f * K);
 				const float LW = Measure(L, Cond, LabelS).X;
 				if (LW > Avail && Avail > 40.f * K)
 				{
@@ -3583,16 +4950,39 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				}
 			}
 			const float LH3 = Measure(TEXT("A"), Cond, LS).Y;
+			if (bB47)
+			{
+				DrawText(L, FLinearColor(0.f, 0.f, 0.f, 0.8f * RowIn), RX + 1.5f * K, Top + (RowH - 2.f * K - LH3) * 0.5f + 1.5f * K, Cond, LS);
+			}
 			DrawText(L, WithA(C, RowIn), RX, Top + (RowH - 2.f * K - LH3) * 0.5f, Cond, LS);
 			if (Item.Accent.A > 0.f && !bSel)
 			{
-				DrawRect(WithA(Item.Accent, RowIn), ListX + 2.f * K, Top + 7.f * K, 3.f * K, RowH - 16.f * K);
+				if (bB47)
+				{
+					// Bionic 47: a small lamp in the plate's colour, left of the words (a bar there read as a letter I).
+					const float LS2 = 7.f * K, LX2 = ListX + 17.f * K, LY2 = Top + (RowH - 2.f * K - LS2) * 0.5f;
+					DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f * RowIn), LX2 - 1.f * K, LY2 - 1.f * K, LS2 + 2.f * K, LS2 + 2.f * K);
+					DrawRect(WithA(Item.Accent, RowIn), LX2, LY2, LS2, LS2);
+				}
+				else
+				{
+					DrawRect(WithA(Item.Accent, RowIn), ListX + 2.f * K, Top + 7.f * K, 3.f * K, RowH - 16.f * K);
+				}
 			}
 			if (!V.IsEmpty())
 			{
-				const FLinearColor VC = bSel ? (Item.bEnabled ? Ink : FLinearColor(Ink.R, Ink.G, Ink.B, 0.5f))
+				FLinearColor VC = bSel ? (Item.bEnabled ? Ink : FLinearColor(Ink.R, Ink.G, Ink.B, 0.5f))
 					: (!Item.bEnabled ? DimGrey : (Item.Accent.A > 0.f ? Item.Accent : Grey));
-				DrawText(V, WithA(VC, RowIn), ListX + ListW - VW - (bSel ? 28.f : 14.f) * K, Top + (RowH - 2.f * K - ValueH) * 0.5f, Cond, ValueS);
+				if (bB47)
+				{
+					VC = !Item.bEnabled ? FLinearColor(0.36f, 0.35f, 0.31f, 1.f) : (Item.Accent.A > 0.f ? Item.Accent : (bSel ? CreamHi : Amber));
+				}
+				const float VX = bB47 ? ListX + ListW - VW - 30.f * K - IconW : ListX + ListW - VW - (bSel ? 28.f : 14.f) * K;
+				if (bB47)
+				{
+					DrawText(V, FLinearColor(0.f, 0.f, 0.f, 0.8f * RowIn), VX + 1.5f * K, Top + (RowH - 2.f * K - ValueH) * 0.5f + 1.5f * K, Cond, ValueS);
+				}
+				DrawText(V, WithA(VC, RowIn), VX, Top + (RowH - 2.f * K - ValueH) * 0.5f, Cond, ValueS);
 			}
 		}
 		if (Page->Items.Num() > MaxRows && RowY.Num() > 0)
@@ -3733,6 +5123,466 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			}
 		}
 
+		// ---- 1947's war map: Western Europe from the Channel to Vienna, every territory in its holder's colour with
+		// its strength, the borders between them (the front lines brighter), the highlighted row's territory marked.
+		if (Page->bWarMap && WarNow)
+		{
+			const float A = In;
+			// (With the war-room table round it the map stands in from the screen's edges by the table's rails, so none of the
+			// brass is cut off at the right or the top - a review, 20 Dec.)
+			const bool bTableFrame = bB47 && CVarZSWarMapTable.GetValueOnGameThread() != 0;
+			const float FrameIn = bTableFrame ? 32.f * K : 0.f;
+			const float MX = ListX + ListW + 30.f * K + FrameIn, MY = 44.f * K + FrameIn;
+			const float MW = W - 40.f * K - FrameIn - MX, MH = H - 70.f * K - FrameIn - MY;
+			FVector4f LampPiece(0.f, 0.f, 0.f, 0.f);   // (where the table's lamp goes: drawn last, over the map)
+			UTexture2D* const Table = bB47 && CVarZSWarMapTable.GetValueOnGameThread() != 0 ? B47(TEXT("T_B47_WarMap_Table")) : nullptr;
+			if (Table && Table->GetSizeX() > 1000)
+			{
+				// The owner, 20 Dec: a war map "more alive and better looking". The pack's war-room table round it: its brass
+				// rails, the radio, the field glasses, the compass and the rolled maps at the corners, its lamp over the
+				// top edge (kept at its own shape: the rails either side of it stretch instead). The paper is ours.
+				DrawRect(FLinearColor(0.035f, 0.032f, 0.026f, 0.97f * A), MX, MY, MW, MH);
+				const float TW = static_cast<float>(Table->GetSizeX()), TH = static_cast<float>(Table->GetSizeY());
+				const float SL = 210.f * TW / 3840.f, SR = 200.f * TW / 3840.f, ST = 210.f * TH / 2160.f, SB = 215.f * TH / 2160.f;
+				const float S = 0.15f * K * 3840.f / TW;
+				const float DL = SL * S, DR = SR * S, DT = ST * S, DB = SB * S;
+				const FLinearColor Tint(1.f, 1.f, 1.f, A);
+				auto Piece = [&](float X, float Y, float PW, float PH, float U0, float V0, float U1, float V1)
+				{
+					if (PW > 0.f && PH > 0.f)
+					{
+						DrawTexture(Table, X, Y, PW, PH, U0 / TW, V0 / TH, (U1 - U0) / TW, (V1 - V0) / TH, Tint, BLEND_Translucent);
+					}
+				};
+				const float X0f = MX - DL, X1f = MX, X2f = MX + MW, Y0f = MY - DT, Y1f = MY, Y2f = MY + MH;
+				Piece(X0f, Y0f, DL, DT, 0.f, 0.f, SL, ST);                       // corners
+				Piece(X2f, Y0f, DR, DT, TW - SR, 0.f, TW, ST);
+				Piece(X0f, Y2f, DL, DB, 0.f, TH - SB, SL, TH);
+				Piece(X2f, Y2f, DR, DB, TW - SR, TH - SB, TW, TH);
+				Piece(X0f, Y1f, DL, MH, 0.f, ST, SL, TH - SB);                   // left and right rails
+				Piece(X2f, Y1f, DR, MH, TW - SR, ST, TW, TH - SB);
+				Piece(X1f, Y2f, MW, DB, SL, TH - SB, TW - SR, TH);               // bottom rail
+				// The top rail in three: left of the lamp, the lamp at its own shape (hanging into the map), right of it.
+				const float LU0 = 1650.f * TW / 3840.f, LU1 = 2190.f * TW / 3840.f, LV1 = 300.f * TH / 2160.f;
+				const float LampW = (LU1 - LU0) * S, LampH = LV1 * S;
+				const float LX = MX + (MW - LampW) * 0.5f;
+				Piece(X1f, Y0f, LX - X1f, DT, SL, 0.f, LU0, ST);
+				Piece(LX + LampW, Y0f, X2f - LX - LampW, DT, LU1, 0.f, TW - SR, ST);
+				LampPiece = FVector4f(LX, Y0f, LampW, LampH);
+			}
+			else if (bB47)
+			{
+				B47Panel(MX, MY, MW, MH, A);   // (the map on dark canvas in a riveted frame)
+			}
+			else
+			{
+				DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, 0.86f * A), MX, MY, MW, MH);
+			}
+			const double Lon0 = -2.2, Lon1 = 18.2, Lat0 = 46.6, Lat1 = 56.6, Sq = 0.62;
+			const float HeadH = 26.f * K;
+			const float BoxX = MX + 10.f * K, BoxY = MY + HeadH, BoxW = MW - 20.f * K, BoxH = MH - HeadH - 10.f * K;
+			const float Sc = FMath::Min(BoxW / static_cast<float>((Lon1 - Lon0) * Sq), BoxH / static_cast<float>(Lat1 - Lat0));
+			const float OX = BoxX + (BoxW - static_cast<float>((Lon1 - Lon0) * Sq) * Sc) * 0.5f;
+			const float OY = BoxY + (BoxH - static_cast<float>(Lat1 - Lat0) * Sc) * 0.5f;
+			auto At = [=](double Lat, double Lon) { return FVector2D(OX + static_cast<float>((Lon - Lon0) * Sq) * Sc, OY + static_cast<float>(Lat1 - Lat) * Sc); };
+			// (Clip to the map: the coasts run past its edges.)
+			auto InMap = [=](const FVector2D& P) { return P.X >= MX && P.X <= MX + MW && P.Y >= MY + HeadH && P.Y <= MY + MH; };
+			auto Line2 = [this](const FVector2D& P0, const FVector2D& P1, const FLinearColor& C, float T)
+			{
+				FCanvasLineItem L(P0, P1);
+				L.SetColor(C);
+				L.LineThickness = T;
+				Canvas->DrawItem(L);
+			};
+			auto Disc = [this](const FVector2D& P, float R, const FLinearColor& C)
+			{
+				FCanvasTriangleItem Item(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+				Item.TriangleList.Reset();
+				const int32 Segs = 20;
+				for (int32 sgm = 0; sgm < Segs; ++sgm)
+				{
+					const float A0 = UE_TWO_PI * sgm / Segs, A1 = UE_TWO_PI * (sgm + 1) / Segs;
+					FCanvasUVTri T;
+					T.V0_Pos = P; T.V1_Pos = P + FVector2D(FMath::Cos(A0), FMath::Sin(A0)) * R; T.V2_Pos = P + FVector2D(FMath::Cos(A1), FMath::Sin(A1)) * R;
+					T.V0_Color = C; T.V1_Color = C; T.V2_Color = C;
+					Item.TriangleList.Add(T);
+				}
+				Item.BlendMode = SE_BLEND_Translucent;
+				Canvas->DrawItem(Item);
+			};
+			auto Ring = [&](const FVector2D& P, float R, const FLinearColor& C, float T, float From = 0.f, float To = 1.f)
+			{
+				const int32 Segs = FMath::Max(4, FMath::RoundToInt32(28.f * (To - From)));
+				for (int32 sgm = 0; sgm < Segs; ++sgm)
+				{
+					const float A0 = (From + (To - From) * sgm / Segs) * UE_TWO_PI - UE_HALF_PI, A1 = (From + (To - From) * (sgm + 1) / Segs) * UE_TWO_PI - UE_HALF_PI;
+					Line2(P + FVector2D(FMath::Cos(A0), FMath::Sin(A0)) * R, P + FVector2D(FMath::Cos(A1), FMath::Sin(A1)) * R, C, T);
+				}
+			};
+			// Coasts (rough): the Channel and the North Sea from Normandy to Jutland, the Baltic to Danzig, England's east.
+			static const double Coast1[][2] = { {48.65,-2.6},{48.65,-1.6},{49.7,-1.9},{49.65,-1.25},{49.35,-1.1},{49.3,-0.4},{49.45,0.1},{49.7,0.2},{49.95,1.1},{50.15,1.6},
+				{50.7,1.6},{50.95,1.85},{51.05,2.5},{51.35,3.3},{51.45,3.6},{51.7,3.7},{52.0,4.1},{52.5,4.6},{52.95,4.75},{53.2,5.0},{53.4,5.7},{53.45,6.6},{53.35,7.0},
+				{53.5,7.2},{53.7,7.8},{53.55,8.1},{53.9,8.6},{54.1,8.8},{54.5,8.6},{54.9,8.6},{55.5,8.1},{56.0,8.1},{56.6,8.2},{57.1,8.6},{57.6,10.0},{57.0,10.4},
+				{56.5,10.3},{56.1,10.7},{55.6,9.9},{55.2,9.6},{54.8,9.9},{54.5,10.2},{54.3,11.0},{54.1,10.9},{53.95,11.4},{54.15,12.1},{54.4,12.9},{54.6,13.4},
+				{54.1,13.8},{53.9,14.2},{54.2,15.4},{54.45,16.4},{54.6,17.5},{54.8,18.3},{54.6,18.6} };
+			static const double England[][2] = { {50.6,-2.6},{50.75,-1.0},{50.8,0.3},{51.1,1.4},{51.4,1.4},{51.5,0.6},{51.95,1.3},{52.5,1.7},{52.95,1.3},{52.95,0.4},
+				{53.5,0.1},{54.0,-0.2},{54.5,-0.6},{55.0,-1.4},{55.6,-1.7},{56.0,-2.5},{56.1,-2.6} };
+			auto Poly = [&](const double (*Pts)[2], int32 N, const FLinearColor& C, float T)
+			{
+				for (int32 i = 1; i < N; ++i)
+				{
+					const FVector2D P0 = At(Pts[i - 1][0], Pts[i - 1][1]), P1 = At(Pts[i][0], Pts[i][1]);
+					if (InMap(P0) && InMap(P1)) { Line2(P0, P1, C, T); }
+				}
+			};
+			const FLinearColor CoastC = WithA(Grey, 0.55f * A);
+			Poly(Coast1, UE_ARRAY_COUNT(Coast1), CoastC, 1.5f * K);
+			Poly(England, UE_ARRAY_COUNT(England), CoastC, 1.5f * K);
+			// Graticule every two degrees, very faint.
+			for (int32 Lon = -2; Lon <= 18; Lon += 2) { Line2(At(Lat1, Lon), At(Lat0, Lon), WithA(Line, 0.45f * A), 1.f); }
+			for (int32 Lat = 48; Lat <= 56; Lat += 2) { Line2(At(Lat, Lon0), At(Lat, Lon1), WithA(Line, 0.45f * A), 1.f); }
+			// Seas and countries, faint and spaced.
+			const float NS = TS(Cond, 10.f);
+			auto Name = [&](const TCHAR* S, double Lat, double Lon, float Al) { const FVector2D P = At(Lat, Lon); DrawText(Spaced(S), WithA(DimGrey, Al * A), P.X, P.Y, Cond, NS); };
+			Name(TEXT("NORTH SEA"), 55.4, 3.2, 0.8f);
+			Name(TEXT("BALTIC"), 55.3, 14.6, 0.8f);
+			Name(TEXT("ENGLAND"), 52.4, -1.9, 0.6f);
+			Name(TEXT("FRANCE"), 47.4, 0.2, 0.6f);
+			Name(TEXT("SWITZERLAND"), 46.6, 6.4, 0.5f);
+			Name(TEXT("POLAND"), 52.6, 16.0, 0.5f);
+			const TArray<ZSWar::FTerritory>& Terr = ZSWar::Territories();
+			const bool bAlive = Table != nullptr;
+			const float WarT = static_cast<float>(RealNow);
+			if (bAlive)
+			{
+				// Each territory's ground in its holder's colour: the land nearer its mark than any other's, out to about a
+				// degree and a half (so the open sea stays paper), shaded deeper the stronger it is held. Where blue meets
+				// red is the front.
+				TArray<FVector2D> Sites;
+				for (const ZSWar::FTerritory& T : Terr) { Sites.Add(At(T.Lat, T.Lon)); }
+				const float Reach = 1.15f * Sc;   // (1.45 swelled into round bubbles over the sea and the Alps - 20 Dec)
+				auto Clip = [](TArray<FVector2D>& Cell, const FVector2D& N, float D)
+				{
+					// Keeps the side of the line where Dot(N, X) <= D (Sutherland-Hodgman, one edge).
+					TArray<FVector2D> Out;
+					for (int32 i = 0; i < Cell.Num(); ++i)
+					{
+						const FVector2D& P = Cell[i];
+						const FVector2D& Q = Cell[(i + 1) % Cell.Num()];
+						const float DP = FVector2D::DotProduct(N, P) - D, DQ = FVector2D::DotProduct(N, Q) - D;
+						if (DP <= 0.f) { Out.Add(P); }
+						if ((DP <= 0.f) != (DQ <= 0.f)) { Out.Add(P + (Q - P) * (DP / (DP - DQ))); }
+					}
+					Cell = MoveTemp(Out);
+				};
+				for (int32 i = 0; i < Terr.Num(); ++i)
+				{
+					const FVector2D C = Sites[i];
+					TArray<FVector2D> Cell;
+					for (int32 s = 0; s < 22; ++s)
+					{
+						const float Ang = UE_TWO_PI * s / 22.f;
+						Cell.Add(C + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Reach);
+					}
+					for (int32 j = 0; j < Terr.Num() && Cell.Num() >= 3; ++j)
+					{
+						if (j != i)
+						{
+							const FVector2D N = Sites[j] - C;
+							Clip(Cell, N, FVector2D::DotProduct(N, (C + Sites[j]) * 0.5f));
+						}
+					}
+					Clip(Cell, FVector2D(-1.f, 0.f), -MX - 2.f * K);
+					Clip(Cell, FVector2D(1.f, 0.f), MX + MW - 2.f * K);
+					Clip(Cell, FVector2D(0.f, -1.f), -(MY + HeadH));
+					Clip(Cell, FVector2D(0.f, 1.f), MY + MH - 2.f * K);
+					if (Cell.Num() < 3)
+					{
+						continue;
+					}
+					const EZSWarSide Holder = ZSWar::HolderOf(*WarNow, Terr[i].Id);
+					const float Str = FMath::Clamp(ZSWar::StrengthOf(*WarNow, Terr[i].Id) / 100.f, 0.f, 1.f);
+					FLinearColor Fill = ZSWar::SideColor(Holder) * 0.62f;
+					Fill.A = (0.12f + 0.16f * Str) * A;
+					FLinearColor Rim = Fill;   // (deeper at its mark, thinning to its edge: held ground, not a diagram's bubble)
+					Rim.A *= 0.4f;
+					FCanvasTriangleItem Fan(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+					Fan.TriangleList.Reset();
+					for (int32 k = 0; k < Cell.Num(); ++k)
+					{
+						FCanvasUVTri Tri;
+						Tri.V0_Pos = C; Tri.V1_Pos = Cell[k]; Tri.V2_Pos = Cell[(k + 1) % Cell.Num()];
+						Tri.V0_Color = Fill; Tri.V1_Color = Rim; Tri.V2_Color = Rim;
+						Fan.TriangleList.Add(Tri);
+					}
+					Fan.BlendMode = SE_BLEND_Translucent;
+					Canvas->DrawItem(Fan);
+					// Its borders with its neighbours, faint, in its own colour - not its outer rim, where the ground just fades
+					// (the rims stroked drew every territory as a ring: "bubbles", a review, 20 Dec). A rim edge is a chord
+					// of the reach circle: its middle is at least cos(pi/22) of the reach from the mark.
+					for (int32 k = 0; k < Cell.Num(); ++k)
+					{
+						const FVector2D& E0 = Cell[k];
+						const FVector2D& E1 = Cell[(k + 1) % Cell.Num()];
+						if (FVector2D::Distance((E0 + E1) * 0.5f, C) >= 0.985f * Reach)
+						{
+							continue;
+						}
+						Line2(E0, E1, WithA(ZSWar::SideColor(Holder), 0.13f * A), 1.f * K);
+					}
+				}
+				// The lamp's pool of warm light on the paper, breathing a little.
+				const float Flick = 0.92f + 0.08f * FMath::Sin(WarT * 1.7f) * FMath::Sin(WarT * 0.63f + 1.f);
+				const FVector2D LampAt(LampPiece.X + LampPiece.Z * 0.5f, MY + 10.f * K);
+				for (int32 r = 0; r < 7; ++r)
+				{
+					const float RR = (60.f + r * 55.f) * K;
+					Disc(LampAt, RR, FLinearColor(1.f, 0.72f, 0.36f, 0.022f * Flick * A));
+				}
+			}
+			// Borders between territories: the front (one side against the other) bright and dashed, the rest faint.
+			for (const TPair<FName, FName>& B : ZSWar::Borders())
+			{
+				const ZSWar::FTerritory* TA = ZSWar::FindTerritory(B.Key);
+				const ZSWar::FTerritory* TB = ZSWar::FindTerritory(B.Value);
+				if (!TA || !TB) { continue; }
+				const FVector2D P0 = At(TA->Lat, TA->Lon), P1 = At(TB->Lat, TB->Lon);
+				const bool bFrontLine = ZSWar::HolderOf(*WarNow, TA->Id) != ZSWar::HolderOf(*WarNow, TB->Id);
+				if (!bFrontLine)
+				{
+					Line2(P0, P1, WithA(Grey, 0.22f * A), 1.f * K);
+					continue;
+				}
+				const float Len = (P1 - P0).Size();
+				const int32 Dashes = FMath::Max(2, FMath::RoundToInt32(Len / (5.f * K)));
+				// (Alive: the dashes march along the front, a slow crawl from the stronger holder toward the weaker.)
+				float Ph = 0.f;
+				if (bAlive)
+				{
+					const bool bAToB = ZSWar::StrengthOf(*WarNow, TA->Id) >= ZSWar::StrengthOf(*WarNow, TB->Id);
+					Ph = FMath::Fmod(WarT * 1.4f, 2.f) * (bAToB ? 1.f : -1.f);
+				}
+				for (int32 d = -2; d < Dashes + 2; d += 2)
+				{
+					const float F0 = FMath::Clamp((d + Ph) / Dashes, 0.f, 1.f), F1 = FMath::Clamp((d + 1 + Ph) / Dashes, 0.f, 1.f);
+					if (F1 > F0)
+					{
+						Line2(P0 + (P1 - P0) * F0, P0 + (P1 - P0) * F1, WithA(Orange, 0.75f * A), (bAlive ? 2.f : 1.5f) * K);
+					}
+				}
+			}
+			// Which territories touch the other side (alive: they carry a unit token, the rest a plain mark).
+			TSet<FName> OnFront;
+			for (const TPair<FName, FName>& B : ZSWar::Borders())
+			{
+				if (ZSWar::HolderOf(*WarNow, B.Key) != ZSWar::HolderOf(*WarNow, B.Value))
+				{
+					OnFront.Add(B.Key);
+					OnFront.Add(B.Value);
+				}
+			}
+			// The territories.
+			const FName SelId = Page->Items.IsValidIndex(Page->Index) ? Page->Items[Page->Index].MapId : NAME_None;
+			const float Pulse = static_cast<float>(FMath::Fmod(RealNow, 1.6) / 1.6);
+			const float LS = TS(Cond, 11.f), PS = TS(Cond, 10.f);
+			// Labels below the mark, except where the middle of the map is crowded: there, beside it.
+			auto LabelSide = [](FName Id) -> int32
+			{
+				static const TMap<FName, int32> Side = { { TEXT("Luxembourg"), -1 }, { TEXT("Saarland"), 1 }, { TEXT("Lorraine"), -1 }, { TEXT("Alsace"), -1 },
+					{ TEXT("Baden"), 1 }, { TEXT("Rhineland"), 1 }, { TEXT("Ardennes"), -1 }, { TEXT("Ruhr"), -1 }, { TEXT("Hesse"), 1 }, { TEXT("Champagne"), -1 },
+					{ TEXT("Holland"), -1 }, { TEXT("Flanders"), -1 }, { TEXT("Thuringia"), 2 }, { TEXT("Saxony"), 1 }, { TEXT("Berlin"), 2 }, { TEXT("LowerSaxony"), 2 } };
+				const int32* S = Side.Find(Id);
+				return S ? *S : 0;   // 0 below, 2 above, -1 left, 1 right
+			};
+			int32 HeldUs = 0, HeldThem = 0;
+			for (const ZSWar::FTerritory& T : Terr)
+			{
+				const EZSWarSide Holder = ZSWar::HolderOf(*WarNow, T.Id);
+				const float Str = ZSWar::StrengthOf(*WarNow, T.Id);
+				(Holder == WarSide ? HeldUs : HeldThem) += 1;
+				const FLinearColor SideC = ZSWar::SideColor(Holder);
+				const FVector2D P = At(T.Lat, T.Lon);
+				const bool bSel = T.Id == SelId;
+				bool bTarget = false;
+				for (const FZSMenuItem& It : Page->Items) { bTarget |= It.MapId == T.Id && It.bEnabled; }
+				// (Alive: a territory on the front, or a capital, shows the pack's unit token for who holds it - the kind
+				// fixed by its name, armour in the capitals - and is a little bigger.)
+				UTexture2D* Token = nullptr;
+				if (bAlive && (OnFront.Contains(T.Id) || T.bCapital))
+				{
+					static const TCHAR* Kinds[] = { TEXT("Infantry"), TEXT("Armour"), TEXT("Artillery"), TEXT("Infantry"), TEXT("Air") };
+					const TCHAR* Kind = T.bCapital ? TEXT("Armour") : Kinds[GetTypeHash(T.Id) % UE_ARRAY_COUNT(Kinds)];
+					Token = B47(*FString::Printf(TEXT("T_B47_Token_%s_%s"), Holder == EZSWarSide::Reich ? TEXT("Axis") : TEXT("Allies"), Kind));
+				}
+				const float R = Token ? 13.f * K : (T.bCapital ? 7.5f : 5.5f) * K;
+				if (bAlive && bSel)
+				{
+					// The one picked: the pack's capture ring in its holder's colour, turning slowly under it.
+					if (UTexture2D* CapRing = B47(Holder == EZSWarSide::Reich ? TEXT("T_B47_Capture_Ring_Axis") : TEXT("T_B47_Capture_Ring_Allies")))
+					{
+						const float CR = R + 15.f * K;
+						DrawTexture(CapRing, P.X - CR, P.Y - CR, CR * 2.f, CR * 2.f, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, A), BLEND_Translucent, 1.f, false,
+							FMath::Fmod(WarT * 18.f, 360.f), FVector2D(0.5f, 0.5f));
+					}
+				}
+				if (Token)
+				{
+					const float TW2 = R * 2.3f, TH2 = TW2 * 439.f / 512.f;
+					Ring(P, R + 3.f * K, WithA(Line, 0.6f * A), 2.f * K);
+					Ring(P, R + 3.f * K, WithA(SideC, A), 2.f * K, 0.f, FMath::Clamp(Str / 100.f, 0.f, 1.f));
+					DrawTexture(Token, P.X - TW2 * 0.5f, P.Y - TH2 * 0.5f, TW2, TH2, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, A), BLEND_Translucent);
+				}
+				else
+				{
+					// A disc in the holder's colour, its strength as a ring round it.
+					FLinearColor Fill = SideC * 0.55f;
+					Fill.A = 0.9f * A;
+					Disc(P, R, Fill);
+					Ring(P, R + 2.5f * K, WithA(Line, 0.9f * A), 2.f * K);
+					Ring(P, R + 2.5f * K, WithA(SideC, A), 2.f * K, 0.f, FMath::Clamp(Str / 100.f, 0.f, 1.f));
+					if (T.bCapital) { Ring(P, R + 6.f * K, WithA(SideC, 0.8f * A), 1.f * K); }
+				}
+				if (bSel)
+				{
+					Ring(P, R + 6.f * K + Pulse * 14.f * K, WithA(Orange, (1.f - Pulse) * A), 1.5f * K);
+					Ring(P, R + 5.f * K, WithA(Orange, A), 2.f * K);
+				}
+				else if (bTarget)
+				{
+					Ring(P, R + 5.f * K, WithA(Orange, 0.5f * A), 1.f * K);
+				}
+				const FString Lb = FString(T.Name).ToUpper();
+				const FVector2D LSz = Measure(Lb, Cond, LS);
+				const int32 LSide = LabelSide(T.Id);
+				const float Gap = R + 5.f * K;
+				const FVector2D LP = LSide == -1 ? FVector2D(P.X - Gap - LSz.X, P.Y - LSz.Y * 0.5f)
+					: LSide == 1 ? FVector2D(P.X + Gap, P.Y - LSz.Y * 0.5f)
+					: LSide == 2 ? FVector2D(P.X - LSz.X * 0.5f, P.Y - Gap - LSz.Y)
+					: FVector2D(P.X - LSz.X * 0.5f, P.Y + Gap - 2.f * K);
+				DrawRect(WithA(Ink, (bSel ? 0.85f : 0.5f) * A), LP.X - 3.f * K, LP.Y, LSz.X + 6.f * K, LSz.Y);
+				DrawText(Lb, WithA(bSel ? Orange : (bTarget ? Bone : Grey), A), LP.X, LP.Y, Cond, LS);
+				if (Str < 99.5f)
+				{
+					// The strength, where it has been knocked down (or for the one picked).
+					const FString Pct = FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Str));
+					const FVector2D PSz = Measure(Pct, Cond, PS);
+					const FVector2D PP = LSide == 0 || LSide == 2 ? FVector2D(P.X + R + 4.f * K, P.Y - R - PSz.Y * 0.6f) : FVector2D(LP.X + (LSide == -1 ? 0.f : 0.f), LSide == 2 ? LP.Y - PSz.Y : LP.Y + LSz.Y - 2.f * K);
+					DrawText(Pct, WithA(SideC, A), PP.X, PP.Y, Cond, PS);
+				}
+			}
+			if (bAlive)
+			{
+				// The attack being chosen: the pack's arrow in our colour sliding from the nearest ground we hold toward the
+				// picked territory, and its battle marker; and where the enemy struck last, their arrow in.
+				auto ArrowFrom = [&](FName ToId, EZSWarSide From, float Alpha, bool bSlide)
+				{
+					const ZSWar::FTerritory* To = ZSWar::FindTerritory(ToId);
+					if (!To) { return; }
+					const FVector2D PT = At(To->Lat, To->Lon);
+					const ZSWar::FTerritory* Best = nullptr;
+					float BestD = 1.e9f;
+					for (const TPair<FName, FName>& B : ZSWar::Borders())
+					{
+						const FName Other = B.Key == ToId ? B.Value : (B.Value == ToId ? B.Key : NAME_None);
+						const ZSWar::FTerritory* O = Other.IsNone() ? nullptr : ZSWar::FindTerritory(Other);
+						if (O && ZSWar::HolderOf(*WarNow, O->Id) == From)
+						{
+							const float D = FVector2D::Distance(At(O->Lat, O->Lon), PT);
+							if (D < BestD) { BestD = D; Best = O; }
+						}
+					}
+					UTexture2D* const Arrow = B47(From == EZSWarSide::Reich ? TEXT("T_B47_Arrow_Axis") : TEXT("T_B47_Arrow_Allies"));
+					if (!Best || !Arrow) { return; }
+					const FVector2D PF = At(Best->Lat, Best->Lon);
+					const FVector2D Dir = (PT - PF).GetSafeNormal();
+					const float Ang = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+					const float AW = FMath::Clamp(BestD * 0.55f, 34.f * K, 70.f * K), AH = AW * 317.f / 512.f;
+					const float Cyc = bSlide ? FMath::Fmod(WarT, 2.2f) / 2.2f : 0.5f;
+					const FVector2D C = FMath::Lerp(PF, PT, 0.32f + 0.3f * Cyc);
+					const float Fade = bSlide ? FMath::Sin(Cyc * UE_PI) : 1.f;
+					DrawTexture(Arrow, C.X - AW * 0.5f, C.Y - AH * 0.5f, AW, AH, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, Alpha * (0.35f + 0.65f * Fade) * A), BLEND_Translucent, 1.f, false, Ang, FVector2D(0.5f, 0.5f));
+				};
+				const ZSWar::FTerritory* SelT = ZSWar::FindTerritory(SelId);
+				if (SelT && ZSWar::HolderOf(*WarNow, SelId) != WarSide)
+				{
+					ArrowFrom(SelId, WarSide, 1.f, true);
+					if (UTexture2D* Battle = B47(TEXT("T_B47_Marker_Battle")))
+					{
+						const FVector2D P = At(SelT->Lat, SelT->Lon);
+						const float BS2 = (24.f + 2.f * FMath::Sin(WarT * 4.f)) * K;
+						DrawTexture(Battle, P.X + 14.f * K, P.Y - 14.f * K - BS2, BS2, BS2, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, A), BLEND_Translucent);
+					}
+				}
+				if (!WarNow->LastStrike.IsNone() && WarNow->LastStrike != SelId && ZSWar::HolderOf(*WarNow, WarNow->LastStrike) == WarSide)
+				{
+					ArrowFrom(WarNow->LastStrike, ZSWar::Enemy(WarSide), 0.55f + 0.35f * FMath::Abs(FMath::Sin(WarT * 2.f)), false);
+				}
+				// A reconnaissance sweep: a faint bright line crossing the paper every eight seconds.
+				const float SweepX = MX + MW * (FMath::Fmod(WarT, 8.f) / 8.f);
+				for (int32 i = 0; i < 8; ++i)
+				{
+					DrawRect(FLinearColor(1.f, 0.85f, 0.55f, 0.012f * (8 - i) * A), SweepX - i * 4.f * K, MY + HeadH, 4.f * K, MH - HeadH);
+				}
+				// The lamp over the top edge, last, so it hangs over the map.
+				if (LampPiece.Z > 0.f)
+				{
+					DrawTexture(Table, LampPiece.X, LampPiece.Y, LampPiece.Z, LampPiece.W, 1650.f / 3840.f, 0.f, (2190.f - 1650.f) / 3840.f, 300.f / 2160.f,
+						FLinearColor(1.f, 1.f, 1.f, A), BLEND_Translucent);
+				}
+			}
+			// Header: the theatre, and the count for each side.
+			const float HS2 = TS(Cond, 11.f);
+			DrawText(Spaced(TEXT("WAR MAP  /  WESTERN EUROPE  /  OCTOBER 1947")), WithA(Orange, A), MX + 12.f * K, MY + 8.f * K, Cond, HS2);
+			{
+				const EZSWarSide Them = ZSWar::Enemy(WarSide);
+				const FString L1 = FString::Printf(TEXT("%s  %d"), *ZSWar::SideName(WarSide), HeldUs), L2 = FString::Printf(TEXT("%s  %d"), *ZSWar::SideName(Them), HeldThem);
+				float LX = MX + MW - 12.f * K - Measure(L1, Cond, HS2).X - Measure(L2, Cond, HS2).X - 46.f * K;
+				DrawRect(WithA(ZSWar::SideColor(WarSide), A), LX, MY + 10.f * K, 9.f * K, 9.f * K);
+				DrawText(L1, WithA(Bone, A), LX + 14.f * K, MY + 8.f * K, Cond, HS2);
+				LX += 14.f * K + Measure(L1, Cond, HS2).X + 18.f * K;
+				DrawRect(WithA(ZSWar::SideColor(Them), A), LX, MY + 10.f * K, 9.f * K, 9.f * K);
+				DrawText(L2, WithA(Bone, A), LX + 14.f * K, MY + 8.f * K, Cond, HS2);
+			}
+			// The highlighted row's card, in the map's lower left (over the Atlantic and France).
+			if (Page->Items.IsValidIndex(Page->Index) && !Page->Items[Page->Index].Detail.IsEmpty())
+			{
+				const FZSMenuItem& Item = Page->Items[Page->Index];
+				const float CW = ListW;
+				const float TSz = TS(Cond, 18.f), BS = TS(Body, 12.f);
+				TArray<FString> Lines = Wrap(Item.Detail.ToString(), CW - 24.f * K, Body, BS);
+				const float BLH = Measure(TEXT("A"), Body, BS).Y;
+				const float CH = 16.f * K + Measure(TEXT("A"), Cond, TSz).Y + 8.f * K + FMath::Min(Lines.Num(), 9) * BLH + 14.f * K;
+				const float ListEnd = ListTop + FMath::Min(Page->Items.Num(), MaxRows) * RowH + 14.f * K;
+				const float CX = ListX, CY = FMath::Min(ListEnd, H - 70.f * K - CH);
+				if (bB47)
+				{
+					B47Panel(CX, CY, CW, CH, A);
+				}
+				else
+				{
+					DrawRect(WithA(PanelC, A), CX, CY, CW, CH);
+					Frame(CX, CY, CW, CH, WithA(Line, A), 1.f * K);
+					DrawRect(WithA(Orange, A), CX, CY, 3.f * K, CH);
+				}
+				DrawText(Item.Label.ToString().ToUpper(), WithA(bB47 ? Amber : Bone, A), CX + 14.f * K, CY + 12.f * K, Cond, TSz);
+				float TY = CY + 16.f * K + Measure(TEXT("A"), Cond, TSz).Y + 6.f * K;
+				for (int32 i = 0; i < Lines.Num() && i < 9; ++i)
+				{
+					DrawText(Lines[i], WithA(Grey, A), CX + 14.f * K, TY, Body, BS);
+					TY += BLH;
+				}
+			}
+			Frame(MX, MY, MW, MH, WithA(Line, A), bB47 ? 0.f : 1.f * K);
+			const float Tk = 10.f * K;
+			for (int32 c = 0; c < 4 && !bB47; ++c)
+			{
+				const float CXk = (c & 1) ? MX + MW : MX, CYk = (c & 2) ? MY + MH : MY;
+				const float SXk = (c & 1) ? -1.f : 1.f, SYk = (c & 2) ? -1.f : 1.f;
+				DrawRect(WithA(Orange, A), FMath::Min(CXk, CXk + SXk * Tk), CYk - (SYk < 0.f ? 2.f * K : 0.f), Tk, 2.f * K);
+				DrawRect(WithA(Orange, A), CXk - (SXk < 0.f ? 2.f * K : 0.f), FMath::Min(CYk, CYk + SYk * Tk), 2.f * K, Tk);
+			}
+		}
+
 		// ---- Detail card beside the list: a heading, the picture (maps), the text.
 		if (!Page->bHideDetail && Page->Items.IsValidIndex(Page->Index))
 		{
@@ -3770,7 +5620,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 					const UZSProfileSubsystem* Pr = UZSProfileSubsystem::Get(this);
 					const float NmH = Measure(TEXT("A"), Cond, TS(Cond, 22.f)).Y, SmH = Measure(TEXT("A"), Cond, TS(Cond, 11.f)).Y, BgH = Measure(TEXT("A"), Cond, TS(Cond, 24.f)).Y;
 					const float SurvH = 16.f * K + NmH + (Pr && (bMil || Pr->GetPrestige() > 0) ? SmH + 4.f * K : 0.f) + 10.f * K + 4.f * K + 6.f * K + SmH + 14.f * K + SmH + BgH + 16.f * K;
-					RootCardY = 44.f * K + SurvH + 14.f * K;
+					RootCardY = 44.f * K + SurvH + (bB47 ? 34.f : 14.f) * K;
 				}
 				const float CX = bRightCol ? W - 48.f * K - 330.f * K + (1.f - In) * 40.f * K : ListX + ListW + 32.f * K + (1.f - In) * 40.f * K;
 				const float CW = bRightCol ? 330.f * K : FMath::Min(380.f * K, W - CX - 48.f * K);
@@ -3788,9 +5638,16 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				const float IH = Img ? (CW - Pad * 2.f) / FMath::Max(16.f / 9.f, static_cast<float>(Img->GetSizeX()) / FMath::Max(1, Img->GetSizeY())) : 0.f;
 				const bool bCutout = Img && Item.Image.Contains(TEXT("/UI/Icons/"));   // an item picture with a see-through background
 				const float CH = Pad + HH + 8.f * K + (Img ? IH + 12.f * K : 0.f) + BarsH + Shown * BL + Pad;
+				if (bB47)
+				{
+					B47Panel(CX, CY, CW, CH, In);
+				}
+				else
+				{
 				DrawRect(WithA(PanelC, In), CX, CY, CW, CH);
 				Frame(CX, CY, CW, CH, WithA(Line, In), 1.f * K);
 				DrawRect(Orange, CX - 1.f * K, CY - 1.f * K, 28.f * K, 2.f * K);
+				}
 				float TY = CY + Pad;
 				{
 					// Letter-spaced when it fits the card; plain, then smaller, when it doesn't.
@@ -3799,7 +5656,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 					if (Measure(Hd, Cond, HdS).X > CW - Pad * 2.f) { Hd = Heading; }
 					const float HdW = Measure(Hd, Cond, HdS).X;
 					if (HdW > CW - Pad * 2.f) { HdS = TS(Cond, 12.f * FMath::Max(0.7f, (CW - Pad * 2.f) / HdW)); }
-					DrawText(Hd, WithA(Orange, In), CX + Pad, TY, Cond, HdS);
+					DrawText(Hd, WithA(bB47 ? Amber : Orange, In), CX + Pad, TY, Cond, HdS);
 				}
 				TY += HH + 8.f * K;
 				if (Img)
@@ -3857,7 +5714,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				for (int32 i = 0; i < Shown; ++i)
 				{
 					const bool bLastNote = bRoot && i == Shown - 1 && Shown > 1;
-					DrawText(Lines[i], WithA(bLastNote ? Grey : Bone, In), CX + Pad, TY, Body, BS);
+					DrawText(Lines[i], WithA(bLastNote ? Grey : (bB47 ? Cream : Bone), In), CX + Pad, TY, Body, BS);
 					TY += BL;
 				}
 			}
@@ -4108,8 +5965,9 @@ void AZSHUD::DrawPauseMenu(float Scale)
 	}
 
 	// ---- The survivor card, top right: level, XP, cash and what the stash is worth (prices need something to
-	// compare against, so it's on every page).
-	if (const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this))
+	// compare against, so it's on every page). (Not over 1947's war map, which takes the whole right of the screen.)
+	const UZSProfileSubsystem* CardProfile = (Page->bWarMap || Page->bGunBench) ? nullptr : UZSProfileSubsystem::Get(this);   // (nor over the gunsmith's bench: its callouts)
+	if (const UZSProfileSubsystem* Profile = CardProfile)
 	{
 		const float PW = 330.f * K, Pad = 16.f * K;
 		const float PX = W - 48.f * K - PW + (1.f - In) * 40.f * K, PY = 44.f * K;
@@ -4117,6 +5975,12 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		const float NameH = Measure(TEXT("A"), Cond, NameS).Y, SmallH = Measure(TEXT("A"), Cond, SmallS).Y, BigH = Measure(TEXT("A"), Cond, BigS).Y;
 		const bool bPrestige = bMil || Profile->GetPrestige() > 0;   // (the line under the name: the rank, in the SEAL game)
 		const float PH = Pad + NameH + (bPrestige ? SmallH + 4.f * K : 0.f) + 10.f * K + 4.f * K + 6.f * K + SmallH + 14.f * K + SmallH + BigH + Pad;
+		if (bB47)
+		{
+			B47Panel(PX, PY, PW, PH, In);
+		}
+		else
+		{
 		DrawRect(WithA(FLinearColor(PanelC.R, PanelC.G, PanelC.B, 0.9f), In), PX, PY, PW, PH);
 		Frame(PX, PY, PW, PH, WithA(Line, In), 1.f * K);
 		// Bone corner brackets.
@@ -4130,9 +5994,16 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				DrawRect(WithA(Bone, In), cx ? PX + PW - CT + 1.f * K : PX - 1.f * K, cy ? PY + PH - CL + 1.f * K : PY - 1.f * K, CT, CL);
 			}
 		}
+		}
 		float Y2 = PY + Pad;
-		DrawText(Spaced(bMil ? TEXT("KESTREL ONE") : TEXT("SURVIVOR")), WithA(Bone, In), PX + Pad, Y2, Cond, NameS);
-		const FString Lv = FString::Printf(TEXT("%d"), Profile->GetLevel());
+		const FString CardName = bWarGame ? (WarSide == EZSWarSide::None ? FString(TEXT("NO SIDE YET")) : ZSWar::LeaderName(WarSide)) : FString(bMil ? TEXT("KESTREL ONE") : TEXT("SURVIVOR"));
+		DrawText(Spaced(CardName), WithA(Bone, In), PX + Pad, Y2, Cond, NameS);
+		// (20 Dec: the war has its own soldier's level, 1-30, and stat points instead of credits.)
+		const bool bWarLv = bWarGame && WarNow;
+		int32 WarInto = 0, WarNeed = 0;
+		if (bWarLv) { ZSWarProgress::LevelProgress(*WarNow, WarInto, WarNeed); }
+		const int32 CardLevel = bWarLv ? ZSWarProgress::Level(*WarNow) : Profile->GetLevel();
+		const FString Lv = FString::Printf(TEXT("%d"), CardLevel);
 		const float LvW = Measure(Lv, Cond, LvS).X;
 		DrawText(Lv, WithA(Orange, In), PX + PW - Pad - LvW, Y2 + 2.f * K, Cond, LvS);
 		DrawText(TEXT("LEVEL"), WithA(Grey, In), PX + PW - Pad - LvW - Measure(TEXT("LEVEL "), Cond, SmallS).X, Y2 + NameH - SmallH - 2.f * K, Cond, SmallS);
@@ -4141,29 +6012,65 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		{
 			const FString PrestigeLine = Profile->GetPrestige() > 0
 				? FString::Printf(TEXT("PRESTIGE %d  %s"), Profile->GetPrestige(), *UZSProfileSubsystem::PrestigeTier(Profile->GetPrestige()).ToString().ToUpper()) : FString();
-			DrawText(bMil ? Spaced(ZSBunkerMenus::RankFor(Profile->GetLevel())) + (PrestigeLine.IsEmpty() ? FString() : TEXT("   ") + PrestigeLine) : PrestigeLine,
+			const FString RankLine = bWarGame ? (WarNow && WarSide != EZSWarSide::None
+				? FString::Printf(TEXT("%s   TIER %d"), *ZSWar::TierName(WarSide, WarNow->Tier).ToUpper(), static_cast<int32>(WarNow->Tier)) : FString(TEXT("UNITED STATES  OR  THE REICH")))
+				: ZSBunkerMenus::RankFor(Profile->GetLevel());
+			DrawText(bMil ? Spaced(RankLine) + (PrestigeLine.IsEmpty() ? FString() : TEXT("   ") + PrestigeLine) : PrestigeLine,
 				WithA(bMil ? Orange : Gold, In), PX + Pad, Y2 + 2.f * K, Cond, SmallS);
 			Y2 += SmallH + 4.f * K;
 		}
 		Y2 += 10.f * K;
-		const float Pct = FMath::Clamp(static_cast<float>(Profile->GetLevelXP()) / FMath::Max(1, Profile->GetXPToNextLevel()), 0.f, 1.f);
+		const float Pct = bWarLv ? (WarNeed > 0 ? FMath::Clamp(static_cast<float>(WarInto) / WarNeed, 0.f, 1.f) : 1.f)
+			: FMath::Clamp(static_cast<float>(Profile->GetLevelXP()) / FMath::Max(1, Profile->GetXPToNextLevel()), 0.f, 1.f);
 		DrawRect(WithA(Line, In), PX + Pad, Y2, PW - Pad * 2.f, 4.f * K);
 		DrawRect(WithA(Orange, In), PX + Pad, Y2, (PW - Pad * 2.f) * Pct * In, 4.f * K);
 		Y2 += 4.f * K + 6.f * K;
-		DrawText(FString::Printf(TEXT("XP %s / %s"), *FText::AsNumber(Profile->GetLevelXP()).ToString(), *FText::AsNumber(Profile->GetXPToNextLevel()).ToString()),
+		DrawText(bWarLv && WarNeed <= 0 ? FString(TEXT("XP  TOP LEVEL")) : FString::Printf(TEXT("XP %s / %s"), *FText::AsNumber(bWarLv ? WarInto : Profile->GetLevelXP()).ToString(), *FText::AsNumber(bWarLv ? WarNeed : Profile->GetXPToNextLevel()).ToString()),
 			WithA(Grey, In), PX + Pad, Y2, Cond, SmallS);
-		const FString Next = FString::Printf(TEXT("NEXT: LEVEL %d"), Profile->GetLevel() + 1);
+		const FString Next = bWarLv && WarNeed <= 0 ? FString() : FString::Printf(TEXT("NEXT: LEVEL %d"), CardLevel + 1);
 		DrawText(Next, WithA(Grey, In), PX + PW - Pad - Measure(Next, Cond, SmallS).X, Y2, Cond, SmallS);
 		Y2 += SmallH + 7.f * K;
 		DrawRect(WithA(Line, In), PX + Pad, Y2, PW - Pad * 2.f, 1.f * K);
 		Y2 += 7.f * K;
 		const float Col2 = PX + PW * 0.5f + 6.f * K;
+		if (bWarGame)
+		{
+			// 1947: the codex orbs you have brought home, and how much of Europe your side holds.
+			int32 Held = 0;
+			if (WarNow && WarSide != EZSWarSide::None)
+			{
+				for (const ZSWar::FTerritory& T : ZSWar::Territories()) { Held += ZSWar::HolderOf(*WarNow, T.Id) == WarSide ? 1 : 0; }
+			}
+			// Three columns: the stat points to spend, the orbs, and the credits the market takes (20 Dec, evening: the market is
+			// back - CREDITS here, so its prices have something beside them; the territories held are in the main menu's subtitle).
+			const float ColW = (PW - Pad * 2.f) / 3.f;
+			const float CA = PX + Pad, CB = CA + ColW, CC = CA + ColW * 2.f;
+			DrawText(TEXT("STAT POINTS"), WithA(Grey, In), CA, Y2, Cond, SmallS);
+			DrawText(TEXT("CODEX ORBS"), WithA(Grey, In), CB, Y2, Cond, SmallS);
+			DrawText(TEXT("CREDITS"), WithA(Grey, In), CC, Y2, Cond, SmallS);
+			Y2 += SmallH;
+			const FLinearColor OrbC(0.35f, 0.95f, 1.f, 1.f);
+			const int32 FreePoints = WarNow ? ZSWarProgress::PointsFree(*WarNow) : 0;
+			DrawText(FString::Printf(TEXT("%d"), FreePoints), WithA(FreePoints > 0 ? (bB47 ? Amber : Gold) : Grey, In), CA, Y2, Cond, BigS);
+			DrawText(FString::Printf(TEXT("%d"), WarNow ? WarNow->Orbs : 0), WithA(OrbC, In), CB, Y2, Cond, BigS);
+			{
+				const FString Cr = ZSWarMarket::Money(WarNow ? WarNow->Credits : 0);
+				float CrW = 0.f, CrH = 0.f;
+				GetTextSize(Cr, CrW, CrH, Cond, BigS);
+				const float CrS = CrW > ColW - 6.f && CrW > 1.f ? BigS * (ColW - 6.f) / CrW : BigS;   // ("$123,456" still fits its column)
+				DrawText(Cr, WithA(FLinearColor(1.f, 0.78f, 0.3f, 1.f), In), CC, Y2 + (BigS - CrS) * 12.f, Cond, CrS);
+				(void)Held;
+			}
+		}
+		else
+		{
 		DrawText(bMil ? TEXT("FUNDS") : TEXT("CASH"), WithA(Grey, In), PX + Pad, Y2, Cond, SmallS);
 		DrawText(bMil ? TEXT("ARSENAL") : TEXT("STASH VALUE"), WithA(Grey, In), Col2, Y2, Cond, SmallS);
 		Y2 += SmallH;
 		DrawText(FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetCash()).ToString()), WithA(Bone, In), PX + Pad, Y2, Cond, BigS);
 		DrawText(bMil ? FString::Printf(TEXT("%d WEAPONS"), Profile->GetWeapons().Num()) : FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetStashValue()).ToString()),
 			WithA(bMil ? Bone : Gold, In), Col2, Y2, Cond, BigS);
+		}
 
 		// ---- Main menu: NEXT UP - what the next level of each gun in the loadout and of the survivor unlock, so there's
 		// always a goal in sight. Off by default: the main menu keeps to level, XP, cash and stash (zs.MenuExtras 1).
@@ -4337,31 +6244,52 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		for (const FHint& Hn : Hints)
 		{
 			const float KW = Measure(Hn.Key, Cond, KS).X + 8.f * K;
-			Frame(HX, HY - 3.f * K, KW, KH + 6.f * K, DimGrey, 1.f * K);
-			DrawText(Hn.Key, Bone, HX + 4.f * K, HY, Cond, KS);
+			if (bB47)
+			{
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), HX, HY - 3.f * K, KW, KH + 6.f * K);
+			}
+			Frame(HX, HY - 3.f * K, KW, KH + 6.f * K, bB47 ? FLinearColor(Amber.R, Amber.G, Amber.B, 0.55f) : DimGrey, 1.f * K);
+			DrawText(Hn.Key, bB47 ? Cream : Bone, HX + 4.f * K, HY, Cond, KS);
 			HX += KW + 6.f * K;
 			DrawText(Hn.Action, Grey, HX, HY - 1.f * K, Cond, AS);
 			HX += Measure(Hn.Action, Cond, AS).X + 22.f * K;
 		}
-		if (bMil && bFront && bRoot && CVarZSMenuSquad.GetValueOnGameThread() != 0)
+		if (bMil && bFront && bRoot && CVarZSMenuSquad.GetValueOnGameThread() != 0 && !(bWarGame && WarSide == EZSWarSide::None))
 		{
 			// Main menu, bottom right over the status line: the squad - who goes in with you and what each does (the
 			// party list of a modern shooter's front end; everyone is ready, nobody is lost between missions).
-			struct FMember { const TCHAR* Name; const TCHAR* Role; };
-			const FMember Team[] = { { TEXT("KESTREL ONE"), TEXT("TEAM LEADER") }, { TEXT("MAKO"), TEXT("POINT") },
+			struct FMember { FString Name; FString Role; };
+			TArray<FMember> Team = { { TEXT("KESTREL ONE"), TEXT("TEAM LEADER") }, { TEXT("MAKO"), TEXT("POINT") },
 				{ TEXT("BRICK"), TEXT("BREACHER") }, { TEXT("DOC"), TEXT("CORPSMAN") } };
+			if (bWarGame && WarNow && WarSide != EZSWarSide::None)
+			{
+				Team.Reset();
+				Team.Add({ ZSWar::LeaderName(WarSide), ZSWar::TierName(WarSide, WarNow->Tier).ToUpper() });
+				for (int32 m = 0; m < 3; ++m) { Team.Add({ FString(ZSWar::MateName(WarSide, m)).ToUpper(), ZSWar::TierName(WarSide, ZSWar::RosterTier(*WarNow, m)).ToUpper() }); }
+			}
+			else if (bWarGame)
+			{
+				Team.Reset();
+			}
 			const FLinearColor Ready(0.42f, 0.78f, 0.36f, 1.f);
 			const float HeadS = TS(Cond, 11.f), RowS = TS(Cond, 14.f);
 			const float HeadH = Measure(TEXT("A"), Cond, HeadS).Y, RowH = Measure(TEXT("A"), Cond, RowS).Y + 5.f * K;
 			const float RW = 330.f * K, RX = W - 48.f * K - RW;
-			const float RH = 10.f * K + HeadH + 8.f * K + UE_ARRAY_COUNT(Team) * RowH + 6.f * K;
-			const float RY = HY - 16.f * K - RH;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), RX, RY, RW, RH);
-			Frame(RX, RY, RW, RH, Line, 1.f * K);
-			DrawRect(Orange, RX, RY, 3.f * K, RH);
+			const float RH = 10.f * K + HeadH + 8.f * K + Team.Num() * RowH + 6.f * K;
+			const float RY = HY - (bB47 ? 34.f : 16.f) * K - RH;
+			if (bB47)
+			{
+				B47Panel(RX, RY, RW, RH, 1.f);
+			}
+			else
+			{
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), RX, RY, RW, RH);
+				Frame(RX, RY, RW, RH, Line, 1.f * K);
+				DrawRect(Orange, RX, RY, 3.f * K, RH);
+			}
 			float RYc = RY + 10.f * K;
 			DrawText(Spaced(TEXT("SQUAD")), Orange, RX + 16.f * K, RYc, Cond, HeadS);
-			const FString Count = FString::Printf(TEXT("%d / %d  READY"), static_cast<int32>(UE_ARRAY_COUNT(Team)), static_cast<int32>(UE_ARRAY_COUNT(Team)));
+			const FString Count = FString::Printf(TEXT("%d / %d  READY"), Team.Num(), Team.Num());
 			DrawText(Count, Grey, RX + RW - 14.f * K - Measure(Count, Cond, HeadS).X, RYc, Cond, HeadS);
 			RYc += HeadH + 8.f * K;
 			for (const FMember& M : Team)
@@ -4369,7 +6297,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				const float RowText = Measure(TEXT("A"), Cond, RowS).Y;
 				DrawRect(Ready, RX + 16.f * K, RYc + RowText * 0.5f - 2.5f * K, 5.f * K, 5.f * K);
 				DrawText(M.Name, Bone, RX + 28.f * K, RYc, Cond, RowS);
-				DrawText(M.Role, Grey, RX + 150.f * K, RYc + (RowText - HeadH) * 0.5f, Cond, HeadS);
+				DrawText(M.Role, Grey, RX + (bWarGame ? 168.f : 150.f) * K, RYc + (RowText - HeadH) * 0.5f, Cond, HeadS);
 				DrawText(TEXT("READY"), Ready, RX + RW - 14.f * K - Measure(TEXT("READY"), Cond, HeadS).X, RYc + (RowText - HeadH) * 0.5f, Cond, HeadS);
 				RYc += RowH;
 			}
@@ -4378,13 +6306,24 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		{
 			// Bottom right, the base's status line: a steady link light and the local time.
 			const FDateTime Now = FDateTime::Now();
-			const FString Status = FString::Printf(TEXT("SECURE LINK    /    FOB SANDPIPER    /    %02d:%02d L"), Now.GetHour(), Now.GetMinute());
+			const FString Status = bWarGame
+				? FString::Printf(TEXT("%s    /    OCTOBER 1947    /    %02d:%02d"), WarSide == EZSWarSide::None ? TEXT("NO SIDE") : *FString::Printf(TEXT("%s ONLINE"), *ZSWar::HQName(WarSide)), Now.GetHour(), Now.GetMinute())
+				: FString::Printf(TEXT("SECURE LINK    /    FOB SANDPIPER    /    %02d:%02d L"), Now.GetHour(), Now.GetMinute());
 			const float SW = Measure(Status, Cond, AS).X;
 			const float SX = W - 56.f * K - SW;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), SX - 22.f * K, HY - 5.f * K, SW + 32.f * K, KH + 10.f * K);
+			if (UTexture2D* StatusBar = bB47 ? B47(TEXT("T_B47_Bar_Status")) : nullptr)
+			{
+				// Bionic 47: the line on a green CRT strip between two bolted caps.
+				const float BH = KH + 18.f * K, BS2 = BH / FMath::Max(1, StatusBar->GetSizeY());
+				DrawNine(StatusBar, SX - 24.f * K - BH * 0.95f, HY - 9.f * K, SW + 36.f * K + BH * 1.9f, BH, 190.f, 0.f, 190.f, 0.f, BS2, FLinearColor::White);
+			}
+			else
+			{
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), SX - 22.f * K, HY - 5.f * K, SW + 32.f * K, KH + 10.f * K);
+			}
 			const float Blink = 0.55f + 0.45f * FMath::Sin(static_cast<float>(FMath::Fmod(RealNow, 3600.0)) * 2.4f);
 			DrawRect(FLinearColor(0.42f, 0.78f, 0.36f, Blink), SX - 13.f * K, HY + KH * 0.5f - 2.5f * K, 5.f * K, 5.f * K);
-			DrawText(Status, Grey, SX, HY - 1.f * K, Cond, AS);
+			DrawText(Status, bB47 ? Crt : Grey, SX, HY - 1.f * K, Cond, AS);
 		}
 	}
 }

@@ -51,6 +51,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "ZS|Health")
 	FZSOnDeath OnDeath;
 
+	/** World time until which nothing hurts (the SEAL mission's few seconds of grace back at a checkpoint). */
+	double ShieldUntil = 0.0;
+
 	/** The next killing blow is shrugged off (back to full health) instead, once; OnCheatedDeath fires. (Second Wind perk.) */
 	bool bCheatDeath = false;
 	FSimpleMulticastDelegate OnCheatedDeath;

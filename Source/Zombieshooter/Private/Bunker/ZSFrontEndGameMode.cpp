@@ -1,5 +1,7 @@
 #include "Bunker/ZSFrontEndGameMode.h"
 #include "Bunker/ZSStation.h"
+#include "EngineUtils.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSRaidCompound.h"
 #include "Raid/ZSRaidLayout.h"
@@ -17,6 +19,15 @@
 #include "HAL/IConsoleManager.h"
 #include "Zombieshooter.h"
 #include "Bunker/ZSBunkerMenus.h"
+#include "War/ZSWar.h"
+#include "War/ZSWarCampaign.h"
+#include "War/ZSWarProgress.h"
+#include "Weapons/ZSWeaponBase.h"
+#include "Core/ZSCharacterCatalog.h"
+#include "Profile/ZSProfileTypes.h"
+#include "War/ZSWarLayout.h"
+#include "War/ZSWarTown.h"
+#include "Profile/ZSProfileTypes.h"
 #include "Player/ZSPlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
@@ -25,18 +36,37 @@
 
 static TAutoConsoleVariable<float> CVarFrontEndYaw(TEXT("zs.FrontEnd.Yaw"), 45.f,
 	TEXT("Military front end: the way the menu camera looks across the staging area (degrees from north; 45 = north-east, the low sun behind the camera lighting the team and the dunes; -80 = into the dusk with the compound on the horizon). Read when the front end opens."));
+static TAutoConsoleVariable<float> CVarFrontEndWarYaw(TEXT("zs.FrontEnd.WarYaw"), 0.f,
+	TEXT("1947 front end: the way the menu camera looks from the drop zone south of the old town (degrees; 0 = north, up the road to the gate and the burning town)."));
+static TAutoConsoleVariable<FString> CVarFrontEndWarSpot(TEXT("zs.FrontEnd.WarSpot"), TEXT("300:0"),
+	TEXT("1947 front end: where the team stands, in cm from the drop zone (X:Y, north and east)."));
+
+// 1947 (zs.War on, in the military front end): the menu stands in the war's burning town, not the SEAL desert.
+static bool IsWarFront()
+{
+	return ZSBunkerMenus::IsMilitary() && ZSWar::IsOn();
+}
+
 static TAutoConsoleVariable<int32> CVarFrontEndSquad(TEXT("zs.FrontEnd.Squad"), 1,
 	TEXT("Military front end: 1 = Mako, Brick and Doc stand behind the operator; 0 = the operator alone."));
 
 FVector AZSFrontEndGameMode::StagingSpot()
 {
+	if (IsWarFront())
+	{
+		// The drop zone south of the old town: kept clear of rubble, the gate and the smoke ahead.
+		TArray<FString> N;
+		CVarFrontEndWarSpot.GetValueOnGameThread().Replace(TEXT(","), TEXT(":")).ParseIntoArray(N, TEXT(":"));
+		const FVector2D Off = N.Num() == 2 ? FVector2D(FCString::Atof(*N[0]), FCString::Atof(*N[1])) : FVector2D(300.f, 0.f);
+		return AZSRaidTerrain::OnGround(ZSWarLayout::DropZone + Off);
+	}
 	// The landing zone where Mule picks the team up: dead level, 200 m east of the compound, open to the west.
 	return AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction + FVector2D(400.f, 600.f));
 }
 
 float AZSFrontEndGameMode::CameraYaw()
 {
-	return CVarFrontEndYaw.GetValueOnGameThread();
+	return IsWarFront() ? CVarFrontEndWarYaw.GetValueOnGameThread() : CVarFrontEndYaw.GetValueOnGameThread();
 }
 
 FVector AZSFrontEndGameMode::Staging(float Forward, float Right, float Up)
@@ -68,7 +98,11 @@ void AZSFrontEndGameMode::InitGame(const FString& MapName, const FString& Option
 	{
 		return;
 	}
-	// The mission's desert, sky and compound, built as the mission builds them.
+	// The mission's ground, sky and buildings, built as the mission builds them: 1947's burning old town, or the SEAL
+	// desert and compound.
+	const bool bWar = IsWarFront();
+	AZSRaidTerrain::SetWarTheatre(bWar);
+	AZSRaidTerrain::SetWarWeather(0);   // (the hero stands in the dusk whatever the last mission was)
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Terrain = World->SpawnActor<AZSRaidTerrain>(AZSRaidTerrain::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
@@ -76,10 +110,20 @@ void AZSFrontEndGameMode::InitGame(const FString& MapName, const FString& Option
 	{
 		Terrain->Build();
 	}
-	Compound = World->SpawnActor<AZSRaidCompound>(AZSRaidCompound::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
-	if (Compound)
+	if (bWar)
 	{
-		Compound->Build();
+		if (AZSWarTown* Town = World->SpawnActor<AZSWarTown>(AZSWarTown::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params))
+		{
+			Town->Build();
+		}
+	}
+	else
+	{
+		Compound = World->SpawnActor<AZSRaidCompound>(AZSRaidCompound::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+		if (Compound)
+		{
+			Compound->Build();
+		}
 	}
 	// The player stands out of the shot (hidden in the front end anyway), behind the camera.
 	Start = World->SpawnActor<APlayerStart>(APlayerStart::StaticClass(), Staging(-1400.f, 0.f, 110.f), FRotator(0.f, CameraYaw(), 0.f), Params);
@@ -91,6 +135,68 @@ void AZSFrontEndGameMode::InitGame(const FString& MapName, const FString& Option
 	SpawnStation(static_cast<int32>(EZSStationType::Character), Staging(0.f, 150.f, 50.f), Yaw);
 	SpawnStation(static_cast<int32>(EZSStationType::Armory), Staging(-600.f, 2600.f, 50.f), Yaw - 25.f);
 	UE_LOG(LogZS, Log, TEXT("Front end: the staging area at %s, looking %.0f deg."), *StagingSpot().ToCompactString(), Yaw);
+}
+
+void AZSFrontEndGameMode::ShowWarOperator(uint8 InSide, int32 Tier, FName Gun, bool bHero, FName Head, FName Chest)
+{
+	UWorld* World = GetWorld();
+	AZSStation* Locker = nullptr;
+	for (TActorIterator<AZSStation> It(World); It; ++It)
+	{
+		if (It->Type == EZSStationType::Character) { Locker = *It; break; }
+	}
+	USkeletalMeshComponent* Spot = Locker ? Locker->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+	if (!World || !Spot)
+	{
+		return;
+	}
+	const EZSWarSide Side = static_cast<EZSWarSide>(InSide);
+	Tier = FMath::Clamp(Tier, 1, ZSWar::MaxTier);
+	const FZSWarState* WarNow = ZSWar::State(this);
+	bHero = bHero && Side == EZSWarSide::US;
+	const FString Key = FString::Printf(TEXT("%d/%d/%s/%d/%s/%s/%s"), InSide, Tier, *Gun.ToString(), bHero ? 1 : 0,
+		*(Head.IsNone() && WarNow ? WarNow->FitHead : Head).ToString(), *(Chest.IsNone() && WarNow ? WarNow->FitChest : Chest).ToString(),
+		*(bHero && WarNow ? ZSWarProgress::Finish(*WarNow, Gun.IsNone() ? ZSWar::GunFor(Side, 0) : Gun) : FName()).ToString());
+	if (Operator && Key == OperatorKey)
+	{
+		return;
+	}
+	if (Operator)
+	{
+		Operator->Destroy();
+		Operator = nullptr;
+		OperatorGear.Reset();
+	}
+	OperatorKey = Key;
+	Spot->SetHiddenInGame(true, true);
+	// Where the locker's mannequin stands, facing the way it faces (a skeletal mesh looks down its +Y).
+	const float Scale = bHero ? 1.f : ZSWar::ScaleFor(Side, Tier);
+	const FTransform T(FRotator(0.f, Spot->GetComponentRotation().Yaw + 90.f, 0.f), Spot->GetComponentLocation() + FVector(0.f, 0.f, 96.f * Scale + 2.f));
+	AZSRaidSoldier* S = World->SpawnActorDeferred<AZSRaidSoldier>(AZSRaidSoldier::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!S)
+	{
+		return;
+	}
+	S->Team = EZSRaidTeam::Seal;
+	S->BodyIndex = bHero ? ZSCharacterCatalog::WarHeroBody : ZSWar::BodyFor(Side, Tier);
+	S->GunId = Gun.IsNone() ? ZSWar::GunFor(Side, 0) : Gun;
+	S->CallSign = FText::FromString(ZSWar::LeaderName(Side));
+	S->BodyScale = Scale;
+	S->BoltColor = ZSWar::BoltColor(Side);
+	S->Toughness = ZSWar::ToughnessFor(Tier);
+	S->FinishSpawning(T);
+	S->SetRiding(true);   // (posed: the gun held, breathing)
+	S->SetMenuPose(1, 0.f);   // (stood at ease)
+	if (bHero && WarNow)
+	{
+		// The campaign's hero in what he has on (or what is being tried on at the market).
+		ZSWarGear::Dress(S, S->GetMesh(), *WarNow, OperatorGear, Head, Chest);
+		// And his gun in the finish picked for it at the gunsmith.
+		const FName Fin = ZSWarProgress::Finish(*WarNow, S->GunId);
+		if (AZSWeaponBase* G = S->GetGun(); G && !Fin.IsNone()) { G->ApplyCamo(Fin); }
+	}
+	Operator = S;
+	UE_LOG(LogZS, Log, TEXT("Front end: the operator is %s tier %d with %s."), *ZSWar::SideName(Side), Tier, *S->GunId.ToString());
 }
 
 AActor* AZSFrontEndGameMode::ChoosePlayerStart_Implementation(AController* Player)
@@ -173,6 +279,90 @@ static TAutoConsoleVariable<FString> CVarFrontEndBagTint(TEXT("zs.FrontEnd.BagTi
 static TAutoConsoleVariable<FString> CVarFrontEndBagLines(TEXT("zs.FrontEnd.BagLines"), TEXT("230,210,340,460;650,-600,600,-60"),
 	TEXT("SEAL front end: the sandbag walls, \"F0,R0,F1,R1;...\" in the staging area's frame (cm forward of and right of the operator; ':' and '|' work too)."));
 
+// The team on the staging ground: who stands where (Staging's forward and right, cm), facing which way.
+struct FZSSquadPose { const TCHAR* Name; int32 Body; const TCHAR* Gun; float F, R, Face; bool bKneel; };
+static const FZSSquadPose GSquadPoses[] = {
+	{ TEXT("Mako"),  4, TEXT("AR_M4"),   420.f, -150.f, 160.f, false },
+	{ TEXT("Brick"), 0, TEXT("AR_M4A1"), 300.f,  110.f, 200.f, true },
+	{ TEXT("Doc"),   4, TEXT("AR_M4"),  1100.f,  260.f, 120.f, false },
+};
+static constexpr int32 GSquadCount = UE_ARRAY_COUNT(GSquadPoses);
+
+AZSRaidSoldier* AZSFrontEndGameMode::SpawnSquadMan(int32 Slot)
+{
+	UWorld* World = GetWorld();
+	if (!World || Slot < 0 || Slot >= GSquadCount)
+	{
+		return nullptr;
+	}
+	const FZSSquadPose& P = GSquadPoses[Slot];
+	const FVector At = Staging(P.F, P.R, 96.f);
+	const FTransform T(FRotator(0.f, CameraYaw() + P.Face, 0.f), At);
+	AZSRaidSoldier* S = World->SpawnActorDeferred<AZSRaidSoldier>(AZSRaidSoldier::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!S)
+	{
+		return nullptr;
+	}
+	S->Team = EZSRaidTeam::Seal;
+	S->BodyIndex = P.Body;
+	S->GunId = P.Gun;
+	S->CallSign = FText::FromString(P.Name);
+	int32 Tier = 0;
+	if (IsWarFront())
+	{
+		// 1947: your three men at their tiers with their side's guns (before a side is chosen, a soldier of each).
+		const FZSWarState* War = ZSWar::State(this);
+		EZSWarSide Of = War && War->Side != 0 ? static_cast<EZSWarSide>(War->Side) : EZSWarSide::US;
+		Tier = War ? ZSWar::RosterTier(*War, Slot) : 1;
+		if (!War || War->Side == 0)
+		{
+			static const int32 Tiers[] = { 4, 2, 4 };
+			Of = Slot == 2 ? EZSWarSide::Reich : EZSWarSide::US;
+			Tier = Tiers[Slot];
+		}
+		S->BodyIndex = ZSWar::BodyFor(Of, Tier);
+		S->GunId = ZSWar::GunFor(Of, Slot);
+		S->CallSign = FText::FromString(ZSWar::MateName(Of, Slot));
+		S->BodyScale = ZSWar::ScaleFor(Of, Tier);
+		S->BoltColor = ZSWar::BoltColor(Of);
+		S->Toughness = ZSWar::ToughnessFor(Tier);
+		S->SetActorLocation(At + FVector(0.f, 0.f, 96.f * (S->BodyScale - 1.f)));
+	}
+	S->FinishSpawning(T);
+	S->SetRiding(true);   // (riding = posed: only the gun and the body animate)
+	// Waiting easy: one sat on a crate, one down on a knee, one stood on his other leg (each at his own point in the
+	// breathing loop).
+	static const int32 MenuPoses[] = { 3, 4, 2 };
+	static const float Phases[] = { 2.1f, 4.3f, 5.7f };
+	S->SetMenuPose(MenuPoses[Slot], Phases[Slot]);
+	if (Posed.Num() < GSquadCount) { Posed.SetNum(GSquadCount); PosedTier.SetNum(GSquadCount); }
+	Posed[Slot] = S;
+	PosedTier[Slot] = Tier;
+	return S;
+}
+
+void AZSFrontEndGameMode::RefreshWarSquad()
+{
+	// After a tier-up at the market: the man stood on the sand is put back in his new body (in the same place and
+	// pose; his seat stays where it is). The others are left as they are.
+	const FZSWarState* War = IsWarFront() ? ZSWar::State(this) : nullptr;
+	if (!War || War->Side == 0)
+	{
+		return;
+	}
+	for (int32 Slot = 0; Slot < Posed.Num(); ++Slot)
+	{
+		if (!Posed[Slot] || PosedTier[Slot] == ZSWar::RosterTier(*War, Slot))
+		{
+			continue;
+		}
+		Posed[Slot]->Destroy();
+		Posed[Slot] = nullptr;
+		SpawnSquadMan(Slot);
+		UE_LOG(LogZS, Log, TEXT("Front end: squad man %d re-dressed at tier %d."), Slot, PosedTier[Slot]);
+	}
+}
+
 void AZSFrontEndGameMode::DressStaging()
 {
 	UWorld* World = GetWorld();
@@ -182,7 +372,8 @@ void AZSFrontEndGameMode::DressStaging()
 
 	// The armored vehicle (the owner's M1134, /Game/ZS_Imported/Props/M1134, Tools/Import/import_m1134.py) parked
 	// side-on behind the team; without it, Mule the pickup.
-	UStaticMesh* Armor = CVarFrontEndVehicle.GetValueOnGameThread() != 0
+	const bool bWar = IsWarFront();
+	UStaticMesh* Armor = bWar ? nullptr : CVarFrontEndVehicle.GetValueOnGameThread() != 0
 		? LoadObject<UStaticMesh>(nullptr, TEXT("/Game/ZS_Imported/Props/M1134/SM_M1134.SM_M1134")) : nullptr;
 	if (Armor)
 	{
@@ -196,7 +387,7 @@ void AZSFrontEndGameMode::DressStaging()
 			UE_LOG(LogZS, Log, TEXT("Front end: the armored vehicle is parked at %s."), *A->GetActorLocation().ToCompactString());
 		}
 	}
-	else if (AZSRaidTruck* Truck = World->SpawnActor<AZSRaidTruck>(AZSRaidTruck::StaticClass(), FTransform(FRotator(0.f, Yaw + 78.f, 0.f), Staging(1700.f, -100.f, 0.f)), Params))
+	else if (AZSRaidTruck* Truck = bWar ? nullptr : World->SpawnActor<AZSRaidTruck>(AZSRaidTruck::StaticClass(), FTransform(FRotator(0.f, Yaw + 78.f, 0.f), Staging(1700.f, -100.f, 0.f)), Params))
 	{
 		if (!Truck->HasBody())
 		{
@@ -208,30 +399,56 @@ void AZSFrontEndGameMode::DressStaging()
 	// thinking, no moving: only the hands on the gun and the breathing).
 	if (CVarFrontEndSquad.GetValueOnGameThread() != 0)
 	{
-		struct FPose { const TCHAR* Name; int32 Body; const TCHAR* Gun; float F, R, Face; bool bKneel; };
-		const FPose Poses[] = {
-			{ TEXT("Mako"),  4, TEXT("AR_M4"),   420.f, -150.f, 160.f, false },
-			{ TEXT("Brick"), 0, TEXT("AR_M4A1"), 300.f,  110.f, 200.f, true },
-			{ TEXT("Doc"),   4, TEXT("AR_M4"),  1100.f,  260.f, 120.f, false },
-		};
-		for (const FPose& P : Poses)
+		for (int32 Slot = 0; Slot < GSquadCount; ++Slot)
 		{
+			const FZSSquadPose& P = GSquadPoses[Slot];
 			const FVector At = Staging(P.F, P.R, 96.f);
-			const FTransform T(FRotator(0.f, Yaw + P.Face, 0.f), At);
-			AZSRaidSoldier* S = World->SpawnActorDeferred<AZSRaidSoldier>(AZSRaidSoldier::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+			AZSRaidSoldier* S = SpawnSquadMan(Slot);
 			if (!S)
 			{
 				continue;
 			}
-			S->Team = EZSRaidTeam::Seal;
-			S->BodyIndex = P.Body;
-			S->GunId = P.Gun;
-			S->CallSign = FText::FromString(P.Name);
-			S->FinishSpawning(T);
-			S->SetRiding(true);   // (riding = posed: only the gun and the body animate)
-			if (P.bKneel)
+			static const int32 MenuPoses[] = { 3, 4, 2 };
+			// (A seat only under a man who will sit on it: the sitting clip imported, and a gun for him to hold - without
+			// one the pose is never put on and he stands.)
+			if (MenuPoses[Slot] == 3 && S->GetGun()
+				&& LoadObject<UObject>(nullptr, TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_Sit.A_ZS_Menu_Sit"), nullptr, LOAD_NoWarn | LOAD_Quiet))
 			{
-				S->Crouch();
+				// What he sits on: the period's wooden crate (or ammunition box) that comes nearest a 44 cm seat, squared
+				// to 44 cm high and no more than 56 cm across, under his hips.
+				UStaticMesh* Crate = nullptr;
+				float Best = 1.e9f;
+				for (const TCHAR* Name : { TEXT("CratesA"), TEXT("CratesB"), TEXT("CratesC"), TEXT("CratesD"), TEXT("CratesE"), TEXT("CratesF"),
+					TEXT("AmmoBoxA"), TEXT("AmmoBoxB"), TEXT("AmmoBoxC"), TEXT("AmmoBoxD"), TEXT("AmmoBoxE") })
+				{
+					const FString Path = FString::Printf(TEXT("/Game/worldwartwo/Geometries/KB3D_WWT_BldgLgBrokenChurch_A_%s.KB3D_WWT_BldgLgBrokenChurch_A_%s"), Name, Name);
+					UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+					const FVector Sz = M ? M->GetBoundingBox().GetSize() : FVector::ZeroVector;
+					if (Sz.Z < 15.f || FMath::Max(Sz.X, Sz.Y) > 160.f)
+					{
+						continue;
+					}
+					const float Score = FMath::Abs(Sz.Z - 44.f) + FMath::Abs(FMath::Max(Sz.X, Sz.Y) - 55.f) * 0.5f;
+					if (Score < Best) { Best = Score; Crate = M; }
+				}
+				if (!Crate) { Crate = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/UndergroundBunker/Meshes/SM_Crate.SM_Crate"), nullptr, LOAD_NoWarn | LOAD_Quiet); }
+				if (Crate)
+				{
+					const FBox B = Crate->GetBoundingBox();
+					const float ScZ = 44.f / FMath::Max(1.f, B.GetSize().Z);
+					const float ScXY = FMath::Min(ScZ, 56.f / FMath::Max(1.f, FMath::Max(B.GetSize().X, B.GetSize().Y)));
+					const FVector Sc(ScXY, ScXY, ScZ);
+					const FRotator SeatRot(0.f, Yaw + P.Face + 8.f, 0.f);
+					const FVector Seat = AZSRaidTerrain::OnGround(At.X, At.Y) - FRotator(0.f, Yaw + P.Face, 0.f).Vector() * 4.f;
+					UE_LOG(LogZS, Log, TEXT("Front end: the seat is %s (%s cm, scaled %.2f / %.2f)."), *Crate->GetName(), *B.GetSize().ToCompactString(), ScXY, ScZ);
+					if (AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(),
+						FTransform(SeatRot, Seat - SeatRot.RotateVector(FVector(B.GetCenter().X, B.GetCenter().Y, B.Min.Z) * Sc), Sc), Params))
+					{
+						A->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+						A->GetStaticMeshComponent()->SetStaticMesh(Crate);
+						A->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					}
+				}
 			}
 		}
 	}
@@ -286,7 +503,7 @@ void AZSFrontEndGameMode::DressStaging()
 				BagPaint->SetTextureParameterValue(TEXT("Roughness"), Matte);
 			}
 			TArray<FString> C;
-			CVarFrontEndBagTint.GetValueOnGameThread().Replace(TEXT(":"), TEXT(",")).ParseIntoArray(C, TEXT(","));
+			(bWar ? FString(TEXT("0.62,0.6,0.55")) : CVarFrontEndBagTint.GetValueOnGameThread()).Replace(TEXT(":"), TEXT(",")).ParseIntoArray(C, TEXT(","));
 			if (C.Num() == 3)
 			{
 				BagPaint->SetVectorParameterValue(TEXT("Tint"), FLinearColor(FCString::Atof(*C[0]), FCString::Atof(*C[1]), FCString::Atof(*C[2])));

@@ -13,6 +13,7 @@
 #include "Weapons/ZSWeaponComponent.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "Player/ZSPlayerCharacter.h"
+#include "Animation/ZSPlayerBodyAnimInstance.h"
 #include "Misc/CommandLine.h"
 #include "TimerManager.h"
 #include "Containers/Ticker.h"
@@ -68,6 +69,11 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Raid/ZSGameMode_Raid.h"
+#include "War/ZSGameMode_War.h"
+#include "War/ZSWar.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "UnrealClient.h"
 
 AZSPlayerController::AZSPlayerController()
 {
@@ -384,6 +390,28 @@ namespace
 }
 #endif
 
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	// A test's console line: a screenshot ("shot") is skipped while the game window is minimised - its back buffer is then
+	// 8 x 8, and the engine's copy of a full-size picture out of it asserts and takes the game down (a test run, 20 Dec).
+	void RunTestLine(APlayerController* PC, const FString& Line)
+	{
+		const FString L = Line.Replace(TEXT("+"), TEXT(" ")).TrimStartAndEnd();
+		if (L.Equals(TEXT("shot"), ESearchCase::IgnoreCase) || L.StartsWith(TEXT("HighResShot"), ESearchCase::IgnoreCase))
+		{
+			const FViewport* VP = GEngine && GEngine->GameViewport ? GEngine->GameViewport->Viewport : nullptr;
+			if (!VP || VP->GetSizeXY().X < 64 || VP->GetSizeXY().Y < 64)
+			{
+				UE_LOG(LogZS, Warning, TEXT("Test shot skipped: the game window is minimised (%d x %d)."), VP ? VP->GetSizeXY().X : 0, VP ? VP->GetSizeXY().Y : 0);
+				return;
+			}
+		}
+		PC->ConsoleCommand(L);
+	}
+}
+#endif
+
 void AZSPlayerController::StartAutoShotIfRequested()
 {
 #if !UE_BUILD_SHIPPING
@@ -430,7 +458,7 @@ void AZSPlayerController::StartAutoShotIfRequested()
 		{
 			TArray<FString> Lines;
 			Exec2Str.ParseIntoArray(Lines, TEXT("|"));
-			for (const FString& L : Lines) { ConsoleCommand(L.Replace(TEXT("+"), TEXT(" ")).TrimStartAndEnd()); }
+			for (const FString& L : Lines) { RunTestLine(this, L); }
 		}), FMath::Max(0.1f, Exec2At), false);
 	}
 	// -ZSAutoSteps=A|B,C|D -ZSAutoStepsAt=6 -ZSAutoStepsEvery=1.5: one step every SeqStep seconds ('|' between steps, ','
@@ -450,7 +478,7 @@ void AZSPlayerController::StartAutoShotIfRequested()
 			{
 				TArray<FString> Lines;
 				Step.ParseIntoArray(Lines, TEXT(","));
-				for (const FString& L : Lines) { ConsoleCommand(L.Replace(TEXT("+"), TEXT(" ")).TrimStartAndEnd()); }
+				for (const FString& L : Lines) { RunTestLine(this, L); }
 			}), FMath::Max(0.1f, SeqAt + i * FMath::Max(0.2f, SeqStep)), false);
 		}
 	}
@@ -464,7 +492,7 @@ void AZSPlayerController::StartAutoShotIfRequested()
 		{
 			TArray<FString> Lines;
 			ExecStr.ParseIntoArray(Lines, TEXT("|"));
-			for (const FString& L : Lines) { ConsoleCommand(L.Replace(TEXT("+"), TEXT(" ")).TrimStartAndEnd()); }   // '+' = space
+			for (const FString& L : Lines) { RunTestLine(this, L); }   // '+' = space
 		}), FMath::Max(0.1f, ExecAt), false);
 	}
 	FString TeleportStr;
@@ -1203,6 +1231,7 @@ void AZSPlayerController::ZSCaptureIcons(const FString& Kind)
 	}
 	for (TActorIterator<AZSIconStudio> It(GetWorld()); It; ++It)
 	{
+		if (It->IsLive()) { continue; }   // (the gunsmith's live pictures: it never dims the level)
 		UE_LOG(LogZS, Warning, TEXT("[Icons] a studio is already shooting - wait for it (or list several kinds: Gear,Valuables)"));
 		return;
 	}
@@ -1499,6 +1528,22 @@ void AZSPlayerController::PushMenu(const FZSMenuPage& Page)
 	ApplyMenuInputMode();
 }
 
+// (A page rebuilt under the one just closed keeps its highlight on the same row by its label - the market's DEAL row goes
+// once the deal is bought, and the highlight used to slide onto the next merchant - or, if that row is gone, stays in range.
+// A QA review, 20 Dec.)
+static void ZSRefreshKeepingFocus(FZSMenuPage& P)
+{
+	const FString Was = P.Items.IsValidIndex(P.Index) ? P.Items[P.Index].Label.ToString() : FString();
+	const int32 OldIndex = P.Index;
+	P.Refresh(P);
+	int32 Found = INDEX_NONE;
+	if (!Was.IsEmpty())
+	{
+		Found = P.Items.IndexOfByPredicate([&Was](const FZSMenuItem& It) { return It.Label.ToString() == Was; });
+	}
+	P.Index = Found != INDEX_NONE ? Found : FMath::Clamp(OldIndex, 0, FMath::Max(0, P.Items.Num() - 1));
+}
+
 void AZSPlayerController::PopMenu()
 {
 	if (MenuStack.Num() > 0 && !MenuStack.Last().bRoot)
@@ -1509,7 +1554,7 @@ void AZSPlayerController::PopMenu()
 		if (Closed) { Closed(); }
 		if (MenuStack.Num() > 0 && MenuStack.Last().Refresh)
 		{
-			MenuStack.Last().Refresh(MenuStack.Last());
+			ZSRefreshKeepingFocus(MenuStack.Last());
 		}
 	}
 	ApplyMenuInputMode();
@@ -1526,7 +1571,7 @@ void AZSPlayerController::CloseAllMenus(bool bEvenRoot)
 	MenuStack.SetNum(Keep);
 	++MenuGeneration;
 	for (const TFunction<void()>& F : Closed) { F(); }
-	if (Keep > 0 && MenuStack[0].Refresh) { MenuStack[0].Refresh(MenuStack[0]); }
+	if (Keep > 0 && MenuStack[0].Refresh) { ZSRefreshKeepingFocus(MenuStack[0]); }
 	bConfirmAbandon = false;
 	bConfirmRestart = false;
 	ApplyMenuInputMode();
@@ -1544,7 +1589,17 @@ void AZSPlayerController::ApplyMenuInputMode()
 		{
 			const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
 			const AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>();
-			const bool bRunOver = (GS && GS->bShowResults) || (Raid && (Raid->IsMissionOver() || Raid->IsIntro() || Raid->IsOutro()));
+			// (Nor to a man who is down: in the mission he may be waiting for his checkpoint.)
+			const UZSHealthComponent* Health = P->FindComponentByClass<UZSHealthComponent>();
+			// (The war's lift out counts as the outro here: a pause during the ride up gave him his gun back. QA, 20 Dec.)
+			const AZSGameMode_War* WarMode = Cast<AZSGameMode_War>(Raid);
+			const bool bRunOver = (GS && GS->bShowResults) || (Raid && (Raid->IsMissionOver() || Raid->IsIntro() || Raid->IsOutro())) || (WarMode && WarMode->IsLifting()) || (Health && Health->IsDead());
+			// (The key that closed the menu - A, Space, B - is still down: forget it, or it jumps him over his cover or crouches
+			// him on the next frame. Held keys count again once pressed again.)
+			if (PlayerInput)
+			{
+				PlayerInput->FlushPressedKeys();
+			}
 			if (!bRunOver) { P->EnableInput(this); }
 		}
 	}
@@ -1583,6 +1638,13 @@ void AZSPlayerController::OpenPauseMenu()
 		// The SEAL mission keeps no record: starting again or walking away costs nothing. Asked twice all the same.
 		if (AZSGameMode_Raid* Raid = PC->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); Raid && !Raid->IsMissionOver())
 		{
+			// (20 Dec: in the war you have one life, and walking away from a mission is a loss - it says so.)
+			const bool bWarLoss = Raid->IsWar();
+			const int32 Give = FMath::RoundToInt32(ZSWar::LossGive());
+			const FText RestartDetail = bWarLoss ? FText::Format(NSLOCTEXT("ZS", "Pause_WarRestartDetail", "Start the mission again from the drop. It counts as a mission lost: they win {0}% back here."), FText::AsNumber(Give))
+				: NSLOCTEXT("ZS", "Pause_RaidRestartDetail", "Start Operation Ember Tide again from the drop-off, without the briefing. Nothing is lost.");
+			const FText LeaveDetail = bWarLoss ? FText::Format(NSLOCTEXT("ZS", "Pause_WarLeaveDetail", "Leave the mission. It counts as lost: they win {0}% back here, or at full strength they strike your nearest ground. In Defend the President, the war is lost."), FText::AsNumber(Give))
+				: NSLOCTEXT("ZS", "Pause_RaidLeaveDetail", "Leave the mission and go back to base. Nothing is lost: this mission takes nothing from your profile, and gives nothing.");
 			P.Items.Emplace(PC->bConfirmRestart ? NSLOCTEXT("ZS", "Pause_RaidRestartConfirm", "CONFIRM RESTART") : NSLOCTEXT("ZS", "Pause_RaidRestart", "RESTART MISSION"),
 				[WeakThis]()
 				{
@@ -1592,7 +1654,7 @@ void AZSPlayerController::OpenPauseMenu()
 					Me->CloseAllMenus();
 					if (AZSGameMode_Raid* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { M->AbandonMission(true); }
 				},
-				FText::GetEmpty(), NSLOCTEXT("ZS", "Pause_RaidRestartDetail", "Start Operation Ember Tide again from the drop-off, without the briefing. Nothing is lost."));
+				FText::GetEmpty(), RestartDetail);
 			P.Items.Emplace(PC->bConfirmAbandon ? NSLOCTEXT("ZS", "Pause_RaidLeaveConfirm", "CONFIRM: LEAVE THE MISSION") : NSLOCTEXT("ZS", "Pause_RaidLeaveBase", "BACK TO BASE"),
 				[WeakThis]()
 				{
@@ -1602,7 +1664,7 @@ void AZSPlayerController::OpenPauseMenu()
 					Me->CloseAllMenus();
 					if (AZSGameMode_Raid* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { M->AbandonMission(false); }
 				},
-				FText::GetEmpty(), NSLOCTEXT("ZS", "Pause_RaidLeaveDetail", "Leave the mission and go back to base. Nothing is lost: this mission takes nothing from your profile, and gives nothing."));
+				FText::GetEmpty(), LeaveDetail);
 		}
 		P.Items.Emplace(NSLOCTEXT("ZS", "Pause_Quit", "QUIT GAME"), [WeakThis]()
 		{
@@ -1610,6 +1672,7 @@ void AZSPlayerController::OpenPauseMenu()
 			if (!Me) { return; }
 			// Quitting mid-run is a fail (same as the force-quit rule), so settle it first.
 			if (AZSGameMode_Survival* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Survival>(); M && !M->IsRunOver()) { M->AbandonRun(); }
+			if (AZSGameMode_War* W = Me->GetWorld()->GetAuthGameMode<AZSGameMode_War>()) { W->ForfeitMission(); }   // (quitting mid-mission is a loss, as walking away is)
 			Me->ConsoleCommand(TEXT("quit"));
 		});
 	};
@@ -1739,9 +1802,9 @@ void AZSPlayerController::MoveMenuSelection(int32 Dx, int32 Dy)
 			P.Index = P.Index >= C ? P.Index - C : FMath::Min(LastRow * C + P.Index % C, N - 1);
 		}
 	}
-	else if (Dy != 0)
+	else if (Dy != 0 || (P.bGunBench && Dx != 0))
 	{
-		P.Index = (P.Index + Dy + N) % N;
+		P.Index = (P.Index + Dy + Dx + N) % N;   // (the gunsmith's callouts: left / right too)
 	}
 	if (P.Index != Old) { PlayMenuSound(EMenuSound::Move); }
 	if (bConfirmAbandon || bConfirmRestart) { bConfirmAbandon = false; bConfirmRestart = false; if (P.Refresh) { P.Refresh(P); } }
@@ -1919,6 +1982,16 @@ void AZSPlayerController::ZSRaid(const FString& What, float A, float B, float C)
 	if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>())
 	{
 		Raid->DevCommand(this, What, A, B, C);
+	}
+#endif
+}
+
+void AZSPlayerController::ZSWar(const FString& What, float A)
+{
+#if !UE_BUILD_SHIPPING
+	if (AZSGameMode_War* War = GetWorld()->GetAuthGameMode<AZSGameMode_War>())
+	{
+		War->WarCommand(What, A);
 	}
 #endif
 }
@@ -2567,6 +2640,16 @@ void AZSPlayerController::ZSShoulder()
 	}
 }
 
+void AZSPlayerController::ZSProne(int32 Action)
+{
+	if (AZSPlayerCharacter* C = Cast<AZSPlayerCharacter>(GetPawn()))
+	{
+		C->SetProne(Action == 1, Action == 2);
+		const UZSPlayerBodyAnimInstance* Body = C->GetBodyAnim();
+		UE_LOG(LogZS, Log, TEXT("ZSProne %d: prone %d, crouched %d, clips %d"), Action, C->IsProne() ? 1 : 0, C->bIsCrouched ? 1 : 0, Body && Body->HasProne() ? 1 : 0);
+	}
+}
+
 void AZSPlayerController::ZSCover(int32 Action)
 {
 	AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn());
@@ -2581,6 +2664,7 @@ void AZSPlayerController::ZSCover(int32 Action)
 	case 0: bOk = Cover->TryEnterCover(FRotator(0.f, GetControlRotation().Yaw, 0.f).Vector()); break;
 	case 1: Cover->ExitCover(); bOk = true; break;
 	case 2: bOk = Cover->TryVault(); break;
+	case 3: bOk = Cover->TryCoverToCover(); break;   // (round 4: cover to cover, toward where the camera looks)
 	default: break;
 	}
 	UE_LOG(LogZS, Warning, TEXT("ZSCover %d: %s (in cover %d, low %d, edge %d)"), Action, bOk ? TEXT("ok") : TEXT("nothing"),

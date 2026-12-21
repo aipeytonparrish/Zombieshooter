@@ -60,6 +60,9 @@ public:
 	void SetCoverSpeedScale(float Scale) { CoverSpeedScale = FMath::Clamp(Scale, 0.1f, 1.f); }
 
 	void SetSprintInput(bool bWantsSprint) { bWantsToSprint = bWantsSprint; }
+	/** Prone (the character's): a slow crawl at zs.Prone.Speed; held still while going down or getting up. */
+	void SetProne(bool bOn, bool bHeld) { bProneMove = bOn; bProneHeld = bHeld; }
+	bool IsProneMove() const { return bProneMove; }
 	bool GetSprintInput() const { return bWantsToSprint; }
 
 	/** Queues a dash for the next movement update (respects cooldown / air charges). */
@@ -97,6 +100,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "ZS|Movement")
 	float GetDashCooldownRemaining() const { return DashCooldownRemaining; }
+	/** Counts the dashes made (the body's roll starts on a new one) and the way the last one went (world, flat). */
+	int32 GetDashCount() const { return DashCount; }
+	FVector GetDashDirection() const { return DashDirection; }
 
 	UFUNCTION(BlueprintPure, Category = "ZS|Movement")
 	int32 GetAirDashesRemaining() const { return AirDashesRemaining; }
@@ -139,6 +145,23 @@ public:
 	virtual void UpdateCharacterStateAfterMovement(float DeltaSeconds) override;
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
+	/** The mission's weight (zs.Move.Weight 1): ground speed changes at set rates - a start, a stop and a change of
+	 *  direction each take their time (zs.Move.StartTime / StopTime / TurnTime) - and the roll owns the velocity while
+	 *  it lasts. Elsewhere, and with zs.Move.Weight 0, the engine's own model as before. */
+	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
+
+	// ---- The roll (round 4): the dodge travels over the roll clip's whole length, as the clip's own root moves ----
+	/** The roll's travel so far as a share of the whole, sampled evenly over its time (first 0, last 1), for the four
+	 *  rolls (0 forward, 1 left, 2 right, 3 back): taken from the roll clips' root motion by the body. */
+	void SetRollProfile(int32 Dir, const TArray<float>& Cumulative);
+	/** Rolling (zs.Roll.Legacy 0): the roll moves the capsule along its curve; control comes back at zs.Roll.Recover. */
+	bool IsRollScripted() const { return RollTotal > 0.f; }
+	/** 0..1 through the roll (0 when not rolling). */
+	float GetRollProgress() const { return RollTotal > 0.f ? FMath::Clamp(RollElapsed / RollTotal, 0.f, 1.f) : 0.f; }
+	/** The weight model is on for this body (the mission's player, zs.Move.Weight > 0). */
+	bool UsesWeight() const;
+	/** How far (cm) the braking would still carry him at today's speed with the stick let go: the stopping steps play to it. */
+	float PredictStopDistance() const;
 
 protected:
 	virtual void InitializeComponent() override;
@@ -394,6 +417,8 @@ public:
 
 	float ExternalSpeedScale = 1.f;
 	float CoverSpeedScale = 1.f;
+	bool bProneMove = false;
+	bool bProneHeld = false;
 
 private:
 	bool bDiving = false;
@@ -421,6 +446,21 @@ private:
 	float DashCooldownRemaining = 0.f;
 	int32 AirDashesRemaining = 1;
 	FVector DashDirection = FVector::ForwardVector;
+	int32 DashCount = 0;
+
+	// ---- Roll state (round 4) ----
+	float RollElapsed = 0.f;
+	float RollTotal = 0.f;      // (0 = not a scripted roll)
+	float RollDistance = 0.f;
+	int32 RollDir = 0;
+	FVector RollStart = FVector::ZeroVector;
+	// (Into a wall: the roll ends once it has been held up for a moment, not rolling on against it like a treadmill.)
+	FVector RollLastLoc = FVector::ZeroVector;
+	float RollLastSpeed = 0.f;
+	float RollBlocked = 0.f;
+	TArray<float> RollProfiles[4];
+	/** The roll's travel share at U (0..1) for this direction: the clip's curve, else a push-off-and-ease curve. */
+	float RollShareAt(float U) const;
 
 	// ---- Jump state ----
 	float TimeSinceLeftGround = 0.f;

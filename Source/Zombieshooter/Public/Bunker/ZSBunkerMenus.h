@@ -2,9 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Bunker/ZSStation.h"
+#include "UI/ZSMenu.h"
 
 class AZSPlayerController;
 struct FZSCharacterLook;
+struct FZSRolledStat;
+struct FZSWeaponStats;
 
 /** Builds the menu pages for each bunker station. */
 namespace ZSBunkerMenus
@@ -38,4 +41,9 @@ namespace ZSBunkerMenus
 	ZOMBIESHOOTER_API void OpenOptions(AZSPlayerController* PC);
 	/** Back to the front-end camera (in the front-end) or the player's own view. */
 	ZOMBIESHOOTER_API void RestoreView(AZSPlayerController* PC);
+	/** A catalog gun's handling as it leaves the works (no attachments or bonuses). */
+	ZOMBIESHOOTER_API FZSWeaponStats FactoryStats(FName ItemId);
+	/** The menus' bars for a gun (DAMAGE, FIRE RATE, RANGE, ACCURACY, HANDLING, CAPACITY, 0..1 across the catalog); with
+	 *  Before, each bar also shows what was gained or lost against it (the 1947 gunsmith's perks). */
+	ZOMBIESHOOTER_API TArray<FZSMenuItem::FStat> StatBars(const FZSWeaponStats& S, const FZSWeaponStats* Before = nullptr);
 }

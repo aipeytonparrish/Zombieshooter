@@ -24,5 +24,9 @@ public:
 	/** Short verb shown in the prompt, e.g. "REFILL AMMO". */
 	virtual FText GetInteractPrompt() const = 0;
 	virtual bool CanInteract(const AZSPlayerCharacter* Player) const { return true; }
+	/** Seconds the key must be held (0 = a press). A rifle on the ground is a hold: the same button reloads. */
+	virtual float GetHoldTime() const { return 0.f; }
+	/** Only under the crosshair, never just by facing it (a rifle at your feet must not take the button from you). */
+	virtual bool NeedsLook() const { return false; }
 	virtual void Interact(AZSPlayerCharacter* Player) = 0;
 };

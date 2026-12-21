@@ -1,4 +1,9 @@
 #include "Bunker/ZSStation.h"
+#include "War/ZSWar.h"
+#include "War/ZSWarCampaign.h"
+#include "Bunker/ZSFrontEndGameMode.h"
+#include "Profile/ZSProfileTypes.h"
+#include "Profile/ZSSaveGame.h"
 #include "Core/ZSGearCatalog.h"
 #include "Bunker/ZSBunkerMenus.h"
 #include "Player/ZSPlayerCharacter.h"
@@ -227,6 +232,93 @@ void AZSStation::PreviewCharm(FName CharmId)
 	}
 }
 
+static TAutoConsoleVariable<float> CVarGunsmithFill(TEXT("zs.Gunsmith.Fill"), 1.9f,
+	TEXT("1947 gunsmith: how far the camera stands from the gun in the studio, as the bench's 2.7 (smaller = the gun bigger on screen; 1.9 = about half the screen wide)."));
+static TAutoConsoleVariable<float> CVarGunsmithKey(TEXT("zs.Gunsmith.Key"), 60.f,
+	TEXT("1947 gunsmith: the studio lamp's brightness (candelas; no shadows). 0 = the sun and sky only."));
+static TAutoConsoleVariable<float> CVarGunsmithWall(TEXT("zs.Gunsmith.Wall"), 0.012f,
+	TEXT("1947 gunsmith: the studio wall's grey (0..1, linear) behind the gun; the table is twice it."));
+static TAutoConsoleVariable<float> CVarGunsmithTall(TEXT("zs.Gunsmith.Tall"), 0.28f,
+	TEXT("1947 gunsmith: the most of the screen's height the gun may take (it stands further back if it is taller: the MP 40's magazine); the callout rows leave about a third."));
+
+void AZSStation::SetStudio(bool bOn)
+{
+	bStudio = bOn;
+	if (!bOn)
+	{
+		StudioScale = 1.f;
+		if (StudioWall) { StudioWall->DestroyComponent(); }
+		if (StudioTable) { StudioTable->DestroyComponent(); }
+		if (StudioKey) { StudioKey->DestroyComponent(); }
+		if (StudioRim) { StudioRim->DestroyComponent(); }
+		StudioWall = nullptr; StudioTable = nullptr; StudioKey = nullptr; StudioRim = nullptr;
+		return;
+	}
+	if (StudioWall)
+	{
+		return;
+	}
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	const float Grey = FMath::Clamp(CVarGunsmithWall.GetValueOnGameThread(), 0.f, 1.f);
+	auto Slab = [this, Cube, Base](const TCHAR* Name, const FLinearColor& Color)
+	{
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, Name);
+		C->SetStaticMesh(Cube);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+		C->SetMobility(EComponentMobility::Movable);
+		if (Base)
+		{
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, C);
+			M->SetVectorParameterValue(TEXT("Color"), Color);
+			C->SetMaterial(0, M);
+		}
+		C->RegisterComponent();
+		return C;
+	};
+	StudioWall = Slab(TEXT("StudioWall"), FLinearColor(Grey, Grey * 1.06f, Grey * 1.2f));
+	StudioTable = Slab(TEXT("StudioTable"), FLinearColor(Grey * 2.f, Grey * 2.f, Grey * 2.1f));
+	auto Lamp2 = [this](const TCHAR* Name, const FLinearColor& Color)
+	{
+		UPointLightComponent* L = NewObject<UPointLightComponent>(this, Name);
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetCastShadows(false);
+		L->SetIntensityUnits(ELightUnits::Candelas);
+		L->SetAttenuationRadius(900.f);
+		L->SetLightColor(Color);
+		L->RegisterComponent();
+		return L;
+	};
+	StudioKey = Lamp2(TEXT("StudioKey"), FLinearColor(1.f, 0.94f, 0.86f));
+	StudioRim = Lamp2(TEXT("StudioRim"), FLinearColor(0.7f, 0.82f, 1.f));
+}
+
+void AZSStation::PlaceStudio(const FVector& Spot)
+{
+	if (!StudioWall || !StudioTable || !PreviewCamera)
+	{
+		return;
+	}
+	// In the camera's frame, level (its yaw only): the wall square-on behind the gun, the table under it reaching back to
+	// the wall, the lamp above and in front, a cool rim light behind and above.
+	const FTransform Cam = PreviewCamera->GetComponentTransform();
+	const FRotator Yaw(0.f, Cam.Rotator().Yaw, 0.f);
+	const FVector Fwd = Yaw.Vector(), Right = FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y);
+	const float HalfH = PreviewLocalBox.IsValid ? PreviewLocalBox.GetExtent().Z : 12.f;
+	const float HalfL = PreviewLocalBox.IsValid ? PreviewLocalBox.GetExtent().GetMax() : 50.f;
+	StudioWall->SetWorldLocationAndRotation(Spot + Fwd * (HalfL * 2.f + 220.f), Yaw);
+	StudioWall->SetWorldScale3D(FVector(0.05f, 16.f, 9.f));
+	const float Depth = HalfL * 2.f + 420.f;
+	StudioTable->SetWorldLocationAndRotation(Spot - FVector(0.f, 0.f, HalfH + 26.f) + Fwd * (HalfL * 2.f + 220.f - Depth * 0.5f), Yaw);
+	StudioTable->SetWorldScale3D(FVector(Depth / 100.f, 16.f, 0.05f));
+	const float Key = FMath::Max(0.f, CVarGunsmithKey.GetValueOnGameThread());
+	StudioKey->SetIntensity(Key);
+	StudioKey->SetWorldLocation(Spot - Fwd * (HalfL + 60.f) + FVector(0.f, 0.f, HalfL + 50.f) - Right * HalfL * 0.6f);
+	StudioRim->SetIntensity(Key * 0.6f);
+	StudioRim->SetWorldLocation(Spot + Fwd * (HalfL + 40.f) + FVector(0.f, 0.f, HalfL + 30.f) + Right * HalfL * 0.8f);
+}
+
 void AZSStation::ShowWeaponPreview(FName ItemId, const TArray<FName>& Attachments)
 {
 	// The page refreshes after every selection: keep the same gun turning if nothing on it changed.
@@ -316,9 +408,23 @@ void AZSStation::PlaceWeaponPreview()
 	// On display: side-on to the camera, barrel to the right, turning slowly to show both sides of the receiver.
 	const FTransform Cam = PreviewCamera->GetComponentTransform();
 	// Lower right of the screen: the menu list fills the left and the stat card the upper right.
-	const float D = PreviewWeaponDistance * ViewZoom;
-	// The middle of the frame, a little right and low: the menu list is on the left, the cards in the right column.
-	const FVector Spot = Cam.GetLocation() + Cam.GetUnitAxis(EAxis::X) * D + Cam.GetUnitAxis(EAxis::Y) * D * 0.085f - Cam.GetUnitAxis(EAxis::Z) * D * 0.08f;
+	float Frame = PreviewWeaponDistance;
+	if (bStudio)
+	{
+		// The gunsmith: by length (zs.Gunsmith.Fill), and back far enough that its height fits between the rows of callouts
+		// (zs.Gunsmith.Tall of the screen's height; the MP 40's long magazine ran into the lower boxes).
+		Frame *= FMath::Clamp(CVarGunsmithFill.GetValueOnGameThread(), 1.2f, 4.f) / 2.7f;
+		const float TanH = FMath::Tan(FMath::DegreesToRadians(PreviewCamera->FieldOfView * 0.5f)) / 1.7778f;
+		const float Tall = FMath::Clamp(CVarGunsmithTall.GetValueOnGameThread(), 0.1f, 1.f);
+		Frame = FMath::Max(Frame, PreviewLocalBox.GetExtent().Z / FMath::Max(Tall * TanH, 0.01f));
+		Frame *= StudioScale;
+	}
+	const float D = Frame * ViewZoom;
+	// The middle of the frame, a little right and low: the menu list is on the left, the cards in the right column. (The
+	// 1947 gunsmith's studio: dead centre, a touch high - its callouts are above and below the gun.)
+	const FVector Spot = bStudio ? Cam.GetLocation() + Cam.GetUnitAxis(EAxis::X) * D + Cam.GetUnitAxis(EAxis::Z) * D * 0.02f
+		: Cam.GetLocation() + Cam.GetUnitAxis(EAxis::X) * D + Cam.GetUnitAxis(EAxis::Y) * D * 0.085f - Cam.GetUnitAxis(EAxis::Z) * D * 0.08f;
+	if (bStudio) { PlaceStudio(Spot); }
 	// The slow sway stops while the gun is turned by hand and eases back in 2-3.5 s after.
 	const float Sway = FMath::SmoothStep(2.f, 3.5f, PreviewWeaponTime - LastSpinTime) * FMath::Lerp(0.35f, 1.f, FMath::Clamp((ViewZoom - 0.5f) * 2.f, 0.f, 1.f));
 	const FRotator Rot(0.f, Cam.Rotator().Yaw + 90.f + ManualYaw + Sway * 28.f * FMath::Sin(PreviewWeaponTime * 0.7f),
@@ -484,7 +590,29 @@ void AZSStation::ClearPreviewLook()
 void AZSStation::RefreshPreview()
 {
 	const UZSProfileSubsystem* Profile = UZSProfileSubsystem::Get(this);
-	const FZSCharacterLook Worn = bLookOverride ? LookOverride : Profile ? ZSBunkerMenus::WornLook(Profile->GetLook()) : FZSCharacterLook();
+	FZSCharacterLook Worn = bLookOverride ? LookOverride : Profile ? ZSBunkerMenus::WornLook(Profile->GetLook()) : FZSCharacterLook();
+	float WarScale = 1.f;
+	if (!bLookOverride && ZSBunkerMenus::IsMilitary() && ZSWar::IsOn())
+	{
+		// 1947: the soldier of your side at your tier (a US rifleman before a side is chosen).
+		const FZSWarState* War = ZSWar::State(this);
+		const EZSWarSide Side = War && War->Side != 0 ? static_cast<EZSWarSide>(War->Side) : EZSWarSide::US;
+		const int32 Tier = War ? FMath::Clamp<int32>(War->Tier, 1, ZSWar::MaxTier) : 1;
+		Worn = FZSCharacterLook();
+		Worn.Body = ZSWar::BodyFor(Side, Tier);
+		WarScale = ZSWar::ScaleFor(Side, Tier);
+		if (AZSFrontEndGameMode* Front = Type == EZSStationType::Character && GetWorld() ? GetWorld()->GetAuthGameMode<AZSFrontEndGameMode>() : nullptr)
+		{
+			const FName Gun = War ? ZSWarGear::CarriedGun(*War) : ZSWar::GunFor(Side, 0);   // (20 Dec: the captured Reich guns too, once unlocked)
+			Front->ShowWarOperator(static_cast<uint8>(Side), Tier, Gun, true);
+			return;
+		}
+	}
+	else if (bLookOverride && LookOverride.Body >= ZSCharacterCatalog::WarUSBody)
+	{
+		WarScale = LookOverride.Body == ZSCharacterCatalog::WarReichBody ? ZSWar::ScaleFor(EZSWarSide::Reich, ZSWar::MaxTier) : 1.f;
+	}
+	Preview->SetRelativeScale3D(FVector(WarScale));
 	const int32 Body = Worn.Body;
 	USkeletalMesh* BodyMesh = ZSCharacterCatalog::LoadBody(Body);
 	if (!BodyMesh) { BodyMesh = ZSCharacterCatalog::LoadBody(0); }

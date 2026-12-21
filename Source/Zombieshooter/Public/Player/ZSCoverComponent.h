@@ -54,11 +54,18 @@ public:
 	FVector GetWallNormal() const { return WallNormal; }
 	/** Along-the-wall direction: +1 right of the wall's facing, -1 left. Which edge a high-cover step-out uses. */
 	float GetEdgeSide() const { return EdgeSide; }
+	/** Along the wall the body faces (+1 the wall frame's right, -1 its left). */
+	float GetFaceSide() const { return FaceSide; }
 	bool IsAtEdge() const { return bAtLeftEdge || bAtRightEdge; }
 	float GetCoverTopZ() const { return CoverTopZ; }
 
-	/** Yaw the body should face while in cover and not aiming. */
-	float GetFacingYaw() const { return (-WallNormal).Rotation().Yaw; }
+	/** Yaw the body should face while in cover and not aiming: side-on with the back to the wall, looking along it the
+	 *  way you last moved (toward the edge you are at); zs.Cover.BackToWall 0 = square to the wall, as it was. */
+	float GetFacingYaw() const;
+	/** Degrees to lean the spine into the wall while settled in cover and not aiming (0 elsewhere). */
+	float GetWallLean() const;
+	/** Out of cover, a wall in reach ahead (where you are heading, or the camera's facing): for the on-screen prompt. */
+	bool IsCoverInReach() const { return bCoverInReach; }
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -92,12 +99,42 @@ private:
 	FVector WallNormal = FVector::ForwardVector;
 	FVector EnterTarget = FVector::ZeroVector;
 	float EnterSpeedNow = 0.f;
+	// Round 4: the eased way in (zs.Cover.Smooth) - from where he was, at the speed he was going, slowing to rest on the wall.
+	FVector EnterStart = FVector::ZeroVector;
+	float EnterT = 0.f;
+	float EnterDur = 0.3f;
+	float EnterM0 = 0.f;
+	float StepOutVel = 0.f;
+	/** Round 4, cover to cover: the cover he is running to (the cover button held in cover, the camera on it). */
+	bool bC2C = false;
+	FVector C2CTarget = FVector::ZeroVector;
+	FVector C2CDir = FVector::ZeroVector;
+	float C2CTime = 0.f;
+	/** (Round its own cover's end first, when the straight way is blocked by it.) */
+	bool bC2CVia = false;
+	FVector C2CVia = FVector::ZeroVector;
+	bool bNoExitPush = false;
+
+public:
+	/** Round 4: cover to cover - from cover, run to the cover the camera looks at (within zs.Cover.C2CRange) and take it.
+	 *  False when there is none in view. */
+	bool TryCoverToCover();
+	bool IsMovingToCover() const { return bC2C; }
+	/** 0..1 through the way in (1 once settled or out of cover). */
+	float GetEnterAlpha() const { return State == EZSCoverState::Entering ? FMath::Clamp(EnterT / FMath::Max(EnterDur, 0.01f), 0.f, 1.f) : 1.f; }
+
+private:
+	void UpdateCoverToCover(float DeltaTime);
 	float CoverTopZ = 0.f;
 	float PopAlpha = 0.f;
 	bool bBlindFire = false;
 	bool bAtLeftEdge = false;
 	bool bAtRightEdge = false;
 	float EdgeSide = 1.f;
+	/** Along the wall the body faces (+1 the wall frame's right, -1 its left): the way you last moved, or the edge. */
+	float FaceSide = 1.f;
+	bool bCoverInReach = false;
+	float ReachProbeTimer = 0.f;
 	float AwayTime = 0.f;
 	float StepOut = 0.f;           // current lateral step-out (cm, + right)
 	float ReprobeTimer = 0.f;

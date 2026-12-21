@@ -67,6 +67,15 @@ public:
 	/** Gunsmith: frame one part of the bench gun (an EZSAttachmentSlot as int) - the camera closes in on the optic,
 	 *  muzzle, grip, magazine, stock or rail; -1 = the whole gun. Eased. */
 	void SetPreviewFocus(int32 Slot);
+	/** 1947 gunsmith: the bench as a studio - the gun in the middle of the frame over a dark table, a dark wall behind it,
+	 *  a lamp on it (no shadows); false puts the plain bench back. */
+	void SetStudio(bool bOn);
+	/** The gun on display (the gunsmith's callouts point at its parts). */
+	class AZSWeaponBase* GetPreviewWeapon() const { return PreviewWeapon; }
+	bool IsStudio() const { return bStudio; }
+	/** The 1947 gunsmith: how far back the studio gun stands, times its own framing (1 on the bench; more on the parts
+	 *  pages, where it sits between the words and the tiles). */
+	void SetStudioScale(float InScale) { StudioScale = FMath::Clamp(InScale, 0.5f, 3.f); }
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -113,4 +122,11 @@ protected:
 	float ManualRoll = 0.f;
 	float LastSpinTime = -100.f;   // PreviewWeaponTime of the last hand turn
 	void PlaceWeaponPreview();
+	bool bStudio = false;
+	float StudioScale = 1.f;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> StudioWall;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> StudioTable;
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> StudioKey;
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> StudioRim;
+	void PlaceStudio(const FVector& Spot);
 };

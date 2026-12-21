@@ -19,6 +19,8 @@ struct FZSAnimLayerSample
 	bool bAdditive = false;
 	/** Upper-body clips replace only spine_01 and everything above it (reloads over the legs' locomotion). */
 	bool bUpperBody = false;
+	/** The root kept at the reference pose whatever the clip does (a clip with its own travel, played in place). */
+	bool bLockRoot = false;
 };
 
 using FZSAnimLayerArray = TArray<FZSAnimLayerSample, TInlineAllocator<8>>;
@@ -46,7 +48,19 @@ struct FZSLayeredAnimProxy : public FAnimInstanceProxy
 	 *  reactions and falls) then play in place instead of sliding the mesh off its capsule. Set by the zombie proxy. */
 	bool bLockRootTranslation = false;
 
-	void LockRoot(FCompactPose& Pose, const UAnimSequence* Clip) const;
+	void LockRoot(FCompactPose& Pose, const UAnimSequence* Clip, bool bAlways = false) const;
+
+	/** Round 4: a crossfade out of the last pose shown (an inertial-style blend: cover in and out, the roll's start), over
+	 *  the time the instance asked for. Only proxies that set bKeepLastPose remember a pose (the player's body). */
+	bool bKeepLastPose = false;
+	TArray<FTransform> LastPose, FromPose;
+	uint16 LastPoseSerial = 0;
+	float PoseBlendT = 0.f;
+	float PoseBlendDur = 0.f;
+	bool bPoseBlendCapture = false;
+	bool bPoseBlendActive = false;
+	int32 PoseBlendSeen = 0;
+	float ProxyDelta = 0.f;
 	/** With bLockRootTranslation: only clips on this skeleton are pinned (the mocap set). Set once, before any clip on it
 	 *  is sampled; the worker threads only compare the pointer. Null = pin every clip. */
 	static std::atomic<const USkeleton*> RootLockSkeleton;
@@ -65,6 +79,12 @@ class ZOMBIESHOOTER_API UZSLayeredAnimInstance : public UAnimInstance
 public:
 	/** Fill Out with this frame's layers (weights need not sum to 1; they are normalised). */
 	virtual void GatherLayers(FZSAnimLayerArray& Out) const {}
+
+	/** Round 4: crossfade from the pose shown now to whatever comes next, over Seconds (smoothstep) - for changes the
+	 *  layer weights would otherwise make in a frame or two. Needs a proxy with bKeepLastPose (the player's body). */
+	void RequestPoseBlend(float Seconds) { PoseBlendSeconds = Seconds; ++PoseBlendSerial; }
+	float PoseBlendSeconds = 0.f;
+	int32 PoseBlendSerial = 0;
 
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;

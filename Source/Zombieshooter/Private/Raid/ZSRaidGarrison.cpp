@@ -17,6 +17,12 @@
 
 static TAutoConsoleVariable<float> CVarRaidBodyguardToughness(TEXT("zs.Raid.BodyguardToughness"), 1.25f,
 	TEXT("Raid: how much more it takes to put down one of the Broker's own ten than an ordinary guard (1 = the same)."));
+static TAutoConsoleVariable<int32> CVarRaidFlanking(TEXT("zs.Raid.Flanking"), 1,
+	TEXT("Raid: 1 = once you have stayed put a while, a guard goes round to take you from the side (one at a time; the team warns you which side). 0 = they hold their own cover."));
+static TAutoConsoleVariable<float> CVarRaidFlankAfter(TEXT("zs.Raid.FlankAfter"), 6.f,
+	TEXT("Raid: seconds you stay within a few metres of one place before a guard goes round your side."));
+static TAutoConsoleVariable<float> CVarRaidFlankGap(TEXT("zs.Raid.FlankGap"), 18.f,
+	TEXT("Raid: least seconds between one guard going round your side and the next."));
 static TAutoConsoleVariable<int32> CVarRaidPatrols(TEXT("zs.Raid.Patrols"), 1,
 	TEXT("Raid: 1 = six of the garrison walk patrol routes (two pairs in the yards, two men outside the wall); 0 = they stand at posts."));
 
@@ -30,7 +36,8 @@ void AZSGameMode_Raid::SpawnGarrison()
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	const TArray<FZSRaidPost>& Posts = AZSRaidCompound::GuardPosts();
 	const TArray<TArray<FVector>>& Routes = AZSRaidCompound::PatrolRoutes();
-	const FName Rifles[] = { TEXT("AR_RD704"), TEXT("AR_RD704"), TEXT("AR_MK47") };
+	// (Mostly the bundle's AKS-74s; a drum here and there; a few older rifles.)
+	const FName Rifles[] = { TEXT("AR_AKS74"), TEXT("AR_AKS74"), TEXT("AR_AKS74T"), TEXT("AR_AKS74"), TEXT("AR_RD704"), TEXT("AR_MK47") };
 	const bool bPatrols = CVarRaidPatrols.GetValueOnGameThread() != 0;
 	const float Tough = FMath::Clamp(CVarRaidBodyguardToughness.GetValueOnGameThread(), 0.5f, 4.f);
 	int32 Walkers = 0, Lookouts = 0, Inner = 0;
@@ -245,12 +252,55 @@ void AZSGameMode_Raid::TickGarrison(float DeltaSeconds)
 			}
 		}
 		UE_LOG(LogZS, Log, TEXT("Raid alarm stage: lockdown (%d gate guards fall back, %d walkers come in, the Broker %s)."), Fell, CameIn, bMoved ? TEXT("goes to his corner") : TEXT("stays put"));
-		Radio(TEXT("ANCHOR"), TEXT("Kestrel, Anchor. They are locking down. The Broker will go to ground in the house: he is not leaving."));
+		Radio(TEXT("ANCHOR"), TEXT("Kestrel, Anchor. They're locking down. The Broker will go to ground in the house."));
 	}
 	if (GS->AlarmStage != Was && GS->AlarmStage < 4)
 	{
 		UE_LOG(LogZS, Log, TEXT("Raid alarm stage: %s"), GS->AlarmStage == 2 ? TEXT("spotted") : TEXT("alerted"));
 	}
+}
+
+float AZSGameMode_Raid::PlayerStillFor() const
+{
+	return float(GetWorld()->GetTimeSeconds() - CampSince);
+}
+
+bool AZSGameMode_Raid::MayFlank(const AZSRaidSoldier* Who, const AActor* Target) const
+{
+	const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (CVarRaidFlanking.GetValueOnGameThread() == 0 || !Who || !Me || Target != Me || IsMissionOver())
+	{
+		return false;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastFlankTime < FMath::Max(CVarRaidFlankGap.GetValueOnGameThread(), 3.f) || PlayerStillFor() < CVarRaidFlankAfter.GetValueOnGameThread())
+	{
+		return false;
+	}
+	const float D = FVector::Dist2D(Who->GetActorLocation(), Me->GetActorLocation());
+	// (Past about 27 m no spot round the side passes the cover search's "not a run toward him" test: not worth asking.)
+	return D > 700.f && D < 2700.f;
+}
+
+void AZSGameMode_Raid::NoteFlank(const AZSRaidSoldier* Who, const FVector& Spot)
+{
+	LastFlankTime = GetWorld()->GetTimeSeconds();
+	EnemyShout(Who, EShout::Flank);
+	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	const APawn* Me = PC ? PC->GetPawn() : nullptr;
+	if (!Me)
+	{
+		return;
+	}
+	// Which side of the way he is looking: what the team calls.
+	const FVector Look = PC->GetControlRotation().Vector().GetSafeNormal2D();
+	const FVector To = (Spot - Me->GetActorLocation()).GetSafeNormal2D();
+	const float Side = FVector::CrossProduct(Look, To).Z;
+	const bool bBehind = FVector::DotProduct(Look, To) < -0.3f;
+	const FString Line = bBehind ? TEXT("Flanker! He's working round behind us!")
+		: (Side > 0.f ? TEXT("Flanker, right side! He's going round on your right!") : TEXT("Flanker, left side! Watch your left!"));
+	Callout(NearestOfSquad(Me->GetActorLocation()), Line, 4);   // (said at once: it is a warning, not chatter)
+	UE_LOG(LogZS, Log, TEXT("Raid: %s goes round the side, to %s (%.0f m from you)."), *Who->GetName(), *Spot.ToCompactString(), FVector::Dist2D(Spot, Me->GetActorLocation()) / 100.f);
 }
 
 #undef LOCTEXT_NAMESPACE

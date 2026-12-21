@@ -54,12 +54,22 @@ public:
 	/** Muzzle flash: a hot white-yellow star of short additive streaks at the muzzle, mostly forward. */
 	/** Brightness scales the flame colour (the weapon passes the map exposure compensation). */
 	void SpawnMuzzleFlash(const FVector& Location, const FVector& Forward, float Scale = 1.f, float Brightness = 1.f);
+	/** 1947: a charged gun's flash in its own colour (blue for the US's guns, red for the Reich's): a hot core, a tongue
+	 *  of flame forward, star points out the sides, a few embers and a wisp of smoke. Scale 1 = a rifle's. */
+	void SpawnBoltFlash(const FVector& Location, const FVector& Forward, const FLinearColor& Colour, float Scale = 1.f);
+	/** A round striking a soldier's armour or machine parts: sparks off it, a few skipping away as ricochets, in Colour
+	 *  (the round's) and white-hot. Direction = the round's travel. */
+	void SpawnBodySparks(const FVector& Where, const FVector& Direction, const FLinearColor& Colour, float Scale = 1.f);
 
 	/** A puff of dust (slides, landings). */
 	void SpawnDust(const FVector& Location, const FVector& Velocity, float Scale = 1.f);
 
 	/** Splat decal on a surface (normal points out of it). */
 	void SpawnSplat(const FVector& Location, const FVector& Normal, float Size);
+
+	/** Round 4 (zs.Blood.Rich): one of the player's rounds is about to hurt Victim (the bone it struck, its damage, a head
+	 *  shot): the blood that his hit spills next knows where it went in and how hard. Called just before the damage. */
+	void NoteRound(AActor* Victim, FName Bone, const FVector& Where, const FVector& Dir, float Damage, bool bHead);
 
 	static EZSSurface SurfaceOf(const FHitResult& Hit);
 
@@ -98,7 +108,61 @@ private:
 		float Grow = 1.f;       // 0..1 growth in progress
 		float TargetSize = 10.f;
 		float GrowRate = 2.5f;  // per second
+		float Aspect = 1.f;     // length along the decal's Y over its width (Z): spatter thrown along a surface runs long
 	};
+
+	/** Round 4: a man our blood has marked - his wounds (drawn on his body and clothes), his trail while he bleeds, and
+	 *  the pool that spreads under him once he is down. */
+	struct FVictim
+	{
+		TWeakObjectPtr<APawn> Who;
+		TWeakObjectPtr<class UMaterialInstanceDynamic> WoundMID;
+		TArray<FVector4> Wounds;      // pre-skinned centre (cm) and radius
+		int32 NextWound = 0;
+		int32 Hits = 0;
+		float Bleed = 0.f;            // 0..1: how hard he bleeds now (trails), ebbing away
+		double LastHit = 0.0;
+		double DeadSince = 0.0;
+		FVector LastTrail = FVector::ZeroVector;
+		float DripClock = 0.f;
+		bool bPooled = false;
+		bool bCyborg = false;         // a converted Reich soldier: oil in the blood, sparks off the machine in him
+		bool bBig = false;
+		bool bHeadHit = false;
+	};
+	TArray<FVictim> Victims;
+	FVictim* VictimFor(APawn* Who, bool bAdd);
+	void TickVictims(float DeltaTime);
+	void AddWoundMark(FVictim& V, const FVector& Where, FName Bone, const FVector& Dir, float Radius);
+	/** The rich hit: the pack's spray out of the wound, exit splatter on the wall / floor behind, drops under him. */
+	void SpawnRichHit(const FVector& Location, const FVector& Dir, float Intensity);
+	/** A splatter decal for a wall or the floor (the owner's blood decals, or oil). */
+	UMaterialInterface* SplatterDecal(bool bOil);
+	/** Puts a splat: Along (a direction across the surface) is the way it runs, Aspect how long it runs. */
+	void PlaceSplat(const FVector& Location, const FVector& Normal, float Size, const FVector& Along, float Aspect, UMaterialInterface* Material, float Grow0, float GrowRate);
+	/** A pool under a body: wide, slow, glossy (oil for the machine in a converted man). */
+	void PlacePool(const FVector& Ground, const FVector& Normal, float Size, bool bOil, float GrowRate);
+	class UNiagaraSystem* PackSpray(const TCHAR* Folder, const TCHAR* Name);
+	bool SprayBudget();
+
+	struct FNote
+	{
+		TWeakObjectPtr<AActor> Victim;
+		FName Bone;
+		FVector Where = FVector::ZeroVector;
+		float Damage = 0.f;
+		bool bHead = false;
+		uint64 Frame = 0;
+	};
+	FNote Note;
+	TArray<double> SprayTimes;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> OwnerSplats;   // /Game/blooddecals (normal-mapped, wet)
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> OilSplats;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> OilPool;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WoundBase;
+	UPROPERTY(Transient) TMap<FString, TObjectPtr<class UNiagaraSystem>> Sprays;
+	bool bRichTried = false;
+	void EnsureRich();
 
 	void EnsureResources();
 	UInstancedStaticMeshComponent* MakeISM(const TCHAR* Name, UMaterialInterface* Material);
@@ -113,6 +177,21 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> SparkISM;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> SplatMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> PoolMaterial;
+	/** The mission's wet blood from the owner's RealisticBlood pack (pools and wall splatter), when it is installed. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> PackPools;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> PackSplats;
+	bool bPackTried = false;
+	/** Round 4: the pack puddles are run as dynamic instances (nothing saved); their own SpecularValue, Darkness and
+	 *  DistortIntensity (-1 = not found), scaled live by zs.Blood.PoolLook. */
+	TArray<FVector3f> PoolBase;
+	FString PoolLookApplied;
+	void ApplyPoolLook();
+	/** A pack pool / splatter for the mission (null elsewhere, or without the pack). */
+	UMaterialInterface* PackBlood(bool bPool);
+public:
+	/** Loads the mission's pack blood now (the briefing), not on the first hit of the first firefight. */
+	void WarmPackBlood() { PackBlood(true); }
+private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> HoleMaterial;
 	UPROPERTY(Transient) TMap<uint8, TObjectPtr<USoundBase>> ImpactSounds;
 	UPROPERTY(Transient) TObjectPtr<USoundBase> FleshSound;

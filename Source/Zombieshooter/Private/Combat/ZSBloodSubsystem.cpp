@@ -1,5 +1,7 @@
 #include "Combat/ZSBloodSubsystem.h"
 #include "Combat/ZSGoreSubsystem.h"
+#include "Raid/ZSRaidGunFX.h"
+#include "Kismet/GameplayStatics.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/DecalComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -8,8 +10,50 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/Material.h"
 #include "Sound/SoundBase.h"
 #include "Zombieshooter.h"
+#include "Combat/ZSHealthComponent.h"
+#include "Raid/ZSRaidSoldier.h"
+#include "Raid/ZSRaidCivilian.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/OverlapResult.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "HAL/IConsoleManager.h"
+
+// Round 4 (20 Dec): "add blood... real blood effects... a lot more blood." The mission's hits, bodies and wounded.
+static TAutoConsoleVariable<int32> CVarBloodRich(TEXT("zs.Blood.Rich"), 1,
+	TEXT("The mission's blood (round 4): 1 = the RealisticBlood pack's spray out of the wound (bigger on heavy hits and head shots), exit splatter on the wall and floor behind (the owner's blood decals, run long where they strike at a slant), drops under the man, wounds on his body and clothes, a trail while he bleeds and a pool spreading under him once he is down; converted Reich soldiers bleed oil and spark. 0 = the blood as before (A/B)."));
+static TAutoConsoleVariable<float> CVarBloodAmount(TEXT("zs.Blood.Amount"), 1.f,
+	TEXT("Round 4 blood: how much (0.3-3): spray size, splatter count and size, drops."));
+static TAutoConsoleVariable<int32> CVarBloodPools(TEXT("zs.Blood.Pools"), 1,
+	TEXT("Round 4 blood: 1 = a pool spreads under a dead or downed man over about 12 s (zs.Blood.PoolTime)."));
+static TAutoConsoleVariable<float> CVarBloodPoolTime(TEXT("zs.Blood.PoolTime"), 12.f,
+	TEXT("Round 4 blood: seconds a pool takes to spread out under a body."));
+static TAutoConsoleVariable<int32> CVarBloodTrails(TEXT("zs.Blood.Trails"), 1,
+	TEXT("Round 4 blood: 1 = a wounded man leaves drops on the ground as he moves (more the harder he bleeds; it ebbs in about 30 s)."));
+static TAutoConsoleVariable<int32> CVarBloodWounds(TEXT("zs.Blood.Wounds"), 1,
+	TEXT("Round 4 blood: 1 = each hit stains the man's body and clothes where the round went in (M_ZS_BloodOverlay, up to 8 wounds a man)."));
+static TAutoConsoleVariable<int32> CVarBloodMaxDecals(TEXT("zs.Blood.MaxDecals"), 280,
+	TEXT("Round 4 blood: the most blood decals on the ground and walls at once (the oldest is reused; 40-600)."));
+static TAutoConsoleVariable<int32> CVarBloodSprayRate(TEXT("zs.Blood.SprayRate"), 16,
+	TEXT("Round 4 blood: the most pack sprays started in any one second (performance under heavy fire)."));
+static TAutoConsoleVariable<float> CVarBloodSprayScale(TEXT("zs.Blood.SprayScale"), 1.f,
+	TEXT("Round 4 blood: size of the pack's spray out of a wound."));
+static TAutoConsoleVariable<int32> CVarBloodSprayAxis(TEXT("zs.Blood.SprayAxis"), 0,
+	TEXT("Dev: which axis of the RealisticBlood pack's sprays points along the round's travel (0 = X, 1 = Z)."));
+static TAutoConsoleVariable<float> CVarGunImpactExtras(TEXT("zs.Gun.ImpactExtras"), 1.f,
+	TEXT("Round 4: on top of the gun pack's strike - grit and a lingering haze off brick and earth, long sparks off metal, splinters off wood (0 = the pack's strike alone, 2 = twice as much)."));
+static TAutoConsoleVariable<int32> CVarBloodLog(TEXT("zs.Blood.Log"), 0,
+	TEXT("Tests: 1 = log each rich blood hit (who, bone, power, splats placed) and each pool."));
+static TAutoConsoleVariable<FString> CVarBloodPoolLook(TEXT("zs.Blood.PoolLook"), TEXT("0.5_1.5_1"),
+	TEXT("Round 4: the pack's blood pools - times their own shine (SpecularValue), darkness (Darkness) and refraction (DistortIntensity). Live. Spaces or underscores between."));
+static TAutoConsoleVariable<int32> CVarBloodGallery(TEXT("zs.Blood.Gallery"), 0,
+	TEXT("Tests: 1 lays every blood decal (the owner's 20, the pack's splatters and puddles) in rows on the ground ahead, left to right; 2 sprays the pack's hit sprays sideways, X-axis on the left, Z-axis on the right, for 4 s. Resets to 0."));
 
 namespace
 {
@@ -129,6 +173,35 @@ void UZSBloodSubsystem::SpawnHitBlood(const FVector& Location, const FVector& Di
 	UWorld* World = GetWorld();
 	const FVector Dir = Direction.GetSafeNormal();
 	const float Gore = UZSGoreSubsystem::DismemberEnabled() ? 1.f : 0.6f;
+	// Round 4: the mission's rich blood (its own spray, splatter, wounds, trails and pools) - the strike's sound below.
+	const bool bRich = CVarBloodRich.GetValueOnGameThread() != 0 && ZSRaidGunFX::InRaid(this);
+	if (bRich)
+	{
+		SpawnRichHit(Location, Dir, Intensity);
+	}
+	// The mission: the pack's spray out of the wound as well, and the round's dull strike.
+	else if (ZSRaidGunFX::FXOn(this))
+	{
+		ZSRaidGunFX::FleshHit(this, Location, Dir, FMath::Clamp(Intensity, 0.5f, 1.6f));
+	}
+	if (ZSRaidGunFX::SoundsOn(this))
+	{
+		static double LastFlesh = 0.0;
+		const double NowS = World->GetTimeSeconds();
+		if (NowS - LastFlesh > 0.05 || NowS < LastFlesh)   // (the clock starts again on a restart)
+		{
+			if (USoundBase* Thud = ZSRaidGunFX::HitSound(FHitResult(), true))
+			{
+				LastFlesh = NowS;
+				static IConsoleVariable* HitVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.HitVolume"));
+				UGameplayStatics::PlaySoundAtLocation(this, Thud, Location, 0.85f * (HitVar ? HitVar->GetFloat() : 1.f), FMath::FRandRange(0.94f, 1.06f));
+			}
+		}
+	}
+	if (bRich)
+	{
+		return;   // (the rich hit's mist, drops and splatter are its own)
+	}
 
 	// Exit mist: a red puff blown out the back, a smaller one toward the shooter. Capped so sustained fire doesn't
 	// build a pink cloud.
@@ -293,6 +366,143 @@ void UZSBloodSubsystem::SpawnMuzzleFlash(const FVector& Location, const FVector&
 	}
 }
 
+void UZSBloodSubsystem::SpawnBoltFlash(const FVector& Location, const FVector& Forward, const FLinearColor& Colour, float Scale)
+{
+	EnsureResources();
+	const FVector F = Forward.GetSafeNormal();
+	const FLinearColor C(Colour.R, Colour.G, Colour.B, 1.f);
+	// (White at the heart of it, the gun's colour round the edges: a pure blue or red blob read as a light, not a flash.)
+	const FLinearColor Hot = FLinearColor::LerpUsingHSV(C, FLinearColor::White, 0.42f) * 1.6f;
+	// The core: two soft blobs on the muzzle, gone in a frame or three.
+	for (int32 i = 0; i < 2; ++i)
+	{
+		FParticle* P = AddParticle(EKind::Spark);
+		P->Location = Location + F * (3.f + 6.f * i) * Scale;
+		P->Velocity = F * 160.f * Scale;
+		P->Size = FMath::FRandRange(12.f, 17.f) * Scale * (i == 0 ? 1.f : 0.75f);
+		P->EndSize = P->Size * 1.25f;
+		P->MaxLife = FMath::FRandRange(0.04f, 0.055f);
+		P->Drag = 10.f;
+		P->Opacity = 0.95f;
+		P->Color = i == 0 ? Hot : C * 1.5f;
+	}
+	// The tongue of flame forward.
+	for (int32 i = 0; i < 5; ++i)
+	{
+		FParticle* P = AddParticle(EKind::Spark);
+		P->Location = Location + F * 4.f * Scale;
+		P->Velocity = FMath::VRandCone(F, FMath::DegreesToRadians(7.f)) * FMath::FRandRange(700.f, 1100.f) * Scale;
+		P->Size = FMath::FRandRange(3.5f, 5.5f) * Scale;
+		P->EndSize = P->Size * 0.45f;
+		P->MaxLife = FMath::FRandRange(0.035f, 0.06f);
+		P->Drag = 16.f;
+		P->Stretch = 0.009f;
+		P->Opacity = 1.f;
+		P->Color = (i == 0 ? Hot : C * 1.35f);
+	}
+	// Star points out the sides of the muzzle brake.
+	const FVector Side = FVector::CrossProduct(F, FVector::UpVector).GetSafeNormal();
+	const FVector Up = FVector::CrossProduct(Side, F);
+	const float Spin = FMath::FRandRange(0.f, 2.f * PI);
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const float A = Spin + i * PI * 0.5f;
+		FParticle* P = AddParticle(EKind::Spark);
+		P->Location = Location + F * 2.f * Scale;
+		P->Velocity = (Side * FMath::Cos(A) + Up * FMath::Sin(A) + F * 0.35f).GetSafeNormal() * FMath::FRandRange(380.f, 560.f) * Scale;
+		P->Size = FMath::FRandRange(2.2f, 3.2f) * Scale;
+		P->EndSize = P->Size * 0.4f;
+		P->MaxLife = 0.04f;
+		P->Drag = 22.f;
+		P->Stretch = 0.014f;
+		P->Opacity = 1.f;
+		P->Color = C * 1.25f;
+	}
+	// A few charged embers that fly on and fall.
+	for (int32 i = 0; i < 3; ++i)
+	{
+		FParticle* P = AddParticle(EKind::Spark);
+		P->Location = Location + F * 6.f * Scale;
+		P->Velocity = FMath::VRandCone(F, FMath::DegreesToRadians(28.f)) * FMath::FRandRange(500.f, 900.f);
+		P->Size = FMath::FRandRange(0.6f, 1.1f) * FMath::Max(Scale, 0.6f);
+		P->EndSize = P->Size * 0.4f;
+		P->MaxLife = FMath::FRandRange(0.18f, 0.32f);
+		P->Gravity = 0.6f;
+		P->Drag = 2.5f;
+		P->Stretch = 0.02f;
+		P->Opacity = 1.f;
+		P->Color = C * 1.6f;
+	}
+	// A wisp of smoke that hangs a moment.
+	SpawnSmoke(Location + F * 12.f * Scale, F * 70.f + FVector(0.f, 0.f, 25.f), 5.f * Scale, 32.f * Scale, FMath::FRandRange(0.5f, 0.8f),
+		FLinearColor(0.32f, 0.32f, 0.33f), 0.16f);
+	// Round 4: the muzzle's gas - a soft grey ring thrown out sideways and forward that thins at once (near the camera
+	// only: a battle's worth of distant guns does not need it).
+	const APlayerController* ViewPC = GetWorld()->GetFirstPlayerController();
+	if (CVarGunImpactExtras.GetValueOnGameThread() > 0.f && ViewPC && ViewPC->PlayerCameraManager
+		&& FVector::DistSquared(ViewPC->PlayerCameraManager->GetCameraLocation(), Location) < FMath::Square(2500.f))
+	{
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const float A = Spin + i * (2.f * PI / 3.f) + 0.5f;
+			SpawnSmoke(Location + F * 5.f * Scale, ((Side * FMath::Cos(A) + Up * FMath::Sin(A)) * 130.f + F * 110.f) * Scale, 3.f * Scale, 20.f * Scale,
+				FMath::FRandRange(0.3f, 0.45f), FLinearColor(0.36f, 0.36f, 0.37f), 0.1f);
+		}
+	}
+}
+
+void UZSBloodSubsystem::SpawnBodySparks(const FVector& Where, const FVector& Direction, const FLinearColor& Colour, float Scale)
+{
+	EnsureResources();
+	const FVector D = Direction.GetSafeNormal();
+	const FVector Back = -D;
+	const FLinearColor C(Colour.R, Colour.G, Colour.B, 1.f);
+	const FLinearColor Hot = FLinearColor::LerpUsingHSV(C, FLinearColor(1.f, 0.85f, 0.6f), 0.55f) * 1.4f;
+	// The flash of the strike itself.
+	{
+		FParticle* P = AddParticle(EKind::Spark);
+		P->Location = Where + Back * 3.f;
+		P->Velocity = FVector::ZeroVector;
+		P->Size = FMath::FRandRange(9.f, 13.f) * Scale;
+		P->EndSize = P->Size * 1.3f;
+		P->MaxLife = 0.05f;
+		P->Opacity = 0.9f;
+		P->Color = Hot;
+	}
+	// Sparks thrown back off the plate, falling.
+	const int32 N = FMath::RoundToInt32(FMath::FRandRange(9.f, 14.f) * FMath::Clamp(Scale, 0.5f, 2.f));
+	for (int32 i = 0; i < N; ++i)
+	{
+		FParticle* P = AddParticle(EKind::Spark);
+		P->Location = Where + Back * 2.f;
+		P->Velocity = FMath::VRandCone((Back + FVector(0.f, 0.f, 0.35f)).GetSafeNormal(), FMath::DegreesToRadians(62.f)) * FMath::FRandRange(380.f, 1300.f);
+		P->Size = FMath::FRandRange(0.5f, 1.0f);
+		P->EndSize = P->Size * 0.5f;
+		P->MaxLife = FMath::FRandRange(0.15f, 0.42f);
+		P->Gravity = 0.9f;
+		P->Drag = 1.4f;
+		P->Stretch = 0.022f;
+		P->Opacity = 1.f;
+		P->Color = (i % 3 == 0) ? C * 1.6f : Hot;
+	}
+	// Ricochets: two or three that skip on past him, nearly along the round's own line, fast and long.
+	const int32 R = FMath::RandRange(1, 3);
+	for (int32 i = 0; i < R; ++i)
+	{
+		FParticle* P = AddParticle(EKind::Spark);
+		P->Location = Where;
+		P->Velocity = FMath::VRandCone((D + FVector(0.f, 0.f, 0.25f)).GetSafeNormal(), FMath::DegreesToRadians(35.f)) * FMath::FRandRange(2200.f, 3400.f);
+		P->Size = FMath::FRandRange(0.9f, 1.4f);
+		P->EndSize = P->Size * 0.6f;
+		P->MaxLife = FMath::FRandRange(0.12f, 0.2f);
+		P->Gravity = 0.3f;
+		P->Drag = 0.6f;
+		P->Stretch = 0.012f;
+		P->Opacity = 1.f;
+		P->Color = C * 1.8f;
+	}
+}
+
 void UZSBloodSubsystem::SpawnDust(const FVector& Location, const FVector& Velocity, float Scale)
 {
 	EnsureResources();
@@ -308,6 +518,71 @@ void UZSBloodSubsystem::SpawnDust(const FVector& Location, const FVector& Veloci
 	P->Color = DustColor * 0.8f;
 }
 
+UMaterialInterface* UZSBloodSubsystem::PackBlood(bool bPool)
+{
+	static IConsoleVariable* PackVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.PackBlood"));
+	if (!ZSRaidGunFX::FXOn(this) || (PackVar && PackVar->GetInt() == 0))
+	{
+		return nullptr;
+	}
+	if (!bPackTried)
+	{
+		bPackTried = true;
+		for (int32 i = 1; i <= 4; ++i)
+		{
+			const FString N = FString::Printf(TEXT("MI_BloodPuddle_%02d"), i);
+			if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/RealisticBlood/_Commons/Materials/Decals/Puddles/%s.%s"), *N, *N), nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				// (Round 4: a dynamic instance of each, so the pools' shine can be set - zs.Blood.PoolLook. Nothing is saved.)
+				float S = -1.f, K = -1.f, X = -1.f;
+				if (!M->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("SpecularValue")), S)) { S = -1.f; }
+				if (!M->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Darkness")), K)) { K = -1.f; }
+				if (!M->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("DistortIntensity")), X)) { X = -1.f; }
+				UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(M, this);
+				PoolBase.Add(FVector3f(S, K, X));
+				PackPools.Add(D ? static_cast<UMaterialInterface*>(D) : M);
+				UE_LOG(LogZS, Log, TEXT("Blood pool look: %s SpecularValue %.3f, Darkness %.3f, DistortIntensity %.3f"), *N, S, K, X);
+			}
+		}
+		for (int32 i = 1; i <= 6; ++i)
+		{
+			const FString N = FString::Printf(TEXT("MI_BloodSplatterDecal_%02d"), i);
+			if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/RealisticBlood/_Commons/Materials/Decals/Splatter/%s.%s"), *N, *N), nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				PackSplats.Add(M);
+			}
+		}
+	}
+	if (bPool)
+	{
+		ApplyPoolLook();
+	}
+	const TArray<TObjectPtr<UMaterialInterface>>& From = bPool ? PackPools : PackSplats;
+	return From.Num() ? From[FMath::RandRange(0, From.Num() - 1)].Get() : nullptr;
+}
+
+void UZSBloodSubsystem::ApplyPoolLook()
+{
+	const FString Look = CVarBloodPoolLook.GetValueOnGameThread();
+	if (Look == PoolLookApplied)
+	{
+		return;
+	}
+	PoolLookApplied = Look;
+	TArray<FString> P;
+	Look.Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(P);
+	auto Scale = [&P](int32 i) { return P.IsValidIndex(i) ? FMath::Clamp(FCString::Atof(*P[i]), 0.f, 4.f) : 1.f; };
+	for (int32 i = 0; i < PackPools.Num() && i < PoolBase.Num(); ++i)
+	{
+		if (UMaterialInstanceDynamic* D = Cast<UMaterialInstanceDynamic>(PackPools[i].Get()))
+		{
+			if (PoolBase[i].X >= 0.f) { D->SetScalarParameterValue(TEXT("SpecularValue"), PoolBase[i].X * Scale(0)); }
+			if (PoolBase[i].Y >= 0.f) { D->SetScalarParameterValue(TEXT("Darkness"), PoolBase[i].Y * Scale(1)); }
+			if (PoolBase[i].Z >= 0.f) { D->SetScalarParameterValue(TEXT("DistortIntensity"), PoolBase[i].Z * Scale(2)); }
+		}
+	}
+}
+
 void UZSBloodSubsystem::SpawnPool(const FVector& Location)
 {
 	if (!UZSGoreSubsystem::BloodEnabled())
@@ -319,12 +594,13 @@ void UZSBloodSubsystem::SpawnPool(const FVector& Location)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSBloodPool), false);
 	if (GetWorld()->LineTraceSingleByChannel(Hit, Location + FVector(0.f, 0.f, 50.f), Location - FVector(0.f, 0.f, 200.f), ECC_Visibility, Params))
 	{
-		if (FDecalSlot* Slot = NextSlot(BloodDecals, NextBlood, MaxBloodDecals, PoolMaterial ? PoolMaterial.Get() : SplatMaterial.Get()))
+		UMaterialInterface* Wet = PackBlood(true);
+		if (FDecalSlot* Slot = NextSlot(BloodDecals, NextBlood, MaxBloodDecals, Wet ? Wet : (PoolMaterial ? PoolMaterial.Get() : SplatMaterial.Get())))
 		{
 			FRotator Rot = (-Hit.ImpactNormal).Rotation();
 			Rot.Roll = FMath::FRandRange(0.f, 360.f);
 			Slot->Decal->SetWorldLocationAndRotation(Hit.ImpactPoint, Rot);
-			Slot->MID->SetScalarParameterValue(TEXT("Frame"), 0.f);
+			if (Slot->MID) { Slot->MID->SetScalarParameterValue(TEXT("Frame"), 0.f); }
 			// A body bleeds out: a wide dark pool that keeps creeping outward for a few seconds.
 			Slot->TargetSize = FMath::FRandRange(85.f, 135.f);
 			Slot->Grow = 0.f;
@@ -355,7 +631,20 @@ UZSBloodSubsystem::FDecalSlot* UZSBloodSubsystem::NextSlot(TArray<FDecalSlot>& P
 		Slot = &Pool[Next];
 		Next = (Next + 1) % Pool.Num();
 	}
-	if (!Slot->MID || Slot->MID->Parent != Material)
+	// The pack's blood is drawn as saved (nothing of it is set per splat): put it straight on, so a firefight does not
+	// make a new material instance every hit. (Round 4: the owner's blood decals and the oil, the same.)
+	const bool bPack = PackPools.Contains(Material) || PackSplats.Contains(Material) || OwnerSplats.Contains(Material) || OilSplats.Contains(Material)
+		|| (OilPool && Material == OilPool.Get());
+	Slot->Aspect = 1.f;
+	if (bPack)
+	{
+		if (Slot->Decal->GetDecalMaterial() != Material)
+		{
+			Slot->Decal->SetDecalMaterial(Material);
+		}
+		Slot->MID = nullptr;
+	}
+	else if (!Slot->MID || Slot->MID->Parent != Material)
 	{
 		Slot->MID = UMaterialInstanceDynamic::Create(Material, Slot->Decal);
 		Slot->Decal->SetDecalMaterial(Slot->MID);
@@ -367,7 +656,8 @@ UZSBloodSubsystem::FDecalSlot* UZSBloodSubsystem::NextSlot(TArray<FDecalSlot>& P
 void UZSBloodSubsystem::SpawnSplat(const FVector& Location, const FVector& Normal, float Size)
 {
 	EnsureResources();
-	FDecalSlot* Slot = NextSlot(BloodDecals, NextBlood, MaxBloodDecals, SplatMaterial);
+	UMaterialInterface* Wet = PackBlood(false);
+	FDecalSlot* Slot = NextSlot(BloodDecals, NextBlood, MaxBloodDecals, Wet ? Wet : SplatMaterial.Get());
 	if (!Slot)
 	{
 		return;
@@ -377,7 +667,7 @@ void UZSBloodSubsystem::SpawnSplat(const FVector& Location, const FVector& Norma
 	Rot.Roll = FMath::FRandRange(0.f, 360.f);
 	Slot->Decal->SetWorldLocationAndRotation(Location, Rot);
 	Slot->Decal->SortOrder = NextBlood;
-	Slot->MID->SetScalarParameterValue(TEXT("Frame"), float(FMath::RandRange(0, 3)));
+	if (Slot->MID) { Slot->MID->SetScalarParameterValue(TEXT("Frame"), float(FMath::RandRange(0, 3))); }
 	Slot->TargetSize = Size;
 	Slot->Grow = 0.6f;   // splats hit the wall almost at once, then run out a little
 	Slot->GrowRate = 2.5f;
@@ -421,10 +711,38 @@ EZSSurface UZSBloodSubsystem::SurfaceOf(const FHitResult& Hit)
 void UZSBloodSubsystem::SpawnImpact(const FHitResult& Hit, const FVector& Direction, bool bPlaySound)
 {
 	EnsureResources();
-	const EZSSurface Surface = SurfaceOf(Hit);
+	EZSSurface Surface = SurfaceOf(Hit);
 	const FVector N = Hit.ImpactNormal;
 	const FVector P0 = Hit.ImpactPoint + N * 1.5f;
 	const FVector Reflect = FMath::GetReflectionVector(Direction.GetSafeNormal(), N);
+	// The mission: the Realistic Gun VFX strike for the surface (sand, mud brick, metal, wood...) and the Gun Sounds
+	// pack's bullet strike; the compound's mud-brick walls take a hole (the name says mud, but they are walls).
+	const bool bPackFX = ZSRaidGunFX::FXOn(this) && ZSRaidGunFX::Impact(this, Hit, Direction);
+	if (bPackFX && Surface == EZSSurface::Dirt)
+	{
+		const UPrimitiveComponent* C = Hit.GetComponent();
+		const UMaterialInterface* M = C ? C->GetMaterial(int32(Hit.ElementIndex)) : nullptr;
+		const UMaterial* Base = M ? M->GetMaterial() : nullptr;   // (the walls wear dynamic instances: their base names it)
+		if (M && (M->GetName().Contains(TEXT("RaidMud")) || (Base && Base->GetName().Contains(TEXT("RaidMud")))))
+		{
+			Surface = EZSSurface::Concrete;
+		}
+	}
+	if (bPlaySound && ZSRaidGunFX::SoundsOn(this))
+	{
+		static double LastHit = 0.0;
+		const double NowS = GetWorld()->GetTimeSeconds();
+		if (NowS - LastHit > 0.035 || NowS < LastHit)
+		{
+			if (USoundBase* Strike = ZSRaidGunFX::HitSound(Hit, false))
+			{
+				LastHit = NowS;
+				static IConsoleVariable* HitVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.HitVolume"));
+				UGameplayStatics::PlaySoundAtLocation(this, Strike, Hit.ImpactPoint, 0.8f * (HitVar ? HitVar->GetFloat() : 1.f), FMath::FRandRange(0.95f, 1.05f));
+				bPlaySound = false;
+			}
+		}
+	}
 
 	// Bullet hole (not on glass: it'd float on the transparent pane).
 	if (Surface != EZSSurface::Glass && Surface != EZSSurface::Dirt)
@@ -438,12 +756,78 @@ void UZSBloodSubsystem::SpawnImpact(const FHitResult& Hit, const FVector& Direct
 			Slot->Decal->DecalSize = FVector(4.f, S, S);
 			Slot->TargetSize = S;
 			Slot->Grow = 1.f;
-			Slot->MID->SetScalarParameterValue(TEXT("Frame"), float(FMath::RandRange(0, 3)));
-			Slot->MID->SetScalarParameterValue(TEXT("Metal"), Surface == EZSSurface::Metal ? 0.8f : 0.f);
+			if (Slot->MID)
+			{
+				Slot->MID->SetScalarParameterValue(TEXT("Frame"), float(FMath::RandRange(0, 3)));
+				Slot->MID->SetScalarParameterValue(TEXT("Metal"), Surface == EZSSurface::Metal ? 0.8f : 0.f);
+			}
 			Slot->Decal->MarkRenderStateDirty();
 		}
 	}
 
+	if (bPackFX)
+	{
+		// (The pack's strike has its own dust, chips and sparks.) Round 4 (zs.Gun.ImpactExtras): what it lacks on top - brick
+		// and mud-brick shed grit that falls and a haze that hangs a moment, metal throws long sparks off at the bounce,
+		// earth kicks clods up and back down, wood splinters. Not within 3 m of the lens (it hid the reticle there).
+		const float Extras = CVarGunImpactExtras.GetValueOnGameThread();
+		const APlayerController* ViewPC = GetWorld()->GetFirstPlayerController();
+		const float LensDist = ViewPC && ViewPC->PlayerCameraManager ? FVector::Dist(ViewPC->PlayerCameraManager->GetCameraLocation(), Hit.ImpactPoint) : 1.e6f;
+		if (Extras > 0.f && LensDist > 300.f && Surface != EZSSurface::Glass && Surface != EZSSurface::Flesh)
+		{
+			const bool bMetal = Surface == EZSSurface::Metal, bDirt = Surface == EZSSurface::Dirt, bWood = Surface == EZSSurface::Wood;
+			const int32 Bits = FMath::RoundToInt((bMetal ? FMath::RandRange(5, 9) : FMath::RandRange(4, 7)) * FMath::Min(Extras, 2.f));
+			for (int32 i = 0; i < Bits; ++i)
+			{
+				FParticle* P = AddParticle(bMetal ? EKind::Spark : EKind::Drop);
+				P->Location = P0;
+				if (bMetal)
+				{
+					P->Velocity = FMath::VRandCone((Reflect + N * 0.35f).GetSafeNormal(), FMath::DegreesToRadians(28.f)) * FMath::FRandRange(700.f, 1700.f);
+					P->Size = FMath::FRandRange(0.3f, 0.6f);
+					P->EndSize = P->Size * 0.4f;
+					P->MaxLife = FMath::FRandRange(0.15f, 0.45f);
+					P->Gravity = 0.9f;
+					P->Drag = 1.2f;
+					P->Stretch = 0.025f;
+					P->Color = SparkColor;
+				}
+				else
+				{
+					P->Velocity = FMath::VRandCone((N * 1.4f + Reflect * 0.5f + FVector(0.f, 0.f, 0.4f)).GetSafeNormal(), FMath::DegreesToRadians(bDirt ? 30.f : 45.f)) * FMath::FRandRange(bDirt ? 220.f : 160.f, bDirt ? 520.f : 460.f);
+					P->Size = bDirt ? FMath::FRandRange(0.9f, 2.f) : FMath::FRandRange(0.5f, 1.4f);
+					P->EndSize = P->Size;
+					P->MaxLife = FMath::FRandRange(0.5f, 1.1f);
+					P->Gravity = 1.f;
+					P->Stretch = bWood ? 0.008f : 0.003f;
+					P->Color = (bDirt ? DirtColor * 0.55f : (bWood ? WoodColor : ChipColor)) * FMath::FRandRange(0.8f, 1.2f);
+				}
+			}
+			if (!bMetal)
+			{
+				// The haze: a slow grey-brown cloud that rises a little and thins over two seconds.
+				const FLinearColor Haze = bDirt ? DirtColor : (bWood ? WoodColor : DustColor);
+				for (int32 i = 0; i < 2; ++i)
+				{
+					FParticle* P = AddParticle(EKind::Puff);
+					P->Location = P0 + N * FMath::FRandRange(4.f, 12.f);
+					P->Velocity = (N * FMath::FRandRange(20.f, 50.f) + FMath::VRand() * 12.f + FVector(0.f, 0.f, 14.f));
+					P->Size = FMath::FRandRange(10.f, 16.f);
+					P->EndSize = P->Size * FMath::FRandRange(3.5f, 5.f);
+					P->MaxLife = FMath::FRandRange(1.6f, 2.6f);
+					P->Drag = 1.6f;
+					P->Gravity = -0.01f;
+					P->Opacity = FMath::FRandRange(0.12f, 0.2f) * FMath::Min(Extras, 1.5f);
+					P->Color = Haze * FMath::FRandRange(0.9f, 1.1f);
+				}
+			}
+		}
+		if (bPlaySound)
+		{
+			PlayImpactSound(Surface, Hit.ImpactPoint);
+		}
+		return;
+	}
 	// Dust / dirt plume off the surface.
 	const bool bDusty = Surface == EZSSurface::Concrete || Surface == EZSSurface::Dirt || Surface == EZSSurface::Wood;
 	const FLinearColor Puff = Surface == EZSSurface::Dirt ? DirtColor : (Surface == EZSSurface::Wood ? WoodColor : DustColor);
@@ -623,6 +1007,10 @@ void UZSBloodSubsystem::Tick(float DeltaTime)
 	{
 		return;
 	}
+	if (PackPools.Num())
+	{
+		ApplyPoolLook();	// (live, for tests: a no-op unless zs.Blood.PoolLook changed)
+	}
 	const float G = -980.f;
 	for (int32 i = Particles.Num() - 1; i >= 0; --i)
 	{
@@ -647,12 +1035,13 @@ void UZSBloodSubsystem::Tick(float DeltaTime)
 			{
 				S.Grow = FMath::Min(1.f, S.Grow + DeltaTime * S.GrowRate);
 				const float E = 1.f - FMath::Square(1.f - S.Grow);
-				S.Decal->DecalSize = FVector(S.Decal->DecalSize.X, S.TargetSize * E, S.TargetSize * E);
+				S.Decal->DecalSize = FVector(S.Decal->DecalSize.X, S.TargetSize * E * S.Aspect, S.TargetSize * E);
 				S.Decal->MarkRenderStateDirty();
 			}
 		}
 	};
 	GrowPool(BloodDecals);
+	TickVictims(DeltaTime);
 
 	FVector CamLoc = FVector::ZeroVector;
 	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
@@ -662,4 +1051,641 @@ void UZSBloodSubsystem::Tick(float DeltaTime)
 	UpdateISM(PuffISM, EKind::Puff, CamLoc);
 	UpdateISM(DropISM, EKind::Drop, CamLoc);
 	UpdateISM(SparkISM, EKind::Spark, CamLoc);
+}
+
+// ---- Round 4: the mission's rich blood ----------------------------------------------------------
+
+void UZSBloodSubsystem::EnsureRich()
+{
+	MaxBloodDecals = FMath::Clamp(CVarBloodMaxDecals.GetValueOnGameThread(), 40, 600);
+	if (bRichTried)
+	{
+		return;
+	}
+	bRichTried = true;
+	// The owner's blood decals (Blooddecals.zip: twenty wet, normal-mapped splatters).
+	for (int32 i = 1; i <= 20; ++i)
+	{
+		const FString N = (i == 15 || i == 16) ? FString::Printf(TEXT("M_Blood_%d"), i) : FString::Printf(TEXT("M_blood_%d"), i);
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/blooddecals/%s.%s"), *N, *N), nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			OwnerSplats.Add(M);
+		}
+	}
+	// Oil for the converted men: our splat and pool, near black and glossy.
+	if (UMaterialInterface* Splat = LoadMat(TEXT("MI_ZS_BloodSplat")))
+	{
+		for (int32 f = 0; f < 3; ++f)
+		{
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Splat, this);
+			M->SetScalarParameterValue(TEXT("Frame"), float(f));
+			M->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.16f, 0.13f, 0.11f, 1.f));
+			M->SetScalarParameterValue(TEXT("RoughThin"), 0.18f);
+			M->SetScalarParameterValue(TEXT("RoughThick"), 0.02f);
+			OilSplats.Add(M);
+		}
+	}
+	if (UMaterialInterface* Pool = LoadMat(TEXT("MI_ZS_BloodPool")))
+	{
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Pool, this);
+		M->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.14f, 0.12f, 0.1f, 1.f));
+		M->SetScalarParameterValue(TEXT("RoughThin"), 0.12f);
+		M->SetScalarParameterValue(TEXT("RoughThick"), 0.02f);
+		OilPool = M;
+	}
+	WoundBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_BloodOverlay.M_ZS_BloodOverlay"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	PackBlood(true);   // (the pack's puddles and splatters loaded now)
+	for (const TCHAR* N : { TEXT("NS_BulletHit_Low"), TEXT("NS_BulletHit_Med"), TEXT("NS_BulletHit_High") }) { PackSpray(TEXT("Hit"), N); }
+	for (const TCHAR* N : { TEXT("NS_BloodBurst_Low"), TEXT("NS_BloodBurst_Med") }) { PackSpray(TEXT("Burst"), N); }
+	UE_LOG(LogZS, Log, TEXT("Blood (round 4): %d of the owner's decals, %d pack splatters, %d pack pools, oil %s, wounds %s, sprays %d"), OwnerSplats.Num(), PackSplats.Num(),
+		PackPools.Num(), OilPool ? TEXT("yes") : TEXT("no"), WoundBase ? TEXT("yes") : TEXT("no"), Sprays.Num());
+}
+
+UNiagaraSystem* UZSBloodSubsystem::PackSpray(const TCHAR* Folder, const TCHAR* Name)
+{
+	const FString Key = FString(Folder) / Name;
+	if (const TObjectPtr<UNiagaraSystem>* Found = Sprays.Find(Key))
+	{
+		return Found->Get();
+	}
+	UNiagaraSystem* Sys = LoadObject<UNiagaraSystem>(nullptr, *FString::Printf(TEXT("/Game/RealisticBlood/%s/Niagara/%s.%s"), Folder, Name, Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	Sprays.Add(Key, Sys);   // (a missing one is looked for once)
+	return Sys;
+}
+
+bool UZSBloodSubsystem::SprayBudget()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	SprayTimes.RemoveAll([Now](double T) { return Now - T > 1.0 || T > Now; });
+	if (SprayTimes.Num() >= FMath::Max(1, CVarBloodSprayRate.GetValueOnGameThread()))
+	{
+		return false;
+	}
+	SprayTimes.Add(Now);
+	return true;
+}
+
+void UZSBloodSubsystem::NoteRound(AActor* Victim, FName Bone, const FVector& Where, const FVector& Dir, float Damage, bool bHead)
+{
+	Note.Victim = Victim;
+	Note.Bone = Bone;
+	Note.Where = Where;
+	Note.Damage = Damage;
+	Note.bHead = bHead;
+	Note.Frame = GFrameCounter;
+}
+
+UMaterialInterface* UZSBloodSubsystem::SplatterDecal(bool bOil)
+{
+	if (bOil && OilSplats.Num() > 0)
+	{
+		return OilSplats[FMath::RandRange(0, OilSplats.Num() - 1)].Get();
+	}
+	// Mostly the owner's wet splatters, now and then the pack's.
+	if (OwnerSplats.Num() > 0 && (FMath::FRand() < 0.75f || PackSplats.Num() == 0))
+	{
+		return OwnerSplats[FMath::RandRange(0, OwnerSplats.Num() - 1)].Get();
+	}
+	if (UMaterialInterface* Pack = PackBlood(false))
+	{
+		return Pack;
+	}
+	return SplatMaterial.Get();
+}
+
+void UZSBloodSubsystem::PlaceSplat(const FVector& Location, const FVector& Normal, float Size, const FVector& Along, float Aspect, UMaterialInterface* Material, float Grow0, float GrowRate)
+{
+	FDecalSlot* Slot = NextSlot(BloodDecals, NextBlood, MaxBloodDecals, Material);
+	if (!Slot)
+	{
+		return;
+	}
+	const FVector N = Normal.GetSafeNormal();
+	FVector Y = Along - N * FVector::DotProduct(Along, N);
+	if (Y.SizeSquared() < 0.01f)
+	{
+		Y = FVector::CrossProduct(N, FMath::Abs(N.Z) < 0.9f ? FVector::UpVector : FVector::ForwardVector).RotateAngleAxis(FMath::FRandRange(0.f, 360.f), N);
+	}
+	else
+	{
+		Y = Y.GetSafeNormal().RotateAngleAxis(FMath::FRandRange(-12.f, 12.f), N);
+	}
+	// (Decals project along X: into the surface.)
+	Slot->Decal->SetWorldLocationAndRotation(Location, FRotationMatrix::MakeFromXY(-N, Y).Rotator());
+	Slot->Decal->SortOrder = NextBlood;
+	if (Slot->MID) { Slot->MID->SetScalarParameterValue(TEXT("Frame"), float(FMath::RandRange(0, 3))); }
+	Slot->TargetSize = Size * 0.5f;
+	Slot->Aspect = FMath::Clamp(Aspect, 0.5f, 3.f);
+	Slot->Grow = FMath::Clamp(Grow0, 0.f, 1.f);
+	Slot->GrowRate = GrowRate;
+	const float E = 1.f - FMath::Square(1.f - Slot->Grow);
+	Slot->Decal->DecalSize = FVector(12.f, FMath::Max(1.f, Slot->TargetSize * E * Slot->Aspect), FMath::Max(1.f, Slot->TargetSize * E));
+	Slot->Decal->MarkRenderStateDirty();
+}
+
+void UZSBloodSubsystem::PlacePool(const FVector& Ground, const FVector& Normal, float Size, bool bOil, float GrowRate)
+{
+	UMaterialInterface* Wet = bOil ? OilPool.Get() : PackBlood(true);
+	if (!Wet)
+	{
+		Wet = PoolMaterial ? PoolMaterial.Get() : SplatMaterial.Get();
+	}
+	PlaceSplat(Ground, Normal, Size, FVector::ZeroVector, FMath::FRandRange(0.85f, 1.2f), Wet, 0.04f, GrowRate);
+}
+
+UZSBloodSubsystem::FVictim* UZSBloodSubsystem::VictimFor(APawn* Who, bool bAdd)
+{
+	for (FVictim& V : Victims)
+	{
+		if (V.Who.Get() == Who)
+		{
+			return &V;
+		}
+	}
+	if (!bAdd || !Who)
+	{
+		return nullptr;
+	}
+	if (Victims.Num() >= 64)
+	{
+		// (The oldest finished one gives way; if none has finished, the oldest of all.)
+		int32 Drop = 0;
+		for (int32 i = 0; i < Victims.Num(); ++i)
+		{
+			if (Victims[i].bPooled) { Drop = i; break; }
+		}
+		Victims.RemoveAt(Drop);
+	}
+	FVictim& V = Victims.AddDefaulted_GetRef();
+	V.Who = Who;
+	V.LastTrail = Who->GetActorLocation();
+	if (const AZSRaidSoldier* S = Cast<AZSRaidSoldier>(Who))
+	{
+		// (The Reich's fire is red: a converted soldier - his blood runs with oil, the machine in him sparks.)
+		V.bCyborg = S->BoltColor.A > 0.f && S->BoltColor.R > S->BoltColor.B * 1.5f;
+		V.bBig = S->BodyScale > 1.15f;
+	}
+	return &V;
+}
+
+void UZSBloodSubsystem::AddWoundMark(FVictim& V, const FVector& Where, FName Bone, const FVector& Dir, float Radius)
+{
+	const ACharacter* Ch = Cast<ACharacter>(V.Who.Get());
+	USkeletalMeshComponent* M = Ch ? Ch->GetMesh() : nullptr;
+	const USkeletalMesh* Asset = M ? M->GetSkeletalMeshAsset() : nullptr;
+	const int32 BoneIndex = M && Bone != NAME_None ? M->GetBoneIndex(Bone) : INDEX_NONE;
+	if (!WoundBase || !Asset || BoneIndex == INDEX_NONE)
+	{
+		return;
+	}
+	UMaterialInstanceDynamic* MID = V.WoundMID.Get();
+	if (!MID)
+	{
+		// Only on a body that wears no overlay of its own (a glow, a highlight): the wound overlay would take its place.
+		if (M->GetOverlayMaterial())
+		{
+			return;
+		}
+		MID = UMaterialInstanceDynamic::Create(WoundBase, M);
+		MID->SetScalarParameterValue(TEXT("Seed"), FMath::FRandRange(0.f, 100.f));
+		V.WoundMID = MID;
+		// The body and what he wears on the same skeleton (the stain lives in the shared bind pose: it shows on his
+		// clothes and kit where the round went in).
+		TInlineComponentArray<USkeletalMeshComponent*> Parts(Ch);
+		for (USkeletalMeshComponent* P : Parts)
+		{
+			const USkeletalMesh* PA = P ? P->GetSkeletalMeshAsset() : nullptr;
+			if (P && PA && (P == M || PA->GetSkeleton() == Asset->GetSkeleton()) && (!P->GetOverlayMaterial() || P == M))
+			{
+				P->SetOverlayMaterial(MID);
+			}
+		}
+	}
+	// World point -> the bone now -> the same spot in the bind pose (the material's pre-skinned space): the round's path
+	// through the part, a little inside, long enough to show where it went in and where it came out.
+	const FString B = Bone.ToString().ToLower();
+	const bool bTorso = B.Contains(TEXT("spine")) || B.Contains(TEXT("pelvis")) || B.Contains(TEXT("clavicle"));
+	const bool bHeadPart = B.Contains(TEXT("head")) || B.Contains(TEXT("neck"));
+	const float Depth = bTorso ? 11.f : (bHeadPart ? 7.f : 4.f);
+	const float HalfLen = bTorso ? 21.f : (bHeadPart ? 13.f : 9.f);
+	const FVector D = Dir.GetSafeNormal();
+	const FTransform BoneNow = M->GetBoneTransform(BoneIndex);
+	const float S = FMath::Max(M->GetComponentScale().X, KINDA_SMALL_NUMBER);
+	const FVector InBone = BoneNow.InverseTransformPosition(Where + D * Depth * S);
+	const FVector DirInBone = BoneNow.InverseTransformVectorNoScale(D);
+	const FReferenceSkeleton& Ref = Asset->GetRefSkeleton();
+	FTransform RefCS = FTransform::Identity;
+	for (int32 i = BoneIndex; i != INDEX_NONE; i = Ref.GetParentIndex(i))
+	{
+		RefCS = RefCS * Ref.GetRefBonePose()[i];
+	}
+	const FVector P = RefCS.TransformPosition(InBone);
+	const FVector Axis = D.IsNearlyZero() ? FVector::ZeroVector : RefCS.TransformVectorNoScale(DirInBone) * HalfLen;
+	for (int32 i = 0; i < V.Wounds.Num(); ++i)
+	{
+		FVector4& W = V.Wounds[i];
+		if (FVector::Dist(FVector(W.X, W.Y, W.Z), P) < W.W * 0.6f)
+		{
+			W.W = FMath::Min(W.W + Radius * 0.2f, 13.f);   // (a hit beside a wound opens it up)
+			MID->SetScalarParameterValue(*FString::Printf(TEXT("R%d"), i), W.W);
+			return;
+		}
+	}
+	int32 Slot = V.Wounds.Num();
+	if (Slot >= 8)
+	{
+		Slot = V.NextWound;
+		V.NextWound = (V.NextWound + 1) % 8;
+	}
+	else
+	{
+		V.Wounds.AddDefaulted();
+	}
+	V.Wounds[Slot] = FVector4(P.X, P.Y, P.Z, Radius);
+	MID->SetVectorParameterValue(*FString::Printf(TEXT("W%d"), Slot), FLinearColor(P.X, P.Y, P.Z, 0.f));
+	MID->SetVectorParameterValue(*FString::Printf(TEXT("D%d"), Slot), FLinearColor(Axis.X, Axis.Y, Axis.Z, 0.f));
+	MID->SetScalarParameterValue(*FString::Printf(TEXT("R%d"), Slot), Radius);
+}
+
+void UZSBloodSubsystem::SpawnRichHit(const FVector& Location, const FVector& Dir, float Intensity)
+{
+	UWorld* World = GetWorld();
+	EnsureRich();
+	const float Amount = FMath::Clamp(CVarBloodAmount.GetValueOnGameThread(), 0.3f, 3.f);
+	const float Gore = UZSGoreSubsystem::DismemberEnabled() ? 1.f : 0.7f;
+
+	// Who, where and how hard: the player's round says (NoteRound, this frame); else the nearest man to the wound.
+	APawn* Victim = nullptr;
+	FName Bone = NAME_None;
+	bool bHead = false;
+	float Damage = 0.f;
+	if (Note.Frame == GFrameCounter && Note.Victim.IsValid() && FVector::DistSquared(Note.Where, Location) < FMath::Square(80.f))
+	{
+		Victim = Cast<APawn>(Note.Victim.Get());
+		Bone = Note.Bone;
+		bHead = Note.bHead;
+		Damage = Note.Damage;
+	}
+	if (!Victim)
+	{
+		TArray<FOverlapResult> Over;
+		if (World->OverlapMultiByObjectType(Over, Location, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(50.f)))
+		{
+			float Best = FLT_MAX;
+			for (const FOverlapResult& O : Over)
+			{
+				APawn* P = Cast<APawn>(O.GetActor());
+				if (!P || P->IsPlayerControlled())
+				{
+					continue;
+				}
+				const float D2 = FVector::DistSquared(P->GetActorLocation(), Location);
+				if (D2 < Best) { Best = D2; Victim = P; }
+			}
+		}
+	}
+	const ACharacter* Ch = Cast<ACharacter>(Victim);
+	USkeletalMeshComponent* Mesh = Ch ? Ch->GetMesh() : nullptr;
+	if (Mesh && Bone == NAME_None)
+	{
+		Bone = Mesh->FindClosestBone(Location);
+	}
+	if (!bHead && Bone != NAME_None)
+	{
+		const FString B = Bone.ToString();
+		bHead = B.Contains(TEXT("head"), ESearchCase::IgnoreCase) || B.Contains(TEXT("neck"), ESearchCase::IgnoreCase);
+	}
+	const UZSHealthComponent* HC = Victim ? Victim->FindComponentByClass<UZSHealthComponent>() : nullptr;
+	const bool bKill = HC && HC->IsDead();
+	const bool bTracked = Victim && (Victim->IsA<AZSRaidSoldier>() || Victim->IsA<AZSRaidCivilian>());
+	FVictim* V = bTracked ? VictimFor(Victim, true) : nullptr;
+	const bool bCyborg = V && V->bCyborg;
+	float Power = Damage > 0.f ? FMath::Clamp(Damage / 34.f, 0.6f, 2.4f) : FMath::Clamp(Intensity * 1.1f, 0.5f, 2.4f);
+	Power *= (bHead ? 1.35f : 1.f) * (bKill ? 1.15f : 1.f);
+	const double Now = World->GetTimeSeconds();
+
+	FVector CamLoc = Location + Dir * -1000.f;
+	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		CamLoc = Cam->GetCameraLocation();
+	}
+	const float CamDist = FVector::Dist(CamLoc, Location);
+	// (Out the far side, near level: a round from above or below still throws it along the ground, never into the sky.)
+	const FVector Flat = Dir.GetSafeNormal2D().IsNearlyZero() ? FVector::ForwardVector : Dir.GetSafeNormal2D();
+	const float Len2D = FVector(Dir.X, Dir.Y, 0.f).Size();
+	const float Slope = Len2D > KINDA_SMALL_NUMBER ? FMath::Clamp(Dir.Z / Len2D, -0.55f, 0.2f) : -0.55f;
+	const FVector Out = FVector(Flat.X, Flat.Y, Slope).GetSafeNormal();
+
+	// 1) The pack's spray out of the wound: its bullet hit (Low / Med / High by the round), a burst on a head shot.
+	if (CamDist < 7000.f && SprayBudget())
+	{
+		const float NearLens = FMath::GetMappedRangeValueClamped(FVector2D(150.f, 450.f), FVector2D(0.4f, 1.f), CamDist);
+		const TCHAR* Size = NearLens < 0.99f ? TEXT("NS_BulletHit_Low") : (Power >= 1.45f ? TEXT("NS_BulletHit_High") : (Power >= 0.85f ? TEXT("NS_BulletHit_Med") : TEXT("NS_BulletHit_Low")));
+		const FRotator Rot = CVarBloodSprayAxis.GetValueOnGameThread() == 1 ? FRotationMatrix::MakeFromZ(Out).Rotator() : Out.Rotation();
+		const float SprayScale = FMath::Clamp(CVarBloodSprayScale.GetValueOnGameThread(), 0.f, 3.f) * FMath::Sqrt(Amount) * NearLens * (V && V->bBig ? 1.25f : 1.f);
+		if (UNiagaraSystem* Sys = PackSpray(TEXT("Hit"), Size); Sys && SprayScale > 0.f)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Sys, Location, Rot, FVector(SprayScale), true, true, ENCPoolMethod::AutoRelease);
+		}
+		else
+		{
+			ZSRaidGunFX::FleshHit(this, Location, Dir, FMath::Clamp(Power, 0.5f, 1.6f));
+		}
+		if (bHead && NearLens >= 0.99f && SprayScale > 0.f)
+		{
+			if (UNiagaraSystem* Burst = PackSpray(TEXT("Burst"), Power > 1.6f ? TEXT("NS_BloodBurst_Med") : TEXT("NS_BloodBurst_Low")))
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Burst, Location + Out * 6.f, Rot, FVector(SprayScale * 0.8f), true, true, ENCPoolMethod::AutoRelease);
+			}
+		}
+	}
+
+	// 2) Our own: a mist out of the exit and a little back toward the shooter, and droplets that fall (oil among them in
+	// a converted man), sparks off the machine in him.
+	{
+		int32 LiveMist = 0;
+		for (const FParticle& Pt : Particles) { LiveMist += (Pt.Kind == EKind::Puff && Pt.Color.G < 0.02f && Pt.Color.R > Pt.Color.G * 5.f); }
+		const int32 Mists = LiveMist > 30 ? 0 : FMath::RoundToInt((2.f + 1.5f * Power) * Gore * FMath::Sqrt(Amount));
+		for (int32 i = 0; i < Mists; ++i)
+		{
+			FParticle* P = AddParticle(EKind::Puff);
+			const bool bBack = i == 0;
+			P->Location = Location + FMath::VRand() * 3.f;
+			P->Velocity = FMath::VRandCone(bBack ? -Out : Out, FMath::DegreesToRadians(bBack ? 40.f : 24.f)) * FMath::FRandRange(90.f, 360.f) * (bBack ? 0.5f : 1.f);
+			P->Size = FMath::FRandRange(4.f, 9.f);
+			P->EndSize = P->Size * FMath::FRandRange(3.f, 4.5f) * FMath::Sqrt(Power) * (bBack ? 0.6f : 1.f);
+			P->MaxLife = FMath::FRandRange(0.3f, 0.6f);
+			P->Drag = 6.f;
+			P->Gravity = 0.25f;
+			P->Opacity = FMath::FRandRange(0.4f, 0.6f);
+			P->Color = (bCyborg && i % 3 == 2) ? FLinearColor(0.012f, 0.011f, 0.01f) : MistColor * FMath::FRandRange(0.6f, 1.f);
+		}
+		const int32 Drops = FMath::RoundToInt((14.f + 16.f * Power) * Gore * Amount);
+		for (int32 i = 0; i < Drops; ++i)
+		{
+			FParticle* P = AddParticle(EKind::Drop);
+			const bool bBack = i % 5 == 0;
+			P->Location = Location;
+			P->Velocity = FMath::VRandCone(bBack ? -Out : Out, FMath::DegreesToRadians(bBack ? 35.f : 20.f)) * FMath::FRandRange(250.f, 820.f)
+				+ FVector(0.f, 0.f, FMath::FRandRange(20.f, 160.f));
+			P->Size = FMath::FRandRange(0.8f, 2.6f);
+			P->EndSize = P->Size * 0.6f;
+			P->MaxLife = FMath::FRandRange(0.45f, 1.0f);
+			P->Gravity = 1.f;
+			P->Drag = 0.6f;
+			P->Stretch = 0.012f;
+			P->Opacity = 1.f;
+			P->Color = (bCyborg && i % 4 == 1) ? FLinearColor(0.014f, 0.013f, 0.012f) : DropColor * FMath::FRandRange(0.8f, 1.3f);
+		}
+		if (bCyborg)
+		{
+			const int32 Sparks = FMath::RandRange(5, 9);
+			for (int32 i = 0; i < Sparks; ++i)
+			{
+				FParticle* P = AddParticle(EKind::Spark);
+				P->Location = Location - Out * 2.f;
+				P->Velocity = FMath::VRandCone((-Out + FVector(0.f, 0.f, 0.4f)).GetSafeNormal(), FMath::DegreesToRadians(55.f)) * FMath::FRandRange(300.f, 900.f);
+				P->Size = FMath::FRandRange(0.4f, 0.8f);
+				P->EndSize = P->Size * 0.5f;
+				P->MaxLife = FMath::FRandRange(0.12f, 0.3f);
+				P->Gravity = 0.9f;
+				P->Drag = 1.5f;
+				P->Stretch = 0.02f;
+				P->Color = FLinearColor(1.f, 0.75f, 0.4f) * 1.3f;
+			}
+		}
+	}
+
+	// 3) Exit splatter on whatever is behind him within four metres (the wall, the floor): the owner's wet decals, run
+	// long where they strike at a slant, bigger the closer the surface; more on a heavy round, a head shot or a kill.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSBloodExit), false);
+	if (Victim)
+	{
+		Params.AddIgnoredActor(Victim);
+	}
+	const int32 Splats = FMath::Clamp(FMath::RoundToInt((1.f + (Power > 1.2f ? 1.f : 0.f) + (bHead ? 1.f : 0.f) + (bKill ? 0.6f : 0.f)) * Amount), 1, 4);
+	int32 PlacedWall = 0, PlacedFloor = 0;
+	FHitResult Hit;
+	for (int32 i = 0; i < Splats; ++i)
+	{
+		const FVector Cone = FMath::VRandCone((Out + FVector(0.f, 0.f, -0.12f * i)).GetSafeNormal(), FMath::DegreesToRadians(7.f + 8.f * i));
+		const FVector Start = Location + Out * 15.f;
+		const float Reach = 430.f * FMath::Sqrt(FMath::Min(Power, 2.f));
+		// (Nothing behind him within reach - open ground: the spatter falls on the ground a step or two behind him.)
+		bool bStruck = World->LineTraceSingleByChannel(Hit, Start, Start + Cone * Reach, ECC_Visibility, Params) && !(Hit.GetActor() && Hit.GetActor()->IsA<APawn>());
+		if (!bStruck)
+		{
+			const FVector Fall = (Cone + FVector(0.f, 0.f, -0.75f - 0.2f * FMath::FRand())).GetSafeNormal();
+			bStruck = World->LineTraceSingleByChannel(Hit, Start, Start + Fall * Reach, ECC_Visibility, Params) && !(Hit.GetActor() && Hit.GetActor()->IsA<APawn>());
+		}
+		if (bStruck)
+		{
+			const float Near = 1.f - Hit.Time * 0.55f;
+			const float Size = FMath::FRandRange(60.f, 115.f) * Near * FMath::Sqrt(Power) * FMath::Sqrt(Amount);
+			const float Cos = FMath::Abs(FVector::DotProduct(Cone, Hit.ImpactNormal));
+			const float Aspect = FMath::Clamp(1.f / FMath::Max(Cos, 0.4f), 1.f, 2.3f);
+			const FVector Along = Cone - Hit.ImpactNormal * FVector::DotProduct(Cone, Hit.ImpactNormal);
+			PlaceSplat(Hit.ImpactPoint, Hit.ImpactNormal, Size, Along, Aspect, SplatterDecal(bCyborg && FMath::FRand() < 0.25f), 0.45f, 3.f);
+			++PlacedWall;
+		}
+	}
+	// Drops on the ground under him and a step behind (a head shot, a kill: more).
+	const int32 Floor = FMath::Clamp(FMath::RoundToInt((1.f + (bHead ? 1.f : 0.f) + (bKill ? 1.f : 0.f) + (Power > 1.3f ? 1.f : 0.f)) * Amount), 1, 4);
+	for (int32 i = 0; i < Floor; ++i)
+	{
+		const FVector From = Location + Flat * FMath::FRandRange(10.f, 120.f) + FVector(FMath::FRandRange(-25.f, 25.f), FMath::FRandRange(-25.f, 25.f), 0.f);
+		if (World->LineTraceSingleByChannel(Hit, From, From - FVector(0.f, 0.f, 320.f), ECC_Visibility, Params) && !(Hit.GetActor() && Hit.GetActor()->IsA<APawn>()))
+		{
+			PlaceSplat(Hit.ImpactPoint, Hit.ImpactNormal, FMath::FRandRange(18.f, 42.f) * FMath::Sqrt(Amount), Flat, FMath::FRandRange(1.f, 1.6f), SplatterDecal(bCyborg && i == 1), 0.5f, 2.5f);
+			++PlacedFloor;
+		}
+	}
+
+	// 4) The man himself: the wound on his body and clothes, and his bleeding (the trail; the pool once he is down).
+	if (V)
+	{
+		++V->Hits;
+		V->LastHit = Now;
+		V->Bleed = FMath::Min(1.f, V->Bleed + 0.3f * Power);
+		V->bHeadHit |= bHead;
+		if (CVarBloodWounds.GetValueOnGameThread() != 0 && Mesh && Bone != NAME_None)
+		{
+			AddWoundMark(*V, Location, Bone, Dir, (bHead ? 5.f : 6.5f) * FMath::Clamp(FMath::Sqrt(Power), 0.8f, 1.4f));
+		}
+	}
+	if (CVarBloodLog.GetValueOnGameThread() != 0)
+	{
+		UE_LOG(LogZS, Log, TEXT("Blood hit: %s bone %s power %.2f%s%s%s, %d on the wall, %d on the floor, %.0f m from the lens"), *GetNameSafe(Victim), *Bone.ToString(), Power,
+			bHead ? TEXT(" head") : TEXT(""), bKill ? TEXT(" kill") : TEXT(""), bCyborg ? TEXT(" oil") : TEXT(""), PlacedWall, PlacedFloor, CamDist / 100.f);
+	}
+}
+
+void UZSBloodSubsystem::TickVictims(float DeltaTime)
+{
+	const bool bGallery = CVarBloodGallery.GetValueOnGameThread() != 0;
+	if (Victims.Num() == 0 && !bGallery)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	const double Now = World->GetTimeSeconds();
+	const float Amount = FMath::Clamp(CVarBloodAmount.GetValueOnGameThread(), 0.3f, 3.f);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSBloodVictim), false);
+	FHitResult Hit;
+
+	// Tests: every decal in rows on the ground ahead (1), or the pack's sprays sideways on each axis (2).
+	static double SprayTestUntil = 0.0;
+	static double NextTestSpray = 0.0;
+	if (bGallery)
+	{
+		const int32 Mode = CVarBloodGallery.GetValueOnGameThread();
+		CVarBloodGallery.AsVariable()->Set(0, ECVF_SetByConsole);
+		EnsureRich();
+		const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+		if (Cam && Mode == 1)
+		{
+			const FVector Fwd = FRotator(0.f, Cam->GetCameraRotation().Yaw, 0.f).Vector();
+			const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd);
+			TArray<UMaterialInterface*> All;
+			for (const auto& M : OwnerSplats) { All.Add(M.Get()); }
+			for (const auto& M : PackSplats) { All.Add(M.Get()); }
+			for (const auto& M : PackPools) { All.Add(M.Get()); }
+			for (const auto& M : OilSplats) { All.Add(M.Get()); }
+			for (int32 i = 0; i < All.Num(); ++i)
+			{
+				const int32 Row = i / 10, Col = i % 10;
+				const FVector At = Cam->GetCameraLocation() + Fwd * (350.f + Row * 160.f) + Right * ((Col - 4.5f) * 105.f);
+				if (World->LineTraceSingleByChannel(Hit, At + FVector(0.f, 0.f, 200.f), At - FVector(0.f, 0.f, 600.f), ECC_Visibility, Params))
+				{
+					PlaceSplat(Hit.ImpactPoint, Hit.ImpactNormal, 90.f, Fwd, 1.f, All[i], 1.f, 1.f);
+					UE_LOG(LogZS, Log, TEXT("Blood gallery %d (row %d col %d): %s"), i, Row, Col, *GetNameSafe(All[i]));
+				}
+			}
+		}
+		else if (Mode == 2)
+		{
+			SprayTestUntil = Now + 4.0;
+		}
+	}
+	if (Now < SprayTestUntil && Now >= NextTestSpray)
+	{
+		NextTestSpray = Now + 0.45;
+		if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		{
+			const FVector Fwd = FRotator(0.f, Cam->GetCameraRotation().Yaw, 0.f).Vector();
+			const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd);
+			const FVector Mid = Cam->GetCameraLocation() + Fwd * 450.f;
+			int32 k = 0;
+			for (const TCHAR* N : { TEXT("NS_BulletHit_Med"), TEXT("NS_BulletHit_High") })
+			{
+				if (UNiagaraSystem* Sys = PackSpray(TEXT("Hit"), N))
+				{
+					UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Sys, Mid - Right * 160.f + FVector(0.f, 0.f, -40.f * k), Right.Rotation(), FVector(1.f), true, true, ENCPoolMethod::AutoRelease);
+					UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Sys, Mid + Right * 100.f + FVector(0.f, 0.f, -40.f * k), FRotationMatrix::MakeFromZ(Right).Rotator(), FVector(1.f), true, true, ENCPoolMethod::AutoRelease);
+				}
+				++k;
+			}
+		}
+	}
+
+	const float PoolTime = FMath::Clamp(CVarBloodPoolTime.GetValueOnGameThread(), 1.f, 60.f);
+	for (int32 i = Victims.Num() - 1; i >= 0; --i)
+	{
+		FVictim& V = Victims[i];
+		APawn* P = V.Who.Get();
+		if (!P)
+		{
+			Victims.RemoveAtSwap(i);
+			continue;
+		}
+		Params.ClearIgnoredSourceObjects();
+		Params.AddIgnoredActor(P);
+		const AZSRaidSoldier* Soldier = Cast<AZSRaidSoldier>(P);
+		const UZSHealthComponent* HC = Soldier ? Soldier->GetHealth() : P->FindComponentByClass<UZSHealthComponent>();
+		const bool bDown = (HC && HC->IsDead()) || (Soldier && !Soldier->IsFit());
+		const ACharacter* Ch = Cast<ACharacter>(P);
+		USkeletalMeshComponent* Mesh = Ch ? Ch->GetMesh() : nullptr;
+		if (bDown)
+		{
+			if (V.DeadSince <= 0.0)
+			{
+				V.DeadSince = Now;
+			}
+			// The pool, once he has come to rest: under his middle, spreading out over PoolTime; a converted man's runs
+			// with oil; a head wound pools again by the head.
+			if (!V.bPooled && Now - V.DeadSince > 1.6 && CVarBloodPools.GetValueOnGameThread() != 0 && UZSGoreSubsystem::BloodEnabled())
+			{
+				V.bPooled = true;
+				FVector Centre = P->GetActorLocation();
+				if (Mesh)
+				{
+					const int32 Pelvis = Mesh->GetBoneIndex(TEXT("pelvis"));
+					const int32 Spine = Mesh->GetBoneIndex(TEXT("spine_02"));
+					Centre = Pelvis != INDEX_NONE && Spine != INDEX_NONE ? (Mesh->GetBoneLocation(TEXT("pelvis")) + Mesh->GetBoneLocation(TEXT("spine_02"))) * 0.5f
+						: Mesh->Bounds.Origin;
+				}
+				const bool bDead = HC && HC->IsDead();
+				const float Size = FMath::Lerp(120.f, 210.f, FMath::Clamp((V.Hits - 1) / 4.f, 0.f, 1.f)) * (V.bBig ? 1.3f : 1.f) * (bDead ? 1.f : 0.6f) * FMath::Sqrt(Amount);
+				const bool bGround = World->LineTraceSingleByChannel(Hit, Centre + FVector(0.f, 0.f, 40.f), Centre - FVector(0.f, 0.f, 220.f), ECC_Visibility, Params);
+				if (CVarBloodLog.GetValueOnGameThread() != 0)
+				{
+					UE_LOG(LogZS, Log, TEXT("Blood pool: %s, %d hits, %.0f cm%s, ground %s"), *GetNameSafe(P), V.Hits, Size, V.bCyborg ? TEXT(" + oil") : TEXT(""), bGround ? *GetNameSafe(Hit.GetActor()) : TEXT("none"));
+				}
+				if (bGround)
+				{
+					PlacePool(Hit.ImpactPoint, Hit.ImpactNormal, Size, false, 1.f / PoolTime);
+					if (V.bCyborg)
+					{
+						const FVector Off = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal() * Size * 0.2f;
+						if (World->LineTraceSingleByChannel(Hit, Centre + Off + FVector(0.f, 0.f, 40.f), Centre + Off - FVector(0.f, 0.f, 220.f), ECC_Visibility, Params))
+						{
+							PlacePool(Hit.ImpactPoint, Hit.ImpactNormal, Size * 0.55f, true, 1.3f / PoolTime);
+						}
+					}
+				}
+				if (V.bHeadHit && Mesh && Mesh->GetBoneIndex(TEXT("head")) != INDEX_NONE)
+				{
+					const FVector Head = Mesh->GetBoneLocation(TEXT("head"));
+					if (World->LineTraceSingleByChannel(Hit, Head + FVector(0.f, 0.f, 40.f), Head - FVector(0.f, 0.f, 220.f), ECC_Visibility, Params))
+					{
+						PlacePool(Hit.ImpactPoint, Hit.ImpactNormal, Size * 0.5f, false, 1.4f / PoolTime);
+					}
+				}
+			}
+			if (V.bPooled && Now - V.DeadSince > 40.0)
+			{
+				Victims.RemoveAtSwap(i);   // (his wounds stay drawn on him; the list lets him go)
+			}
+			continue;
+		}
+		// Still on his feet and bleeding: drops where he goes, more and bigger the harder he bleeds; it ebbs away.
+		V.Bleed = FMath::Max(0.f, V.Bleed - DeltaTime / 30.f);
+		if (V.Bleed > 0.04f && CVarBloodTrails.GetValueOnGameThread() != 0)
+		{
+			V.DripClock += DeltaTime;
+			const FVector Feet = P->GetActorLocation();
+			const float Step = FMath::Lerp(190.f, 70.f, V.Bleed);
+			if (FVector::DistSquared2D(Feet, V.LastTrail) > Step * Step || V.DripClock > FMath::Lerp(4.f, 1.3f, V.Bleed))
+			{
+				const FVector Vel = P->GetVelocity();
+				V.LastTrail = Feet;
+				V.DripClock = 0.f;
+				const FVector Drop = Feet + FVector(FMath::FRandRange(-18.f, 18.f), FMath::FRandRange(-18.f, 18.f), 0.f);
+				if (World->LineTraceSingleByChannel(Hit, Drop, Drop - FVector(0.f, 0.f, 260.f), ECC_Visibility, Params) && !(Hit.GetActor() && Hit.GetActor()->IsA<APawn>()))
+				{
+					PlaceSplat(Hit.ImpactPoint, Hit.ImpactNormal, (FMath::FRandRange(12.f, 20.f) + 22.f * V.Bleed) * FMath::Sqrt(Amount), Vel.GetSafeNormal2D(),
+						Vel.Size2D() > 120.f ? FMath::FRandRange(1.4f, 2.f) : 1.f, SplatterDecal(V.bCyborg && FMath::FRand() < 0.25f), 0.6f, 2.f);
+					if (CVarBloodLog.GetValueOnGameThread() != 0)
+					{
+						UE_LOG(LogZS, Log, TEXT("Blood trail: %s bleeding %.2f, moving %.0f cm/s"), *GetNameSafe(P), V.Bleed, Vel.Size2D());
+					}
+				}
+				SpawnDrip(Feet + FVector(0.f, 0.f, 35.f), Vel * 0.4f, 2);
+			}
+		}
+		else if (Now - V.LastHit > 90.0)
+		{
+			Victims.RemoveAtSwap(i);
+		}
+	}
 }

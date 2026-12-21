@@ -8,6 +8,7 @@
 
 class AZSRaidTerrain;
 class AZSRaidSoldier;
+class AZSRaidCivilian;
 class AZSRaidCompound;
 class APlayerStart;
 enum class EZSRaidTeam : uint8;
@@ -116,6 +117,12 @@ public:
 	int32 KillsBySquad = 0;
 	/** The compound has been stood to (gunfire, or a guard who saw the team). */
 	bool bAlarm = false;
+	/** When the objective last changed (world seconds): the HUD announces each new one, and ticks off the one before. */
+	float ObjectiveTime = -100.f;
+	FText PrevObjective;
+	/** The Broker confirmed: his ledger (the intel) to take before the team leaves. */
+	bool bIntelStep = false;
+	bool bIntelTaken = false;
 	/** 0..1 while standing over the Broker. */
 	float ConfirmProgress = 0.f;
 	/** Helping a downed partner up: 0..1, and what the bar says. */
@@ -134,6 +141,9 @@ public:
 	FString RadioWho;
 	FString RadioLine;
 	float RadioTime = -100.f;
+	/** A guard's shout close enough to hear, as a subtitle in translation (the HUD, above the radio), and when. */
+	FString ShoutLine;
+	float ShoutTime = -100.f;
 	/** The last code word passed to the commander. */
 	FString CodeWord;
 	FString CodeWordMeaning;
@@ -161,6 +171,30 @@ public:
 	TArray<FZSRaidMate> Mates;
 	/** When the compound's alarm went up (seconds; below zero: it has not). */
 	float AlarmTime = -100.f;
+	/** The breach's flashbang: when and where it went off (the HUD whites out the screen of whoever was facing it). */
+	float FlashTime = -100.f;
+	/** How hard the last flashbang whites your screen out (1; less when it was your own team's breach and you knew). */
+	float FlashGlare = 1.f;
+	FVector FlashWhere = FVector::ZeroVector;
+	/** When Kestrel One went down (below zero: he has not): the camera rises off him before the debrief. */
+	float DeathCamTime = -100.f;
+	/** Checkpoints: when the last one was taken (the "CHECKPOINT" notice), when Kestrel One last went down with one to
+	 *  go back to (the death camera, black, and back in it: RetrySpan seconds in all), and how often. */
+	float CheckpointTime = -100.f;
+	float RetryDeathTime = -100.f;
+	int32 Retries = 0;
+	static constexpr float RetryAt = 3.6f;
+	static constexpr float RetrySpan = 5.2f;
+	bool IsRetrying(float Now) const { return RetryDeathTime > 0.f && Now - RetryDeathTime < RetrySpan; }
+	/** Rules of engagement: civilians hurt and killed (by anyone), the leader's own rounds in them, when the team
+	 *  last shouted "check fire", and whether the operation was called off for it. */
+	int32 CiviliansHurt = 0;
+	int32 CiviliansKilled = 0;
+	int32 CivilianHitsByYou = 0;
+	float CheckFireTime = -100.f;
+	bool bRulesBroken = false;
+	/** Called off for a dead civilian (else for rounds into them after the warning). */
+	bool bCivilianKilled = false;
 	/** A guard has seen the team (the alarm proper follows a few seconds later). */
 	bool bSpotted = false;
 	/** 0 quiet, 1 suspicious (someone has gone to look), 2 spotted, 3 alerted (everyone stands to), 4 lockdown. */
@@ -171,6 +205,57 @@ public:
 	/** The debrief: the count, and the commander's last word. */
 	FZSRaidTally Tally;
 	FString Verdict;
+
+	// ---- Names the HUD shows (the SEAL mission's unless the war's game mode sets its own) ----
+	FString OperationName = TEXT("OPERATION EMBER TIDE");
+	FString LeaderName = TEXT("KESTREL ONE");
+	FString TeamName = TEXT("KESTREL");
+	FString HQName = TEXT("ANCHOR");
+	FString InsertionPlace = TEXT("SOUTHERN AFGHANISTAN");
+	FString InsertionClock = TEXT("18:38 LOCAL");
+
+	// ---- 1947 (AZSGameMode_War) ----
+	bool bWar = false;
+	/** The side played (an EZSWarSide byte) and the territory fought over. */
+	uint8 WarSide = 0;
+	FName WarTerritory;
+	FString WarTerritoryName;
+	/** The other side's strength in the territory when the mission began, and now (each kill takes a little off). */
+	float WarStrengthStart = 100.f;
+	float WarStrength = 100.f;
+	/** The garrison to break, and the orbs to bring out. */
+	int32 WarKills = 0;
+	int32 WarQuota = 0;
+	int32 WarOrbs = 0;
+	int32 WarOrbsWanted = 0;
+	int32 WarFlakDown = 0;
+	int32 WarFlakTotal = 2;
+	bool bWarCheckpointTaken = false;
+	/** Drops left to put the player back in after he goes down. */
+	int32 WarReinforcements = 0;
+	int32 WarReinforcementsUsed = 0;
+	/** When he went down and is waiting for the next drop (seconds; below zero: not waiting). */
+	float WarRedeployTime = -100.f;
+	/** The extraction: seconds left until the ship is overhead (below zero: not called). */
+	float WarExtractLeft = -1.f;
+	/** 1947: you are at a flak gun setting a charge (the bar under the crosshair is that, not the landing zone's hold). */
+	bool bWarSettingCharge = false;
+	/** The campaign's health bars, top middle (below zero: none): the Dread Commander's (the last mission), and the
+	 *  President's (defending him). 0..1. */
+	float WarBossHealth = -1.f;
+	FString WarBossName;
+	float WarVipHealth = -1.f;
+	FString WarVipName;
+	/** The checklist the HUD shows under the objective (each line, and whether it is done). */
+	TArray<TPair<FString, bool>> WarChecklist;
+	/** The descent's moments: when the squad jumped, and when they landed (the HUD's titles). */
+	float WarJumpTime = -100.f;
+	/** The debrief's war line: what the mission did to the territory. */
+	FString WarOutcome;
+	/** The briefing's pages (head, paragraphs, caption), from ZSWar::Briefing. */
+	TArray<FString> WarBriefHeads;
+	TArray<TArray<FString>> WarBriefParas;
+	TArray<FString> WarBriefCaptions;
 };
 
 /**
@@ -193,6 +278,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	/** The team leader going down ends the mission (no respawn). */
 	virtual bool HandlePlayerDeath(class AZSPlayerCharacter* Player) override;
+	/** 1947's mission (AZSGameMode_War) rather than the SEAL raid. */
+	virtual bool IsWar() const { return false; }
 
 	// ---- The mission ----
 	bool IsMissionOver() const;
@@ -203,6 +290,14 @@ public:
 	/** Where the Broker is (alive: where he stands; dead: where his body lies). */
 	FVector GetBrokerLocation() const;
 	const TArray<TObjectPtr<AZSRaidSoldier>>& GetSquad() const { return Squad; }
+
+	// ---- Civilians and the rules of engagement (ZSRaidCivilians.cpp) ----
+	/** A civilian hit (bKilled: killed) by By's fire. The leader's rounds: a "check fire" the first time, the end of
+	 *  the operation after that or for a death (zs.Raid.CheckFires). */
+	void CivilianHurt(AZSRaidCivilian* Civilian, AController* By, bool bKilled);
+	/** A living civilian within Margin of the line From -> To (short of To): the team holds its fire. */
+	bool IsCivilianInLine(const FVector& From, const FVector& To, float Margin) const;
+	const TArray<TObjectPtr<AZSRaidCivilian>>& GetCivilians() const { return Civilians; }
 
 	// ---- The squad as a team (ZSRaidSquad.cpp) ----
 	/** Where this partner belongs right now, and the way he watches when the team has stopped. False: not placed. */
@@ -219,7 +314,7 @@ public:
 	bool IsIntro() const { return IntroStage < 3 && !bMissionStarted; }
 	bool IsInsertion() const;
 	/** ENTER / A on the ride in: straight to the dismount. */
-	void SkipInsertion();
+	virtual void SkipInsertion();
 	class AZSRaidTruck* GetTruck() const { return Truck; }
 	/** ENTER / A on the briefing: finish the page being read out, then the next page, then mount up. bAll: skip it. */
 	void AdvanceBriefing(bool bAll = false);
@@ -261,7 +356,7 @@ public:
 	const AZSRaidSoldier* NearestOfSquad(const FVector& Where, const AZSRaidSoldier* Not = nullptr) const;
 
 	/** The guns of the player's active loadout (with attachments), read without starting a run: nothing is at risk. */
-	TArray<FZSInventoryWeapon> GetLoadoutWeapons() const;
+	virtual TArray<FZSInventoryWeapon> GetLoadoutWeapons() const;
 
 	AZSRaidTerrain* GetTerrain() const { return Terrain; }
 
@@ -269,6 +364,8 @@ public:
 	void RegisterSoldier(AZSRaidSoldier* Soldier);
 	void UnregisterSoldier(AZSRaidSoldier* Soldier);
 	const TArray<TObjectPtr<AZSRaidSoldier>>& GetSoldiers() const { return Soldiers; }
+	/** Someone not a soldier that Team's soldiers fight as well (1947: the Dread Commander, for your squad). */
+	virtual AActor* GetExtraEnemy(EZSRaidTeam Team) const { return nullptr; }
 	/** Puts a fighter on whatever floor is at (or just under) Where: the sand, a roof, a tower's deck. */
 	AZSRaidSoldier* SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign = FText(), bool bLeader = false, float Toughness = 1.f);
 	/**
@@ -278,7 +375,7 @@ public:
 	void ReportNoise(const FVector& About, const FVector& From, float Radius, EZSRaidTeam Maker, bool bGunfire);
 	/** Spotter has seen (or been shot by) Enemy: his side near by is told. */
 	void ReportContact(AZSRaidSoldier* Spotter, AActor* Enemy, const FVector& Where);
-	void NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Killer);
+	virtual void NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Killer);
 	/** The player fired a shot (from the weapon component): heard, and felt by anyone it passes close to. */
 	void NotifyPlayerShot(const FVector& From, const FVector& Direction, bool bSuppressed);
 	/** Every round the player fires (not rate limited): the guards it passes close to get their heads down. */
@@ -299,7 +396,7 @@ public:
 	/** Dev / tests ("ZSRaid <what> [a] [b] [c]" in the console): see the .cpp for the list. */
 	void DevCommand(class AZSPlayerController* PC, const FString& What, float A, float B, float C);
 
-private:
+protected:
 	UPROPERTY(Transient) TObjectPtr<AZSRaidTerrain> Terrain;
 	UPROPERTY(Transient) TObjectPtr<AZSRaidCompound> Compound;
 	UPROPERTY(Transient) TObjectPtr<APlayerStart> RaidStart;
@@ -312,22 +409,31 @@ private:
 	/** The call sign of a partner who is still up (for a line on the radio), else the commander's. */
 	const TCHAR* SquadVoice() const;
 
-	bool TickIntro(float DeltaSeconds);
-	void BeginInsertion();
+	virtual bool TickIntro(float DeltaSeconds);
+	virtual void BeginInsertion();
 	void EndIntro();
 	void UpdateInsertionCamera(float T);
 	void Dismount();
-	void SpawnSquad();
+	virtual void SpawnSquad();
 	// ---- Men down, your own fire, grenades (ZSRaidCasualty.cpp) ----
 public:
 	/** A partner shot down who can still be helped up. */
 	void NotifySoldierDown(AZSRaidSoldier* Soldier);
 	/** A grenade has gone off: what it does to the men of the raid (the grenade itself deals with its thrower). */
 	void GrenadeBlast(const FVector& Where, float Radius, AController* By, AActor* Grenade);
+	/** Blasts from this actor (an enemy tank's shells) are the other side's, under the mission's rules. */
+	void MarkHostileBlaster(AActor* Blaster) { TheirGrenades.Add(Blaster); }
 	/** The share of the team leader's damage his own men take (zs.Raid.FriendlyFire). */
 	static float FriendlyFireScale();
-private:
+	/** The breach: a flashbang thrown in ahead of the team, going off after its fuse at Where. */
+	void BreachFlash(const FVector& Where, float Fuse);
+protected:
 	void TickCasualties(float DeltaSeconds);
+	void FlashBang(const FVector& Where, float LightScale = 1.f);
+	/** The alarm: searchlights on the two towers come on and sweep the ground. */
+	void LightTowers();
+	void TickSearchlights(float DeltaSeconds);
+	UPROPERTY(Transient) TArray<TObjectPtr<class USpotLightComponent>> Searchlights;
 	bool ThrowEnemyGrenade(AZSRaidSoldier* Thrower, const FVector& At);
 	TWeakObjectPtr<AZSRaidSoldier> HelpWho;
 	float HelpHeld = 0.f;
@@ -345,7 +451,7 @@ public:
 	void NotifyNearMiss(const FVector& From, const FVector& To);
 	/** A gun going off (or, Size 3 and up, a grenade): the made thump and rolling echo under it, from where it is. */
 	void AudioGunshot(const FVector& At, bool bYours, bool bSuppressed, float Size = 1.f);
-private:
+protected:
 	void StartAudio();
 	void TickAudio(float DeltaSeconds);
 	void AudioRadio(const FString& Line);
@@ -362,9 +468,31 @@ private:
 	int32 SquadSlotsSerial = -1;
 	int32 RadioClicks = 0;
 	int32 NearMisses = 0;
+	// ---- Civilians (ZSRaidCivilians.cpp) ----
+	virtual void SpawnCivilians();
+	void TickCivilians(float DeltaSeconds);
+	/** Your sights resting on a partner or a civilian for a second: the team says so (no penalty). */
+	void TickMuzzleDiscipline(float DeltaSeconds);
+	TWeakObjectPtr<AActor> MuzzleOn;
+	float MuzzleOnTime = 0.f;
+	float MuzzleCheck = 0.f;
+	double LastFlankTime = -100.0;
+	FVector CampAnchor = FVector::ZeroVector;
+	double CampSince = 0.0;
+	double LastMuzzleWarning = -100.0;
+	AZSRaidCivilian* SpawnCivilian(const FVector2D& Home, float Yaw, const FVector2D& Shelter, bool bStays, TArray<FVector2D> Walk, int32 Look, float FloorZ);
+	void CallOffForCivilian(bool bKilled);
+	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidCivilian>> Civilians;
+	bool bCiviliansSpawned = false;
+	bool bVillageCalled = false;
+	bool bCiviliansScared = false;
+	double LastCivilianCall = -100.0;
+	/** The leader's last round into a civilian: the pellets of one shotgun pull, or one short burst, count as one. */
+	double LastCivilianHitByYou = -100.0;
+
 	// ---- The garrison (ZSRaidGarrison.cpp) ----
-	void SpawnGarrison();
-	void TickGarrison(float DeltaSeconds);
+	virtual void SpawnGarrison();
+	virtual void TickGarrison(float DeltaSeconds);
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Reserve;
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> GateGuards;
 	bool bReserveSent = false;
@@ -386,8 +514,17 @@ private:
 	double NextHuntUpdate = 0.0;
 	float BoardHeld = 0.f;
 	FVector OutroCamAt = FVector::ZeroVector;
+	/** The ride out: the partners walking up the ramp in front of the camera before Mule pulls away. */
+	TArray<TWeakObjectPtr<AZSRaidSoldier>> Boarding;
+	TArray<int32> BoardingSeat;
+	TArray<FVector2D> OutroRun;
+	bool bOutroRolling = false;
+	float AllAboardAt = -1.f;
 	FVector SquadStartPlace(int32 Index) const;
 	UPROPERTY(Transient) TObjectPtr<class AZSRaidTruck> Truck;
+	/** Assets kept loaded for the whole mission: the ride in's vehicle comes back for the extraction, and loading its
+	 *  parts afresh then stalled the game for half a second. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> KeptAssets;
 	UPROPERTY(Transient) TObjectPtr<class ACameraActor> IntroCam;
 	/** How far the ride in has got: 0 driving, 1 Mule has spoken, 2 Anchor has, 3 dismounted, 4 the truck is leaving, 5 back to his own eyes. */
 	int32 InsertionBeat = 0;
@@ -419,7 +556,7 @@ private:
 	void LogFrameRate(const TCHAR* What);
 	uint64 TallyHitFrame = 0;
 	uint64 TallyOwnFrame = 0;
-	FString MakeVerdict() const;
+	virtual FString MakeVerdict() const;
 	double BreachStageSince = 0.0;
 	double PadOrderDown = 0.0;
 	void LogSquadStats() const;
@@ -428,6 +565,9 @@ private:
 	TArray<bool> SquadSlotOk;
 	TArray<int32> SquadSlotTry;
 	TArray<double> SquadSlotBetterSince;
+	/** The man kept ahead in the frame (the point man, the open-ground left flanker): out or back, held a second. */
+	TArray<uint8> SquadAhead;
+	TArray<double> SquadAheadSince;
 	double SquadMovedAt = 0.0;
 	bool bSquadLeaderLow = false;
 	float SquadHeading = 0.f;
@@ -438,6 +578,11 @@ private:
 	bool bSquadLeaderCrouched = false;
 	double SquadStillSince = 0.0;
 	double SquadNextSlots = 0.0;
+	/** When a partner was last in the player's view, and the one sent up into it when none has been for a while. */
+	double SquadSeenAt = 0.0;
+	double SquadMagShareAt = 0.0;   // (a partner passed One magazines: not again before this)
+	int32 ShowMate = -1;
+	double ShowMateUntil = 0.0;
 	double LastCalloutTime = -100.0;
 	bool bInCallout = false;
 	int32 LastCalloutPriority = 0;
@@ -453,14 +598,53 @@ private:
 	int32 SquadStatSamples = 0;
 	int32 SquadStatFar = 0;
 	int32 SquadStatInLine = 0;
+	int32 SquadStatTicks[2] = { 0, 0 };   // (open ground, among the buildings)
+	int32 SquadStatSeen[2] = { 0, 0 };    // (of those, with a partner in the camera's view)
 	double SquadStatDist = 0.0;
 	float SquadStatMaxDist = 0.f;
 
-	void StartMission();
-	void TickMission(float DeltaSeconds);
+	virtual void StartMission();
+	virtual void TickMission(float DeltaSeconds);
 	void SetPhase(EZSRaidPhase NewPhase);
+	/** The objective line and the marker; a new line is announced (and the old one ticked off). */
+	void SetObjective(const FText& Text, const FText& Label, const FVector& Point);
+	/** Where you stand now becomes the place you go back to if you go down (zs.Raid.Checkpoints). */
+	void TakeCheckpoint();
+	/** Up again at the last checkpoint, the fit partners with you. */
+	void RetryFromCheckpoint();
+	bool bHasCheckpoint = false;
+	/** A checkpoint is due but he was off his feet (a vault, a fall): taken as soon as he stands, for a few seconds. */
+	float CheckpointDueUntil = -1.f;
+	FVector CheckpointFeet = FVector::ZeroVector;
+	FRotator CheckpointView = FRotator::ZeroRotator;
+	FTimerHandle RetryTimer;
+	/** The slow motions' way back (the breach's and the Broker's): one at a time, the newer clearing the older. */
+	FTimerHandle SlowEaseTimer;
+	FTimerHandle SlowBackTimer;
+	/** The Broker's ledger and papers on the floor beside him. False if the props could not be loaded. */
+	bool SpawnIntel(const FVector& Near);
+	/** No headway for a while: one of the team says where the objective is from where you stand. */
+	void NudgeTowardObjective();
 	/** A line on the team's radio (shown by the HUD). */
 	void Radio(const TCHAR* Who, const FString& Line);
+public:
+	/** What a guard shouts to his own men: heard (a subtitle) only within some 35 m of you, a few seconds apart. */
+	enum class EShout : uint8 { Contact, Reload, Grenade, ManDown, Pinned, Alarm, Flank };
+	void EnemyShout(const AZSRaidSoldier* Who, EShout Kind);
+	/** Flanking: may this guard go round to the side of the man he is fighting? One man at a time, and only on the
+	 *  team leader once he has dug in (zs.Raid.Flanking). */
+	bool MayFlank(const AZSRaidSoldier* Who, const AActor* Target) const;
+	/** The breach: the world slows for a moment as the flashbang goes off, with the team leader at the door. */
+	void SlowForBreach(const FVector& Where);
+	/** The Broker dropping, with One close: a beat of slow motion (zs.Raid.BrokerSlowMo). */
+	void SlowForBroker(const FVector& Where);
+	/** He is going: he shouts for it, and the nearest of the team warns you which side. */
+	void NoteFlank(const AZSRaidSoldier* Who, const FVector& Spot);
+	/** How long the team leader has stayed within a few metres of one place. */
+	float PlayerStillFor() const;
+protected:
+	double LastEnemyShout = -100.0;
+	int32 ShoutTurn = 0;
 	void CodeWord(const TCHAR* Word, const TCHAR* Meaning);
 	bool bAlarm = false;
 	bool bAlarmPassed = false;
@@ -473,12 +657,38 @@ private:
 	bool bCalledDelta = false;
 	bool bLeaving = false;
 	float ConfirmHeld = 0.f;
+	/** Assault: once you are in the house (or after a while) the marker goes on the Broker himself. */
+	bool bHuntingBroker = false;
+	/** Where the hunt's marker stands: the upstairs door when he went up, else where he was last seen. Not on him. */
+	FVector BrokerHuntPoint = FVector::ZeroVector;
+	double AssaultStart = 0.0;
+	double LastNudge = 0.0;
+	int32 Nudges = 0;
+	FVector IntelPoint = FVector::ZeroVector;
+	UPROPERTY(Transient) TArray<TObjectPtr<AActor>> IntelProps;
 	// The test bot ("ZSRaid bot 2" plays the mission).
 	TWeakObjectPtr<const AZSRaidSoldier> BotTarget;
 	TWeakObjectPtr<const AZSRaidSoldier> BotSkip;
 	double BotTargetSince = 0.0;
+	/** Going for the ship: since when he has stood to fight without moving on, and till when he walks past whoever is close. */
+	double BotOutFightSince = -1.0, BotWalkOnUntil = -1.0;
 	double BotSkipUntil = 0.0;
 	double BotNextPath = 0.0;
+	/** Unsticking: where he was last time he checked, since when he has not got anywhere, and a sidestep under way. */
+	FVector BotStuckAt = FVector::ZeroVector;
+	double BotStuckSince = -1.0;
+	double BotSidestepUntil = -1.0;
+	FVector BotSidestep = FVector::ZeroVector;
+	/** How many times running it has stepped round in the same place (and where that began): a jump at the second, put
+	 *  back on its path at the fifth. */
+	int32 BotStuckTries = 0;
+	FVector BotWatchAt = FVector::ZeroVector;   // (the watchdog: where he was, and since when)
+	double BotWatchSince = -1.0;
+	FVector BotStuckFirst = FVector::ZeroVector;
+	/** In the war, since when it has been up off the ground (a roof, a wall top) getting no nearer its goal, and the
+	 *  nearest it got: after 6 s it is put on the ground. */
+	double BotHighSince = -1.0;
+	float BotHighBest = 0.f;
 	double BotNextLog = 0.0;
 	double BotDrySince = -1.0;
 	bool bBotDryGaveUp = false;
@@ -489,9 +699,16 @@ private:
 	int32 BotPathIndex = 0;
 	/** Dev / tests: "ZSRaid bot": 0 off, 1 = aim at and shoot the nearest guard in view, 2 = play the mission. */
 	int32 BotMode = 0;
+	float DevWalk = 0.f;   // (ZSRaid walk: the stick held forward / back)
 	float DevLastHealth = 100.f;
 	int32 DevHitsTaken = 0;
 	void TickBot(float DeltaSeconds);
+	/** Where the test bot is going when there is nobody to shoot. */
+	virtual FVector BotGoal() const;
+	/** Where the test bot heads once the mission is on its way out (the raid: the truck, or the pickup point). */
+	virtual FVector BotExfilGoal() const;
+	/** Where the leader can fill up his magazines. */
+	virtual const TArray<FVector>& GetAmmoPoints() const;
 	/** "ZSRaid turn": degrees still to swing the view, and how fast. */
 	float DevTurnLeft = 0.f;
 	float DevTurnRate = 0.f;

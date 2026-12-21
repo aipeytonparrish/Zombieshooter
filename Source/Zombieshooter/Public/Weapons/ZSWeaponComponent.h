@@ -33,7 +33,9 @@ public:
 
 	// ---- Input (called by the character) ----
 	void SetTriggerHeld(bool bHeld);
-	void SetADSHeld(bool bHeld);
+	/** bPressed: the player's own button (a quick press and release is a tap: the sight view). The game's own holds and
+	 *  releases (cutscenes, the test bot, going down) never count as taps. */
+	void SetADSHeld(bool bHeld, bool bPressed = false);
 	void RequestReload();
 
 	/** Melee bash (right stick click / V): a short sweep in front, heavy damage and a shove. */
@@ -42,8 +44,12 @@ public:
 	/** In-run gun from a wall buy / the mystery box: replaces the held gun when both slots are full. */
 	void GiveWeapon(FName ItemId, const TArray<FName>& Attachments);
 	bool HasWeapon(FName ItemId) const;
+	/** You carry that gun and its reserve is already full (a fallen fighter's magazines are no use). */
+	bool IsReserveFullFor(FName ItemId) const;
 	/** Full reserve for that gun (wall-buy ammo). */
 	void RefillWeapon(FName ItemId);
+	/** Mags more of reserve for that gun (a fallen fighter's magazines), up to its most. */
+	void AddMagsTo(FName ItemId, int32 Mags);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ZS|Melee") float MeleeDamage = 150.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ZS|Melee") float MeleeRange = 175.f;
@@ -61,6 +67,20 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "ZS|Weapons")
 	float GetADSAlpha() const { return ADSAlpha; }
+
+	// ---- The sight view (the mission's third person): a tap of aim looks down the gun's own sights ----
+	/** Holding aim stays over the shoulder with a light zoom (zs.Raid.HoldZoom); a quick tap (zs.Raid.SightTap) puts
+	 *  the eye down the gun's sights until aim is tapped again, he sprints, reloads or changes guns. */
+	bool IsSightView() const { return bSightView; }
+	/** 0 over the shoulder .. 1 the eye on the sights. */
+	float GetSightAlpha() const { return SightAlpha; }
+	/** Where the eye sits behind the sights this frame (world); false when the gun is not held in third person. */
+	bool GetSightEye(FVector& OutEye) const { OutEye = SightEye; return bSightEyeValid; }
+	/** How far in a high-power scope's picture is: the sight view in the mission's third person, else aiming. */
+	float GetScopeAlpha() const;
+	void ExitSightView() { bSightView = false; }
+	/** Out of the sight view at once (death: the component stops ticking, so nothing would ease it out). */
+	void DropSightView() { bSightView = false; SightAlpha = 0.f; bSightEyeValid = false; }
 
 	// ---- Aim sway and holding your breath ----
 	/** The sprint key while aimed: hold your breath (the sights steady for HoldBreathTime, then you gasp). */
@@ -97,7 +117,8 @@ public:
 
 	/** Seconds since the last shot left the gun. */
 	float GetTimeSinceShot() const { return GetWorld() ? GetWorld()->GetTimeSeconds() - LastShotTime : 100.f; }
-	bool IsADSHeld() const { return bADSHeld; }
+	/** Aiming is wanted: the button held, or the sights tapped down (the body raises the gun for either). */
+	bool IsADSHeld() const { return bADSHeld || bSightView; }
 	bool IsTriggerHeld() const { return bTriggerHeld; }
 
 	const TArray<FZSHitInfo>& GetRecentHits() const { return RecentHits; }
@@ -112,6 +133,8 @@ public:
 	/** Refill every carried weapon (debug / ammo crates in Milestone 5). */
 	UFUNCTION(BlueprintCallable, Category = "ZS|Weapons")
 	void RefillAllAmmo();
+	/** Back from the dead (the SEAL mission's checkpoint): ticking again, full magazines, the gun in hand at rest. */
+	void ReviveHold();
 
 	/** Spare ammo only (the magazines stay as they are): the ammo crate and Resupply. */
 	void RefillAllReserves();
@@ -195,6 +218,8 @@ private:
 
 	// ---- Firing ----
 	bool CanFireNow() const;
+	/** The SEAL mission's weight on handling (zs.Raid.Handling): aim-in, sprint-to-fire and reload times; 1 elsewhere. */
+	float RaidHandling() const;
 	void UpdateFiring(float DeltaTime);
 	void FireShot();
 	void TraceBullet(const FVector& Start, const FVector& Direction, float BaseDamage);
@@ -303,7 +328,18 @@ private:
 	// ADS
 	bool bADSHeld = false;
 	bool bWasADSActive = false;
+	/** Down a real scope (zs.Aim.ScopeZoom) the look slows with the extra zoom, as it was tuned at the old zoom. */
+	float ScopeLookScale = 1.f;
 	float ADSAlpha = 0.f;
+	bool bSightView = false;
+	TWeakObjectPtr<AZSWeaponBase> SightGlowGun;   // (the gun whose glow the sight view last dimmed)
+	float SightAlpha = 0.f;
+	double ADSPressedAt = -100.0;
+	bool bPressLeftSight = false;   // (this press of aim ended the sight view: its release is not a tap)
+	FVector SightEye = FVector::ZeroVector;
+	bool bSightEyeValid = false;
+	/** The tap-or-hold aim applies (the mission, over the shoulder). */
+	bool UsesSightTap() const;
 
 	// Sprint gating
 	float TimeSinceSprint = 10.f;
@@ -311,6 +347,12 @@ private:
 	/** 0..1 while tactical sprinting: the gun comes up and across the chest, out of the way of the run. */
 	float TacAlpha = 0.f;
 	float LowerAlpha = 0.f;
+	/** 0 right-handed .. 1 left-handed: in the mission the shoulder swap moves the gun to the other shoulder. */
+	float LeftyAlpha = 0.f;
+	/** Degrees the body bends over the MG 42 held at the hip (to the body anim with the hands). */
+	float HipLean = 0.f;
+	/** 0..1: the rifle carried up across the chest through a slide (zs.Slide.Port), eased. */
+	float SlideHold = 0.f;
 	/** 0..1 while sliding: the gun cants over and drops a little. */
 	float SlideAlpha = 0.f;
 
@@ -336,6 +378,8 @@ private:
 	float LastShotTime = -100.f;
 	FQuat HeldRotation = FQuat::Identity;
 	bool bHasHeldRotation = false;
+	/** Third person: the trigger finger, 0 laid along the receiver .. 1 on the trigger. */
+	float TriggerAlpha = 0.f;
 
 	// View model
 	FRotator SwayRotation = FRotator::ZeroRotator;

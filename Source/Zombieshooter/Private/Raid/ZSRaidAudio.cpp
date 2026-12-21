@@ -4,6 +4,8 @@
 
 #include "Raid/ZSGameMode_Raid.h"
 #include "Raid/ZSRaidTruck.h"
+#include "War/ZSWarTank.h"
+#include "EngineUtils.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -19,6 +21,7 @@ static TAutoConsoleVariable<float> CVarRaidWindVolume(TEXT("zs.Raid.WindVolume")
 static TAutoConsoleVariable<float> CVarRaidRadioVolume(TEXT("zs.Raid.RadioVolume"), 1.f, TEXT("Raid: loudness of the radio's click and hiss under each line (1 = as tuned, 0 = off)."));
 static TAutoConsoleVariable<float> CVarRaidEngineVolume(TEXT("zs.Raid.EngineVolume"), 1.f, TEXT("Raid: loudness of the truck's engine (1 = as tuned, 0 = off)."));
 static TAutoConsoleVariable<float> CVarRaidShotBoom(TEXT("zs.Raid.ShotBoom"), 1.f, TEXT("Raid: loudness of the made layer under every shot - the low thump and the desert's rolling echo, delayed and panned by how far off the shooter is (1 = as tuned, 0 = off)."));
+static TAutoConsoleVariable<float> CVarRaidSirenVolume(TEXT("zs.Raid.SirenVolume"), 1.f, TEXT("Raid: loudness of the compound's alarm siren (1 = as tuned, 0 = off)."));
 static TAutoConsoleVariable<float> CVarRaidCrackVolume(TEXT("zs.Raid.CrackVolume"), 1.f, TEXT("Raid: loudness of rounds cracking past you (1 = as tuned, 0 = off)."));
 
 /** What the audio thread reads (set by the game thread) and what it keeps to itself. */
@@ -45,6 +48,8 @@ struct FZSRaidSynth
 	FShot Shots[ShotRing];
 	std::atomic<int32> ShotWrite{ 0 };
 	std::atomic<bool> NoPauseDuck{ false };   // (the front end's wind: no game beat to listen for)
+	std::atomic<float> SirenL{ 0.f };      // the compound's alarm siren, per ear
+	std::atomic<float> SirenR{ 0.f };
 	std::atomic<float> Drone{ 0.f };          // the front end's low pad and far pulse (0 = none)
 	// ---- Read by the game thread (for the log) ----
 	std::atomic<int64> Frames{ 0 };
@@ -66,6 +71,7 @@ struct FZSRaidSynth
 	int32 CrackAt = -1;
 	float CrkL = 0.f, CrkR = 0.f, CrackHp = 0.f;
 	float EngPhaseHalf = 0.f;
+	float SirL = 0.f, SirR = 0.f, SirT = 0.f, SirPh = 0.f, SirLp = 0.f;
 	int32 BeatSeen = 0, SinceBeat = 0;
 	int32 ShotRead = 0;
 	struct FVoice { int32 At = -1, DelayS = 0; float GL = 0.f, GR = 0.f, Near = 1.f, Size = 1.f, Phase = 0.f, Lp1 = 0.f, Lp2 = 0.f, Lp3 = 0.f; };
@@ -90,6 +96,7 @@ struct FZSRaidSynth
 		const float HzAim = EngineHz.load(std::memory_order_relaxed);
 		const float RadioVol = Radio.load(std::memory_order_relaxed);
 		const float DroneAim = Drone.load(std::memory_order_relaxed);
+		const float SirLAim = SirenL.load(std::memory_order_relaxed), SirRAim = SirenR.load(std::memory_order_relaxed);
 		if (const int32 Serial = RadioSerial.load(std::memory_order_relaxed); Serial != RadioSeen)
 		{
 			RadioSeen = Serial;
@@ -179,6 +186,23 @@ struct FZSRaidSynth
 				E += EngLp * 0.5f * (0.6f + 0.4f * FMath::Sin(P));
 				Out[0] += E * EngL * 0.42f;
 				Out[1] += E * EngR * 0.42f;
+			}
+
+			// ---- The alarm: a siren winding up and down over four seconds, horn-like (odd harmonics) ----
+			SirL += (SirLAim - SirL) * 0.0004f;
+			SirR += (SirRAim - SirR) * 0.0004f;
+			if (SirL + SirR > 0.0003f)
+			{
+				SirT += 1.f / Rate;
+				if (SirT >= 4.f) { SirT -= 4.f; }
+				const float Rise = 0.5f - 0.5f * FMath::Cos(SirT * (2.f * PI / 4.f));
+				SirPh += (380.f + 420.f * Rise) / Rate;
+				SirPh -= FMath::FloorToFloat(SirPh);
+				const float A = SirPh * 2.f * PI;
+				const float S = FMath::Sin(A) + 0.34f * FMath::Sin(3.f * A) + 0.18f * FMath::Sin(5.f * A);
+				SirLp += (S - SirLp) * 0.3f;
+				Out[0] += SirLp * SirL * 0.14f;
+				Out[1] += SirLp * SirR * 0.14f;
 			}
 
 			// ---- Radio: a click as the channel opens, hiss while the line is up, a longer burst as it closes ----
@@ -451,6 +475,40 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 			Wind += 0.6f * FMath::Clamp(Speed / 1600.f, 0.f, 1.f);   // riding in it
 		}
 	}
+	// ---- A tank's engine, if one is nearer and louder than the truck: a big slow engine, deep ----
+	for (TActorIterator<AZSWarTank> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsAlive())
+		{
+			continue;
+		}
+		const FVector To = It->GetActorLocation() - Ear;
+		const float D = To.Size();
+		const float Near = FMath::Clamp(1.f - (D - 300.f) / 11000.f, 0.f, 1.f);
+		const float Gain = 1.25f * Near * Near * (0.55f + 0.45f * FMath::Clamp(It->GetSpeed() / 250.f, 0.f, 1.f)) * CVarRaidEngineVolume.GetValueOnGameThread();
+		if (Gain > 0.01f && Gain > 0.7f * (EngL + EngR))
+		{
+			const float Side = D > 150.f ? FVector::DotProduct(To / D, FRotationMatrix(Facing).GetScaledAxis(EAxis::Y)) : 0.f;
+			EngL = Gain * FMath::Sqrt(0.5f * (1.f - 0.7f * Side));
+			EngR = Gain * FMath::Sqrt(0.5f * (1.f + 0.7f * Side));
+			Hz = 16.f + It->GetSpeed() * 0.02f;
+		}
+	}
+	// ---- The siren on the compound's roof, from a few seconds after the alarm for about a minute ----
+	float SirenL = 0.f, SirenR = 0.f;
+	if (GS->bAlarm && GS->AlarmTime > 0.f)
+	{
+		const float Since = static_cast<float>(Now) - GS->AlarmTime;
+		const float Life = FMath::Clamp((Since - 0.5f) / 2.f, 0.f, 1.f) * FMath::Clamp((70.f - Since) / 12.f, 0.f, 1.f);
+		const FVector To = FVector(400.f, 0.f, 700.f) - Ear;
+		const float D = To.Size();
+		const float Gain = Life * FMath::Clamp(1.f / (1.f + D / 2200.f), 0.f, 1.f) * CVarRaidSirenVolume.GetValueOnGameThread();
+		const float Side = D > 150.f ? FVector::DotProduct(To / D, FRotationMatrix(Facing).GetScaledAxis(EAxis::Y)) : 0.f;
+		SirenL = Gain * FMath::Sqrt(0.5f * (1.f - 0.6f * Side)) * (bUnderRoof ? 0.6f : 1.f);
+		SirenR = Gain * FMath::Sqrt(0.5f * (1.f + 0.6f * Side)) * (bUnderRoof ? 0.6f : 1.f);
+	}
+	Synth->SirenL.store(SirenL * Scene, std::memory_order_relaxed);
+	Synth->SirenR.store(SirenR * Scene, std::memory_order_relaxed);
 	Synth->Wind.store(Wind * Scene * CVarRaidWindVolume.GetValueOnGameThread() * (bUnderRoof ? 0.5f : 1.f), std::memory_order_relaxed);
 	Synth->WindDull.store(bUnderRoof ? 1.f : 0.f, std::memory_order_relaxed);
 	Synth->EngineL.store(EngL * Scene, std::memory_order_relaxed);
@@ -507,7 +565,7 @@ void AZSGameMode_Raid::AudioGunshot(const FVector& At, bool bYours, bool bSuppre
 void AZSGameMode_Raid::NotifyNearMiss(const FVector& From, const FVector& To)
 {
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	if (!Synth.IsValid() || !PC || !PC->PlayerCameraManager || CVarRaidSound.GetValueOnGameThread() == 0)
+	if (!PC || !PC->PlayerCameraManager)
 	{
 		return;
 	}
@@ -525,6 +583,15 @@ void AZSGameMode_Raid::NotifyNearMiss(const FVector& From, const FVector& To)
 		return;
 	}
 	LastCrack = Now;
+	// It presses on you: the closer it went by, the harder.
+	if (AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(PC->GetPawn()))
+	{
+		Me->AddSuppression(FMath::Lerp(0.3f, 0.08f, D / 520.f));
+	}
+	if (!Synth.IsValid() || CVarRaidSound.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
 	const float Loud = FMath::Lerp(1.f, 0.3f, D / 520.f) * CVarRaidCrackVolume.GetValueOnGameThread();
 	const float Side = D > 5.f ? FVector::DotProduct((Closest - Ear) / D, FRotationMatrix(PC->PlayerCameraManager->GetCameraRotation()).GetScaledAxis(EAxis::Y)) : 0.f;
 	Synth->CrackL.store(Loud * FMath::Sqrt(0.5f * (1.f - 0.85f * Side)), std::memory_order_relaxed);

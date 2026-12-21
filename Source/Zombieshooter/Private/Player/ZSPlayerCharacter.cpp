@@ -35,6 +35,8 @@
 #include "Player/ZSCoverComponent.h"
 #include "Bunker/ZSBunkerGameMode.h"
 #include "Animation/ZSPlayerBodyAnimInstance.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Zombieshooter.h"
 #include "HAL/IConsoleManager.h"
 #include "UI/ZSHUD.h"
@@ -45,24 +47,56 @@
 #include "Sound/SoundBase.h"
 #include "NavigationInvokerComponent.h"
 #include "Components/SpotLightComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Rounds/ZSGameMode_Expedition.h"
 #include "Raid/ZSGameMode_Raid.h"
+#include "Raid/ZSRaidSoldier.h"
+#include "Raid/ZSRaidTerrain.h"
+#include "Bunker/ZSBunkerMenus.h"
+#include "War/ZSWar.h"
+#include "War/ZSWarCampaign.h"
+#include "War/ZSWarMarket.h"
 
 #if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<int32> CVarCoverAutoShoulder(TEXT("zs.Cover.AutoShoulder"), 1,
+	TEXT("1 = in cover the camera goes over the shoulder on the side you are working: round a left edge, or looking left along the wall, it takes the left shoulder so the left is as clear to aim at as the right (a swap of your own holds until the side changes); 0 = it stays where it was."));
 static TAutoConsoleVariable<int32> CVarZSCamInspect(TEXT("zs.CamInspect"), 0,
-	TEXT("Dev: look at the player's hands up close. 1 = from the right, 2 = from the front-left, 3 = from above-right, 4 = from the left. 5 = the nearest living zombie's face. 6 = overhead. 7 / 8 = the head from the front / side."));
+	TEXT("Dev: look at the player's hands up close. 1 = from the right, 2 = from the front-left, 3 = from above-right, 4 = from the left. 5 = the nearest living zombie's face. 6 = overhead. 7 / 8 = the head from the front / side. 10 / 11 / 12 = the nearest squad mate's hands from his right / left / front; 13 / 14 = the nearest guard's from his right / left."));
 static TAutoConsoleVariable<int32> CVarZSThirdPerson(TEXT("zs.ThirdPerson"), 0,
 	TEXT("Dev: 1 = the retired over-the-shoulder camera (read when the player spawns). 0 = first person (the game)."));
+static TAutoConsoleVariable<float> CVarRaidSuppression(TEXT("zs.Raid.Suppression"), 1.f,
+	TEXT("Raid: how hard rounds cracking past you press on the view - the edges close in and the camera jolts (1 = as tuned, 0 = off)."));
 static TAutoConsoleVariable<float> CVarZSCamInspectDist(TEXT("zs.CamInspectDist"), 75.f, TEXT("Dev: zs.CamInspect distance (cm)."));
 #endif
 // The raid's camera: very close over the shoulder, closer still when aiming. Read every frame, so they tune live.
-static TAutoConsoleVariable<float> CVarRaidCamDist(TEXT("zs.Raid.CamDist"), 112.f, TEXT("Raid camera: distance behind the shoulder (cm)."));
-static TAutoConsoleVariable<float> CVarRaidCamSide(TEXT("zs.Raid.CamSide"), 52.f, TEXT("Raid camera: how far out to the side of the head (cm)."));
-static TAutoConsoleVariable<float> CVarRaidCamUp(TEXT("zs.Raid.CamUp"), 12.f, TEXT("Raid camera: height above the eye line (cm)."));
-static TAutoConsoleVariable<float> CVarRaidCamAimDist(TEXT("zs.Raid.CamAimDist"), 58.f, TEXT("Raid camera: distance behind the shoulder while aiming (cm)."));
-static TAutoConsoleVariable<float> CVarRaidCamAimSide(TEXT("zs.Raid.CamAimSide"), 47.f, TEXT("Raid camera: side offset while aiming (cm)."));
-static TAutoConsoleVariable<float> CVarRaidCamAimUp(TEXT("zs.Raid.CamAimUp"), 8.f, TEXT("Raid camera: height while aiming (cm)."));
-static TAutoConsoleVariable<float> CVarRaidCamFOV(TEXT("zs.Raid.CamFOV"), -6.f, TEXT("Raid camera: field of view added to the settings FOV (degrees)."));
+// (Further back and a touch lower, from 128 / 15 and 66 / 8 aiming: the owner wanted to see more round him.)
+static TAutoConsoleVariable<float> CVarRaidCamDist(TEXT("zs.Raid.CamDist"), 205.f, TEXT("Raid camera: distance behind the shoulder (cm; 162 before 20 Dec, with the lens at -6 - round 4 took the Division 2 framing: a longer lens from further back, the man the same size)."));
+static TAutoConsoleVariable<int32> CVarRaidThinFade(TEXT("zs.Raid.ThinFade"), 1,
+	TEXT("Raid camera: 1 = a lamp post, pole or sign between the camera and you is hidden while it is in the way (its shadow stays); 0 = never."));
+static TAutoConsoleVariable<float> CVarRaidCamSide(TEXT("zs.Raid.CamSide"), 52.f, TEXT("Raid camera: how far out to the side of the head (cm; 58 before 20 Dec)."));
+static TAutoConsoleVariable<float> CVarRaidCamUp(TEXT("zs.Raid.CamUp"), 12.f, TEXT("Raid camera: height above the eye line (cm; 6 before 20 Dec)."));
+static TAutoConsoleVariable<float> CVarRaidCamAimDist(TEXT("zs.Raid.CamAimDist"), 96.f,   // (104 to 96 with the camera higher, 20 Dec: aiming over the shoulder the head hid the gun)
+	TEXT("Raid camera: distance behind the shoulder while aiming (cm)."));
+static TAutoConsoleVariable<float> CVarRaidCamAimSide(TEXT("zs.Raid.CamAimSide"), 60.f, TEXT("Raid camera: side offset while aiming (cm)."));
+static TAutoConsoleVariable<float> CVarRaidCamAimUp(TEXT("zs.Raid.CamAimUp"), 11.f, TEXT("Raid camera: height while aiming (cm)."));
+static TAutoConsoleVariable<float> CVarRaidCoverCamPull(TEXT("zs.Raid.CoverCamPull"), 1.45f,
+	TEXT("Raid camera: how far the camera stands off in cover, as a share of its usual distance (1.45 of 205 cm = the body against the wall in full view; 1.75 of 162 before 20 Dec)."));
+static TAutoConsoleVariable<int32> CVarRaidCamWallSlide(TEXT("zs.Raid.CamWallSlide"), 1,
+	TEXT("Raid camera: with a wall at the shoulder, slide the camera in toward the middle instead of letting the arm squeeze up against the wall (0 = off)."));
+static TAutoConsoleVariable<int32> CVarRaidChargeCam(TEXT("zs.Raid.ChargeCam"), 1,
+	TEXT("1947: 1 = while you set a charge (the flak guns) the camera comes up over your head and in toward the middle, looking down at your hands - at the shoulder the gun's shield filled a third of the screen; 0 = it stays at the shoulder."));
+static TAutoConsoleVariable<int32> CVarRaidConfirmCam(TEXT("zs.Raid.ConfirmCam"), 1,
+	TEXT("Raid camera: while you confirm the Broker, the camera stands back and looks down on you and the body, with letterbox bars (0 = off)."));
+static TAutoConsoleVariable<float> CVarRaidCamFOV(TEXT("zs.Raid.CamFOV"), -14.f, TEXT("Raid camera: field of view added to the settings FOV (degrees; -6 before 20 Dec: 76 against 84 at the default 90, the Division 2 lens - flatter, calmer, the man heavier)."));
+// Round 4 (20 Dec): the Division 2 camera - it follows the body rather than being bolted to it, backs off a touch at a
+// sprint, and eases into cover.
+static TAutoConsoleVariable<FString> CVarRaidCamLag(TEXT("zs.Raid.CamLag"), TEXT("12 35 20"),
+	TEXT("Raid camera: how it follows the body - the lag speed, the most it trails (cm) and the lag speed while aiming (22 60 22 before 20 Dec: bolted on). Lower = trails more."));
+static TAutoConsoleVariable<float> CVarRaidCamSprintArm(TEXT("zs.Raid.CamSprintArm"), 1.04f,
+	TEXT("Raid camera: the distance at a sprint, times the usual (0.9 before 20 Dec: in closer, the arcade way; above 1 it settles back)."));
+static TAutoConsoleVariable<float> CVarRaidCoverCamTime(TEXT("zs.Raid.CoverCamTime"), 0.45f,
+	TEXT("Raid camera: seconds the camera takes to ease out to its cover place and back, on a smooth spring (0 = the old quick exponential)."));
 static TAutoConsoleVariable<float> CVarRaidLeanCam(TEXT("zs.Raid.LeanCam"), 38.f, TEXT("Raid lean: how far the camera goes out to the side at a full lean (cm)."));
 static TAutoConsoleVariable<float> CVarRaidLeanBody(TEXT("zs.Raid.LeanBody"), 22.f, TEXT("Raid lean: how far the upper body tips at a full lean (degrees)."));
 static TAutoConsoleVariable<float> CVarRaidLeanRoll(TEXT("zs.Raid.LeanRoll"), 6.f, TEXT("Raid lean: how far the picture tilts at a full lean (degrees; 0 = level)."));
@@ -70,6 +104,13 @@ static TAutoConsoleVariable<float> CVarRaidRegenDelay(TEXT("zs.Raid.RegenDelay")
 static TAutoConsoleVariable<float> CVarRaidRegenRate(TEXT("zs.Raid.RegenRate"), 9.f, TEXT("Raid: health per second once it does (0 = none). Read at spawn."));
 static TAutoConsoleVariable<float> CVarRaidAgility(TEXT("zs.Raid.Agility"), 1.f,
 	TEXT("Raid: how much quicker on the feet than the zombie modes (0 = the same, 1 = the default: faster to start, stop and turn, quicker crouched). Read when the player spawns."));
+// Round 4 (20 Dec): the weight in the body's turn, and the turn into and out of cover.
+static TAutoConsoleVariable<FString> CVarMoveFaceTurn(TEXT("zs.Move.FaceTurn"), TEXT("6.5 40"),
+	TEXT("Mission: how quickly the body turns to the way the stick points while moving - the share of the gap closed each second, then a steady degrees a second on top (11 60 before 20 Dec: he spun on the spot)."));
+static TAutoConsoleVariable<float> CVarMoveAimTurn(TEXT("zs.Move.AimTurn"), 18.f,
+	TEXT("Mission: how quickly the body follows the camera while aiming (24 before 20 Dec; lower = the chest leads and the hips follow a beat behind)."));
+static TAutoConsoleVariable<float> CVarCoverTurnEase(TEXT("zs.Cover.TurnEase"), 0.35f,
+	TEXT("Cover: seconds the body's turn into cover (and back round out of it) takes to come up to speed, so it starts gently (0 = at once)."));
 static TAutoConsoleVariable<float> CVarZSViewModelFOV(TEXT("zs.ViewModelFOV"), 80.f,
 	TEXT("Field of view the arms and held gun are drawn with (the world uses the settings FOV). 0 = same as the world."));
 static TAutoConsoleVariable<float> CVarZSViewModelScale(TEXT("zs.ViewModelScale"), 0.6f,
@@ -205,6 +246,12 @@ FVector AZSPlayerCharacter::GetAimRayStart(const FVector& Dir) const
 	{
 		return Cam;
 	}
+	// Down the sights: the ray from the eye behind them (the picture's middle is where the round goes).
+	FVector Eye;
+	if (WeaponComponent && WeaponComponent->GetSightAlpha() > 0.5f && WeaponComponent->GetSightEye(Eye))
+	{
+		return Eye;
+	}
 	// Where the ray passes the player (a little before, so a zombie in your face still counts).
 	const float Along = FVector::DotProduct(GetActorLocation() - Cam, Dir) - 45.f;
 	return Cam + Dir * FMath::Max(0.f, Along);
@@ -256,6 +303,20 @@ FVector AZSPlayerCharacter::ViewModelVisualLocation(const FVector& WorldPoint, f
 
 void AZSPlayerCharacter::BeginPlay()
 {
+	// (No decals on the body: see AZSRaidSoldier::BeginPlay. Again a moment later, for the uniform's parts.)
+	{
+		auto NoDecals = [](AActor* A)
+		{
+			TInlineComponentArray<UPrimitiveComponent*> Parts(A);
+			for (UPrimitiveComponent* M : Parts)
+			{
+				if (M->bReceivesDecals) { M->SetReceivesDecals(false); }
+			}
+		};
+		NoDecals(this);
+		FTimerHandle NoDecalsLater;
+		GetWorldTimerManager().SetTimer(NoDecalsLater, FTimerDelegate::CreateWeakLambda(this, [this, NoDecals]() { NoDecals(this); }), 1.5f, false);
+	}
 	PlayFootstep(0.f, false);   // loads the footstep sets now, not on the first stride
 
 	// Survival: one jump, no wall-run or air dash (roofs and ledges stay out of reach; the zombies set the pace).
@@ -305,8 +366,26 @@ void AZSPlayerCharacter::BeginPlay()
 		// add up; you only recover by getting out of it).
 		HealthComponent->MaxArmor = 0.f;
 		HealthComponent->StartingArmor = 0.f;
+		// The campaign: the hero's fitted gear is armour over his health (the helmet and the chest rig).
+		if (const AZSGameMode_Raid* WarMode = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); WarMode && WarMode->IsWar() && ZSWar::PlayerSide(this) == EZSWarSide::US)
+		{
+			if (const FZSWarState* WarNow = ZSWar::State(this))
+			{
+				HealthComponent->MaxArmor = ZSWarGear::ArmourOf(*WarNow);
+				HealthComponent->StartingArmor = HealthComponent->MaxArmor;
+			}
+		}
 		HealthComponent->RegenDelay = FMath::Max(CVarRaidRegenDelay.GetValueOnGameThread(), 0.f);
 		HealthComponent->RegenRate = FMath::Max(CVarRaidRegenRate.GetValueOnGameThread(), 0.f);
+		// (The clinic: the hero's implants on his health, armour and healing - after the regeneration is set, which NANITE
+		// BLOOD scales.)
+		if (const AZSGameMode_Raid* WarMode = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); WarMode && WarMode->IsWar() && ZSWar::PlayerSide(this) == EZSWarSide::US)
+		{
+			if (const FZSWarState* WarNow = ZSWar::State(this))
+			{
+				ZSWarMarket::ApplyToHealth(*WarNow, HealthComponent);
+			}
+		}
 	}
 	bFirstPerson = ZSWantsFirstPerson() && !bRaid;
 	Super::BeginPlay();
@@ -351,7 +430,22 @@ void AZSPlayerCharacter::ApplyLook()
 	{
 		return;
 	}
-	FZSCharacterLook Look = Profile->GetLook();   // (the saved look: the SEAL team issue is shown at base only, see ZSBunkerMenus::WornLook)
+	FZSCharacterLook Look = Profile->GetLook();
+	const AZSGameMode_Raid* LookRaid = GetWorld() ? GetWorld()->GetAuthGameMode<AZSGameMode_Raid>() : nullptr;
+	if (LookRaid && LookRaid->IsWar())
+	{
+		// 1947: the soldier of his side at his tier, as he is (no survivor's clothes or bolt-on gear).
+		const FZSWarState* War = ZSWar::State(this);
+		Look = FZSCharacterLook();
+		// (The campaign: on the US side you are the one hero, the commando base the market's gear is fitted to.)
+		Look.Body = ZSWar::PlayerSide(this) == EZSWarSide::US ? ZSCharacterCatalog::WarHeroBody
+			: ZSWar::BodyFor(ZSWar::PlayerSide(this), War ? FMath::Clamp<int32>(War->Tier, 1, ZSWar::MaxTier) : 1);
+	}
+	else if (LookRaid)
+	{
+		// The SEAL mission: the team issue, as at base, until OWN LOOK is picked (ZSBunkerMenus::WornLook; it adds no armor).
+		Look = ZSBunkerMenus::WornLook(Look);
+	}
 #if !UE_BUILD_SHIPPING
 	FParse::Value(FCommandLine::Get(), TEXT("ZSBody="), Look.Body);   // tests: play as another body (nothing is saved)
 #endif
@@ -405,7 +499,16 @@ void AZSPlayerCharacter::ApplyLook()
 	ZSGearCatalog::ApplyOutfit(GetMesh(), Worn);
 	auto BoltOn = [](FName Id) { const ZSGearCatalog::FGear* G = ZSGearCatalog::Find(Id); return G && !G->bModularOnly ? Id : NAME_None; };
 	ZSGearCatalog::ApplyToBody(this, GetMesh(), BoltOn(Worn.Face), BoltOn(Worn.Head), GearParts);
+	// The campaign: the hero's helmet and chest rig from the market, on his own bones.
+	if (LookRaid && LookRaid->IsWar() && ZSWar::PlayerSide(this) == EZSWarSide::US)
+	{
+		if (const FZSWarState* WarNow = ZSWar::State(this))
+		{
+			ZSWarGear::Dress(this, GetMesh(), *WarNow, WarGear);
+		}
+	}
 	for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bBodyHiddenForCamera); Part->bCastHiddenShadow = true; } }
+	SyncWarGearHide();
 	if (GetWorld() && GetWorld()->GetAuthGameMode<AZSGameMode_Survival>() && HealthComponent)
 	{
 		const float GearArmor = ZSGearCatalog::ArmorBonus(Worn, bModular);
@@ -447,6 +550,12 @@ void AZSPlayerCharacter::ApplyLook()
 	{
 		FirstPersonArms->SetVisibility(false);
 	}
+	// (No decals on what was just put on: see BeginPlay.)
+	TInlineComponentArray<UPrimitiveComponent*> WornParts(this);
+	for (UPrimitiveComponent* M : WornParts)
+	{
+		if (M->bReceivesDecals) { M->SetReceivesDecals(false); }
+	}
 }
 
 void AZSPlayerCharacter::UpdateBodyAnim()
@@ -456,7 +565,9 @@ void AZSPlayerCharacter::UpdateBodyAnim()
 		const UZSMovementComponent* Move = GetZSMovement();
 		FZSBodyAnimInput In;
 		In.LocalVelocity = GetActorRotation().UnrotateVector(GetVelocity());
-		In.bCrouched = bIsCrouched;
+		// (Getting up from prone to his feet he is still crouched - the capsule rises once he is up - but the body
+		// plays the get-up to standing.)
+		In.bCrouched = bIsCrouched && !(Move && Move->IsProneMove() && !bProne && !bProneUpToCrouch);
 		In.bFalling = Move && Move->IsFalling();
 		In.bSliding = Move && Move->IsSliding();
 		In.bSprinting = Move && Move->IsSprinting();
@@ -466,10 +577,25 @@ void AZSPlayerCharacter::UpdateBodyAnim()
 		In.bLowCover = Cover && Cover->IsLowCover() && !Cover->IsPoppedOut();
 		In.bHighCover = Cover && Cover->IsHighCover();
 		In.bMantling = Move && Move->IsMantling();
+		In.bProne = bProne;
+		In.DashCount = Move ? Move->GetDashCount() : 0;
+		In.DashLocal = Move ? GetActorTransform().InverseTransformVectorNoScale(Move->GetDashDirection()) : FVector::ForwardVector;
 		const float Yaw = GetActorRotation().Yaw;
 		const float Dt = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.f;
 		In.YawRate = Dt > KINDA_SMALL_NUMBER ? FMath::FindDeltaAngleDegrees(LastBodyYaw, Yaw) / Dt : 0.f;
 		LastBodyYaw = Yaw;
+		// Round 4, the weight: how the velocity is changing (the upper body leans into it), whether the stick is let go
+		// (the stopping steps), how far the braking still carries him, cover, and the roll handing control back.
+		{
+			const FVector Vel(GetVelocity().X, GetVelocity().Y, 0.f);
+			const FVector AccW = Dt > KINDA_SMALL_NUMBER ? (Vel - LastBodyVel) / Dt : FVector::ZeroVector;
+			LastBodyVel = Vel;
+			In.LocalAccel = GetActorRotation().UnrotateVector(AccW).GetClampedToMaxSize(5000.f);
+			In.bNoMoveInput = Move && Move->GetCurrentAcceleration().IsNearlyZero() && Move->IsMovingOnGround();
+			In.StopDistance = Move ? Move->PredictStopDistance() : 0.f;
+			In.bInCover = Cover && Cover->IsInCover();
+			In.bRollControlBack = Move && !Move->IsRollScripted();
+		}
 		if (WeaponComponent && WeaponComponent->GetCurrentWeapon())
 		{
 			In.FireAlpha = FMath::Clamp(1.f - (WeaponComponent->GetTimeSinceShot() - 0.08f) / 0.15f, 0.f, 1.f);
@@ -488,21 +614,104 @@ void AZSPlayerCharacter::UpdateBodyAnim()
 	}
 }
 
+bool AZSPlayerCharacter::PickConfirmShot(const FVector& Target)
+{
+	// The body (or the ledger) on the floor, One standing over it: a camera 2.6 m off at a little over head height,
+	// looking down across the two of them - from a three-quarter angle on his side, or whichever way the room has
+	// space for. Picked once, so it holds still.
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSConfirmShot), false, this);
+	float FloorZ = Target.Z - 60.f;
+	FHitResult Down;
+	// (The floor itself, by object type: by channel the ray stopped on the Broker's own ragdoll, or on a partner standing
+	// over him, and the shot was framed on the air above.)
+	if (World->LineTraceSingleByObjectType(Down, Target + FVector(0.f, 0.f, 20.f), Target - FVector(0.f, 0.f, 300.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q))
+	{
+		FloorZ = Down.ImpactPoint.Z;
+	}
+	// (+60 from the real floor: the shots were framed with the ray stopping on the body, about 25 cm up.)
+	const FVector Body(Target.X, Target.Y, FloorZ + 60.f);
+	const FVector Chest = GetActorLocation() + FVector(0.f, 0.f, 40.f);
+	// (Between the two: nearer the body, with One standing on it, his hood was cut off by the top of the frame; with One
+	// a step or two away, halfway up left the body on the floor under the bottom bar - lower then.)
+	// (Low, from beyond the body, looking past it at One: the body across the foreground, One standing over it behind.
+	// From the side and above, a review could not find the Broker in the picture - his legs at the bottom edge, the
+	// middle of the frame bare floor - and took a partner for One.)
+	FVector D0 = (GetActorLocation() - Body).GetSafeNormal2D();
+	if (D0.IsNearlyZero())
+	{
+		D0 = GetActorForwardVector().GetSafeNormal2D();
+	}
+	// (Knee height and level, the body lay under the bottom bar: a little higher, looking a little down.)
+	// (0.3: at 0.4, from a step further off, a review found the body under the bottom bar.)
+	const FVector Look = FMath::Lerp(Body, Chest, 0.3f);
+	// (Three-quarter first, either side; straight across; then wider, as the room allows.)
+	static const float Angles[] = { 155.f, -155.f, 180.f, 130.f, -130.f, 105.f, -105.f, 80.f, -80.f };
+	float BestRoom = -1.f;
+	FVector BestPos = FVector::ZeroVector;
+	for (const float A : Angles)
+	{
+		const FVector Dir = D0.RotateAngleAxis(A, FVector::UpVector);
+		const FVector Want = Body + Dir * 320.f + FVector(0.f, 0.f, 115.f);
+		const float WantDist = FVector::Dist(Look, Want);
+		FHitResult Hit;
+		const bool bHit = World->SweepSingleByChannel(Hit, Look, Want, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(18.f), Q);
+		const float RawRoom = bHit ? Hit.Distance - 25.f : WantDist;
+		// (Room to stand back is not enough: with the Broker fallen near a corner the camera stood back into it and
+		// looked at a wall, the body out of sight below. Each angle has to see the body - a ray that stops on the body
+		// itself counts - and is marked down if it cannot see One's head.)
+		const FVector CamAt = Look + (Want - Look).GetSafeNormal() * FMath::Clamp(RawRoom, 0.f, WantDist);
+		FHitResult Seen;
+		// (A ray stopping on anyone - the body's own legs, laid toward the camera, or a partner who is hidden for the shot -
+		// counts as seen: with only 90 cm round the hips allowed, the best angle was thrown out for the Broker's own feet.)
+		const bool bBodySeen = !World->LineTraceSingleByChannel(Seen, CamAt, Body + FVector(0.f, 0.f, 5.f), ECC_Visibility, Q)
+			|| FVector::Dist(Seen.ImpactPoint, Body) < 140.f || Cast<APawn>(Seen.GetActor()) != nullptr;
+		const bool bOneSeen = !World->LineTraceSingleByChannel(Seen, CamAt, GetActorLocation() + FVector(0.f, 0.f, 60.f), ECC_Visibility, Q);
+		const float Room = RawRoom - (bBodySeen ? 0.f : 1000.f) - (bOneSeen ? 0.f : 150.f);
+		if (Room > BestRoom + 40.f)   // (an earlier, better angle wins unless a later one has clearly more room)
+		{
+			BestRoom = Room;
+			BestPos = CamAt;
+		}
+		if (Room >= WantDist - 1.f)
+		{
+			break;   // (the full distance, at a good angle, both in sight: take it)
+		}
+	}
+	if (BestRoom < 110.f)
+	{
+		return false;   // (nowhere to stand back: the shoulder camera's own pull-back will do)
+	}
+	ConfirmShotPos = BestPos;
+	ConfirmShotRot = (Look - BestPos).Rotation();
+	ConfirmBodyAt = Body;
+	UE_LOG(LogZS, Log, TEXT("Confirm shot: %.0f cm off, looking down %.0f degrees."), FVector::Dist(BestPos, Look), -ConfirmShotRot.Pitch);
+	return true;
+}
+
 void AZSPlayerCharacter::UpdateFacing(float DeltaSeconds)
 {
 	const UZSMovementComponent* Move = GetZSMovement();
 	const UWorld* World = GetWorld();
-	if (!Controller || !Move || !World)
+	// (Not once he is down: death leaves cover, which asked the body to turn to the camera - it swung round as it fell.)
+	if (!Controller || !Move || !World || (HealthComponent && HealthComponent->IsDead()))
 	{
 		return;
 	}
 	const float Now = World->GetTimeSeconds();
 	const UZSWeaponComponent* WC = WeaponComponent;
 	const bool bHasGun = WC && WC->GetCurrentWeapon();
-	const bool bMovementOwnsYaw = Move->IsSprinting() || Move->IsSliding() || Move->IsWallRunning() || Move->IsMantling() || Move->IsDashing() ||
-		(Cover && Cover->IsVaulting());
+	// (Rolling, the body keeps the heading it rolled from: the roll is played to the side or back, as the dash went.)
+	const UZSPlayerBodyAnimInstance* RollBody = GetBodyAnim();
+	const bool bRolling = RollBody && RollBody->IsRolling();
+	const bool bMovementOwnsYaw = !bRolling && (Move->IsSprinting() || Move->IsSliding() || Move->IsWallRunning() || Move->IsMantling() || Move->IsDashing() ||
+		(Cover && Cover->IsVaulting()));
 	const bool bCoverRelaxed = Cover && Cover->IsInCover() && !Cover->IsPoppedOut() && !Cover->IsBlindFiring();
-	const bool bWantsAim = bHasGun && !bMovementOwnsYaw && !bCoverRelaxed &&
+	const bool bWantsAim = bHasGun && !bMovementOwnsYaw && !bRolling && !bCoverRelaxed &&
 		(WC->IsADSHeld() || WC->IsTriggerHeld() || Now < AimHoldUntil || WC->GetWeaponState() == EZSWeaponState::Melee);
 	AimAlpha = FMath::FInterpTo(AimAlpha, bWantsAim ? 1.f : 0.f, DeltaSeconds, bWantsAim ? 14.f : 5.f);
 
@@ -511,34 +720,85 @@ void AZSPlayerCharacter::UpdateFacing(float DeltaSeconds)
 	float TargetYaw = ActorYaw;
 	float Speed = 10.f;
 	const FVector Vel2D(GetVelocity().X, GetVelocity().Y, 0.f);
-	if (Cover && Cover->IsInCover() && !bWantsAim)
+	const bool bInCoverNow = Cover && Cover->IsInCover();
+	if (bRaid && bWasInCover && !bInCoverNow)
+	{
+		bTurnToLook = true;   // (back to the wall, he left it still facing the camera and stopped turning at 110 degrees, his head wrung round)
+	}
+	bWasInCover = bInCoverNow;
+	// (Round 4: the turn into cover, and round again out of it, comes up to speed over zs.Cover.TurnEase.)
+	if (bInCoverNow != bCoverTurnWas)
+	{
+		bCoverTurnWas = bInCoverNow;
+		CoverTurnEase = 0.f;
+	}
+	const float EaseTime = CVarCoverTurnEase.GetValueOnGameThread();
+	CoverTurnEase = EaseTime > 0.01f ? FMath::Min(1.f, CoverTurnEase + DeltaSeconds / EaseTime) : 1.f;
+	const float CoverTurnScale = 0.2f + 0.8f * CoverTurnEase * CoverTurnEase * (3.f - 2.f * CoverTurnEase);
+	float TurnMin = 60.f;
+	if (bInCoverNow || bWantsAim || bMovementOwnsYaw || !LastMoveInput.IsNearlyZero())
+	{
+		bTurnToLook = false;
+	}
+	if (bRolling)
+	{
+		TargetYaw = ActorYaw;
+	}
+	else if (Cover && Cover->IsInCover() && !bWantsAim)
 	{
 		TargetYaw = Cover->GetFacingYaw();
-		Speed = 12.f;
+		static IConsoleVariable* TurnVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Cover.TurnSpeed"));
+		Speed = TurnVar ? FMath::Clamp(TurnVar->GetFloat(), 2.f, 30.f) : 8.f;
+		Speed *= CoverTurnScale;
+		TurnMin *= CoverTurnScale;
 	}
 	else if (bWantsAim)
 	{
 		TargetYaw = ControlYaw;
 		Speed = 24.f;
+		if (bRaid)
+		{
+			Speed = FMath::Clamp(CVarMoveAimTurn.GetValueOnGameThread(), 4.f, 40.f);
+		}
 	}
 	else if (bMovementOwnsYaw && Vel2D.SizeSquared() > 40.f * 40.f)
 	{
 		TargetYaw = Vel2D.Rotation().Yaw;
 		Speed = 14.f;
+		if (bRaid)
+		{
+			// (Round 4: a sprint swings round a little slower too - zs.Move.FaceTurn, a third quicker than the jog.)
+			TArray<FString> Turn;
+			CVarMoveFaceTurn.GetValueOnGameThread().ParseIntoArrayWS(Turn);
+			Speed = Turn.Num() > 0 ? FMath::Clamp(FCString::Atof(*Turn[0]) * 1.3f, 2.f, 30.f) : 14.f;
+			TurnMin = Turn.Num() > 1 ? FMath::Clamp(FCString::Atof(*Turn[1]), 0.f, 360.f) : 60.f;
+		}
 	}
 	else if (!LastMoveInput.IsNearlyZero())
 	{
 		// Turn toward the stick (not the velocity) so a sprint starts at once in any direction.
 		TargetYaw = GetWorldMoveInput().Rotation().Yaw;
 		Speed = 11.f;
+		if (bRaid)
+		{
+			// (Round 4, the weight: he turns into the new way over a beat, his legs stepping round under him - zs.Move.FaceTurn.)
+			TArray<FString> Turn;
+			CVarMoveFaceTurn.GetValueOnGameThread().ParseIntoArrayWS(Turn);
+			Speed = Turn.Num() > 0 ? FMath::Clamp(FCString::Atof(*Turn[0]), 2.f, 30.f) : 11.f;
+			TurnMin = Turn.Num() > 1 ? FMath::Clamp(FCString::Atof(*Turn[1]), 0.f, 360.f) : 60.f;
+		}
 	}
-	else if (FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, ControlYaw)) > 110.f)
+	else if (bTurnToLook || FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, ControlYaw)) > 110.f)
 	{
-		// Standing still and the camera swung round behind: turn to face where we're looking.
+		// Standing still and the camera swung round behind: turn to face where we're looking. (The mission: all the way
+		// round, not only back inside 110 degrees, where the head was left twisted over the shoulder.)
 		TargetYaw = ControlYaw;
 		Speed = 5.f;
+		Speed *= CoverTurnScale;
+		TurnMin *= CoverTurnScale;
+		bTurnToLook = bRaid && FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, ControlYaw)) > 20.f;
 	}
-	const float NewYaw = FMath::FixedTurn(ActorYaw, TargetYaw, FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, TargetYaw)) * FMath::Min(1.f, Speed * DeltaSeconds) + 60.f * DeltaSeconds);
+	const float NewYaw = FMath::FixedTurn(ActorYaw, TargetYaw, FMath::Abs(FMath::FindDeltaAngleDegrees(ActorYaw, TargetYaw)) * FMath::Min(1.f, Speed * DeltaSeconds) + TurnMin * DeltaSeconds);
 	SetActorRotation(FRotator(0.f, NewYaw, 0.f));
 }
 
@@ -595,8 +855,130 @@ void AZSPlayerCharacter::ApplyViewMode()
 	GetMesh()->bCastHiddenShadow = true;
 	bBodyHiddenForCamera = true;
 	for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(true); Part->bCastHiddenShadow = true; } }
+	SyncWarGearHide();
 	if (BodyGloves) { BodyGloves->SetOwnerNoSee(true); BodyGloves->bCastHiddenShadow = true; }
 }
+
+void AZSPlayerCharacter::SyncWarGearHide()
+{
+	for (int32 i = 0; i < WarGear.Num(); ++i)
+	{
+		if (USkeletalMeshComponent* G = WarGear[i])
+		{
+			// (0 the helmet: hidden with the head on the sights; 1 the chest rig: with the body.)
+			G->SetOwnerNoSee(bBodyHiddenForCamera || (i == 0 && bHeadHiddenForSights));
+			G->bCastHiddenShadow = true;
+		}
+	}
+}
+
+void AZSPlayerCharacter::ShowScopeHidden()
+{
+	for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, FScopeWas>& Was : ScopeHidden)
+	{
+		if (UPrimitiveComponent* P = Was.Key.Get())
+		{
+			P->SetOwnerNoSee(Was.Value.bNoSee);
+			P->SetCastHiddenShadow(Was.Value.bHiddenShadow);
+		}
+	}
+	const bool bHadAny = ScopeHidden.Num() > 0;
+	ScopeHidden.Reset();
+	ScopeGun.Reset();
+	// The body, the gloves and the gear follow the camera's own hides, which may have changed while the scope was up:
+	// what was saved was right for then, not now.
+	if (bHadAny)
+	{
+		if (USkeletalMeshComponent* M = GetMesh()) { M->SetOwnerNoSee(bBodyHiddenForCamera); }
+		if (BodyGloves) { BodyGloves->SetOwnerNoSee(bBodyHiddenForCamera); }
+		for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bBodyHiddenForCamera || bHeadHiddenForSights); } }
+		SyncWarGearHide();
+	}
+}
+
+void AZSPlayerCharacter::UpdateScopeHide(UZSWeaponComponent* WC)
+{
+	// A scope (one of the 1947 guns, whose sight is a solid lump - the HUD draws the glass): nothing of you or the gun in
+	// the picture (the support hand filled a third of it, the barrel's glow strip glared under the reticle). Shadows stay.
+	AZSWeaponBase* SightGun = WC ? WC->GetCurrentWeapon() : nullptr;
+	const bool bScopeClear = SightGun && SightGun->Stats.bSightScope && WC->GetSightAlpha() > 0.8f && !bScopedFP;
+	// Out of the scope, or another gun in hand: everything put back first (a new gun is a new picture).
+	if (ScopeHidden.Num() > 0 && (!bScopeClear || ScopeGun.Get() != SightGun))
+	{
+		ShowScopeHidden();
+	}
+	if (bScopeClear && ScopeHidden.Num() == 0)
+	{
+		ScopeGun = SightGun;
+		TInlineComponentArray<UPrimitiveComponent*> Prims(this);
+		TInlineComponentArray<UPrimitiveComponent*> GunPrims(SightGun);
+		Prims.Append(GunPrims);
+		for (UPrimitiveComponent* P : Prims)
+		{
+			if (P && P != GetCapsuleComponent() && P->IsVisible())
+			{
+				ScopeHidden.Add(P, FScopeWas{ P->bOwnerNoSee != 0, P->bCastHiddenShadow != 0 });
+				P->SetCastHiddenShadow(true);
+				P->SetOwnerNoSee(true);
+			}
+		}
+	}
+}
+
+void AZSPlayerCharacter::FadeThinOccluders()
+{
+	const bool bOn = CVarRaidThinFade.GetValueOnGameThread() != 0 && IsRaid() && FirstPersonCamera && IsLocallyControlled();
+	TSet<UPrimitiveComponent*> Now;
+	if (bOn)
+	{
+		const FVector From = FirstPersonCamera->GetComponentLocation();
+		const FVector Targets[] = { GetMesh()->GetSocketLocation(TEXT("head")), GetActorLocation(), GetActorLocation() + FVector(0.f, 0.f, 30.f) };
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSThinFade), false, this);
+		for (const FVector& To : Targets)
+		{
+			TArray<FHitResult> Hits;
+			GetWorld()->SweepMultiByChannel(Hits, From, To, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(6.f), Q);
+			for (const FHitResult& H : Hits)
+			{
+				UPrimitiveComponent* C = H.GetComponent();
+				if (!C || Cast<APawn>(H.GetActor()) || C->IsSimulatingPhysics())
+				{
+					continue;
+				}
+				// (Thin: under 40 cm across in both directions on the ground, and taller than it is wide - a post, not a crate.)
+				const FVector E = C->Bounds.BoxExtent;
+				if (E.X < 40.f && E.Y < 40.f && E.Z > 2.f * FMath::Max(E.X, E.Y))
+				{
+					Now.Add(C);
+				}
+			}
+		}
+	}
+	for (int32 i = ThinHidden.Num() - 1; i >= 0; --i)
+	{
+		UPrimitiveComponent* C = ThinHidden[i].Get();
+		if (!C || !Now.Contains(C))
+		{
+			if (C)
+			{
+				C->SetHiddenInGame(false);
+			}
+			ThinHidden.RemoveAt(i);
+		}
+	}
+	for (UPrimitiveComponent* C : Now)
+	{
+		if (!C->bHiddenInGame)
+		{
+			C->bCastHiddenShadow = true;   // (its shadow stays on the street)
+			C->SetHiddenInGame(true);
+			ThinHidden.Add(C);
+		}
+	}
+}
+
+static TAutoConsoleVariable<float> CVarZSRollCamBack(TEXT("zs.Roll.CamBack"), 75.f,
+	TEXT("Third person: how far the camera stands back during a dodge roll (cm; a slide takes 60%), so the whole body stays in the frame."));
 
 void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 {
@@ -606,7 +988,65 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 	const float Ads = WC ? WC->GetADSAlpha() : 0.f;
 	const float AdsEase = Ads * Ads * (3.f - 2.f * Ads);
 	RigSprint = FMath::FInterpTo(RigSprint, Move && Move->IsSprinting() ? 1.f : 0.f, DeltaSeconds, 5.f);
-	RigCover = FMath::FInterpTo(RigCover, Cover && Cover->IsInCover() && Ads < 0.3f ? 1.f : 0.f, DeltaSeconds, 5.f);
+	{
+		const float CoverWant = Cover && Cover->IsInCover() && Ads < 0.3f ? 1.f : 0.f;
+		const float CoverTime = bRaid ? CVarRaidCoverCamTime.GetValueOnGameThread() : 0.f;
+		if (CoverTime > 0.02f)
+		{
+			// (Round 4: on a critically damped spring - it starts gently and settles without a tail, no jump on the first frame.)
+			const float Step = CoverTime * 0.2f;   // (below half the smoothing time, where the spring holds; a long frame in steps)
+			for (float Left = FMath::Min(DeltaSeconds, 0.5f); Left > KINDA_SMALL_NUMBER; Left -= Step)
+			{
+				FMath::CriticallyDampedSmoothing(RigCover, RigCoverVel, CoverWant, 0.f, FMath::Min(Left, Step), CoverTime * 0.5f);
+			}
+			RigCover = FMath::Clamp(RigCover, 0.f, 1.f);
+		}
+		else
+		{
+			RigCover = FMath::FInterpTo(RigCover, CoverWant, DeltaSeconds, 5.f);
+			RigCoverVel = 0.f;
+		}
+	}
+	// In cover the camera takes the shoulder on the side you are working: stepping out round a left edge, or looking left
+	// along the wall, it goes over the left shoulder - a right-handed man still sees what he aims at on the left. It turns
+	// only when that side changes, so a swap of your own holds until then.
+	if (Cover && Cover->IsInCover() && !bFirstPerson && CVarCoverAutoShoulder.GetValueOnGameThread() != 0)
+	{
+		const FVector Into = -Cover->GetWallNormal();
+		const FVector WallRight = FVector::CrossProduct(FVector::UpVector, Into).GetSafeNormal2D();
+		const FVector Look = Controller ? Controller->GetControlRotation().Vector().GetSafeNormal2D() : GetActorForwardVector();
+		const float LookSide = FVector::DotProduct(Look, WallRight);
+		int32 Side = CoverShoulderSide;
+		if (Cover->IsAtEdge() && ((WC && WC->IsADSHeld()) || Cover->IsPoppedOut()))
+		{
+			Side = Cover->GetEdgeSide() > 0.f ? 1 : -1;   // (stepping out round an edge: that edge's side)
+		}
+		else if (LookSide < -0.3f)
+		{
+			Side = -1;
+		}
+		else if (LookSide > 0.3f)
+		{
+			Side = 1;
+		}
+		else if (CoverShoulderSide == 0)
+		{
+			Side = Cover->GetFaceSide() > 0.f ? 1 : -1;
+		}
+		if (Side != CoverShoulderSide)
+		{
+			CoverShoulderSide = Side;
+			bRightShoulder = Side > 0;
+		}
+	}
+	else
+	{
+		if (CoverShoulderSide < 0 && !bLeanLeftHeld)
+		{
+			bRightShoulder = true;   // (out of cover the camera goes back to the right shoulder it was taken from)
+		}
+		CoverShoulderSide = 0;
+	}
 	ShoulderSide = FMath::FInterpTo(ShoulderSide, bRightShoulder ? 1.f : -1.f, DeltaSeconds, 9.f);
 
 	float Arm = ArmLength;
@@ -616,13 +1056,35 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 		// Very close: the head and shoulder fill the near side of the frame; aiming pushes in over the shoulder.
 		const float Dist = FMath::Clamp(CVarRaidCamDist.GetValueOnGameThread(), 40.f, 400.f);
 		const FVector Hip(0.f, CVarRaidCamSide.GetValueOnGameThread(), CVarRaidCamUp.GetValueOnGameThread());
-		Arm = FMath::Lerp(Dist, Dist * 0.9f, RigSprint);
+		Arm = FMath::Lerp(Dist, Dist * FMath::Clamp(CVarRaidCamSprintArm.GetValueOnGameThread(), 0.6f, 1.4f), RigSprint);
 		Offset = FMath::Lerp(Hip, FVector(0.f, Hip.Y * 0.82f, Hip.Z - 8.f), RigSprint);
-		Arm = FMath::Lerp(Arm, Dist * 1.08f, RigCover);
-		Offset = FMath::Lerp(Offset, FVector(0.f, Hip.Y + 10.f, Hip.Z + 16.f), RigCover);
+		// In cover the camera stands off (as a cover shooter's does): the whole upper body pressed to the wall in the
+		// frame, the wall running away beside it, the open side ahead.
+		const float CoverPull = FMath::Clamp(CVarRaidCoverCamPull.GetValueOnGameThread(), 1.f, 3.f);
+		Arm = FMath::Lerp(Arm, Dist * CoverPull, RigCover);
+		Offset = FMath::Lerp(Offset, FVector(0.f, Hip.Y + 24.f, Hip.Z + 6.f), RigCover);
+		// Rolling or sliding he is half his height and fills the bottom of the frame from a shoulder this close (the
+		// review saw only boots at the lens, then the top of his head): the camera stands back as well as dropping.
+		{
+			const UZSPlayerBodyAnimInstance* BodyA = GetBodyAnim();
+			const UZSMovementComponent* MoveA = GetZSMovement();
+			// (Round 4: by the roll pose's weight, so it lets go as he gets up, not before.)
+			const float PullWant = FMath::Max(BodyA ? BodyA->GetRollWeight() : 0.f, (MoveA && MoveA->IsSliding()) ? 0.6f : 0.f);
+			LowMovePull = FMath::FInterpTo(LowMovePull, PullWant, DeltaSeconds, PullWant > LowMovePull ? 7.f : 2.5f);
+			Arm += FMath::Clamp(CVarZSRollCamBack.GetValueOnGameThread(), 0.f, 150.f) * LowMovePull;
+		}
 		Arm = FMath::Lerp(Arm, FMath::Clamp(CVarRaidCamAimDist.GetValueOnGameThread(), 20.f, 400.f), AdsEase);
 		Offset = FMath::Lerp(Offset, FVector(0.f, CVarRaidCamAimSide.GetValueOnGameThread(), CVarRaidCamAimUp.GetValueOnGameThread()), AdsEase);
 		FirstPersonCamera->BaseFOVOffset = CVarRaidCamFOV.GetValueOnGameThread();
+		// (Round 4: the camera follows the body - zs.Raid.CamLag - and holds closer to it while aiming.)
+		{
+			TArray<FString> Lag;
+			CVarRaidCamLag.GetValueOnGameThread().ParseIntoArrayWS(Lag);
+			const float LagMove = Lag.Num() > 0 ? FMath::Clamp(FCString::Atof(*Lag[0]), 2.f, 60.f) : 22.f;
+			const float LagAim = Lag.Num() > 2 ? FMath::Clamp(FCString::Atof(*Lag[2]), 2.f, 60.f) : LagMove;
+			ShoulderBoom->CameraLagSpeed = FMath::Lerp(LagMove, LagAim, AdsEase);
+			ShoulderBoom->CameraLagMaxDistance = Lag.Num() > 1 ? FMath::Clamp(FCString::Atof(*Lag[1]), 0.f, 150.f) : 60.f;
+		}
 	}
 	else
 	{
@@ -646,22 +1108,266 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 		Arm = 0.f;
 		Offset = FVector(18.f, 0.f, 4.f);
 	}
+	if (bRaid)
+	{
+		// The confirm over the Broker: the camera eases back and up and looks down on One and the body (rather than
+		// the floor in front of his boots), held while the bar fills.
+		const AZSGameState_Raid* RaidGS = GetWorld()->GetGameState<AZSGameState_Raid>();
+		// (Only while the hold is filling, and never while he aims or fires: walking off, the bar drains for most of a
+		// second, and the camera kept dragging his view - and his walk - back to the body; a guard showing up in the room
+		// had One's aim pulled down to the floor.)
+		const float Progress = RaidGS ? RaidGS->ConfirmProgress : 0.f;
+		const bool bFilling = Progress > ConfirmProgressSeen + 0.0001f;
+		ConfirmProgressSeen = Progress;
+		const UZSWeaponComponent* MyWeapon = GetWeaponComponent();
+		const bool bShooting = AimAlpha > 0.3f || (MyWeapon && (MyWeapon->IsADSHeld() || MyWeapon->IsTriggerHeld()));
+		const bool bConfirming = RaidGS && RaidGS->Phase == EZSRaidPhase::Confirm && Progress > 0.02f && bFilling && !bShooting   // (the Broker, then his ledger)
+			&& CVarRaidConfirmCam.GetValueOnGameThread() != 0;
+		ConfirmCam = FMath::FInterpTo(ConfirmCam, bConfirming ? 1.f : 0.f, DeltaSeconds, bConfirming ? 3.f : 4.f);
+		// 1947: setting a charge on a flak gun - the camera comes up over his head and in toward the middle, looking down
+		// at his hands: at the shoulder it sat against the gun's shield, a wall of steel over a third of the screen.
+		const bool bCharging = RaidGS && RaidGS->bWarSettingCharge && Progress > 0.02f && bFilling && !bShooting
+			&& CVarRaidChargeCam.GetValueOnGameThread() != 0;
+		ChargeCam = FMath::FInterpTo(ChargeCam, bCharging ? 1.f : 0.f, DeltaSeconds, bCharging ? 3.f : 4.f);
+		if (ChargeCam > 0.001f)
+		{
+			const float E = FMath::InterpEaseInOut(0.f, 1.f, ChargeCam, 2.f);
+			Arm = FMath::Lerp(Arm, 175.f, E);
+			Offset = FMath::Lerp(Offset, FVector(0.f, 18.f, 105.f), E);
+		}
+		if (ConfirmCam > 0.001f)
+		{
+			const float E = FMath::InterpEaseInOut(0.f, 1.f, ConfirmCam, 2.f);
+			Arm = FMath::Lerp(Arm, 210.f, E);
+			Offset = FMath::Lerp(Offset, FVector(0.f, 70.f, 70.f), E);
+			// (A set shot of the body with One over it, rather than the shoulder camera pulled back: in a small room the
+			// arm folded against the wall and a review saw plaster and the top of his hood, with the body out of frame.)
+			if (!bConfirmShotTried && bConfirming && RaidGS->bObjectivePoint)
+			{
+				bConfirmShotTried = true;
+				bConfirmShot = PickConfirmShot(RaidGS->ObjectivePoint);
+			}
+			FirstPersonCamera->SetShotOverride(ConfirmShotPos, ConfirmShotRot, bConfirmShot ? E : 0.f);
+			if (bConfirmShot)
+			{
+				// (A weak fill from the camera's side: in the dark room the Broker was a black shape with no face.)
+				if (!ConfirmFill)
+				{
+					ConfirmFill = NewObject<UPointLightComponent>(this, TEXT("ConfirmFill"));
+					ConfirmFill->SetupAttachment(GetRootComponent());
+					ConfirmFill->SetUsingAbsoluteLocation(true);
+					ConfirmFill->SetIntensityUnits(ELightUnits::Candelas);
+					ConfirmFill->SetAttenuationRadius(500.f);
+					ConfirmFill->SetSourceRadius(30.f);
+					ConfirmFill->SetSoftSourceRadius(60.f);
+					ConfirmFill->SetLightColor(FLinearColor(1.f, 0.9f, 0.78f));
+					ConfirmFill->SetCastShadows(false);
+					ConfirmFill->SetSpecularScale(0.3f);
+					ConfirmFill->SetVolumetricScatteringIntensity(0.f);
+					ConfirmFill->RegisterComponent();
+				}
+				// (Low beside the body on the camera's side, and weak: from by the lens at 5 cd it lit One's grey cloth
+				// white and still left the body under him dark; 1.6 there still paled him - the room's own bulb is 7.)
+				ConfirmFill->SetWorldLocation(ConfirmBodyAt + (ConfirmShotPos - ConfirmBodyAt).GetSafeNormal2D() * 110.f + FVector(0.f, 0.f, 30.f));
+				ConfirmFill->SetAttenuationRadius(170.f);
+				ConfirmFill->SetIntensity(0.45f * E);
+				ConfirmFill->SetVisibility(true);
+				// (Standing on the body, One hid it from any angle: he steps back off it - not while the stick is in use.)
+				// (Last frame's input is this push itself: taken as the stick, it stepped every other frame and stuttered.)
+				const bool bStick = !(GetLastMovementInputVector() - ConfirmStepPush).IsNearlyZero(0.05f);
+				ConfirmStepPush = FVector::ZeroVector;
+				if (bConfirming && RaidGS->bObjectivePoint && !bStick)
+				{
+					FVector Away = GetActorLocation() - RaidGS->ObjectivePoint;
+					Away.Z = 0.f;
+					const float Off = Away.Size();
+					if (Off < 90.f)
+					{
+						// (Right on top of it, away from the set shot's camera - his own back could be toward it.)
+						const FVector FromCam = (ConfirmBodyAt - ConfirmShotPos).GetSafeNormal2D();
+						ConfirmStepPush = (Off > 5.f ? Away / Off : (FromCam.IsNearlyZero() ? -GetActorForwardVector() : FromCam)) * 0.5f;
+						AddMovementInput(ConfirmStepPush.GetSafeNormal(), 0.5f);
+					}
+				}
+			}
+			if (Controller && bConfirming)
+			{
+				const FRotator R = Controller->GetControlRotation();
+				if (ConfirmPitchBefore < -99.f)
+				{
+					ConfirmPitchBefore = FRotator::NormalizeAxis(R.Pitch);
+				}
+				// (And toward the body, or the ledger: facing a wall, the shot was a full frame of plaster with the body
+				// behind him.)
+				float Yaw = R.Yaw;
+				const FVector ToBody = RaidGS->ObjectivePoint - GetActorLocation();
+				if (RaidGS->bObjectivePoint && ToBody.Size2D() > 40.f)
+				{
+					Yaw = FMath::FInterpTo(R.Yaw, R.Yaw + FMath::FindDeltaAngleDegrees(R.Yaw, ToBody.Rotation().Yaw), DeltaSeconds, 2.f);
+				}
+				Controller->SetControlRotation(FRotator(FMath::FInterpTo(FRotator::NormalizeAxis(R.Pitch), -36.f, DeltaSeconds, 2.5f), Yaw, 0.f));
+			}
+			else if (Controller && ConfirmPitchBefore > -99.f && ConfirmCam > 0.05f)
+			{
+				// (Letting go: the view comes back up to where it was, near level - it was left looking at the floor for
+				// the walk out.)
+				const FRotator R = Controller->GetControlRotation();
+				const float Back = FMath::Clamp(ConfirmPitchBefore, -12.f, 8.f);
+				Controller->SetControlRotation(FRotator(FMath::FInterpTo(FRotator::NormalizeAxis(R.Pitch), Back, DeltaSeconds, 4.f), R.Yaw, 0.f));
+			}
+		}
+		if (ConfirmCam <= 0.05f && !bConfirming)
+		{
+			ConfirmPitchBefore = -100.f;
+		}
+		if (ConfirmCam <= 0.001f && (bConfirmShot || bConfirmShotTried))
+		{
+			if (ConfirmFill)
+			{
+				ConfirmFill->SetVisibility(false);
+			}
+			bConfirmShot = false;
+			bConfirmShotTried = false;
+			FirstPersonCamera->SetShotOverride(ConfirmShotPos, ConfirmShotRot, 0.f);
+		}
+	}
+	// Prone: the eye height brings the camera down to the ground with him; the arm stands off a little further, so the
+	// view runs out over his back and the rifle rather than into the back of his helmet.
+	{
+		const UZSPlayerBodyAnimInstance* Body = GetBodyAnim();
+		ProneCam = FMath::FInterpTo(ProneCam, Body ? Body->GetProneAlpha() : 0.f, DeltaSeconds, 5.f);
+		if (ProneCam > 0.001f && !bScopedFP)
+		{
+			const float E = FMath::InterpEaseInOut(0.f, 1.f, ProneCam, 2.f) * (1.f - AdsEase * 0.6f);
+			// (Higher and further out over the shoulder than first made: at 4 cm up, crawling, the camera sat behind his
+			// boots with his spread legs filling the frame - b5_prone_05.)
+			Arm += 45.f * E;
+			Offset.Z += 26.f * E;
+			Offset.Y += 12.f * E;
+		}
+	}
 	Offset.Y *= ShoulderSide;
+	if (bRaid && HealthComponent && HealthComponent->IsDead())
+	{
+		// Down: the camera lifts away and looks down on him, turning slowly, before the debrief comes up.
+		DeathCam = FMath::FInterpConstantTo(DeathCam, 1.f, DeltaSeconds, 0.45f);
+		const float E = FMath::InterpEaseInOut(0.f, 1.f, DeathCam, 2.f);
+		Arm = FMath::Lerp(Arm, 400.f, E);
+		Offset = FMath::Lerp(Offset, FVector::ZeroVector, E);   // (the arm turns about the body: it stays in the middle of the frame)
+		if (Controller)
+		{
+			const FRotator R = Controller->GetControlRotation();
+			Controller->SetControlRotation(FRotator(FMath::FInterpTo(FRotator::NormalizeAxis(R.Pitch), -48.f, DeltaSeconds, 0.8f), R.Yaw + 9.f * DeltaSeconds, 0.f));
+		}
+	}
 	if (bRaid && LeanAlpha != 0.f && !bScopedFP)
 	{
 		// Leaning: the camera goes out with the head, and down a touch as the body tips.
 		Offset.Y += LeanAlpha * FMath::Clamp(CVarRaidLeanCam.GetValueOnGameThread(), 0.f, 90.f);
 		Offset.Z -= FMath::Abs(LeanAlpha) * 5.f;
 	}
+	if (bRaid && !bScopedFP && CVarRaidCamWallSlide.GetValueOnGameThread() != 0 && !(HealthComponent && HealthComponent->IsDead()))
+	{
+		// A wall at the shoulder: the camera comes in toward the middle (the far side of the head stays clear), and goes
+		// back out slowly once there is room, so a doorway does not snap it from side to side.
+		const float Want = FMath::Abs(Offset.Y);
+		const float Sign = Offset.Y >= 0.f ? 1.f : -1.f;
+		const FVector Pivot = ShoulderBoom->GetComponentLocation();
+		const FVector Side = FRotator(0.f, GetControlRotation().Yaw, 0.f).RotateVector(FVector(0.f, Sign, 0.f));
+		const FVector Back = FRotator(0.f, GetControlRotation().Yaw, 0.f).Vector() * -FMath::Min(Arm, 60.f);
+		// (The room is measured over a fixed reach, so a shoulder swap, a lean or cover changing the wanted offset is
+		// followed at once; only a wall coming close moves the camera in.)
+		const float Reach = 130.f;
+		float Room = Reach;
+		FHitResult Hit;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSCamWallSlide), false, this);
+		const FCollisionShape Ball = FCollisionShape::MakeSphere(12.f);
+		if (GetWorld()->SweepSingleByChannel(Hit, Pivot + Back * 0.5f, Pivot + Back * 0.5f + Side * Reach, FQuat::Identity, ECC_Camera, Ball, Q))
+		{
+			Room = FMath::Max(6.f, Hit.Distance - 16.f);
+		}
+		CamSideRoom = FMath::FInterpTo(CamSideRoom, Room, DeltaSeconds, Room < CamSideRoom ? 14.f : 2.5f);
+		Offset.Y = Sign * FMath::Min(Want, CamSideRoom);
+	}
 	ShoulderBoom->TargetArmLength = Arm;
 	ShoulderBoom->SocketOffset = Offset;
+	if (bRaid && Flashlight)
+	{
+		// The light rides on the camera; in the shoulder view that puts it behind his own head, which it lit up white.
+		// Out past the body, at the rifle's height: it lights the room ahead, not him.
+		// (Out from where the camera really is - the arm is shorter against a wall - and never through a wall in front:
+		// lights here cast no shadows, so a light past the wall would light the next room instead.)
+		const FVector CamAt = FirstPersonCamera->GetComponentLocation();
+		const FVector Fwd = FirstPersonCamera->GetForwardVector();
+		const FVector Pivot = ShoulderBoom->GetComponentLocation();
+		const float RealArm = FMath::Clamp(FVector::DotProduct(Pivot - CamAt, Fwd), 0.f, Arm);
+		float Ahead = 55.f;
+		FHitResult Wall;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSFlashlight), false, this);
+		if (GetWorld()->LineTraceSingleByChannel(Wall, Pivot, Pivot + Fwd * 55.f, ECC_Visibility, Q))
+		{
+			Ahead = FMath::Max(Wall.Distance - 12.f, 0.f);
+		}
+		Flashlight->SetRelativeLocation(FVector(RealArm + Ahead, -Offset.Y * 0.75f, -Offset.Z - 22.f));
+	}
 
 	// Never look out from inside the body's own head (backed into a corner, or scoped).
 	const float HeadDist = FVector::Dist(FirstPersonCamera->GetComponentLocation(), GetMesh()->GetSocketLocation(TEXT("head")));
-	bool bHide = bScopedFP || HeadDist < 38.f;
+	// (Not in the confirm's set shot: there the shoulder camera's folded arm is not what is seen, and One vanished from it.)
+	// (46 cm, from 38: crowded against a wall in cover the lens sat inside the hood's cloth, and the hood showed
+	// see-through, the wall behind it and the head inside.)
+	// (With a margin: hidden inside 46 cm, shown again only past 58. In cover the camera's sway carried it back and
+	// forth across one line, the body was drawn every other frame, and the frame blending made the hood see-through -
+	// the window bars behind it showing through.)
+	bool bHide = (bScopedFP || HeadDist < (bBodyHiddenForCamera ? 58.f : 46.f)) && !(bConfirmShot && ConfirmCam > 0.1f);
+	// Down the iron sights: the body and the gun stay (the hands on it are the point), only the head and what is worn on
+	// it go - the eye is where the head is.
+	const bool bOnSights = WC && WC->GetSightAlpha() > 0.35f && !bScopedFP;
+	if (bOnSights)
+	{
+		bHide = false;
+	}
+	if (bOnSights != bHeadHiddenForSights)
+	{
+		bHeadHiddenForSights = bOnSights;
+		USkeletalMeshComponent* M = GetMesh();
+		const FName HeadBone(TEXT("head"));
+		if (M && M->GetBoneIndex(HeadBone) != INDEX_NONE)
+		{
+			if (bOnSights) { M->HideBoneByName(HeadBone, PBO_None); }
+			else { M->UnHideBoneByName(HeadBone); }
+		}
+		for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bOnSights || bBodyHiddenForCamera); } }
+		SyncWarGearHide();
+	}
 #if !UE_BUILD_SHIPPING
 	// Dev close-up of the hands on the gun: the camera only moves (the aim keeps coming from the control rotation).
-	if (CVarZSCamInspect.GetValueOnGameThread() == 5)
+	if (const int32 Mate = CVarZSCamInspect.GetValueOnGameThread(); Mate >= 10 && Mate <= 14)
+	{
+		// 10 / 11 / 12: the nearest living squad mate's hands, from his right / left / front; 13 / 14: the nearest guard's, right / left.
+		const AZSRaidSoldier* Best = nullptr;
+		float BestD = 1e12f;
+		for (TActorIterator<AZSRaidSoldier> It(GetWorld()); It; ++It)
+		{
+			const float D = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+			if (It->Team == (Mate >= 13 ? EZSRaidTeam::Hostile : EZSRaidTeam::Seal) && It->IsAlive() && D < BestD && It->GetMesh()->DoesSocketExist(TEXT("hand_r")))
+			{
+				Best = *It;
+				BestD = D;
+			}
+		}
+		if (Best)
+		{
+			const FVector Center = (Best->GetMesh()->GetSocketLocation(TEXT("hand_r")) + Best->GetMesh()->GetSocketLocation(TEXT("hand_l"))) * 0.5f;
+			const FVector F = Best->GetActorForwardVector(), R = Best->GetActorRightVector(), U = FVector::UpVector;
+			const FVector Dir = (Mate == 10 || Mate == 13) ? (R + F * 0.35f + U * 0.2f) : (Mate == 11 || Mate == 14) ? (-R + F * 0.3f + U * 0.15f) : (F + U * 0.3f - R * 0.2f);
+			const FVector CamPos = Center + Dir.GetSafeNormal() * CVarZSCamInspectDist.GetValueOnGameThread();
+			const FTransform Socket = ShoulderBoom->GetSocketTransform(USpringArmComponent::SocketName);
+			FirstPersonCamera->bUsePawnControlRotation = false;
+			FirstPersonCamera->SetRelativeTransform(FTransform((Center - CamPos).Rotation(), CamPos).GetRelativeTransform(Socket));
+		}
+	}
+	else if (CVarZSCamInspect.GetValueOnGameThread() == 5)
 	{
 		const AZSZombieBase* Best = nullptr;
 		float BestD = 1e12f;
@@ -696,15 +1402,41 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 		FirstPersonCamera->SetRelativeTransform(FTransform((Center - CamPos).Rotation(), CamPos).GetRelativeTransform(Socket));
 		bHide = false;
 	}
+	// (Back to 0: the camera back on the arm's end - it stayed where the close-up had left it, looking at his belt.)
+	const bool bInspectNow = CVarZSCamInspect.GetValueOnGameThread() > 0;
+	if (!bInspectNow && bDevInspecting && FirstPersonCamera->GetAttachParent() == ShoulderBoom)
+	{
+		FirstPersonCamera->SetRelativeTransform(FTransform::Identity);
+	}
+	bDevInspecting = bInspectNow;
 #endif
 	if (bHide != bBodyHiddenForCamera)
 	{
 		bBodyHiddenForCamera = bHide;
+#if !UE_BUILD_SHIPPING
+		// (Tests: how often the body flips between drawn and hidden - several times a second reads as see-through.)
+		static double ToggleWindow = 0.0;
+		static int32 Toggles = 0;
+		const double TNow = GetWorld()->GetRealTimeSeconds();
+		if (TNow - ToggleWindow > 1.0)
+		{
+			if (Toggles >= 4)
+			{
+				UE_LOG(LogZS, Log, TEXT("Body hide: flipped %d times in a second."), Toggles);
+			}
+			ToggleWindow = TNow;
+			Toggles = 0;
+		}
+		++Toggles;
+#endif
 		GetMesh()->SetOwnerNoSee(bHide);
-		for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bHide); } }
+		for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bHide || bHeadHiddenForSights); } }
+		SyncWarGearHide();
 		if (BodyGloves) { BodyGloves->SetOwnerNoSee(bHide); }
 		ViewModelRoot->SetHiddenInGame(bHide, true);   // (not SetVisibility: scoped-only parts keep their own visibility)
 	}
+	// (Last: the head and body hides above have had their say this frame.)
+	UpdateScopeHide(WeaponComponent);
 }
 
 // =============================================================================================
@@ -841,9 +1573,89 @@ bool AZSPlayerCharacter::IsFlashlightOn() const
 	return Flashlight && Flashlight->IsVisible();
 }
 
+static TAutoConsoleVariable<float> CVarRaidPlayerFill(TEXT("zs.Raid.PlayerFill"), 0.3f,
+	TEXT("Raid: a soft fill light from beside the camera that lights only Kestrel One and his kit (its own lighting channel), so he is not a black shape against the dusk sky. 0 = off."));
+
+void AZSPlayerCharacter::TickRaidFill(float DeltaSeconds)
+{
+	const float Amount = FMath::Clamp(CVarRaidPlayerFill.GetValueOnGameThread(), 0.f, 4.f);
+	if (!FillLight)
+	{
+		if (Amount <= 0.f || !FirstPersonCamera)
+		{
+			return;
+		}
+		FillLight = NewObject<UPointLightComponent>(this, TEXT("RaidFill"));
+		FillLight->SetupAttachment(FirstPersonCamera);
+		FillLight->SetRelativeLocation(FVector(20.f, -60.f, 40.f));   // (by the lens, a little up and to the open side)
+		FillLight->SetIntensityUnits(ELightUnits::Candelas);
+		FillLight->SetAttenuationRadius(600.f);
+		FillLight->SetSourceRadius(40.f);
+		FillLight->SetSoftSourceRadius(80.f);
+		FillLight->SetLightColor(FLinearColor(0.9f, 0.93f, 1.f));   // (a little of the sky's cool, against the sun's warm key)
+		FillLight->SetCastShadows(false);
+		FillLight->SetVolumetricScatteringIntensity(0.f);
+		FillLight->SetLightingChannels(false, true, false);
+		FillLight->RegisterComponent();
+	}
+	// (6 turned him white: a lift, not a lamp. And out in the confirm's set shot: it stays at the shoulder, half a metre
+	// from him, while the view stands three metres off in a dark room with the eye wide open - he glowed blue-white.)
+	// (To 35%, not out: out altogether he was a black shape in the dim room.)
+	const float ShotOut = bConfirmShot ? 0.65f * FMath::Clamp(ConfirmCam * 1.5f, 0.f, 1.f) : 0.f;
+	// (In shade by a wall, with the eye opened up, it lit his hood brighter than the sun did - 120 against the wall's
+	// 62, pasted on: 40% there, eased.)
+	ShadeCheckIn -= DeltaSeconds;
+	if (ShadeCheckIn <= 0.f)
+	{
+		ShadeCheckIn = 0.25f;
+		bInShade = false;
+		bIndoors = false;
+		if (!AZSRaidTerrain::ToSunDir.IsZero())
+		{
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSFillShade), false, this);
+			const FVector Head = GetActorLocation() + FVector(0.f, 0.f, 60.f);
+			bInShade = GetWorld()->LineTraceSingleByChannel(Hit, Head, Head + AZSRaidTerrain::ToSunDir * 5000.f, ECC_Visibility, Q);
+			// (Under a roof, lower still: in the Broker's dim room, at 40%, his hood was nearly three times as bright as
+			// the walls round him.)
+			bIndoors = bInShade && GetWorld()->LineTraceSingleByChannel(Hit, Head, Head + FVector(0.f, 0.f, 600.f), ECC_Visibility, Q);
+		}
+	}
+	ShadeFill = FMath::FInterpTo(ShadeFill, bIndoors ? 0.18f : bInShade ? 0.4f : 1.f, DeltaSeconds, 3.f);
+	FillLight->SetIntensity(0.9f * Amount * (1.f - ShotOut) * ShadeFill);
+	FillLight->SetVisibility(Amount > 0.f && !(HealthComponent && HealthComponent->IsDead()));
+	// What he wears and carries joins the light's channel (gear and guns change: looked over twice a second).
+	FillRefresh -= DeltaSeconds;
+	if (FillRefresh > 0.f)
+	{
+		return;
+	}
+	FillRefresh = 0.5f;
+	TArray<AActor*> Kit;
+	GetAttachedActors(Kit, true, true);
+	Kit.Add(this);
+	for (AActor* A : Kit)
+	{
+		TArray<UPrimitiveComponent*> Parts;
+		if (A) { A->GetComponents(Parts); }
+		for (UPrimitiveComponent* Part : Parts)
+		{
+			if (Part && !Part->LightingChannels.bChannel1 && Part->IsVisible())
+			{
+				Part->SetLightingChannels(true, true, Part->LightingChannels.bChannel2);
+			}
+		}
+	}
+}
+
 void AZSPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickInteractHold();
+	if (bRaid)
+	{
+		TickRaidFill(DeltaSeconds);
+	}
 	// Lurkers caught in the beam close by turn on you; with a weapon light fitted the beam is brighter and longer, and
 	// everything in it is marked (+10 % damage).
 	FlashlightCheck -= DeltaSeconds;
@@ -904,11 +1716,13 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 		// The shadow carries the gun up (the body itself is never seen in first person).
 		AimAlpha = WeaponComponent && WeaponComponent->GetCurrentWeapon() ? 1.f : 0.f;
 	}
+	UpdateProne();
 	UpdateBodyAnim();
 	if (!bFirstPerson)
 	{
 		UpdateLean(DeltaSeconds);
 		UpdateCameraRig(DeltaSeconds);
+		FadeThinOccluders();
 	}
 
 	UZSMovementComponent* Move = GetZSMovement();
@@ -937,7 +1751,9 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 	if (bSprintKeyIsBreath && Move && WeaponComponent && !WeaponComponent->IsADSHeld())
 	{
 		bSprintKeyIsBreath = false;
-		if (!bSprintKeyToggle) { Move->SetSprintInput(true); }
+		// (Not for a dead man: the aim dropped because he died, not because the key went to sprinting - he ran on after his
+		// checkpoint revive without the key. QA, 20 Dec.)
+		if (!bSprintKeyToggle && !(HealthComponent && HealthComponent->IsDead())) { Move->SetSprintInput(true); }
 	}
 
 	// Toggle-sprint ends when the player stops moving, or when movement dropped the intent (e.g. crouched).
@@ -953,6 +1769,8 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 
 	UpdatePlayBounds(DeltaSeconds);
 	UpdateEyeHeight(DeltaSeconds);
+	UpdateHeroFill(DeltaSeconds);
+	UpdateSlideDust(DeltaSeconds);
 	FirstPersonCamera->UpdateFeel(DeltaSeconds, Move);
 	TickFootsteps(DeltaSeconds);
 	TickBodyHits(DeltaSeconds);
@@ -967,13 +1785,21 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 		// Dread: bodies on top of you that you cannot see. The edges close in, a little colour bleeds out, the lens
 		// smears, and the heartbeat comes up under it. It rises fast and lets go slowly.
 		const UZSPackSubsystem* Pack = GetWorld()->GetSubsystem<UZSPackSubsystem>();
-		const float DreadTarget = (Pack && !HC->IsDead()) ? Pack->GetDread() : 0.f;
+		// Under fire (the mission): rounds going past hold it up; a moment after the last it lets go.
+		if (Suppression > 0.f && GetWorld()->GetTimeSeconds() - SuppressedAt > 1.1)
+		{
+			Suppression = FMath::Max(0.f, Suppression - DeltaSeconds * 0.5f);
+		}
+		const float DreadTarget = HC->IsDead() ? 0.f : FMath::Max(Pack ? Pack->GetDread() : 0.f, Suppression * 0.85f);
 		DreadAlpha = FMath::FInterpTo(DreadAlpha, DreadTarget, DeltaSeconds, DreadTarget > DreadAlpha ? 3.f : 0.9f);
 		const float Sat = LowHealthSaturation * (1.f - 0.25f * DreadAlpha);
 		PP.bOverride_ColorSaturation = Sat < 0.995f;
 		PP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 		PP.bOverride_SceneFringeIntensity = DreadAlpha > 0.02f;
-		PP.SceneFringeIntensity = 1.8f * DreadAlpha;
+		// (Was 1.8 per unit. Under fire - most of a war mission - that split every edge at the frame's sides into
+		// rainbow copies ten pixels apart, and reviews kept calling it a broken render. A trace now; the vignette and
+		// the bled colour carry it.)
+		PP.SceneFringeIntensity = 0.22f * DreadAlpha;
 		// Aiming down the sights narrows the world a little: the edges darken as the sight comes up.
 		const float Ads = WeaponComponent ? WeaponComponent->GetADSAlpha() : 0.f;
 		const float AdsVignette = FMath::Lerp(0.4f, 0.75f, Ads);
@@ -1063,18 +1889,153 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 	}
 }
 
+static TAutoConsoleVariable<float> CVarZSSlideDust(TEXT("zs.Slide.Dust"), 1.f,
+	TEXT("Third person: the dust and grit a slide throws up from under the knees (1 = as made, 0 = none). Live."));
+
+void AZSPlayerCharacter::UpdateSlideDust(float DeltaSeconds)
+{
+	// (A review of the slide: "a man kneeling still" - nothing on the ground said he was moving. A bullet strike's dirt,
+	// small, every sixth of a second from just behind the knees, thrown back and up.)
+	SlideDustIn -= DeltaSeconds;
+	const float Amount = FMath::Clamp(CVarZSSlideDust.GetValueOnGameThread(), 0.f, 3.f);
+	const UZSMovementComponent* Move = GetZSMovement();
+	if (bFirstPerson || Amount <= 0.f || !Move || !Move->IsSliding() || SlideDustIn > 0.f)
+	{
+		return;
+	}
+	SlideDustIn = 0.16f;
+	static TWeakObjectPtr<UNiagaraSystem> Dust;
+	if (!Dust.IsValid())
+	{
+		Dust = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Dirt/NS_Impact_Dirt_Low.NS_Impact_Dirt_Low"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	const FVector Vel = GetVelocity();
+	if (!Dust.IsValid() || Vel.Size2D() < 150.f)
+	{
+		return;
+	}
+	const FVector Fwd = Vel.GetSafeNormal2D();
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 4.f);
+	const FVector At = Feet - Fwd * 10.f + FVector(FMath::FRandRange(-10.f, 10.f), FMath::FRandRange(-10.f, 10.f), 0.f);
+	const float Scale = 0.7f * Amount * FMath::Clamp(Vel.Size2D() / 500.f, 0.4f, 1.2f);   // (a bullet strike's puff of dirt: the trucks' wheel dust buried him in a brown cloud at any size)
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Dust.Get(), At, (-Fwd + FVector(0.f, 0.f, 0.7f)).Rotation(), FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
+}
+
+static TAutoConsoleVariable<float> CVarZSHeroFillIntoSun(TEXT("zs.War.HeroFillIntoSun"), 8.f,   // (12 until 20 Dec 20:10: round 4's cover-to-cover pictures had his back pale grey-white facing the sun)
+	TEXT("1947: extra fill on the hero when the camera looks toward the sun (his back in shadow against the glare): 1 + this x how squarely it faces the sun (to the power 1.5). 0 = off; 1.4 and 4 left him black against the glare, 8 to 14 shows the suit - 20 Dec. Only with the sun itself in view (a trace toward it, 150 m): behind a street's roofs the full boost turned his suit chalk white."));
+static TAutoConsoleVariable<float> CVarZSHeroFill(TEXT("zs.War.HeroFill"), 1.f,
+	TEXT("1947, third person: a faint light from the camera that lights only the player (and what he carries), so he is not a black cut-out against the low sun (1 = 5 candela, a tenth of the dusk sun on him; 0 = off). Live."));
+
+static TAutoConsoleVariable<float> CVarZSHeroFillNight(TEXT("zs.War.HeroFillNight"), 2.f,   // (0.35, 0.7 and 1 differed little; at 2 his suit reads at night and it is still night)
+	TEXT("1947, at night: the hero's fill light this much of the day's (0.35 left him near black against the ground). Live."));
+
+void AZSPlayerCharacter::UpdateHeroFill(float DeltaSeconds)
+{
+	HeroFillCheckIn -= DeltaSeconds;
+	if (HeroFillCheckIn > 0.f)
+	{
+		return;
+	}
+	HeroFillCheckIn = 0.2f;
+	const float Amount = FMath::Clamp(CVarZSHeroFill.GetValueOnGameThread(), 0.f, 4.f);
+	const bool bOn = Amount > 0.f && AZSRaidTerrain::IsWarTheatre() && !bFirstPerson && FirstPersonCamera && !(HealthComponent && HealthComponent->IsDead());
+	if (!bOn)
+	{
+		if (HeroFill) { HeroFill->SetVisibility(false); }
+		return;
+	}
+	if (!HeroFill)
+	{
+		HeroFill = NewObject<UPointLightComponent>(this, TEXT("HeroFill"));
+		HeroFill->SetupAttachment(FirstPersonCamera);
+		HeroFill->SetRelativeLocation(FVector(0.f, -45.f, 35.f));   // (above and left of the lens: the right shoulder in the frame is lit from its front)
+		HeroFill->SetIntensityUnits(ELightUnits::Candelas);
+		HeroFill->SetAttenuationRadius(650.f);
+		HeroFill->SetCastShadows(false);
+		HeroFill->SetVolumetricScatteringIntensity(0.f);
+		HeroFill->SetAffectTranslucentLighting(false);
+		HeroFill->SetLightingChannels(false, true, false);   // (him alone: the street keeps its own light)
+		HeroFill->SetLightColor(FLinearColor(0.82f, 0.86f, 1.f));   // (a cool sky fill against the warm sun)
+		HeroFill->RegisterComponent();
+	}
+	// (Night: much less - the moon is a fifteenth of the dusk sun.)
+	// (The same light on him whatever the camera's distance: it rides on the camera, and with the camera close - an
+	// inspection camera at 60 cm, or the camera pulled in against a wall - his face blew out to white.)
+	const float CamDist = FVector::Dist(HeroFill->GetComponentLocation(), GetActorLocation() + FVector(0.f, 0.f, 60.f));
+	const float Near = FMath::Square(FMath::Clamp(CamDist / 260.f, 0.2f, 1.2f));
+	// Looking into the sun his back is all the camera sees of him, and it is in shadow: the A pictures, 20 Dec, had him a
+	// black shape against the glare. More fill the more the camera faces the sun (zs.War.HeroFillIntoSun).
+	float IntoSun = AZSRaidTerrain::ToSunDir.IsZero() ? 0.f : FMath::Max(0.f, FVector::DotProduct(FirstPersonCamera->GetForwardVector(), AZSRaidTerrain::ToSunDir.GetSafeNormal()));
+	TArray<AActor*> Mine;
+	GetAttachedActors(Mine, true, true);
+	Mine.Add(this);
+	// (Only with the sun itself in view: behind the roofs of a street there is no glare to lose him in, and the full
+	// boost turned his olive suit chalk white - the whole-mission test's pictures, 20 Dec, up a north street at dusk.)
+	if (IntoSun > 0.01f)
+	{
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSHeroFillSun), false);
+		Q.AddIgnoredActors(Mine);
+		const FVector From = FirstPersonCamera->GetComponentLocation();
+		FHitResult Hit;
+		if (GetWorld()->LineTraceSingleByChannel(Hit, From, From + AZSRaidTerrain::ToSunDir.GetSafeNormal() * 15000.f, ECC_Visibility, Q))   // (150 m: the roofs that hide a low sun; not the sky's dome)
+		{
+			IntoSun = 0.f;
+		}
+	}
+	const float SunBoost = 1.f + FMath::Clamp(CVarZSHeroFillIntoSun.GetValueOnGameThread(), 0.f, 16.f) * FMath::Pow(IntoSun, 1.5f);
+	// (0.35 at night left him and the ground near black, a silhouette lost against it: a review, 06:05.)
+	const float Target = 5.f * Amount * Near * SunBoost * (AZSRaidTerrain::GetWarWeather() == 3 ? FMath::Clamp(CVarZSHeroFillNight.GetValueOnGameThread(), 0.f, 2.f) : 1.f);
+	// (Eased over about a second, so walking out from under a roof into the sun's line does not pop the light on him.)
+	HeroFill->SetIntensity(HeroFill->IsVisible() ? FMath::FInterpTo(HeroFill->Intensity, Target, 0.2f, 4.f) : Target);
+	HeroFill->SetVisibility(true);
+	// Everything he wears and carries on channel 1 too (kept on 0: the sun and the fires still light him).
+	for (AActor* A : Mine)
+	{
+		TInlineComponentArray<UPrimitiveComponent*> Prims(A);
+		for (UPrimitiveComponent* P : Prims)
+		{
+			if (P && (P->IsA<UMeshComponent>()) && !P->LightingChannels.bChannel1)
+			{
+				P->SetLightingChannels(P->LightingChannels.bChannel0, true, P->LightingChannels.bChannel2);
+			}
+		}
+	}
+}
+
+static TAutoConsoleVariable<float> CVarZSRollCamDrop(TEXT("zs.Roll.CamDrop"), 50.f,
+	TEXT("Third person: how far the camera drops with the body during a dodge roll (cm; a slide takes 40% of it on top of the crouch; 35 before round 4; at 20, 30 and 35 the rolling body left the bottom of the frame from the round-4 longer lens)."));
+
 void AZSPlayerCharacter::UpdateEyeHeight(float DeltaSeconds)
 {
 	// A critically damped spring (no snap at the start, no long tail): quick going down into a crouch or slide, a
 	// touch slower rising back up so the get-up reads as a smooth push off the floor.
 	{
-		const float Omega = CurrentEyeHeight < BaseEyeHeight - 0.5f ? 11.f : 16.f;   // rising : dropping
-		const float Dt = FMath::Min(DeltaSeconds, 1.f / 20.f);
-		const float X = CurrentEyeHeight - BaseEyeHeight;
-		const float Exp = FMath::Exp(-Omega * Dt);
-		const float Tmp = (EyeHeightVel + Omega * X) * Dt;
-		EyeHeightVel = (EyeHeightVel - Omega * Tmp) * Exp;
-		CurrentEyeHeight = BaseEyeHeight + (X + Tmp) * Exp;
+		// (Third person, the view goes down with him in a roll and a slide: rolling he is a ball half a metre high, and
+		// from a standing shoulder the camera lost him under the frame's bottom edge.)
+		float Target = BaseEyeHeight;
+		bool bLowMove = false;
+		if (!bFirstPerson)
+		{
+			const UZSPlayerBodyAnimInstance* Body = GetBodyAnim();
+			const UZSMovementComponent* Move = GetZSMovement();
+			// (Round 4: by the roll pose's weight - through its blend out - so the view rises with him as he gets up; at the
+			// roll's end it used to rise first and leave him under the frame's bottom edge.)
+			const float LowW = FMath::Max(Body ? Body->GetRollWeight() : 0.f, (Move && Move->IsSliding()) ? 0.4f : 0.f);
+			bLowMove = LowW > 0.f;
+			Target -= LowW * CVarZSRollCamDrop.GetValueOnGameThread();
+		}
+		// (Slower going down into a roll or a slide: at 16 the drop read as a jump cut between two frames a quarter second apart.)
+		const float Omega = bLowMove ? 8.f : (CurrentEyeHeight < Target - 0.5f ? 11.f : 16.f);   // roll or slide : rising : dropping
+		// (In steps of at most 1/20 s, so a long frame - a hitch - still covers its whole time instead of lagging behind.)
+		for (float Left = FMath::Min(DeltaSeconds, 0.5f); Left > KINDA_SMALL_NUMBER; Left -= 1.f / 20.f)
+		{
+			const float Dt = FMath::Min(Left, 1.f / 20.f);
+			const float X = CurrentEyeHeight - Target;
+			const float Exp = FMath::Exp(-Omega * Dt);
+			const float Tmp = (EyeHeightVel + Omega * X) * Dt;
+			EyeHeightVel = (EyeHeightVel - Omega * Tmp) * Exp;
+			CurrentEyeHeight = Target + (X + Tmp) * Exp;
+		}
 	}
 	if (bFirstPerson)
 	{
@@ -1103,6 +2064,120 @@ void AZSPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHei
 	if (const UZSMovementComponent* Move = GetZSMovement(); Move && Move->DidLastCrouchMaintainBase())
 	{
 		CurrentEyeHeight -= ScaledHalfHeightAdjust;
+	}
+}
+
+static TAutoConsoleVariable<int32> CVarZSProne(TEXT("zs.Prone"), 1,
+	TEXT("1: Z lies you flat on the ground (the rifle set's prone) and gets you up again. 0: off."));
+static TAutoConsoleVariable<float> CVarZSProneSpeed(TEXT("zs.Prone.Speed"), 60.f,
+	TEXT("Prone crawl speed (cm/s)."));
+static TAutoConsoleVariable<float> CVarZSProneEye(TEXT("zs.Prone.EyeHeight"), -14.f,
+	TEXT("Prone eye height from the (crouched) capsule's centre, cm: -14 puts the eye 38 cm off the ground."));
+
+void AZSPlayerCharacter::RecalculateBaseEyeHeight()
+{
+	Super::RecalculateBaseEyeHeight();
+	if (bProne)
+	{
+		BaseEyeHeight = CVarZSProneEye.GetValueOnGameThread();
+	}
+}
+
+void AZSPlayerCharacter::SetProne(bool bOn, bool bToCrouch)
+{
+	UZSMovementComponent* Move = GetZSMovement();
+	const UZSPlayerBodyAnimInstance* Body = GetBodyAnim();
+	if (!Move || bOn == bProne)
+	{
+		return;
+	}
+	if (bOn)
+	{
+		// (On the ground and free: not in the air, a slide, a climb, cover, a zombie's arms or dead.)
+		if (CVarZSProne.GetValueOnGameThread() == 0 || !Body || !Body->HasProne() || !Move->IsMovingOnGround() || Move->IsSliding() || Move->IsMantling()
+			|| (Cover && (Cover->IsInCover() || Cover->IsVaulting())) || Grabber.IsValid() || (HealthComponent && HealthComponent->IsDead()))
+		{
+			return;
+		}
+		Move->SetSprintInput(false);
+		bSprintToggled = false;
+		Crouch();   // (the crouched capsule: low enough to crawl under what a crouch goes under)
+		bProne = true;
+		bProneUpToCrouch = false;
+		Move->SetProne(true, true);   // (held where he is until he is down)
+	}
+	else
+	{
+		bProne = false;
+		bProneUpToCrouch = bToCrouch;
+		Move->SetProne(true, true);   // (held again while he gets up; UpdateProne lets go once he is up)
+	}
+	RecalculateBaseEyeHeight();
+}
+
+void AZSPlayerCharacter::Input_Prone(const FInputActionValue& Value)
+{
+	SetProne(!bProne);
+}
+
+void AZSPlayerCharacter::Input_ProneHold(const FInputActionValue& Value)
+{
+	// (Only down: a press of crouch while flat gets him up to a crouch, and holding it on must not put him back.)
+	// (Nor when the press went into cover or out of it: B is the cover button by a wall.)
+	if (!bProne && !bCrouchPressWasCover && !(GetZSMovement() && GetZSMovement()->IsProneMove()))
+	{
+		SetProne(true);
+	}
+}
+
+void AZSPlayerCharacter::UpdateProne()
+{
+	UZSMovementComponent* Move = GetZSMovement();
+	const UZSPlayerBodyAnimInstance* Body = GetBodyAnim();
+	if (!Move || !Body)
+	{
+		return;
+	}
+	if (bProne)
+	{
+		// Pushed off the ground (a blast, a ledge), grabbed, dead or put in cover: up again at once.
+		const bool bLost = !Move->IsMovingOnGround() || Grabber.IsValid() || (HealthComponent && HealthComponent->IsDead()) || (Cover && Cover->IsInCover());
+		if (bLost)
+		{
+			bProne = false;
+			Move->SetProne(false, false);
+			if (!Move->IsMovingOnGround() || (HealthComponent && HealthComponent->IsDead()))
+			{
+				UnCrouch();
+			}
+			RecalculateBaseEyeHeight();
+			return;
+		}
+		Move->SetProne(true, !Body->IsProneSettled());   // (still while he goes down)
+		if (!bIsCrouched)
+		{
+			Crouch();
+		}
+		// (A man flat on his front looks up and down only so far: the view is held to what the prone aim can reach.)
+		if (Controller)
+		{
+			const FRotator R = Controller->GetControlRotation();
+			const float P = FRotator::NormalizeAxis(R.Pitch);
+			if (P > 40.f || P < -30.f)
+			{
+				Controller->SetControlRotation(FRotator(FMath::Clamp(P, -30.f, 40.f), R.Yaw, R.Roll));
+			}
+		}
+	}
+	else if (Move->IsProneMove() && !Body->IsProneMoving() && Body->GetProneAlpha() < 0.5f)
+	{
+		// Up: the crawl's hold lets go, and he stands - or stays in the crouch he asked for.
+		Move->SetProne(false, false);
+		if (!bProneUpToCrouch)
+		{
+			UnCrouch();
+		}
+		RecalculateBaseEyeHeight();
 	}
 }
 
@@ -1437,6 +2512,8 @@ void AZSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	EIC->BindAction(Set->Lethal, ETriggerEvent::Started, this, &ThisClass::Input_Lethal);
 	EIC->BindAction(Set->CrouchSlide, ETriggerEvent::Started, this, &ThisClass::Input_CrouchStarted);
 	EIC->BindAction(Set->CrouchSlide, ETriggerEvent::Completed, this, &ThisClass::Input_CrouchCompleted);
+	EIC->BindAction(Set->Prone, ETriggerEvent::Started, this, &ThisClass::Input_Prone);
+	EIC->BindAction(Set->ProneHold, ETriggerEvent::Triggered, this, &ThisClass::Input_ProneHold);
 	EIC->BindAction(Set->SprintGamepad, ETriggerEvent::Started, this, &ThisClass::Input_SprintGamepadStarted);
 	EIC->BindAction(Set->SprintGamepad, ETriggerEvent::Completed, this, &ThisClass::Input_SprintGamepadCompleted);
 	EIC->BindAction(Set->SprintKeyboard, ETriggerEvent::Started, this, &ThisClass::Input_SprintKeyboardStarted);
@@ -1452,6 +2529,7 @@ void AZSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	EIC->BindAction(Set->SwitchWeapon, ETriggerEvent::Started, this, &ThisClass::Input_SwitchWeapon);
 	EIC->BindAction(Set->FireMode, ETriggerEvent::Started, this, &ThisClass::Input_FireMode);
 	EIC->BindAction(Set->Interact, ETriggerEvent::Started, this, &ThisClass::Input_Interact);
+	EIC->BindAction(Set->Interact, ETriggerEvent::Completed, this, &ThisClass::Input_InteractCompleted);
 	EIC->BindAction(Set->Melee, ETriggerEvent::Started, this, &ThisClass::Input_Melee);
 	EIC->BindAction(Set->Cover, ETriggerEvent::Started, this, &ThisClass::Input_Cover);
 	EIC->BindAction(Set->ShoulderSwap, ETriggerEvent::Started, this, &ThisClass::Input_ShoulderSwap);
@@ -1481,7 +2559,11 @@ void AZSPlayerCharacter::Input_Cover(const FInputActionValue& Value)
 	}
 	if (Cover->IsInCover())
 	{
-		Cover->ExitCover();
+		// (Round 4: looking at another cover in reach, the button runs him to it; otherwise he leaves.)
+		if (!Cover->TryCoverToCover())
+		{
+			Cover->ExitCover();
+		}
 	}
 	else
 	{
@@ -1517,6 +2599,31 @@ void AZSPlayerCharacter::DisableInput(APlayerController* PlayerController)
 	Super::DisableInput(PlayerController);
 	// Death, menus: a lean key let go while the pawn is not listening would never be seen to come up.
 	bLeanLeftHeld = bLeanRightHeld = bLeanRightKeyHeld = false;
+	// (Nor would a held Interact: a rifle half taken stays on the ground.)
+	HoldTarget = nullptr;
+	bReloadOnTap = false;
+	PendingReloadFrame = 0;
+	// (Nor fire, aim, sprint, a held crouch or a held breath: the pause menu takes the input, the button comes up while the
+	// pawn is not listening, and on RESUME the rifle went on firing by itself. A QA review, 20 Dec.)
+	if (WeaponComponent)
+	{
+		WeaponComponent->SetTriggerHeld(false);
+		WeaponComponent->SetADSHeld(false);
+		WeaponComponent->SetBreathInput(false);
+	}
+	bSprintKeyIsBreath = false;
+	LastMoveInput = FVector2D::ZeroVector;
+	if (UZSMovementComponent* Move = GetZSMovement())
+	{
+		bSprintToggled = false;
+		Move->SetSprintInput(false);
+		// (Only a crouch key really held down: low cover and prone crouch through Crouch() without it, and letting that go
+		// stood him up for a frame over his wall on RESUME. A review, 20 Dec.)
+		if (!UZSGameUserSettings::Get()->bToggleCrouch && Move->bCrouchHeld)
+		{
+			Move->HandleCrouchReleased(false);
+		}
+	}
 }
 
 void AZSPlayerCharacter::Input_LeanLeftStarted(const FInputActionValue& Value)
@@ -1591,9 +2698,11 @@ void AZSPlayerCharacter::UpdateLean(float DeltaSeconds)
 		// The body squares up to the view (weapon ready), so it tips the way the camera goes.
 		HoldAim(0.2f);
 	}
+	// In cover the shoulder presses into the wall (eased in and out, so settling and popping out stay smooth).
+	CoverLean = FMath::FInterpTo(CoverLean, Cover ? Cover->GetWallLean() : 0.f, DeltaSeconds, 6.f);
 	if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim())
 	{
-		Body->SetLean(GetLeanBodyDegrees());
+		Body->SetLean(GetLeanBodyDegrees() + CoverLean);
 	}
 	LeanAlpha = FMath::FInterpTo(LeanAlpha, Want, DeltaSeconds, 10.f);
 	if (Want == 0.f && FMath::Abs(LeanAlpha) < 0.003f)
@@ -1708,6 +2817,11 @@ void AZSPlayerCharacter::Input_LookGamepadCompleted(const FInputActionValue& Val
 
 void AZSPlayerCharacter::Input_JumpStarted(const FInputActionValue& Value)
 {
+	if (bProne)
+	{
+		SetProne(false);   // (jump from flat on the ground: up on your feet)
+		return;
+	}
 	if (Cover && Cover->IsVaulting())
 	{
 		return;
@@ -1786,9 +2900,18 @@ void AZSPlayerCharacter::Input_CrouchStarted(const FInputActionValue& Value)
 {
 	// B / C is the cover button when there's cover in reach (a sprint slides you into it), otherwise crouch / slide.
 	bCrouchPressWasCover = false;
+	if (bProne)
+	{
+		SetProne(false, true);   // (up from flat to a crouch)
+		bCrouchPressWasCover = true;   // (and the release does nothing more)
+		return;
+	}
 	if (Cover && Cover->IsInCover())
 	{
-		Cover->ExitCover();
+		if (!Cover->TryCoverToCover())   // (round 4: cover to cover when looking at the next one)
+		{
+			Cover->ExitCover();
+		}
 		bCrouchPressWasCover = true;
 		return;
 	}
@@ -1841,6 +2964,10 @@ void AZSPlayerCharacter::StartSprint(bool bToggleMode)
 	if (Cover && Cover->IsInCover())
 	{
 		Cover->ExitCover();
+	}
+	if (bProne)
+	{
+		SetProne(false);   // (up first; the sprint starts once he is on his feet)
 	}
 	// Sprinting from a crouch stands you up.
 	if (bIsCrouched && !Move->IsSliding())
@@ -1979,7 +3106,7 @@ void AZSPlayerCharacter::Input_Dash(const FInputActionValue& Value)
 		}
 		EndGrab(true);   // tear out of its arms
 	}
-	if (Cover && Cover->IsVaulting())
+	if ((Cover && Cover->IsVaulting()) || bProne)
 	{
 		return;
 	}
@@ -2013,20 +3140,96 @@ void AZSPlayerCharacter::CancelSprint()
 
 void AZSPlayerCharacter::Input_FireStarted(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->SetTriggerHeld(true); } }
 void AZSPlayerCharacter::Input_FireCompleted(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->SetTriggerHeld(false); } }
-void AZSPlayerCharacter::Input_ADSStarted(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->SetADSHeld(true); } }
-void AZSPlayerCharacter::Input_ADSCompleted(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->SetADSHeld(false); } }
+void AZSPlayerCharacter::Input_ADSStarted(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->SetADSHeld(true, true); } }
+void AZSPlayerCharacter::Input_ADSCompleted(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->SetADSHeld(false, true); } }
 void AZSPlayerCharacter::Input_Reload(const FInputActionValue& Value)
 {
-	// X is both Reload and Interact on the controller: looking at an interactable means interact, not reload.
+	// X is both Reload and Interact on the controller: looking at an interactable means interact, not reload - except
+	// a hold-to-use one (a rifle on the ground): a tap still reloads, a hold takes it.
 	if (Interaction && Interaction->GetFocused())
 	{
+		const IZSInteractable* I = Cast<IZSInteractable>(Interaction->GetFocused());
+		if (!I || I->GetHoldTime() <= 0.f)
+		{
+			return;
+		}
+		// Hold on: if this same press is also interact (the pad's X), a tap reloads when it is let go and a hold takes
+		// the rifle; on the keyboard (R alone) it reloads a frame later.
+		PendingReloadFrame = GFrameCounter;
 		return;
 	}
 	if (WeaponComponent) { WeaponComponent->RequestReload(); }
 }
 
+void AZSPlayerCharacter::Input_InteractCompleted(const FInputActionValue& Value)
+{
+	if (HoldTarget.IsValid() && bReloadOnTap && WeaponComponent)
+	{
+		WeaponComponent->RequestReload();   // (let go before it was taken: that was a reload)
+	}
+	HoldTarget = nullptr;
+	bReloadOnTap = false;
+}
+
+void AZSPlayerCharacter::TickInteractHold()
+{
+	if (PendingReloadFrame != 0 && GFrameCounter > PendingReloadFrame)
+	{
+		PendingReloadFrame = 0;   // (no interact came with it: the keyboard's R)
+		if (WeaponComponent) { WeaponComponent->RequestReload(); }
+	}
+	AActor* Target = HoldTarget.Get();
+	if (!Target)
+	{
+		return;
+	}
+	if (HealthComponent && HealthComponent->IsDead())
+	{
+		HoldTarget = nullptr;
+		bReloadOnTap = false;
+		return;
+	}
+	const IZSInteractable* I = Cast<IZSInteractable>(Target);
+	if (!I || !Interaction || Interaction->GetFocused() != Target)
+	{
+		HoldTarget = nullptr;   // (looked away: start again)
+		return;
+	}
+	if (GetWorld()->GetTimeSeconds() - HoldStart >= I->GetHoldTime())
+	{
+		HoldTarget = nullptr;
+		bReloadOnTap = false;
+		if (Interaction->TryInteract())
+		{
+			if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim(); Body && !(Cover && Cover->IsVaulting()))
+			{
+				Body->PlayAction(UZSPlayerBodyAnimInstance::EAction::Interact, 0.85f);
+			}
+		}
+	}
+}
+
+float AZSPlayerCharacter::GetInteractHoldProgress() const
+{
+	const IZSInteractable* I = Cast<IZSInteractable>(HoldTarget.Get());
+	return I && I->GetHoldTime() > 0.f ? FMath::Clamp(float(GetWorld()->GetTimeSeconds() - HoldStart) / I->GetHoldTime(), 0.f, 1.f) : 0.f;
+}
+
 void AZSPlayerCharacter::Input_Interact(const FInputActionValue& Value)
 {
+	// A hold-to-use thing starts the count; Tick finishes it if the key is still down.
+	if (Interaction && Interaction->GetFocused())
+	{
+		if (const IZSInteractable* I = Cast<IZSInteractable>(Interaction->GetFocused()); I && I->GetHoldTime() > 0.f)
+		{
+			HoldTarget = Interaction->GetFocused();
+			HoldStart = GetWorld()->GetTimeSeconds();
+			InteractUsedFrame = GFrameCounter;
+			bReloadOnTap = PendingReloadFrame == GFrameCounter;
+			if (bReloadOnTap) { PendingReloadFrame = 0; }
+			return;
+		}
+	}
 	if (Interaction && Interaction->TryInteract())
 	{
 		InteractUsedFrame = GFrameCounter;
@@ -2139,13 +3342,210 @@ void AZSPlayerCharacter::HandleDeath(UZSHealthComponent* InHealth, AController* 
 	{
 		WeaponComponent->SetTriggerHeld(false);
 		WeaponComponent->SetADSHeld(false);
+		WeaponComponent->DropSightView();   // (the death camera would stay pinned at the sights' eye, the head hidden)
+		ShowScopeHidden();
 	}
 	if (bHandledByMode)
 	{
+		if (bRaid)
+		{
+			// No death clip: the body goes to physics where it stood, and the rifle falls beside it.
+			Suppression = 0.f;
+			{
+				// (Kept, so a checkpoint can stand him up again: AZSPlayerCharacter::RaidRevive.)
+				USkeletalMeshComponent* Was = GetMesh();
+				bHavePreDeath = true;
+				PreDeathCollision = Was->GetCollisionEnabled();
+				PreDeathObjectType = Was->GetCollisionObjectType();
+				PreDeathResponses = Was->GetCollisionResponseToChannels();
+				PreDeathTick = Was->VisibilityBasedAnimTickOption;
+				DroppedGun.Reset();
+				// (The capsule stood on over the body until the retry, an invisible post the team walked into.)
+				PreDeathCapsulePawn = GetCapsuleComponent()->GetCollisionResponseToChannel(ECC_Pawn);
+				GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+			}
+			if (WeaponComponent)
+			{
+				WeaponComponent->SetComponentTickEnabled(false);
+				if (AZSWeaponBase* Gun = WeaponComponent->GetCurrentWeapon())
+				{
+					if (USceneComponent* GunRoot = Gun->GetRootComponent())
+					{
+						DroppedGun = Gun;
+						DroppedGunParent = GunRoot->GetAttachParent();
+						DroppedGunSocket = GunRoot->GetAttachSocketName();
+						DroppedGunRelative = GunRoot->GetRelativeTransform();
+					}
+					FHitResult Ground;
+					const FVector From = GetActorLocation() + GetActorRightVector() * 45.f;
+					FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSPlayerGunDrop), false, this);
+					Q.AddIgnoredActor(Gun);
+					if (GetWorld()->LineTraceSingleByChannel(Ground, From, From - FVector(0.f, 0.f, 400.f), ECC_Visibility, Q))
+					{
+						Gun->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+						Gun->SetActorLocationAndRotation(Ground.ImpactPoint + FVector(0.f, 0.f, 4.f), FRotator(0.f, GetActorRotation().Yaw + 70.f, 90.f));
+					}
+				}
+			}
+			if (UCharacterMovementComponent* CM = GetCharacterMovement())
+			{
+				CM->StopMovementImmediately();
+				CM->DisableMovement();
+			}
+			// You fall as a shot man does (a death clip, away from whoever fired), and go limp once down: no shove.
+			USkeletalMeshComponent* Body = GetMesh();
+			Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+			auto GoLimp = [](USkeletalMeshComponent* Limp)
+			{
+				if (!Limp || Limp->IsAnySimulatingPhysics())
+				{
+					return;
+				}
+				Limp->SetCollisionProfileName(FName(TEXT("Ragdoll")));
+				Limp->SetCollisionResponseToChannel(ZS_TRACE_WEAPON, ECR_Ignore);
+				Limp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+				Limp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+				Limp->SetEnableGravity(true);
+				Limp->SetAllBodiesSimulatePhysics(true);
+				Limp->SetSimulatePhysics(true);
+				Limp->SetAllBodiesPhysicsBlendWeight(1.f);
+				Limp->bBlendPhysics = true;
+				// (Damped like dead weight, and from a collapse at the speed the clip had him falling - capped as the
+				// soldiers' are: from rest, his own collapse stopped dead mid-fall under the death camera.)
+				for (FBodyInstance* BI : Limp->Bodies)
+				{
+					if (BI)
+					{
+						BI->LinearDamping = 0.5f;
+						BI->AngularDamping = 3.f;
+						BI->UpdateDampingProperties();
+					}
+				}
+				FVector V = FVector::ZeroVector;
+				if (const UZSPlayerBodyAnimInstance* LimpAnim = Cast<UZSPlayerBodyAnimInstance>(Limp->GetAnimInstance()); LimpAnim && LimpAnim->IsDeathCollapse())
+				{
+					V = LimpAnim->GetDeathPelvisVelocity();
+					const FVector Across = FVector(V.X, V.Y, 0.f).GetClampedToMaxSize(120.f);
+					V = FVector(Across.X, Across.Y, FMath::Clamp(V.Z, -220.f, 30.f));
+				}
+				Limp->SetAllPhysicsLinearVelocity(V);
+			};
+			const FVector From = DamageCauser ? DamageCauser->GetActorLocation() : GetActorLocation() + GetActorForwardVector() * 1000.f;
+			const FVector ShotDir = (GetActorLocation() - From).GetSafeNormal2D();
+			const float Fall = GetBodyAnim() ? GetBodyAnim()->PlayDeath(GetActorTransform().InverseTransformVectorNoScale(ShotDir), false) : 0.f;
+			if (Fall > 0.f)
+			{
+				TWeakObjectPtr<USkeletalMeshComponent> WeakBody(Body);
+				TWeakObjectPtr<AZSPlayerCharacter> WeakMe(this);
+				GetWorldTimerManager().SetTimer(LimpTimer, FTimerDelegate::CreateLambda([WeakBody, WeakMe, GoLimp]()
+				{
+					// (Only if he is still down: a checkpoint may have stood him up before the fall's end.)
+					if (WeakMe.IsValid() && WeakMe->GetHealthComponent() && WeakMe->GetHealthComponent()->IsDead())
+					{
+						GoLimp(WeakBody.Get());
+					}
+				}), FMath::Max(Fall - 0.1f, 0.2f), false);
+			}
+			else
+			{
+				GoLimp(Body);
+				Body->AddImpulse(ShotDir * 400.f, TEXT("spine_02"));   // (a light, level push: no clip to fall through)
+			}
+		}
 		return;
 	}
 	FTimerHandle Respawn;
 	GetWorldTimerManager().SetTimer(Respawn, FTimerDelegate::CreateUObject(this, &ThisClass::SandboxRespawn), SandboxRespawnDelay, false);
+}
+
+void AZSPlayerCharacter::AddSuppression(float Amount)
+{
+	const float Scale = CVarRaidSuppression.GetValueOnGameThread();
+	if (!bRaid || Scale <= 0.f || (HealthComponent && HealthComponent->IsDead()))
+	{
+		return;
+	}
+	Suppression = FMath::Min(1.f, Suppression + Amount * Scale);
+	SuppressedAt = GetWorld()->GetTimeSeconds();
+	if (FirstPersonCamera)
+	{
+		FirstPersonCamera->AddBodyCamJolt((0.15f + Amount) * Scale);
+	}
+}
+
+void AZSPlayerCharacter::RaidRevive(const FVector& Feet, const FRotator& View, float GraceSeconds)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	GetWorldTimerManager().ClearTimer(LimpTimer);
+	if (UZSPlayerBodyAnimInstance* Anim = GetBodyAnim())
+	{
+		Anim->ClearDeath();
+	}
+	// The body back from physics to the animation, as it was before he fell.
+	Body->SetAllBodiesSimulatePhysics(false);
+	Body->SetSimulatePhysics(false);
+	Body->SetAllBodiesPhysicsBlendWeight(0.f);
+	Body->bBlendPhysics = false;
+	if (bHavePreDeath)
+	{
+		Body->SetCollisionEnabled(PreDeathCollision);
+		Body->SetCollisionObjectType(PreDeathObjectType);
+		Body->SetCollisionResponseToChannels(PreDeathResponses);
+		Body->VisibilityBasedAnimTickOption = PreDeathTick;
+		Capsule->SetCollisionResponseToChannel(ECC_Pawn, PreDeathCapsulePawn);
+	}
+	if (bIsCrouched)
+	{
+		UnCrouch();
+	}
+	const float Half = Capsule->GetScaledCapsuleHalfHeight();
+	SetActorLocationAndRotation(Feet + FVector(0.f, 0.f, Half + 4.f), FRotator(0.f, View.Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Body->AttachToComponent(Capsule, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	Body->SetRelativeLocationAndRotation(GetBaseTranslationOffset(), GetBaseRotationOffset(), false, nullptr, ETeleportType::TeleportPhysics);
+	if (UCharacterMovementComponent* CM = GetCharacterMovement())
+	{
+		CM->StopMovementImmediately();
+		CM->SetMovementMode(MOVE_Walking);
+	}
+	// The rifle back where it was held.
+	if (AActor* Gun = DroppedGun.Get(); Gun && DroppedGunParent.IsValid())
+	{
+		Gun->AttachToComponent(DroppedGunParent.Get(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, DroppedGunSocket);
+		Gun->GetRootComponent()->SetRelativeTransform(DroppedGunRelative);
+	}
+	DroppedGun.Reset();
+	HealthComponent->Revive();
+	// (The picture is black for another 0.8 s and fades in over 0.8 more: the grace runs from when he can see.)
+	constexpr float Unseen = 0.8f;
+	HealthComponent->ShieldUntil = GetWorld()->GetTimeSeconds() + Unseen * 2.f + FMath::Max(GraceSeconds, 0.f);
+	DeathCam = 0.f;
+	Suppression = 0.f;
+	LastDamageTime = -10.f;
+	if (Cover)
+	{
+		Cover->ForceReset();
+	}
+	if (UZSMovementComponent* Lungs = GetZSMovement()) { Lungs->ResetStamina(); }
+	if (WeaponComponent)
+	{
+		WeaponComponent->ReviveHold();
+	}
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->SetControlRotation(FRotator(FMath::ClampAngle(View.Pitch, -20.f, 15.f), View.Yaw, 0.f));
+		// Hands back on the controls as the picture comes up, not while it is still black.
+		TWeakObjectPtr<AZSPlayerCharacter> WeakMe(this);
+		TWeakObjectPtr<APlayerController> WeakPC(PC);
+		GetWorldTimerManager().SetTimer(ReviveInputTimer, FTimerDelegate::CreateLambda([WeakMe, WeakPC]()
+		{
+			if (WeakMe.IsValid() && WeakPC.IsValid() && WeakMe->GetHealthComponent() && !WeakMe->GetHealthComponent()->IsDead() && !WeakPC->IsPaused())
+			{
+				WeakMe->EnableInput(WeakPC.Get());
+			}
+		}), Unseen, false);
+	}
+	UE_LOG(LogZS, Log, TEXT("Raid: Kestrel One back at the checkpoint, %s."), *Feet.ToCompactString());
 }
 
 void AZSPlayerCharacter::SandboxRespawn()

@@ -6,12 +6,32 @@
 #include "Animation/AnimSequence.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "HAL/IConsoleManager.h"
+#include "Core/ZSGearCatalog.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Misc/PackageName.h"
+#include "GameFramework/Actor.h"
+
+static TAutoConsoleVariable<FString> CVarZSReichGrade(TEXT("zs.War.ReichGrade"), TEXT("0.42 0.86 0.92 0.97"),
+	TEXT("1947, round 4: a Reich man worn on a US model (his own not imported yet) is dressed in field grey in code: \"saturation r g b\" - how much of the colour is kept (the Converted keeps 0.6 of it), and the tint over it. Read as each one spawns."));
+static TAutoConsoleVariable<FString> CVarZSReichEyeAt(TEXT("zs.War.EyeAt"), TEXT("3.2 9.5 9"),
+	TEXT("1947, round 4: where the Converted's red eye sits (on a US model, his own not imported yet): \"left forward up\" from the head bone, cm, in the model's own reference pose."));
 
 static TAutoConsoleVariable<int32> CVarZSBodyGloves(TEXT("zs.BodyGloves"), 1,
-	TEXT("1 = the survivor's body wears the gloves you picked (third person, the locker, the menu). 0 = first-person arms only."));
+	TEXT("1 = the survivor's body wears the gloves you picked (third person, the locker, the menu). 0 = first-person arms only. ")
+	TEXT("The modular body (the SEAL team issue) keeps its own tactical gloves either way: bought gloves do not sit on its hands."));
 
 namespace ZSCharacterCatalog
 {
+	static const TCHAR* WarIdle = TEXT("/Game/RifleAnimsetPro/Animations/InPlace/Rifle_Idle.Rifle_Idle");
+	static const TCHAR* WarRun = TEXT("/Game/RifleAnimsetPro/Animations/InPlace/Rifle_RunFwdLoop.Rifle_RunFwdLoop");
+
+	bool IsWarBody(const USkeletalMeshComponent* Body)
+	{
+		const USkinnedAsset* Mesh = Body ? Body->GetSkinnedAsset() : nullptr;
+		return Mesh && Mesh->GetPathName().StartsWith(TEXT("/Game/ZS_Imported/Meshy/"));
+	}
+
 	const TArray<FBody>& Bodies()
 	{
 		static const TArray<FBody> List = {
@@ -29,8 +49,47 @@ namespace ZSCharacterCatalog
 			// part, worn or not and recoloured from the locker (ZSGearCatalog outfit slots).
 			{ NSLOCTEXT("ZS", "Body6", "Scavenger"), TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a.SK_Post_Apo_Survivor_a"),
 				TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle"), TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd"), 0, 1, 1 },
+			// 1947 (the owner's Meshy AI soldiers, rigged onto the UE4 skeleton in Blender by Tools/Blender/rig_meshy.py,
+			// each keeping its own build): the US's four tiers, man to machine, and the Reich's converted heavy.
+			{ NSLOCTEXT("ZS", "BodyUS1", "US Rifleman"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_US_T1/SK_ZS_US_T1.SK_ZS_US_T1"), WarIdle, WarRun, 0, 0, 1 },
+			{ NSLOCTEXT("ZS", "BodyUS2", "US Veteran"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_US_T2/SK_ZS_US_T2.SK_ZS_US_T2"), WarIdle, WarRun, 0, 0, 1 },
+			{ NSLOCTEXT("ZS", "BodyUS3", "US Heavy Infantry"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_US_T3/SK_ZS_US_T3.SK_ZS_US_T3"), WarIdle, WarRun, 0, 0, 1 },
+			{ NSLOCTEXT("ZS", "BodyUS4", "US Cyber Commando"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_US_T4/SK_ZS_US_T4.SK_ZS_US_T4"), WarIdle, WarRun, 0, 0, 1 },
+			{ NSLOCTEXT("ZS", "BodyDE1", "Reich Converted Heavy"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_DE_Heavy/SK_ZS_DE_Heavy.SK_ZS_DE_Heavy"), WarIdle, WarRun, 0, 0, 1 },
+			// The campaign: the hero (the modular commando base, gear fitted on him by Tools/Blender/fit_gear.py) and the
+			// Reich's Dread Commander (his red sword rigged rigidly to the right hand).
+			{ NSLOCTEXT("ZS", "BodyHero", "Vanguard Commando"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Hero/SK_ZS_Hero.SK_ZS_Hero"), WarIdle, WarRun, 0, 0, 1 },
+			{ NSLOCTEXT("ZS", "BodyLeader", "The Dread Commander"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_DE_Leader/SK_ZS_DE_Leader.SK_ZS_DE_Leader"), WarIdle, WarRun, 0, 0, 1 },
+			// Round 4: the Reich's men, tiers 1-3 (WarReichMenBody). The owner's US models re-dressed as the Reich's in
+			// Blender (Tools/Blender/reich_men.py: field grey, the US marks painted out, the lights red, half the Converted's
+			// face steel), brought in by Tools/Import/import_reich_men.py. Not imported yet: the US model, graded in code.
+			// (To use other models for a tier, change its Mesh here.)
+			{ NSLOCTEXT("ZS", "BodyDE_T1", "Reich Grenadier"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_DE_T1/SK_ZS_DE_T1.SK_ZS_DE_T1"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_US_T1/SK_ZS_US_T1.SK_ZS_US_T1") },
+			{ NSLOCTEXT("ZS", "BodyDE_T2", "Reich Converted"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_DE_T2/SK_ZS_DE_T2.SK_ZS_DE_T2"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_US_T2/SK_ZS_US_T2.SK_ZS_US_T2") },
+			{ NSLOCTEXT("ZS", "BodyDE_T3", "Reich Iron Guard"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_DE_T3/SK_ZS_DE_T3.SK_ZS_DE_T3"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_US_T3/SK_ZS_US_T3.SK_ZS_US_T3") },
 		};
 		return List;
+	}
+
+	bool IsReichMan(int32 Index)
+	{
+		return Index >= WarReichMenBody && Index < WarReichMenBody + 3;
+	}
+
+	/** Whether a body's own Mesh is on this PC (asked once per body: a missing package is looked for only the once). */
+	static bool HasOwnMesh(int32 Index)
+	{
+		static TMap<int32, bool> Known;
+		if (const bool* B = Known.Find(Index))
+		{
+			return *B;
+		}
+		bool bHas = Bodies().IsValidIndex(Index) && FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(FString(Bodies()[Index].Mesh)));
+		Known.Add(Index, bHas);
+		return bHas;
 	}
 
 	const TArray<FArms>& Arms()
@@ -101,7 +160,106 @@ namespace ZSCharacterCatalog
 
 	USkeletalMesh* LoadBody(int32 Index)
 	{
-		return Bodies().IsValidIndex(Index) ? LoadObject<USkeletalMesh>(nullptr, Bodies()[Index].Mesh, nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+		if (!Bodies().IsValidIndex(Index))
+		{
+			return nullptr;
+		}
+		const FBody& B = Bodies()[Index];
+		if (B.Fallback && !HasOwnMesh(Index))
+		{
+			return LoadObject<USkeletalMesh>(nullptr, B.Fallback, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		return LoadObject<USkeletalMesh>(nullptr, B.Mesh, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	void ApplyWarGrade(USkeletalMeshComponent* Body, int32 Index)
+	{
+		AActor* Owner = Body ? Body->GetOwner() : nullptr;
+		if (!Owner)
+		{
+			return;
+		}
+		UStaticMeshComponent* Eye = nullptr;
+		{
+			TInlineComponentArray<UStaticMeshComponent*> Parts(Owner);
+			for (UStaticMeshComponent* P : Parts)
+			{
+				if (P->ComponentHasTag(TEXT("ZSReichEye"))) { Eye = P; break; }
+			}
+		}
+		const USkinnedAsset* Worn = Body->GetSkinnedAsset();
+		const bool bFallback = IsReichMan(Index) && Worn && Bodies()[Index].Fallback && Worn->GetPathName() == Bodies()[Index].Fallback;
+		const int32 Tier = Index - WarReichMenBody + 1;
+		if (!bFallback)
+		{
+			if (Eye) { Eye->SetVisibility(false); }
+			return;
+		}
+		// Field grey: the olive pulled toward grey (the Converted greyer still, the colour going out of his skin), a cold
+		// tint over it.
+		TArray<FString> G;
+		CVarZSReichGrade.GetValueOnGameThread().ParseIntoArray(G, TEXT(" "));
+		const float Sat = G.Num() > 0 ? FCString::Atof(*G[0]) : 0.42f;
+		const FLinearColor Tint(G.Num() > 3 ? FCString::Atof(*G[1]) : 0.86f, G.Num() > 3 ? FCString::Atof(*G[2]) : 0.92f, G.Num() > 3 ? FCString::Atof(*G[3]) : 0.97f, 1.f);
+		for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
+		{
+			if (UMaterialInstanceDynamic* MID = Body->CreateDynamicMaterialInstance(i))
+			{
+				MID->SetScalarParameterValue(TEXT("Saturation"), Tier == 2 ? Sat * 0.6f : Sat);
+				MID->SetVectorParameterValue(TEXT("Tint"), Tier == 3 ? Tint * 0.8f : Tint);
+				MID->SetScalarParameterValue(TEXT("GlowStrength"), 0.f);   // (their lights are the US's cyan: dark on a Reich man)
+			}
+		}
+		if (Tier != 2)
+		{
+			if (Eye) { Eye->SetVisibility(false); }
+			return;
+		}
+		// The Converted: a red eye where his left eye was (on the head bone; zs.War.EyeAt places it).
+		if (!Eye)
+		{
+			UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+			UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Laser.M_ZS_Laser"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (!Ball || !Glow)
+			{
+				return;
+			}
+			Eye = NewObject<UStaticMeshComponent>(Owner, TEXT("ReichEye"));
+			Eye->ComponentTags.Add(TEXT("ZSReichEye"));
+			Eye->SetStaticMesh(Ball);
+			Eye->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Eye->SetGenerateOverlapEvents(false);
+			Eye->SetCastShadow(false);
+			Eye->bReceivesDecals = false;
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Glow, Eye);
+			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.f, 0.04f, 0.02f, 1.f));
+			MID->SetScalarParameterValue(TEXT("Intensity"), 60.f);
+			Eye->SetMaterial(0, MID);
+			Eye->SetupAttachment(Body, TEXT("head"));
+			Eye->RegisterComponent();
+		}
+		// Where: from the head bone as the model stands in its reference pose (left, forward, up in the mesh's space, cm),
+		// turned into the bone's own frame.
+		TArray<FString> E;
+		CVarZSReichEyeAt.GetValueOnGameThread().ParseIntoArray(E, TEXT(" "));
+		const FVector Off(E.Num() > 2 ? FCString::Atof(*E[0]) : 3.2f, E.Num() > 2 ? FCString::Atof(*E[1]) : 9.5f, E.Num() > 2 ? FCString::Atof(*E[2]) : 9.f);
+		const FReferenceSkeleton& Ref = Worn->GetRefSkeleton();
+		int32 Bone = Ref.FindBoneIndex(TEXT("head"));
+		if (Bone == INDEX_NONE)
+		{
+			Eye->SetVisibility(false);
+			return;
+		}
+		FTransform HeadCS = FTransform::Identity;
+		for (int32 b = Bone; b != INDEX_NONE; b = Ref.GetParentIndex(b))
+		{
+			HeadCS = HeadCS * Ref.GetRefBonePose()[b];
+		}
+		// (The mesh faces +Y in its own space, its left is +X.)
+		Eye->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("head"));
+		Eye->SetRelativeLocation(HeadCS.InverseTransformPositionNoScale(HeadCS.GetLocation() + FVector(Off.X, Off.Y, Off.Z)));
+		Eye->SetRelativeScale3D(FVector(0.024f));
+		Eye->SetVisibility(Body->IsVisible());
 	}
 
 	USkeletalMesh* LoadArms(int32 Index)
@@ -122,7 +280,9 @@ namespace ZSCharacterCatalog
 		{
 			return Gloves;
 		}
-		USkeletalMesh* Mesh = CVarZSBodyGloves.GetValueOnGameThread() != 0 ? LoadGloves(ResolveArms(Look)) : nullptr;
+		// The modular survivor's own tactical gloves are part of the uniform (bought gloves sit off its hands).
+		const bool bOwnGloves = ZSGearCatalog::IsModularBody(Body) || IsWarBody(Body);   // (1947's soldiers: their own hands)
+		USkeletalMesh* Mesh = CVarZSBodyGloves.GetValueOnGameThread() != 0 && !bOwnGloves ? LoadGloves(ResolveArms(Look)) : nullptr;
 		if (!Gloves && Mesh)
 		{
 			Gloves = NewObject<UZSBodyGlovesComponent>(Body->GetOwner(), TEXT("BodyGloves"));

@@ -3,6 +3,26 @@
 #include "Sound/SoundBase.h"
 #include "Misc/Paths.h"
 #include "Zombieshooter.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<float> CVarZSAimSightBack(TEXT("zs.Aim.SightBack"), 20.f,
+	TEXT("The sight view on a reflex-sighted 1947 gun: the eye this far (cm) behind the sight's rear, looking just over it (15 put the housing huge in the bottom of the screen; read when the gun is made)."));
+static TAutoConsoleVariable<float> CVarZSAimIronBack(TEXT("zs.Aim.IronBack"), 27.f,
+	TEXT("The sight view on an iron-sighted 1947 gun: the eye this far (cm) behind the rear sight (14 before 20 Dec: the BAR's rear ring filled 40% of the screen). Read when the gun is made."));
+static TAutoConsoleVariable<float> CVarZSAimSightUp(TEXT("zs.Aim.SightUp"), 0.2f,
+	TEXT("The sight view on a reflex-sighted 1947 gun: the eye this far (cm) over the top of the sight, so the reticle sits on its top edge with the gun under it (2.2 left it floating well above; these sights are solid, so not lower than about 0)."));
+static TAutoConsoleVariable<FString> CVarZSAimSightUpGun(TEXT("zs.Aim.SightUpGun"), TEXT("MP40:-2.4"),
+	TEXT("The sight view on a reflex-sighted 1947 gun: a further eye height (cm) for one gun, \"Gun:cm Gun:cm\" - the MP 40's sight is an open notch with a ring foresight, and the reticle floated over the ring's post at the plain height. Read when the gun is made."));
+static TAutoConsoleVariable<FString> CVarZSGripSupportFwd(TEXT("zs.Grip.SupportFwd"), TEXT("Garand:17 BAR:16 G41:16 G41B:16 Thompson:9 MG42:0,-5"),
+	TEXT("1947 guns: each support hand this far (cm) further along its handguard than its listed hold, \"Gun:cm Gun:cm\", or \"Gun:cm,up\" to raise (up above 0) or lower it too (the owner's reference pictures: the hand well out, the arm long; the Garand's was 1 cm from the back of a 30 cm handguard). Read when the gun is made."));
+static TAutoConsoleVariable<int32> CVarZSAimSightWindow(TEXT("zs.Aim.SightWindow"), 1,
+	TEXT("The sight view on a reflex / frame-sighted 1947 gun (Garand, MG 42, Gewehr 41, MP 40): 1 = looked THROUGH - the eye on the sight's axis just past its solid glass, the gun ahead of it in view, the HUD draws the housing round a clear window; 0 = the old view over the sight's top. Read when the gun is made."));
+static TAutoConsoleVariable<float> CVarZSAimWindowFwd(TEXT("zs.Aim.WindowFwd"), 1.f,
+	TEXT("The sight view through a reflex / frame sight: the eye this far (cm) ahead of the front of the sight's solid lump (below 0 puts it inside the lump; the 5 cm near clip takes what is closer). Read when the gun is made."));
+static TAutoConsoleVariable<FString> CVarZSAimWindowGun(TEXT("zs.Aim.WindowGun"), TEXT("MG42:10"),
+	TEXT("The sight view through a reflex / frame sight: a further eye place for one gun, \"Gun:forward Gun:forward,up\" (cm; or forward/up). MG42:10 puts the eye past its tall rear sight (at 0 its two guard ears filled the window; forward is held to -10..10 cm, so the 14 first written here was 10 on screen - the pictures that chose it. A review, 20 Dec). Read when the gun is made."));
+static TAutoConsoleVariable<float> CVarZSAimIronUp(TEXT("zs.Aim.IronUp"), 2.8f,
+	TEXT("The sight view on an iron-sighted 1947 gun: the eye this far (cm) over the rear sight's top (1.8 before 20 Dec: the Thompson's rear block hid the front post and the point of aim). Read when the gun is made."));
 
 namespace
 {
@@ -18,6 +38,10 @@ namespace
 #define ZS_GUN_PART(G, N, R, Mn, Mx) { N, R, Mn, Mx },
 #define ZS_GUN_END(G) };
 #include "ZSGunCollectionParts.inl"
+	// The owner's Ultimate Modular Guns Bundle, baked the same way by Tools/Import/import_modular_guns.py.
+#include "ZSGunModularParts.inl"
+	// The owner's Meshy AI guns for the 1947 war: one body each, the "~" places read off their pictures.
+#include "ZSGunMeshyParts.inl"
 #undef ZS_GUN_BEGIN
 #undef ZS_GUN_PART
 #undef ZS_GUN_END
@@ -35,6 +59,10 @@ namespace
 		float ScopeFOV;          // ADS FOV multiplier (dots ~0.8, scopes zoom in)
 		const TCHAR* Sound;      // under /Game/RealWeaponSoundFX/
 		FVector RightHand;       // ZeroVector = from the pistol grip / magazine
+		FVector LeftHand = FVector::ZeroVector;   // ZeroVector = under the handguard / ahead of the magazine
+		bool bWhole = false;     // one mesh, sight and all (the Meshy guns): no swap-in sights, rail devices or long magazines
+		float CheekUp = 0.f;     // third person: the gun raised at the cheek weld (cm; a sight standing high over the stock left it under the chin)
+		float CheekFwd = 0.f;    // third person: the gun forward at the cheek weld (cm; the sight-to-butt distance differs - the Garand's sight sits 7.5 cm further from its butt than the Gewehr 41's)
 	};
 
 #define ZS_PARTS(G) G##_Parts, UE_ARRAY_COUNT(G##_Parts)
@@ -57,6 +85,28 @@ namespace
 		{ TEXT("G28"), ZS_PARTS(G28), TEXT("HK G28"), EZSWeaponClass::Marksman, 62.f, 300.f, 20, 0.38f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
 		{ TEXT("G28P"), ZS_PARTS(G28P), TEXT("G28 Patrol"), EZSWeaponClass::Marksman, 55.f, 360.f, 20, 0.45f, TEXT("WeaponARifle005/Combined_Cues/Cue_WpnARifle005_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("MK18"), ZS_PARTS(MK18), TEXT("Mk18 Mjolnir .338"), EZSWeaponClass::Marksman, 145.f, 110.f, 10, 0.3f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
+		// The Modular Guns Bundle's Kalashnikovs (iron sights): the Sarab Network's rifles, and yours if you take one.
+		{ TEXT("AKS74"), ZS_PARTS(AKS74), TEXT("AKS-74"), EZSWeaponClass::AssaultRifle, 31.f, 650.f, 30, 0.86f, TEXT("WeaponARifle003/Combined_Cues/Cue_WpnARifle003_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("AKS74T"), ZS_PARTS(AKS74T), TEXT("AKS-74 Tactical"), EZSWeaponClass::AssaultRifle, 31.f, 650.f, 60, 0.86f, TEXT("WeaponARifle003/Combined_Cues/Cue_WpnARifle003_Shot_Single"), FVector::ZeroVector },
+		// More of the bundle: an AR carbine and a bullpup on irons, and two SMGs (the grips are moulded into their
+		// receivers; the bullpup's grip is ahead of its magazine, and the UMP's forend is part of its receiver).
+		{ TEXT("A15"), ZS_PARTS(A15), TEXT("A15 Carbine"), EZSWeaponClass::AssaultRifle, 30.f, 780.f, 30, 0.86f, TEXT("WeaponARifle002/Combined_Cues/Cue_WpnARifle002_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("T21"), ZS_PARTS(T21), TEXT("T21 Bullpup"), EZSWeaponClass::AssaultRifle, 31.f, 850.f, 30, 0.86f, TEXT("WeaponARifle002/Combined_Cues/Cue_WpnARifle002_Shot_Single"), FVector(-5.5f, 3.f, -3.f), FVector(15.f, -4.5f, -5.5f) },
+		{ TEXT("MP5"), ZS_PARTS(MP5), TEXT("MP5"), EZSWeaponClass::SMG, 22.f, 800.f, 30, 0.86f, TEXT("WeaponSubMG007/Combined_Cues/Cue_WpnSubMG007_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("UMP45"), ZS_PARTS(UMP45), TEXT("UMP45"), EZSWeaponClass::SMG, 28.f, 650.f, 25, 0.86f, TEXT("WeaponSubMG005/Combined_Cues/Cue_WpnSubMG005_Shot_Single"), FVector(-6.5f, 3.f, -2.5f), FVector(24.f, -4.5f, -5.5f) },
+		// 1947 (the support hands, the second vector, where period photographs and manuals put them, measured from the
+		// trigger: the Garand and the captured G41 just ahead of the trigger guard on the stock, the BAR short of its
+		// handguard's middle, the Thompson on its forend, the MP40 under the receiver at the front of the magazine housing, the MG 42 under its
+		// barrel jacket ahead of the feed - its assault carry).
+		// 1947: the US's blue-glowing guns...
+		{ TEXT("Thompson"), ZS_PARTS(Thompson), TEXT("M1A1 Thompson-X"), EZSWeaponClass::SMG, 27.f, 700.f, 30, 0.86f, TEXT("WeaponSubMG005/Combined_Cues/Cue_WpnSubMG005_Shot_Single"), FVector::ZeroVector, FVector(15.f, -4.5f, 5.5f), true, 2.5f, -2.f },   // (15: at 17 the little finger lay on the barrel fins; 4 up was under the chin with the old shoulder - 0.5 with 9 5 3: a review saw the comb over the mouth, the eye 4 cm under the sights; 2 back: the butt at the collarbone)
+		{ TEXT("Garand"), ZS_PARTS(Garand), TEXT("M1 Garand-X"), EZSWeaponClass::Marksman, 58.f, 380.f, 8, 0.72f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector(-29.f, 3.f, 1.5f), FVector(7.f, -4.5f, -2.5f), true, 2.f, 7.5f },   // (7.5 forward: its butt rode over the shoulder by the neck)   // (right: where the old wrist box put it - the first-person hold stays as it was)
+		{ TEXT("BAR"), ZS_PARTS(BAR), TEXT("M1918 BAR-X"), EZSWeaponClass::AssaultRifle, 40.f, 560.f, 30, 0.86f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector, FVector(9.f, -4.5f, 3.5f), true },
+		// ...and the Reich's red ones (and a Gewehr 41 the US took and refitted, blue-sighted).
+		{ TEXT("MP40"), ZS_PARTS(MP40), TEXT("MP 40/47"), EZSWeaponClass::SMG, 25.f, 600.f, 32, 0.84f, TEXT("WeaponSubMG007/Combined_Cues/Cue_WpnSubMG007_Shot_Single"), FVector::ZeroVector, FVector(15.f, -4.5f, 6.5f), true },
+		{ TEXT("G41"), ZS_PARTS(G41), TEXT("Gewehr 41/47"), EZSWeaponClass::Marksman, 55.f, 360.f, 10, 0.72f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector, FVector(9.f, -4.5f, 2.f), true },   // (a listed hold since 20 Dec, as the captured one's, so zs.Grip.SupportFwd moves it too)
+		{ TEXT("MG42"), ZS_PARTS(MG42), TEXT("MG 42/47"), EZSWeaponClass::LMG, 31.f, 900.f, 75, 0.84f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector, FVector(16.f, -4.5f, 2.5f), true },   // (the folded bipod legs, their middle: not the hot barrel jacket; 28 to 16, 07:00: at the hip the arm locked straight and the hand fell short onto the top of the jacket - zs.Grip.Debug showed the hold out of reach)
+		{ TEXT("G41B"), ZS_PARTS(G41B), TEXT("Gewehr 41 (captured)"), EZSWeaponClass::Marksman, 55.f, 360.f, 10, 0.55f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector, FVector(9.f, -4.5f, 0.5f), true, 0.f, 5.f },   // (5 forward: the scope sits 5 cm further from the butt than the plain rifle's sights)
 	};
 #undef ZS_PARTS
 
@@ -111,11 +161,52 @@ namespace
 	/** A red-dot gun that can take the swap-in sights (not the scoped marksman rifles or the Mk47's HAMR). */
 	bool TakesOptics(const FGunSpec& S)
 	{
-		if (S.ScopeFOV < 0.7f) { return false; }
+		if (S.ScopeFOV < 0.7f || S.bWhole) { return false; }
 		if (FCString::Strcmp(S.Gun, TEXT("MPX")) == 0) { return true; }
 		for (int32 i = 0; i < S.NumParts; ++i) { if (S.Parts[i].Role == EZSGunPartRole::Optic) { return true; } }
 		return false;
 	}
+}
+
+bool AZSWeapon_Collection::PartPoint(const FString& GunIn, EZSGunPartRole Role, FVector& Out)
+{
+	const FString Gun = GunIn.StartsWith(TEXT("WW_")) ? GunIn.RightChop(3) : GunIn;
+	const FGunSpec* Spec = nullptr;
+	for (const FGunSpec& S : GunSpecs)
+	{
+		if (Gun.Equals(S.Gun, ESearchCase::IgnoreCase)) { Spec = &S; break; }
+	}
+	if (!Spec)
+	{
+		return false;
+	}
+	const FGunPart* Found = nullptr;
+	const FGunPart* Body = nullptr;
+	const FGunPart* Iron = nullptr;
+	for (int32 i = 0; i < Spec->NumParts; ++i)
+	{
+		const FGunPart& P = Spec->Parts[i];
+		if (P.Role == EZSGunPartRole::Receiver && (!Body || P.Max.X - P.Min.X > Body->Max.X - Body->Min.X)) { Body = &P; }
+		if (P.Role == EZSGunPartRole::Ironsight) { Iron = &P; }
+		if (P.Role == Role && !Found) { Found = &P; }
+	}
+	if (Role == EZSGunPartRole::Stock && !Found && Body)
+	{
+		Out = FVector(Body->Min.X + (Body->Max.X - Body->Min.X) * 0.1f, 0.f, (Body->Min.Z + Body->Max.Z) * 0.5f);
+		return true;
+	}
+	if (Role == EZSGunPartRole::Optic && !Found && Iron)
+	{
+		Out = FVector(Iron->Min.X + 3.f, 0.f, Iron->Max.Z);   // (the rear sight)
+		return true;
+	}
+	if (!Found)
+	{
+		return false;
+	}
+	Out = Centre(*Found);
+	if (Role == EZSGunPartRole::Barrel) { Out.X = Found->Max.X - 2.f; }
+	return true;
 }
 
 TArray<FName> AZSWeapon_Collection::AttachmentsFor(const TCHAR* Gun)
@@ -126,6 +217,10 @@ TArray<FName> AZSWeapon_Collection::AttachmentsFor(const TCHAR* Gun)
 		if (FCString::Strcmp(S.Gun, Gun) != 0)
 		{
 			continue;
+		}
+		if (S.bWhole)
+		{
+			return Out;   // one mesh: nothing bolts on
 		}
 		bool bSupp = false, bBrake = false, bGrip = false;
 		for (int32 i = 0; i < S.NumParts; ++i)
@@ -218,6 +313,48 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	S.VisualKickBack = bSMG ? 1.6f : (bDMR ? 3.4f : 2.2f);
 	S.VisualKickPitch = bSMG ? 1.2f : (bDMR ? 2.8f : 1.6f);
 
+	// Round 4 (zs.Gun.Feel): each 1947 gun kicks in its own way - the Garand and the G41 a single heavy shove that
+	// settles back onto the mark, the BAR a slow heavy climb pulling right, the Thompson's .45 a stiff climb, the MP 40
+	// an easy one, the MG 42 a fast hammering that wanders. Degrees of aim per round (pitch; yaw +right).
+	IConsoleVariable* const FeelVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Gun.Feel"));
+	if (Spec->bWhole && (!FeelVar || FeelVar->GetInt() != 0))
+	{
+		struct FFeel { const TCHAR* Gun; float First, Rest, Climb, Drift, Rand, ADS, Apply, Rate, Frac, Back, Pitch; };
+		static const FFeel Feels[] = {
+			//  gun               first  rest   climb   drift   rand   ads    apply  rate   frac   back  pitch
+			{ TEXT("Garand"),   1.05f, 1.05f, 0.f,    0.06f,  0.16f, 0.62f, 34.f,  9.f,   0.88f, 3.8f, 3.2f },
+			{ TEXT("G41"),      1.f,   1.f,   0.f,   -0.05f,  0.2f,  0.62f, 32.f,  8.5f,  0.85f, 3.6f, 3.f },
+			{ TEXT("G41B"),     1.f,   1.f,   0.f,   -0.05f,  0.2f,  0.6f,  32.f,  8.5f,  0.85f, 3.6f, 3.f },
+			{ TEXT("BAR"),      0.62f, 0.4f,  0.004f, 0.09f,  0.12f, 0.7f,  28.f,  10.f,  0.75f, 2.8f, 2.f },
+			{ TEXT("Thompson"), 0.42f, 0.27f, 0.006f,-0.05f,  0.1f,  0.72f, 26.f,  12.f,  0.8f,  2.f,  1.5f },
+			{ TEXT("MP40"),     0.3f,  0.19f, 0.003f, 0.03f,  0.07f, 0.75f, 24.f,  13.f,  0.85f, 1.5f, 1.1f },
+			{ TEXT("MG42"),     0.5f,  0.31f, 0.005f, 0.12f,  0.24f, 0.7f,  30.f,  9.f,   0.7f,  2.4f, 1.9f },
+		};
+		for (const FFeel& F : Feels)
+		{
+			if (FCString::Stricmp(F.Gun, Gun) != 0)
+			{
+				continue;
+			}
+			S.RecoilPattern.Reset();
+			for (int32 i = 0; i < FMath::Max(Spec->Mag, 10); ++i)
+			{
+				const float Pitch = (i == 0 ? F.First : F.Rest) * (1.f + F.Climb * FMath::Min(i, 20));
+				// (To one side through the first third of a long burst, then wandering back the other way.)
+				const float Yaw = F.Drift * (i < 10 ? 1.f : (i < 20 ? 0.4f : -0.8f));
+				S.RecoilPattern.Add(FVector2D(Yaw, Pitch));
+			}
+			S.RecoilRandomYaw = F.Rand;
+			S.RecoilADSScale = F.ADS;
+			S.RecoilApplySpeed = F.Apply;
+			S.RecoilRecoveryRate = F.Rate;
+			S.RecoilRecoveryFraction = F.Frac;
+			S.VisualKickBack = F.Back;
+			S.VisualKickPitch = F.Pitch;
+			break;
+		}
+	}
+
 	FireSoundAsset = TSoftObjectPtr<USoundBase>(FSoftObjectPath(FString::Printf(TEXT("/Game/RealWeaponSoundFX/%s.%s"), Spec->Sound, *FPaths::GetBaseFilename(Spec->Sound))));
 
 	// ---- Parts (modelled in place along +Y: yaw -90 puts the barrel on +X) ----
@@ -280,6 +417,10 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 		{
 			FrontX = P.Max.X;
 			Front = &P;
+		}
+		if (P.Name[0] == TEXT('~'))
+		{
+			continue;   // a place on a one-piece gun, not a mesh of its own
 		}
 		const bool bMag = P.Role == EZSGunPartRole::Magazine;
 		FZSWeaponPart Part = MakeBoxPart(FName(P.Name), P.Min, P.Max,
@@ -349,7 +490,7 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	// Rail devices from other guns of the pack, on this gun's handguard - on the left side, where the player sees it (a
 	// device that came under its own gun's rail is turned onto the side, clear of a vertical grip), front kept the same
 	// way back from the handguard's front as on the gun it came with.
-	const FGunPart* Rail = Handguard ? Handguard : (Receiver ? Receiver : Front);
+	const FGunPart* Rail = Spec->bWhole ? nullptr : (Handguard ? Handguard : (Receiver ? Receiver : Front));
 	for (const FDeviceAtt& A : DeviceAtts)
 	{
 		const FGunDevice* Dev = FindDevice(A.Gun, A.Part);
@@ -383,7 +524,7 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 		S.DevicePoints.Add(FName(A.Id), Turn.RotateVector(FVector(Dev->Max.X, D.Y, D.Z) - Ps) + Pt);
 	}
 	// The MP7's long (40-round) magazine replaces the short one with an extended mag fitted.
-	if (const FGunDevice* LongMag = FindDevice(Gun, TEXT("MP7A2_magazine_40round")))
+	if (const FGunDevice* LongMag = Spec->bWhole ? nullptr : FindDevice(Gun, TEXT("MP7A2_magazine_40round")))
 	{
 		for (FZSWeaponPart& P : S.Parts)
 		{
@@ -437,6 +578,72 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 		S.SightPoint = FVector(Receiver->Min.X + 10.f, 0.f, Receiver->Max.Z + 2.5f);
 	}
 	S.ADSEyeRelief = Spec->ScopeFOV < 0.5f ? 6.f : (Spec->ScopeFOV < 0.7f ? 15.f : 17.f);   // high-power scopes right up to the eyepiece
+	S.TPCheekUp = Spec->CheekUp;
+	S.TPCheekFwd = Spec->CheekFwd;
+	if (Spec->bWhole)
+	{
+		// The tapped sight view on a one-mesh gun: its sight is a solid lump (behind it the screen was all lump). A
+		// reflex sight: the eye just ahead of the lump, on the reticle's line, and the HUD draws the scope. Iron sights:
+		// the eye 14 cm behind the rear notch (past the 5 cm near clip) and a little over the sight line.
+		const FGunPart* Iron = nullptr;
+		for (int32 i = 0; i < Spec->NumParts && !Iron; ++i) { if (Spec->Parts[i].Role == EZSGunPartRole::Ironsight) { Iron = &Spec->Parts[i]; } }   // (the first: the rear sight, as SightPoint takes it)
+		if (Optic && Reticle && Spec->ScopeFOV < 0.65f)
+		{
+			// (A magnifying scope - the captured G41: the eye just ahead of the lump, the HUD draws the glass.)
+			S.SightViewEye = FVector(Optic->Max.X + 1.5f, 0.f, Centre(*Reticle).Z);
+			S.bSightScope = true;
+		}
+		else if (Optic && Reticle && CVarZSAimSightWindow.GetValueOnGameThread() != 0)
+		{
+			// A reflex / frame sight, looked THROUGH (the owner, 20 Dec, 15:00: "we have to be able to actually see through
+			// the scopes"): the eye on the sight's own axis (the reticle's line), just past the solid lump that is its glass,
+			// so the view runs down the gun - the receiver ahead of the sight, the handguard, the barrel and the support hand
+			// stay in the picture - and the HUD draws the sight's housing round a clear window, the reticle in it. Nothing
+			// of the gun is hidden (the old eye-ahead view hid it all, and the owner could not see his gun).
+			float Fwd = FMath::Clamp(CVarZSAimWindowFwd.GetValueOnGameThread(), -8.f, 12.f), Up = 0.f;
+			TArray<FString> Each;
+			CVarZSAimWindowGun.GetValueOnGameThread().ParseIntoArrayWS(Each);
+			for (const FString& E : Each)
+			{
+				FString Name, Cm;
+				if (E.Split(TEXT(":"), &Name, &Cm) && Name.Equals(Gun, ESearchCase::IgnoreCase))
+				{
+					// "Gun:forward" or "Gun:forward,up" (or forward/up: the test steps split on commas) - cm.
+					const FString Both = Cm.Replace(TEXT("/"), TEXT(","));
+					FString F = Both, U;
+					Both.Split(TEXT(","), &F, &U);
+					Fwd += FMath::Clamp(FCString::Atof(*F), -10.f, 10.f);
+					if (!U.IsEmpty()) { Up = FMath::Clamp(FCString::Atof(*U), -5.f, 5.f); }
+				}
+			}
+			S.SightViewEye = FVector(Optic->Max.X + Fwd, 0.f, Centre(*Reticle).Z + Up);
+			S.bSightWindow = true;
+			S.SightWindowStyle = FCString::Stricmp(Gun, TEXT("G41")) == 0 ? 1 : 0;   // (the Gewehr 41's open frame sight; the rest mini reflex sights)
+		}
+		else if (Optic && Reticle)
+		{
+			// A reflex sight: the eye behind it and just over its top, so the sight, the receiver and the barrel stay in the
+			// picture under the reticle the HUD draws (it was the eye just ahead of the lump with the whole gun hidden).
+			// (20 Dec: level with the glass was tried - these sights are solid lumps, and the view was all housing. Just over
+			// its top, further back: the reticle sits on the sight's top edge, the sight and the gun under it.)
+			// (zs.Aim.SightWindow 0 only, since 20 Dec 15:00: the reticle floated over a sight you could not see through.)
+			float GunUp = 0.f;
+			TArray<FString> Each;
+			CVarZSAimSightUpGun.GetValueOnGameThread().ParseIntoArrayWS(Each);
+			for (const FString& E : Each)
+			{
+				FString Name, Cm;
+				if (E.Split(TEXT(":"), &Name, &Cm) && Name.Equals(Gun, ESearchCase::IgnoreCase)) { GunUp = FMath::Clamp(FCString::Atof(*Cm), -8.f, 8.f); }
+			}
+			S.SightViewEye = FVector(Optic->Min.X - FMath::Clamp(CVarZSAimSightBack.GetValueOnGameThread(), 0.f, 60.f), 0.f,
+				Optic->Max.Z + FMath::Clamp(CVarZSAimSightUp.GetValueOnGameThread(), -3.f, 15.f) + GunUp);
+			S.bSightOver = true;
+		}
+		else if (Iron)
+		{
+			S.SightViewEye = FVector(Iron->Min.X - FMath::Clamp(CVarZSAimIronBack.GetValueOnGameThread(), 6.f, 60.f), 0.f, Iron->Max.Z + FMath::Clamp(CVarZSAimIronUp.GetValueOnGameThread(), -2.f, 10.f));   // (+0.5 put the rear sight's block over the point of aim)
+		}
+	}
 	// Muzzle: the bore line where the suppressor mounts (exact), else the front of the barrel / receiver.
 	if (Supp)
 	{
@@ -472,6 +679,28 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	{
 		Left = FVector(Mag->Max.X + (Receiver->Max.X - Mag->Max.X) * 0.4f, -4.5f, (Barrel ? Barrel->Min.Z : Receiver->Min.Z + 4.f) - 1.f);
 	}
+	bLeftHoldFromSpec = !Spec->LeftHand.IsZero();
+	if (bLeftHoldFromSpec)
+	{
+		Left = Spec->LeftHand;   // (a forend moulded into the receiver, or a bullpup's; the 1947 guns' real holds)
+		// (Further along the handguard on the long guns: the owner's reference pictures, 20 Dec - the support hand well out on
+		// the handguard, the left arm long, its elbow down under the gun. zs.Grip.SupportFwd, read when the gun is made.)
+		TArray<FString> Each;
+		CVarZSGripSupportFwd.GetValueOnGameThread().ParseIntoArrayWS(Each);
+		for (const FString& E : Each)
+		{
+			FString Name, Cm;
+			if (E.Split(TEXT(":"), &Name, &Cm) && Name.Equals(Gun, ESearchCase::IgnoreCase))
+			{
+				// "Name:forward" or "Name:forward,up" (or forward/up: the test steps split on commas) - cm; up below 0 takes the hand down.
+				const FString Both = Cm.Replace(TEXT("/"), TEXT(","));
+				FString Fwd = Both, Up;
+				Both.Split(TEXT(","), &Fwd, &Up);
+				Left.X += FMath::Clamp(FCString::Atof(*Fwd), -20.f, 30.f);
+				if (!Up.IsEmpty()) { Left.Z += FMath::Clamp(FCString::Atof(*Up), -15.f, 10.f); }
+			}
+		}
+	}
 	// At the hip the gun sits where the RD-704 does, measured at the shooting hand: its grip hand is at (21, 13.5, -21)
 	// from the camera (the guns' sights sit at very different places along them, so the hand is the steady reference).
 	S.HipOffset = Right.IsZero() ? FVector(27.5f, 10.f, -8.2f) - S.SightPoint : FVector(21.f, 13.5f, -21.f) - Right;
@@ -486,6 +715,21 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	S.RightHand.IndexCurl = 28.f;
 	S.RightHand.ThumbCurl = 22.f;
 	S.RightHand.ElbowHint = FVector(-20.f, 25.f, -40.f);
+	// Third person: the parts the hands close round - the pistol grip, and the handguard (or the barrel housing a gun
+	// without one has). Guns without them get bars of the usual size at the wrists above (AZSWeaponBase::FillMissingGripBars).
+	GripBar = Grip ? FZSGripBar::Grip(Grip->Min, Grip->Max) : FZSGripBar();
+	const FGunPart* Fore = (Handguard && Handguard->Max.X - Handguard->Min.X > 12.f) ? Handguard
+		: ((Barrel && Barrel->Max.X - Barrel->Min.X > 12.f && Barrel->Max.Z - Barrel->Min.Z > 3.5f) ? Barrel : nullptr);
+	GuardBar = Fore ? FZSGripBar::Guard(Fore->Min, Fore->Max) : FZSGripBar();
+	// (A gun held by an upright part of its own - the MP40 by its magazine housing - has it as a "~Housing": the
+	// support hand closes round it as round a vertical grip, with nothing to fit.)
+	const FGunPart* Housing = nullptr;
+	for (const FUsePart& U : Use)
+	{
+		Housing = FCString::Strcmp(U.P.Name, TEXT("~Housing")) == 0 ? &U.P : Housing;
+	}
+	ForeGripBar = VGrip ? FZSGripBar::Upright(VGrip->Min, VGrip->Max) : Housing ? FZSGripBar::Upright(Housing->Min, Housing->Max) : FZSGripBar();
+	bForeGripFixed = !VGrip && Housing;
 	S.LeftHand.Location = Left;
 	S.LeftHand.FingerDirection = FVector(0.99f, 0.03f, -0.13f);
 	S.LeftHand.PalmNormal = FVector(0.05f, 0.84f, 0.54f);

@@ -103,6 +103,17 @@ AZSWeapon_TacticalAR::AZSWeapon_TacticalAR()
 
 	// ---- Animated rig (InfimaGames TFA) ----
 	ApplyRifleRig(AnimSet);
+	// Third person: the TFA rifle's pistol grip and handguard, in its mesh's space (Y = muzzle, Z = up; the Grip bone is
+	// the top of the pistol grip, the bore runs at Z 3.9).
+	GripBar.From = FVector(0.f, -6.6f, -10.f);
+	GripBar.To = FVector(0.f, -2.f, -0.6f);
+	GripBar.HalfWidth = 1.4f;
+	GripBar.HalfDepth = 2.2f;
+	GuardBar.From = FVector(0.f, 15.f, 3.9f);
+	GuardBar.To = FVector(0.f, 44.f, 3.9f);
+	GuardBar.HalfWidth = 2.f;
+	GuardBar.HalfDepth = 2.4f;
+	bGripBarsInMeshSpace = true;
 
 	// ---- Fallback (pack missing): grey boxes, code-posed arms ----
 	S.HipOffset = FVector(45.f, 10.f, -26.f);

@@ -2,6 +2,7 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+#include "InputTriggers.h"
 #include "InputCoreTypes.h"
 
 UInputAction* UZSInputSet::MakeAction(const TCHAR* Name, EInputActionValueType ValueType)
@@ -60,6 +61,8 @@ void UZSInputSet::Build()
 	LookGamepad         = MakeAction(TEXT("IA_LookGamepad"), EInputActionValueType::Axis2D);
 	Jump                = MakeAction(TEXT("IA_Jump"), EInputActionValueType::Boolean);
 	CrouchSlide         = MakeAction(TEXT("IA_CrouchSlide"), EInputActionValueType::Boolean);
+	Prone               = MakeAction(TEXT("IA_Prone"), EInputActionValueType::Boolean);
+	ProneHold           = MakeAction(TEXT("IA_ProneHold"), EInputActionValueType::Boolean);
 	SprintGamepad       = MakeAction(TEXT("IA_SprintGamepad"), EInputActionValueType::Boolean);
 	SprintKeyboard      = MakeAction(TEXT("IA_SprintKeyboard"), EInputActionValueType::Boolean);
 	Dash                = MakeAction(TEXT("IA_Dash"), EInputActionValueType::Boolean);
@@ -98,6 +101,14 @@ void UZSInputSet::Build()
 	MapKey(LookGamepad,         EKeys::Gamepad_Right2D);
 	MapKey(Jump,                EKeys::Gamepad_FaceButton_Bottom);
 	MapKey(CrouchSlide,         EKeys::Gamepad_FaceButton_Right);
+	{
+		// (Held down: from the crouch the press gave, on down to prone - the usual pad way.)
+		FEnhancedActionKeyMapping& Mapping = GameplayContext->MapKey(ProneHold, EKeys::Gamepad_FaceButton_Right);
+		UInputTriggerHold* Hold = NewObject<UInputTriggerHold>(GameplayContext);
+		Hold->HoldTimeThreshold = 0.5f;
+		Hold->bIsOneShot = true;
+		Mapping.Triggers.Add(Hold);
+	}
 	MapKey(SprintGamepad,       EKeys::Gamepad_LeftThumbstick);
 	MapKey(Dash,                EKeys::Gamepad_LeftShoulder);
 	MapKey(Fire,                EKeys::Gamepad_RightTrigger);
@@ -130,6 +141,7 @@ void UZSInputSet::Build()
 	MapKey(Jump,                EKeys::SpaceBar);
 	MapKey(CrouchSlide,         EKeys::LeftControl);
 	MapKey(CrouchSlide,         EKeys::C);
+	MapKey(Prone,               EKeys::Z);
 	MapKey(SprintKeyboard,      EKeys::LeftShift);
 	MapKey(Dash,                EKeys::LeftAlt);
 	MapKey(Dash,                EKeys::ThumbMouseButton2);

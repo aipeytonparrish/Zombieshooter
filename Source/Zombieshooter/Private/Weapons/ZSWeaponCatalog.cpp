@@ -20,7 +20,7 @@ namespace ZSWeaponCatalog
 				NSLOCTEXT("ZS", "Cat_M4D", "Versatile 5.56 rifle. Auto / burst / semi, 30 rounds, controllable recoil.") });
 			E.Add({ TEXT("AR_RD704"), AZSWeapon_RD704::StaticClass(), NSLOCTEXT("ZS", "Cat_RD704", "RD-704"), false, true, 2400, 4,
 				{ TEXT("MUZ_SUPPRESSOR"), TEXT("MUZ_BRAKE"), TEXT("UB_VGRIP"), TEXT("MAG_EXT"), TEXT("STK_LIGHT") },
-				NSLOCTEXT("ZS", "Cat_RD704D", "Hard-hitting 7.62 AK platform with a Bravo4 optic. Punches through thin walls and zombie crowds.") });
+				NSLOCTEXT("ZS", "Cat_RD704D", "Hard-hitting 7.62 AK platform with a Bravo4 optic. Punches through thin walls and the man behind them.") });
 
 			// The owner's weapon collection (AZSWeapon_Collection): SMGs, rifles, marksman rifles, each with its own optic;
 			// its suppressor, muzzle brake and vertical grip show when those attachments are fitted.
@@ -34,6 +34,18 @@ namespace ZSWeaponCatalog
 				NSLOCTEXT("ZS", "Cat_MP9D", "Compact 9 mm SMG with a red dot. 1000 rounds a minute, light in the hands."));
 			Gun(TEXT("SMG_MP7"), AZSWeapon_MP7A2::StaticClass(), NSLOCTEXT("ZS", "Cat_MP7", "MP7A2"), false, 1500, 3,
 				NSLOCTEXT("ZS", "Cat_MP7D", "4.6 mm PDW, 40-round mags, a Romeo5 dot. Shreds anything up close."));
+			Gun(TEXT("AR_AKS74"), AZSWeapon_AKS74::StaticClass(), NSLOCTEXT("ZS", "Cat_AKS74", "AKS-74"), false, 1400, 3,
+				NSLOCTEXT("ZS", "Cat_AKS74D", "5.45 Kalashnikov with a folding stock and iron sights. Rugged, steady, everywhere."));
+			Gun(TEXT("AR_AKS74T"), AZSWeapon_AKS74T::StaticClass(), NSLOCTEXT("ZS", "Cat_AKS74T", "AKS-74 Tactical"), false, 2000, 6,
+				NSLOCTEXT("ZS", "Cat_AKS74TD", "The AKS-74 in a polymer kit on a 60-round drum. Long bursts, slower reloads."));
+			Gun(TEXT("SMG_MP5"), AZSWeapon_MP5::StaticClass(), NSLOCTEXT("ZS", "Cat_MP5", "MP5"), false, 900, 1,
+				NSLOCTEXT("ZS", "Cat_MP5D", "The classic 9 mm room-clearer. Smooth, accurate and easy to hold on target in a doorway."));
+			Gun(TEXT("AR_A15"), AZSWeapon_A15::StaticClass(), NSLOCTEXT("ZS", "Cat_A15", "A15 Carbine"), false, 1200, 2,
+				NSLOCTEXT("ZS", "Cat_A15D", "5.56 carbine on iron sights. Light, quick to the shoulder, the pattern every team knows."));
+			Gun(TEXT("SMG_UMP45"), AZSWeapon_UMP45::StaticClass(), NSLOCTEXT("ZS", "Cat_UMP45", "UMP45"), false, 1500, 4,
+				NSLOCTEXT("ZS", "Cat_UMP45D", "Slow, heavy .45: hits like a rifle inside a room, 25 rounds."));
+			Gun(TEXT("AR_T21"), AZSWeapon_T21::StaticClass(), NSLOCTEXT("ZS", "Cat_T21", "T21 Bullpup"), false, 1900, 5,
+				NSLOCTEXT("ZS", "Cat_T21D", "Bullpup 5.56: a full-length barrel in a carbine's length. Handy in rooms, steady at range."));
 			Gun(TEXT("AR_SCARL"), AZSWeapon_SCARL::StaticClass(), NSLOCTEXT("ZS", "Cat_SCARL", "SCAR-L"), false, 1700, 4,
 				NSLOCTEXT("ZS", "Cat_SCARLD", "Accurate 5.56 rifle with a Romeo8T. Auto / burst / semi."));
 			Gun(TEXT("SMG_EVO3"), AZSWeapon_EVO3::StaticClass(), NSLOCTEXT("ZS", "Cat_EVO3", "Scorpion EVO 3"), false, 1600, 5,
@@ -41,7 +53,7 @@ namespace ZSWeaponCatalog
 			Gun(TEXT("SMG_MPX"), AZSWeapon_MPX::StaticClass(), NSLOCTEXT("ZS", "Cat_MPX", "SIG MPX"), false, 1800, 7,
 				NSLOCTEXT("ZS", "Cat_MPXD", "Hard-hitting 9 mm carbine on iron sights. Fast, flat, forgiving."));
 			Gun(TEXT("AR_M4A1"), AZSWeapon_M4A1::StaticClass(), NSLOCTEXT("ZS", "Cat_M4A1", "M4A1 Drum"), false, 2600, 8,
-				NSLOCTEXT("ZS", "Cat_M4A1D", "5.56 carbine on a 60-round drum. Holds the line through a whole wave."));
+				NSLOCTEXT("ZS", "Cat_M4A1D", "5.56 carbine on a 60-round drum. Long suppressing bursts without a reload."));
 			Gun(TEXT("SMG_VECTOR"), AZSWeapon_Vector::StaticClass(), NSLOCTEXT("ZS", "Cat_Vector", "Vector .45"), false, 2200, 9,
 				NSLOCTEXT("ZS", "Cat_VectorD", "1100 rounds a minute with almost no climb. Empties fast."));
 			Gun(TEXT("AR_MK47"), AZSWeapon_MK47::StaticClass(), NSLOCTEXT("ZS", "Cat_MK47", "Mk47 Mutant"), false, 2400, 10,
@@ -53,13 +65,29 @@ namespace ZSWeaponCatalog
 			Gun(TEXT("DMR_SR25"), AZSWeapon_SR25::StaticClass(), NSLOCTEXT("ZS", "Cat_SR25", "SR-25"), false, 3200, 13,
 				NSLOCTEXT("ZS", "Cat_SR25D", "Semi-auto 7.62 marksman rifle with a 6x scope."));
 			Gun(TEXT("AR_SCARH"), AZSWeapon_SCARH::StaticClass(), NSLOCTEXT("ZS", "Cat_SCARH", "SCAR-H"), false, 3000, 14,
-				NSLOCTEXT("ZS", "Cat_SCARHD", "7.62 SCAR: heavy rounds that go through two zombies."));
+				NSLOCTEXT("ZS", "Cat_SCARHD", "7.62 SCAR: heavy rounds that go through cover and plate carriers."));
 			Gun(TEXT("DMR_RSASS"), AZSWeapon_RSASS::StaticClass(), NSLOCTEXT("ZS", "Cat_RSASS", "R11 RSASS"), false, 3400, 15,
 				NSLOCTEXT("ZS", "Cat_RSASSD", "Precision semi-auto with a Razor HD scope. Headshots from across the street."));
 			Gun(TEXT("DMR_G28"), AZSWeapon_G28::StaticClass(), NSLOCTEXT("ZS", "Cat_G28", "HK G28"), false, 3800, 17,
 				NSLOCTEXT("ZS", "Cat_G28D", "Long-range marksman rifle with a 3-20x scope."));
 			Gun(TEXT("DMR_MK18"), AZSWeapon_MK18::StaticClass(), NSLOCTEXT("ZS", "Cat_MK18", "Mk18 Mjolnir .338"), false, 5000, 20,
-				NSLOCTEXT("ZS", "Cat_MK18D", ".338 Lapua: ten rounds, each one goes through a whole line of the dead."));
+				NSLOCTEXT("ZS", "Cat_MK18D", ".338 Lapua: ten rounds, each one through a mud wall and out the other side."));
+			// 1947 (the owner's Meshy AI guns): the US's blue-lit guns and the Reich's red-lit ones. Level 1, so a mission
+			// can issue them on any profile; not starters, so the zombie modes' market does not offer them.
+			Gun(TEXT("WW_THOMPSON"), AZSWeapon_Thompson::StaticClass(), NSLOCTEXT("ZS", "Cat_WWThompson", "M1A1 Thompson-X"), false, 1200, 1,
+				NSLOCTEXT("ZS", "Cat_WWThompsonD", "The .45 Thompson rebuilt round a charge cell: 30 rounds, heavy, steady in a room."));
+			Gun(TEXT("WW_GARAND"), AZSWeapon_Garand::StaticClass(), NSLOCTEXT("ZS", "Cat_WWGarand", "M1 Garand-X"), false, 1400, 1,
+				NSLOCTEXT("ZS", "Cat_WWGarandD", "Eight charged .30-06 rounds under a reflex sight. Two hits put a converted man down."));
+			Gun(TEXT("WW_BAR"), AZSWeapon_BAR::StaticClass(), NSLOCTEXT("ZS", "Cat_WWBAR", "M1918 BAR-X"), false, 1800, 1,
+				NSLOCTEXT("ZS", "Cat_WWBARD", "The Browning Automatic Rifle on a bipod: 30 rounds of .30-06 on full auto."));
+			Gun(TEXT("WW_G41B"), AZSWeapon_G41B::StaticClass(), NSLOCTEXT("ZS", "Cat_WWG41B", "Gewehr 41 (captured)"), false, 1600, 1,
+				NSLOCTEXT("ZS", "Cat_WWG41BD", "A Reich rifle the US took and refitted with a blue magnifier: ten rounds, reaching."));
+			Gun(TEXT("WW_MP40"), AZSWeapon_MP40::StaticClass(), NSLOCTEXT("ZS", "Cat_WWMP40", "MP 40/47"), false, 1200, 1,
+				NSLOCTEXT("ZS", "Cat_WWMP40D", "The Reich's 9 mm machine pistol with a red cell in the magazine. Slow-firing, easy to hold."));
+			Gun(TEXT("WW_G41"), AZSWeapon_G41::StaticClass(), NSLOCTEXT("ZS", "Cat_WWG41", "Gewehr 41/47"), false, 1400, 1,
+				NSLOCTEXT("ZS", "Cat_WWG41D", "Semi-automatic 7.92 mm rifle, a red-lit barrel and a reflex sight."));
+			Gun(TEXT("WW_MG42"), AZSWeapon_MG42::StaticClass(), NSLOCTEXT("ZS", "Cat_WWMG42", "MG 42/47"), false, 2400, 1,
+				NSLOCTEXT("ZS", "Cat_WWMG42D", "The buzz-saw on a 75-round drum. Pins a squad down at any range."));
 			// Every gun takes the three loads (the ammo slot).
 			for (FEntry& X : E)
 			{
@@ -108,7 +136,7 @@ namespace ZSWeaponCatalog
 				NSLOCTEXT("ZS", "Att_ExtMagD", "+50 % magazine size, reloads 10 % slower."),
 				[](FZSWeaponStats& S) { S.MagSize = FMath::RoundToInt(S.MagSize * 1.5f); S.TacticalReloadTime *= 1.1f; S.EmptyReloadTime *= 1.1f; } });
 			A.Add({ TEXT("LAS_LIGHT"), NSLOCTEXT("ZS", "Att_TacLight", "Tactical Light"), EZSAttachmentSlot::Laser, 500, 2,
-				NSLOCTEXT("ZS", "Att_TacLightD", "Gun-mounted light: your flashlight [L] gets brighter and longer, and infected caught in its beam take +10 % damage. -10 % hip-fire spread."),
+				NSLOCTEXT("ZS", "Att_TacLightD", "Gun-mounted light: your flashlight [L] gets brighter and longer, and anyone caught in its beam is dazzled and takes +10 % damage. -10 % hip-fire spread."),
 				[](FZSWeaponStats& S) { S.bTacLight = true; S.HipSpread *= 0.9f; } });
 			A.Add({ TEXT("LAS_LASER"), NSLOCTEXT("ZS", "Att_Laser", "Laser Sight"), EZSAttachmentSlot::Laser, 650, 4,
 				NSLOCTEXT("ZS", "Att_LaserD", "A red beam and dot show where your hip-fire goes. -30 % hip-fire spread."),
@@ -116,7 +144,7 @@ namespace ZSWeaponCatalog
 			A.Add({ TEXT("LAS_COMBO"), NSLOCTEXT("ZS", "Att_Combo", "Light + Laser Module"), EZSAttachmentSlot::Laser, 950, 9,
 				NSLOCTEXT("ZS", "Att_ComboD", "Both in one housing: the laser (-20 % hip-fire spread) and the bright weapon light."),
 				[](FZSWeaponStats& S) { S.bLaser = true; S.bTacLight = true; S.HipSpread *= 0.8f; } });
-			// Ammo: the answer to armoured walkers and alphas (or a harder-hitting load for the soft ones).
+			// Ammo: the answer to plate carriers (or a harder-hitting load for men without them).
 			A.Add({ TEXT("AMMO_HP"), NSLOCTEXT("ZS", "Att_AmmoHP", "Hollow-Point Rounds"), EZSAttachmentSlot::Ammo, 600, 3,
 				NSLOCTEXT("ZS", "Att_AmmoHPD", "+15 % damage to flesh, but they flatten on armour plates (half damage to plates)."),
 				[](FZSWeaponStats& S) { S.Damage *= 1.15f; S.ArmorDamageScale = 0.5f; } });
@@ -124,7 +152,7 @@ namespace ZSWeaponCatalog
 				NSLOCTEXT("ZS", "Att_AmmoAPD", "Strip armour plates over twice as fast and punch through one more body. -10 % damage to flesh."),
 				[](FZSWeaponStats& S) { S.Damage *= 0.9f; S.ArmorDamageScale = 2.2f; S.MaxPenetrations += 1; } });
 			A.Add({ TEXT("AMMO_INC"), NSLOCTEXT("ZS", "Att_AmmoInc", "Incendiary Rounds"), EZSAttachmentSlot::Ammo, 950, 10,
-				NSLOCTEXT("ZS", "Att_AmmoIncD", "Hits can set a zombie alight: a 2 s burn that catches the ones pressed against it. -5 % damage."),
+				NSLOCTEXT("ZS", "Att_AmmoIncD", "Hits can set a target alight: a 2 s burn that catches anyone right beside him. -5 % damage."),
 				[](FZSWeaponStats& S) { S.Damage *= 0.95f; S.bIncendiary = true; } });
 			A.Add({ TEXT("STK_LIGHT"), NSLOCTEXT("ZS", "Att_Stock", "Light Stock"), EZSAttachmentSlot::Stock, 400, 12,
 				NSLOCTEXT("ZS", "Att_StockD", "-15 % aim-down-sights time, -15 % moving spread, +5 % recoil."),

@@ -164,3 +164,28 @@ __pycache__/
 /Content/PostApocalypticPack/
 /Content/blooddecals/
 /Content/textures/
+
+# ---- Packs added 2026-12-19 to 21 for the 1947 war (purchased or owner-supplied; git-ignored; see Docs/ThirdPartyAssets.md 17) ----
+/Content/AllExplosions/
+/Content/Dodge_Animations/
+/Content/EasyAtmos/
+/Content/EasyFog/
+/Content/EasyRain/
+/Content/EasySnow/
+/Content/FC_CS_Nature/
+/Content/GunFX/
+/Content/Gun_Sounds_Collection_SFX/
+/Content/MenuSystem/
+/Content/ModularGunBundle/
+/Content/PyroVFX/
+/Content/RealisticBlood/
+/Content/Realistic_Lasers/
+/Content/UltraDynamicSky/
+/Content/UltraVolumetrics/
+/Content/worldwartwo/
+# Came in with those packs on 2026-12-19: a pack's localization, splash pictures and an empty demo map
+/Content/Localization/
+/Content/Splash/
+/Content/Main.umap
+# A reference picture the owner keeps at the project root (not ours to publish)
+/RealWeaponSoundFX.png

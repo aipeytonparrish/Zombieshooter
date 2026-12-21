@@ -5,6 +5,7 @@
 #include "ZSRaidTerrain.generated.h"
 
 class UProceduralMeshComponent;
+class UMaterialInterface;
 class UDirectionalLightComponent;
 class USkyAtmosphereComponent;
 class USkyLightComponent;
@@ -31,6 +32,20 @@ public:
 
 	/** Ground height (cm) at a world X, Y. */
 	static float HeightAt(float X, float Y);
+	/** 1947's farmland and village (ZSWarLayout) instead of the desert: set before the terrain is spawned, by the war's
+	 *  game modes (the mission and the front end), and put back when the terrain goes. */
+	static void SetWarTheatre(bool bWar) { bWarTheatre = bWar; }
+	static bool IsWarTheatre() { return bWarTheatre; }
+	/** 1947: the hour and the weather the mission is fought in - 0 dusk (the low amber sun), 1 rain under a grey sky,
+	 *  2 a misty dawn, 3 night - set from the territory by the war's game mode before the terrain is spawned
+	 *  (zs.War.Weather overrides it). */
+	static void SetWarWeather(int32 Weather) { WarWeather = Weather; }
+	static int32 GetWarWeather();
+	/** Toward the sun (zero when there is no mission terrain), for whatever needs to know if it is in shade. */
+	static FVector ToSunDir;
+	/** The ground's material (bWalls: the mud plaster's): the 4K versions made by Tools/Import/create_raid_hd_materials.py
+	 *  when they are there (zs.Raid.HDMaterials), else the first ones (create_raid_assets.py). Null if neither is. */
+	static UMaterialInterface* LoadSurface(bool bWalls);
 	/** The point on the ground at X, Y, lifted by Lift. */
 	static FVector OnGround(float X, float Y, float Lift = 0.f) { return FVector(X, Y, HeightAt(X, Y) + Lift); }
 	static FVector OnGround(const FVector2D& P, float Lift = 0.f) { return OnGround(P.X, P.Y, Lift); }
@@ -41,9 +56,22 @@ public:
 	void Build();
 
 	virtual void Tick(float DeltaSeconds) override;
+	/** Puts the engine's sharpening back the way it was (it is a global setting, and the zombie modes have their own). */
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
+	static bool bWarTheatre;
+	static int32 WarWeather;
+	static float WarHeightAt(float X, float Y);
 	void ApplyLight();
+	/** The cinematic grade (zs.Raid.Grit, zs.Raid.Anamorphic, zs.Raid.Sharpen): contrast, grain, warm highlights over
+	 *  cool shadows, and an anamorphic lens's horizontal streak on bright lights (a convolution bloom whose kernel is
+	 *  drawn here, in code). Re-applied when one of them changes. */
+	void ApplyGrade();
+	/** The anamorphic bloom kernel: a bright point, a soft glow and a long thin horizontal streak, a little blue. */
+	class UTexture2D* MakeAnamorphicKernel();
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> BloomKernel;
+	float GradeApplied[5] = { -1.f, -1.f, -1.f, -1.f, -1.f };
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Ground;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UDirectionalLightComponent> Sun;
@@ -55,6 +83,15 @@ private:
 
 	bool bBuilt = false;
 	/** The cvar values last applied (so the light is only touched when one changes). */
-	float Applied[7] = {};
+	float Applied[11] = {};
+	/** Exposure taken off while the view faces the low sun (zs.Raid.SunGlare), eased. */
+	float SunGlareBias = 0.f;
+	float SunCheckIn = 0.f;
+	bool bSunBlocked = false;
+	float LightCheckIn = 0.f;
+	/** The ground's own material instance, so its tint (zs.Raid.GroundBright) can be set live. */
+	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> GroundMID;
 	bool bLightApplied = false;
+	/** r.Tonemapper.Sharpen before the mission changed it (-1 = not changed). */
+	float SharpenBefore = -1.f;
 };

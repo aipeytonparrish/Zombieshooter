@@ -15,6 +15,7 @@
 #include "UI/ZSHUD.h"
 #include "Engine/DamageEvents.h"
 #include "Raid/ZSGameMode_Raid.h"
+#include "Combat/ZSBlast.h"
 
 AZSGrenade::AZSGrenade()
 {
@@ -45,6 +46,7 @@ AZSGrenade::AZSGrenade()
 	Blink->SetAttenuationRadius(160.f);
 	Blink->SetLightColor(FLinearColor(1.f, 0.15f, 0.05f));
 	Blink->SetCastShadows(false);
+	Blink->SetVolumetricScatteringIntensity(0.05f);   // (a red wink in the haze, not a red cloud)
 
 	Motion = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("Motion"));
 	Motion->UpdatedComponent = Collision;
@@ -99,10 +101,8 @@ void AZSGrenade::Explode()
 	AController* By = Thrower.Get();
 	UE_LOG(LogTemp, Log, TEXT("Pipe charge detonated at %s"), *C.ToCompactString());
 	AZSZombieBase::AlertNoise(GetWorld(), C, 4500.f);
-	if (UNiagaraSystem* Sys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/RealisticFireFX/FX/FireBallBurst/NS_FireBurst_1.NS_FireBurst_1"), nullptr, LOAD_NoWarn | LOAD_Quiet))
-	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Sys, C, FRotator::ZeroRotator, FVector(1.2f));
-	}
+	// Fireball, smoke, dirt, the flash, a scorch, stones thrown, loose things knocked about, the camera rocked.
+	ZSBlast::Explode(this, GetActorLocation() + FVector(0.f, 0.f, 8.f), ZSBlast::EKind::Grenade);
 	if (USoundBase* S = LoadObject<USoundBase>(nullptr, TEXT("/Game/GunSoundsPackVol1/Bonus/cue/Explosion_Large_3-1_Cue.Explosion_Large_3-1_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet))
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, S, C);
@@ -123,7 +123,7 @@ void AZSGrenade::Explode()
 		}
 		// Walls stop the blast.
 		FHitResult Wall;
-		LOS.ClearIgnoredActors();
+		LOS.ClearIgnoredSourceObjects();
 		LOS.AddIgnoredActor(this);
 		LOS.AddIgnoredActor(*It);
 		if (GetWorld()->LineTraceSingleByChannel(Wall, C, It->GetActorLocation(), ECC_Visibility, LOS) && !Cast<APawn>(Wall.GetActor()))
@@ -158,7 +158,7 @@ void AZSGrenade::Explode()
 			AZSHUD::AddScreenBlood(P, 0.25f);
 		}
 	}
-	if (UZSBloodSubsystem* Blood = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
+	if (UZSBloodSubsystem* Blood = Raid ? nullptr : GetWorld()->GetSubsystem<UZSBloodSubsystem>())
 	{
 		Blood->SpawnSplat(GetActorLocation() + FVector(0.f, 0.f, 2.f), FVector::UpVector, 110.f);
 	}

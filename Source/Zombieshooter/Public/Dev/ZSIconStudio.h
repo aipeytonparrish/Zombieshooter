@@ -48,6 +48,12 @@ public:
 	/** The visible primitive components of an actor (the borrowed first-person arms rig and hidden parts left out). */
 	static void VisibleComponents(AActor* Subject, TArray<UPrimitiveComponent*>& Out);
 
+	/** The menus' live pictures (no files): the 1947 gunsmith's guns, each in its finish (NAME_None = factory), shot on
+	 *  demand by a studio that leaves the level's lights alone and stays for the level's life. Null until it is ready
+	 *  (half a second or so a gun; bRequest false: only look). */
+	static class UTexture2D* LivePicture(UWorld* World, FName Gun, FName Finish, bool bRequest = true);
+	bool IsLive() const { return bLive; }
+
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
@@ -71,6 +77,10 @@ protected:
 	bool bJobUp = false;
 	TArray<UPrimitiveComponent*> JobComps;
 	int32 Written = 0;
+	bool bLive = false;
+	UPROPERTY(Transient) TMap<FString, TObjectPtr<class UTexture2D>> Pictures;
+	TSet<FString> Pending;
+	void QueueLiveGun(FName Gun, FName Finish, const FString& Key);
 
 	void QueueWeapons();
 	void QueueCamos();

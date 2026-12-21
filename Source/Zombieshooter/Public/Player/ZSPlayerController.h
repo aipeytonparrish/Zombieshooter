@@ -231,6 +231,9 @@ public:
 	 *  Docs/EditorSetup.md). Does nothing outside that mode. */
 	UFUNCTION(Exec)
 	void ZSRaid(const FString& What, float A = 0.f, float B = 0.f, float C = 0.f);
+	/** 1947's mission: "ZSWar stage|kills|orbs|wave|flak|orb [a]" (AZSGameMode_War::WarCommand). */
+	UFUNCTION(Exec)
+	void ZSWar(const FString& What, float A = 0.f);
 	/** Dev: ZSExert 0.9 -> set how winded the survivor is (0..1); ZSTacSprint -> sprint and start a tactical sprint. */
 	UFUNCTION(Exec)
 	void ZSExert(float Amount);
@@ -408,6 +411,10 @@ public:
 	/** Take cover toward where you're looking (0) / leave it (1) / vault (2). Logs what it found. */
 	UFUNCTION(Exec)
 	void ZSCover(int32 Action = 0);
+
+	/** Lie flat (1) / get up to your feet (0) / get up to a crouch (2). Logs the state. */
+	UFUNCTION(Exec)
+	void ZSProne(int32 Action = 1);
 
 	/** ZSGod -> toggles player invulnerability (testing). */
 	UFUNCTION(Exec)

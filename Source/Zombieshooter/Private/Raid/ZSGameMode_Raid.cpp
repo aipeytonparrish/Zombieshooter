@@ -1,4 +1,13 @@
 #include "Raid/ZSGameMode_Raid.h"
+#include "RenderTimer.h"
+#include "DynamicRHI.h"
+#include "Raid/ZSRaidGunFX.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/LightComponent.h"
+#include "UObject/UObjectIterator.h"
+#include "Components/MeshComponent.h"
+#include "Weapons/ZSWeaponCatalog.h"
+#include "Combat/ZSBloodSubsystem.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSRaidSoldier.h"
@@ -13,15 +22,22 @@
 #include "GameFramework/PlayerStart.h"
 #include "Engine/World.h"
 #include "NavigationSystem.h"
+#include "Raid/ZSRaidCivilian.h"
 #include "Player/ZSPlayerController.h"
 #include "Player/ZSPlayerCharacter.h"
+#include "Interaction/ZSInteractionComponent.h"
+#include "Raid/ZSRaidGunPickup.h"
 #include "Player/ZSCameraComponent.h"
+#include "Player/ZSCoverComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Movement/ZSMovementComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Components/CapsuleComponent.h"
+#include "EngineUtils.h"
 #include "Zombieshooter.h"
 
 AZSGameMode_Raid::AZSGameMode_Raid()
@@ -40,6 +56,7 @@ void AZSGameMode_Raid::InitGame(const FString& MapName, const FString& Options, 
 		return;
 	}
 	// The ground first: it has to be there (with collision) before the player is placed on it.
+	AZSRaidTerrain::SetWarTheatre(false);   // (the desert: 1947's own game mode does not come here)
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Terrain = World->SpawnActor<AZSRaidTerrain>(AZSRaidTerrain::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
@@ -48,9 +65,34 @@ void AZSGameMode_Raid::InitGame(const FString& MapName, const FString& Options, 
 		Terrain->Build();
 	}
 	Compound = World->SpawnActor<AZSRaidCompound>(AZSRaidCompound::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	// (Loaded now, not when the Broker's papers are laid out mid-fight: a load then stalls a frame.)
+	for (const TCHAR* Path : { TEXT("/Game/UndergroundBunker/Meshes/SM_Book_1.SM_Book_1"), TEXT("/Game/UndergroundBunker/Meshes/SM_Paper01.SM_Paper01"),
+		TEXT("/Game/UndergroundBunker/Meshes/SM_Paper03.SM_Paper03") })
+	{
+		if (UObject* A = LoadObject<UStaticMesh>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet)) { KeptAssets.Add(A); }
+	}
+	{
+		// The M1134 too, ride in or not: it comes for the extraction, and loading its parts then stalled half a second.
+		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		TArray<FAssetData> Found;
+		Registry.GetAssetsByPath(FName(TEXT("/Game/ZS_Imported/Props/M1134/Parts")), Found, false);
+		for (const FAssetData& A : Found)
+		{
+			if (A.AssetClassPath == UStaticMesh::StaticClass()->GetClassPathName())
+			{
+				if (UObject* M = A.GetAsset()) { KeptAssets.Add(M); }
+			}
+		}
+	}
 	if (Compound)
 	{
 		Compound->Build();
+	}
+	// The firefight's sounds, strikes and blood off the disk now, behind the loading card, not at first contact.
+	ZSRaidGunFX::Warm(this);
+	if (UZSBloodSubsystem* Blood = World->GetSubsystem<UZSBloodSubsystem>())
+	{
+		Blood->WarmPackBlood();
 	}
 	// The drop-off: behind the ridge, facing north toward the compound.
 	const FVector Start = AZSRaidTerrain::OnGround(ZSRaidLayout::DropOff, 110.f);
@@ -79,6 +121,8 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	}
 	TickMission(DeltaSeconds);
 	TickGarrison(DeltaSeconds);
+	TickCivilians(DeltaSeconds);
+	TickMuzzleDiscipline(DeltaSeconds);
 	TickCasualties(DeltaSeconds);
 	TickAudio(DeltaSeconds);
 	TickSquad(DeltaSeconds);
@@ -86,6 +130,13 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	++DevFrames;
 	DevFrameTime += FApp::GetDeltaTime();
 	DevWorstFrame = FMath::Max(DevWorstFrame, float(FApp::GetDeltaTime()));
+	// (Each hitch, with when it came, so a slow frame can be traced to what was happening: a spawn, a first effect.)
+	if (FApp::GetDeltaTime() > 0.15 && DevFrames > 30)
+	{
+		const AZSGameState_Raid* HitchGS = GetGameState<AZSGameState_Raid>();
+		UE_LOG(LogZS, Log, TEXT("Raid hitch: %.0f ms, %.1f s into the mission (phase %d)."), FApp::GetDeltaTime() * 1000.0, HitchGS ? double(HitchGS->MissionTime) : DevFrameTime,   // (the mission clock: DevFrameTime restarts at each "ZSRaid fps")
+			HitchGS ? int32(HitchGS->Phase) : -1);
+	}
 	// The debrief's count of the hits the leader took.
 	if (const AZSPlayerCharacter* Mine = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)); Mine && Mine->GetHealthComponent())
 	{
@@ -116,6 +167,13 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	if (BotMode != 0)
 	{
 		TickBot(DeltaSeconds);
+	}
+	if (DevWalk != 0.f)
+	{
+		if (APawn* Walker = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			Walker->AddMovementInput(FRotator(0.f, Walker->GetControlRotation().Yaw, 0.f).Vector(), DevWalk);
+		}
 	}
 	if (bDevQuitWhenOver && IsMissionOver())
 	{
@@ -300,6 +358,17 @@ void AZSGameMode_Raid::ReportNoise(const FVector& About, const FVector& From, fl
 {
 	// (Hearing never adds or removes a soldier, so the list is walked as it stands.)
 	const FVector Where = Maker == EZSRaidTeam::Hostile ? About : From;
+	if (bGunfire)
+	{
+		// The villagers and the compound's workers: everyone runs for a door (or gets down where he is).
+		for (AZSRaidCivilian* C : Civilians)
+		{
+			if (C)
+			{
+				C->HearShooting(From);
+			}
+		}
+	}
 	// Everyone in earshot knows; only a handful go to look (nearest first), and the rest stand to where they are. A
 	// compound that empties itself out of the gate at the first shot is not a defended compound.
 	TArray<TPair<float, AZSRaidSoldier*>, TInlineAllocator<48>> Hearers;
@@ -371,6 +440,7 @@ void AZSGameMode_Raid::ReportContact(AZSRaidSoldier* Spotter, AActor* Enemy, con
 	}
 	if (Spotter->Team == EZSRaidTeam::Hostile)
 	{
+		EnemyShout(Spotter, bAlarm ? EShout::Contact : EShout::Alarm);
 		RaiseAlarm(Where, Spotter->bLookout);   // a guard who has seen them is shouting about it
 	}
 	else
@@ -415,6 +485,21 @@ void AZSGameMode_Raid::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 		*Soldier->CallSign.ToString(), bInside ? TEXT("inside the wall") : TEXT("outside the wall"),
 		bByYou ? TEXT("you") : (Soldier->Team == EZSRaidTeam::Seal ? TEXT("the guards") : TEXT("the squad")), CountFit(EZSRaidTeam::Hostile), CountFit(EZSRaidTeam::Seal));
 	CalloutDeath(Soldier, Killer);
+	// The man beside him says so.
+	if (Soldier->Team == EZSRaidTeam::Hostile)
+	{
+		const AZSRaidSoldier* Mate = nullptr;
+		float Best = FMath::Square(1500.f);
+		for (const AZSRaidSoldier* S : Soldiers)
+		{
+			if (S && S != Soldier && S->Team == EZSRaidTeam::Hostile && S->IsFit())
+			{
+				const float D2 = FVector::DistSquared(S->GetActorLocation(), At);
+				if (D2 < Best) { Best = D2; Mate = S; }
+			}
+		}
+		EnemyShout(Mate, EShout::ManDown);
+	}
 	// A man going down is heard and seen by those close to him.
 	if (Soldier->Team == EZSRaidTeam::Hostile)
 	{
@@ -493,8 +578,8 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	{
 		// The camera as drawn against the plain aim: how far the body cam has the frame off the control rotation.
 		const UZSCameraComponent* Cam = Char->GetFirstPersonCamera();
-		FVector ViewLoc;
-		FRotator ViewRot;
+		FVector ViewLoc = FVector::ZeroVector;
+		FRotator ViewRot = FRotator::ZeroRotator;
 		PC->GetPlayerViewPoint(ViewLoc, ViewRot);
 		const FRotator Off = (ViewRot - PC->GetControlRotation()).GetNormalized();
 		UE_LOG(LogZS, Log, TEXT("Raid cam: bodycam %.2f, view off aim pitch %.2f yaw %.2f roll %.2f, %.0f cm from the head, fov %.1f"),
@@ -523,7 +608,56 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			// (At the height you stand at: a roof, the terrace; on open sand the ground under them.)
 			const float FeetZ = Char->GetActorLocation().Z - Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 			SpawnSoldier(Team, FVector(P.X, P.Y, FMath::Max(FeetZ, AZSRaidTerrain::HeightAt(P.X, P.Y)) + 50.f), Yaw.Yaw + (What == TEXT("spawn") ? 180.f : 0.f), bSeal ? (i % 2 == 0 ? 4 : 0) : 1 + (i % 3),
-				bSeal ? FName(TEXT("AR_M4")) : FName(TEXT("AR_RD704")), FText::FromString(FString::Printf(TEXT("%s %d"), bSeal ? TEXT("Test SEAL") : TEXT("Test guard"), i + 1)));
+				bSeal ? FName(TEXT("AR_M4")) : FName(i % 3 == 2 ? TEXT("AR_AKS74T") : TEXT("AR_AKS74")), FText::FromString(FString::Printf(TEXT("%s %d"), bSeal ? TEXT("Test SEAL") : TEXT("Test guard"), i + 1)));
+		}
+	}
+	else if (What == TEXT("at"))
+	{
+		// Stand at (A, B) on the floor at height C (tests: inside a building, where ZSWarp would land on its roof).
+		// (Never under the sand: out in the desert the ground can stand metres above the height asked for.)
+		const float Z = FMath::Max(C, AZSRaidTerrain::HeightAt(A, B));
+		const bool bMoved = Char->TeleportTo(FVector(A, B, Z + 100.f), Char->GetActorRotation());
+		UE_LOG(LogZS, Log, TEXT("Raid test: at %.0f %.0f %.0f%s"), A, B, C, bMoved ? TEXT("") : TEXT(" FAILED (something in the way)"));
+	}
+	else if (What == TEXT("steep"))
+	{
+		// Stand on the steepest sand within A metres of (B, C), across the slope (tests: feet on a slope).
+		const float R = FMath::Max(A, 5.f) * 100.f;
+		float Best = -1.f;
+		FVector2D BestAt(B, C), BestGrad(1.f, 0.f);
+		for (float X = B - R; X <= B + R; X += 150.f)
+		{
+			for (float Y = C - R; Y <= C + R; Y += 150.f)
+			{
+				const FVector2D G((AZSRaidTerrain::HeightAt(X + 60.f, Y) - AZSRaidTerrain::HeightAt(X - 60.f, Y)) / 120.f,
+					(AZSRaidTerrain::HeightAt(X, Y + 60.f) - AZSRaidTerrain::HeightAt(X, Y - 60.f)) / 120.f);
+				if (G.Size() > Best)
+				{
+					Best = G.Size();
+					BestAt = FVector2D(X, Y);
+					BestGrad = G;
+				}
+			}
+		}
+		const float Z = AZSRaidTerrain::HeightAt(BestAt.X, BestAt.Y);
+		const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(BestGrad.Y, BestGrad.X)) + 90.f;   // (along the contour)
+		Char->TeleportTo(FVector(BestAt.X, BestAt.Y, Z + 100.f), FRotator(0.f, Yaw, 0.f));
+		PC->SetControlRotation(FRotator(0.f, Yaw, 0.f));
+		UE_LOG(LogZS, Log, TEXT("Raid test: steepest sand at %.0f %.0f, %.0f deg, facing %.0f"), BestAt.X, BestAt.Y, FMath::RadiansToDegrees(FMath::Atan(Best)), Yaw);
+	}
+	else if (What == TEXT("face"))
+	{
+		PC->SetControlRotation(FRotator(B, A, 0.f));   // (yaw A, pitch B)
+	}
+	else if (What == TEXT("gun"))
+	{
+		// Hand you the armory's gun number A (tests: how it sits in the hands). Nothing is saved.
+		const TArray<ZSWeaponCatalog::FEntry>& All = ZSWeaponCatalog::All();
+		const int32 Index = FMath::RoundToInt32(A);
+		if (All.IsValidIndex(Index) && Char->GetWeaponComponent())
+		{
+			Char->GetWeaponComponent()->GiveWeapon(All[Index].ItemId, TArray<FName>());
+			UE_LOG(LogZS, Log, TEXT("Raid test: gun %d is %s"), Index, *All[Index].ItemId.ToString());
 		}
 	}
 	else if (What == TEXT("squad"))
@@ -544,6 +678,73 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		}
 		UE_LOG(LogZS, Log, TEXT("Raid squad: %s, heading %.0f, leader %s"), bSquadFile ? TEXT("file") : TEXT("wedge"), SquadHeading, bSquadLeaderStill ? TEXT("stopped") : TEXT("moving"));
 		LogSquadStats();
+	}
+	else if (What == TEXT("kill"))
+	{
+		// The nearest A guards (1 when not given) killed by a round from where you stand; B 1 = to the head. (Tests: the
+		// deaths. With zs.Anim.DeathClip set, every one plays that clip.)
+		TArray<AZSRaidSoldier*> Near;
+		for (AZSRaidSoldier* S : TActorRange<AZSRaidSoldier>(GetWorld()))
+		{
+			if (S && S->Team == EZSRaidTeam::Hostile && S->IsFit())
+			{
+				Near.Add(S);
+			}
+		}
+		const FVector Me = Char->GetActorLocation();
+		Near.Sort([&Me](const AZSRaidSoldier& L, const AZSRaidSoldier& R) { return FVector::DistSquared(L.GetActorLocation(), Me) < FVector::DistSquared(R.GetActorLocation(), Me); });
+		for (int32 i = 0; i < FMath::Min(FMath::Max(FMath::RoundToInt32(A), 1), Near.Num()); ++i)
+		{
+			FHitResult Hit;
+			Hit.ImpactPoint = Hit.Location = Near[i]->GetActorLocation() + FVector(0.f, 0.f, B > 0.5f ? 70.f : 40.f);
+			Hit.BoneName = B > 0.5f ? FName(TEXT("head")) : FName(TEXT("spine_03"));
+			const FVector Dir = (Hit.ImpactPoint - Char->GetPawnViewLocation()).GetSafeNormal();
+			UGameplayStatics::ApplyPointDamage(Near[i], 9999.f, Dir, Hit, PC, Char, nullptr);
+		}
+	}
+	else if (What == TEXT("duck"))
+	{
+		// Every guard still standing ducks for A seconds, as under fire. (Tests: deaths from a crouch.)
+		for (AZSRaidSoldier* S : TActorRange<AZSRaidSoldier>(GetWorld()))
+		{
+			if (S && S->Team == EZSRaidTeam::Hostile && S->IsFit())
+			{
+				S->Suppress(FMath::Max(A, 1.f));
+				S->Crouch();
+			}
+		}
+	}
+	else if (What == TEXT("civ"))
+	{
+		// (A test of the rules of engagement: one of your rounds into the nearest civilian - A 1 = a killing one, else
+		// a graze; B 1 = put you beside him first, looking at him.)
+		AZSRaidCivilian* Best = nullptr;
+		float BestD = 1e12f;
+		for (AZSRaidCivilian* Civ : Civilians)
+		{
+			const float D = Civ && Civ->IsAlive() ? FVector::DistSquared(Civ->GetActorLocation(), Char->GetActorLocation()) : 1e12f;
+			if (D < BestD) { BestD = D; Best = Civ; }
+		}
+		if (Best)
+		{
+			if (B > 0.5f)
+			{
+				const FVector At = Best->GetActorLocation() - Best->GetActorForwardVector() * 380.f;
+				Char->SetActorLocation(FVector(At.X, At.Y, AZSRaidTerrain::HeightAt(At.X, At.Y) + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+				PC->SetControlRotation((Best->GetActorLocation() - Char->GetActorLocation()).Rotation());
+			}
+			FHitResult Hit;
+			Hit.ImpactPoint = Hit.Location = Best->GetActorLocation() + FVector(0.f, 0.f, 40.f);
+			Hit.BoneName = TEXT("spine_03");
+			const FVector Dir = (Hit.ImpactPoint - Char->GetPawnViewLocation()).GetSafeNormal();
+			UGameplayStatics::ApplyPointDamage(Best, A > 0.5f ? 9999.f : 12.f, Dir, Hit, PC, Char, nullptr);
+			UE_LOG(LogZS, Log, TEXT("Raid test: a round into civilian %s (%s)."), *Best->GetName(), A > 0.5f ? TEXT("killing") : TEXT("graze"));
+		}
+	}
+	else if (What == TEXT("flash"))
+	{
+		// (A test: the breach's flashbang, A metres ahead of you - 6 if not given.)
+		FlashBang(Char->GetActorLocation() + FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector() * FMath::Max(A > 0.f ? A : 6.f, 1.f) * 100.f - FVector(0.f, 0.f, 40.f));
 	}
 	else if (What == TEXT("order"))
 	{
@@ -583,6 +784,19 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			const FVector At = Squad[i]->GetDownLocation();
 			Char->SetActorLocation(FVector(At.X - 90.f, At.Y, AZSRaidTerrain::HeightAt(At.X - 90.f, At.Y) + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 		}
+	}
+	else if (What == TEXT("tp"))
+	{
+		// "ZSRaid tp X Y Yaw": stand at X, Y (metres) on the ground, facing Yaw (tests: framing a shot of somewhere).
+		const FVector2D At(A * 100.f, B * 100.f);
+		Char->SetActorLocation(FVector(At.X, At.Y, AZSRaidTerrain::HeightAt(At.X, At.Y) + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+		PC->SetControlRotation(FRotator(-4.f, C, 0.f));
+		Char->SetActorRotation(FRotator(0.f, C, 0.f));   // (the body too: "ZSWar tank D" puts the tank ahead of the body)
+		if (PC->PlayerCameraManager)
+		{
+			PC->PlayerCameraManager->SetGameCameraCutThisFrame();   // (no motion blur smeared across the jump)
+		}
+		UE_LOG(LogZS, Log, TEXT("Raid tp: %s facing %.0f."), *Char->GetActorLocation().ToCompactString(), C);
 	}
 	else if (What == TEXT("ff"))
 	{
@@ -625,6 +839,31 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			UE_LOG(LogZS, Log, TEXT("Raid friendly fire: a 34 round of yours took %.1f off %s (zs.Raid.FriendlyFire %.2f)."), Before - Squad[i]->GetHealth()->GetHealth(), *Squad[i]->CallSign.ToString(), FriendlyFireScale());
 		}
 	}
+	else if (What == TEXT("take"))
+	{
+		// Interact as the key does (tests: take a dead fighter's rifle). Says what was in reach.
+		UZSInteractionComponent* I = Char ? Char->GetInteraction() : nullptr;
+		AActor* Focus = I ? I->GetFocused() : nullptr;
+		UE_LOG(LogZS, Log, TEXT("Raid test: interact with %s"), Focus ? *Focus->GetName() : TEXT("nothing in reach"));
+		AZSRaidGunPickup* Nearest = nullptr;
+		for (TActorIterator<AZSRaidGunPickup> It(GetWorld()); It && Char; ++It)
+		{
+			const FVector D = Char->GetActorTransform().InverseTransformPosition(It->GetActorLocation());
+			UE_LOG(LogZS, Log, TEXT("Raid test:   %s at %.0f ahead, %.0f right, %.0f up of you"), *It->GetName(), D.X, D.Y, D.Z);
+			if (D.Size() < 300.f && (!Nearest || FVector::Dist(It->GetActorLocation(), Char->GetActorLocation()) < FVector::Dist(Nearest->GetActorLocation(), Char->GetActorLocation())))
+			{
+				Nearest = *It;
+			}
+		}
+		if (I && Focus)
+		{
+			I->TryInteract();
+		}
+		else if (Nearest)
+		{
+			Nearest->Interact(Char);   // (a test's view may not be on it: the nearest within 3 m)
+		}
+	}
 	else if (What == TEXT("restart") || What == TEXT("leave"))
 	{
 		// The pause menu's two ways out. (Once a launch: the test's steps start again with the level.)
@@ -646,7 +885,7 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		const int32 i = FMath::Clamp(FMath::RoundToInt32(A), 0, Points.Num() - 1);
 		Char->Grenades = 0;
 		Char->TeleportTo(Points[i] + FVector(-190.f, -40.f, 10.f), FRotator(0.f, 10.f, 0.f), false, true);
-		if (APlayerController* PC = Cast<APlayerController>(Char->GetController())) { PC->SetControlRotation(FRotator(-12.f, 10.f, 0.f)); }
+		if (APlayerController* CharPC = Cast<APlayerController>(Char->GetController())) { CharPC->SetControlRotation(FRotator(-12.f, 10.f, 0.f)); }
 		UE_LOG(LogZS, Log, TEXT("Raid ammo: at point %d, %s."), i, *Points[i].ToCompactString());
 	}
 	else if (What == TEXT("fps"))
@@ -803,6 +1042,28 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			Char->GetWeaponComponent()->SetADSHeld(false);
 		}
 	}
+	else if (What == TEXT("sprint") || What == TEXT("crouch") || What == TEXT("dash"))
+	{
+		// Tests of the moves: "ZSRaid sprint 1|0" holds the sprint; "ZSRaid crouch 1|0" presses / lets go of crouch
+		// (at a sprint, a slide); "ZSRaid dash" the dodge roll the way the stick points (with "ZSRaid walk").
+		if (UZSMovementComponent* Move = Char->GetZSMovement())
+		{
+			if (What == TEXT("sprint")) { Move->SetSprintInput(A > 0.f); }
+			else if (What == TEXT("crouch")) { if (A > 0.f) { Move->HandleCrouchPressed(false); } else { Move->HandleCrouchReleased(false); } }
+			else { Move->RequestDash(); }
+			UE_LOG(LogZS, Log, TEXT("Raid move test: %s %.0f (speed %.0f, sliding %d)."), *What, A, Char->GetVelocity().Size2D(), Move->IsSliding() ? 1 : 0);
+		}
+	}
+	else if (What == TEXT("pitch"))
+	{
+		// Look up (+) or down (-) A degrees, the same way (tests: the sky - the flyovers). ("look" is the gear report.)
+		PC->SetControlRotation(FRotator(A, PC->GetControlRotation().Yaw, 0.f));
+	}
+	else if (What == TEXT("walk"))
+	{
+		// Push the stick forward (1), back (-1) or let go (0) until told otherwise (tests: the prone crawl, a walk).
+		DevWalk = FMath::Clamp(A, -1.f, 1.f);
+	}
 	else if (What == TEXT("lean"))
 	{
 		// Hold a lean: -1 left, 1 right, 0 let go.
@@ -816,8 +1077,10 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		const FRotator Yaw(0.f, PC->GetControlRotation().Yaw, 0.f);
 		const FVector Fwd = Yaw.Vector(), Right = FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y);
 		const FVector Feet = Char->GetActorLocation() - FVector(0.f, 0.f, Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-		// Its end reaches 70 cm past your centre line: the shoulder camera looks into it until you lean out.
-		const FVector Centre = Feet + Fwd * 120.f + Right * Side * 130.f + FVector(0.f, 0.f, 150.f);
+		// Its end reaches 70 cm past your centre line: the shoulder camera looks into it until you lean out. With A at
+		// 2 or more (-2 or less), only 30 cm: in cover you are at its end (tests: aiming round the edge).
+		const float Reach = FMath::Abs(A) >= 2.f ? 170.f : 130.f;
+		const FVector Centre = Feet + Fwd * 120.f + Right * Side * Reach + FVector(0.f, 0.f, 150.f);
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (AStaticMeshActor* Wall = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Centre, Yaw, Params))
@@ -825,10 +1088,81 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			Wall->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
 			Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 			Wall->SetActorScale3D(FVector(0.3f, 4.f, 3.f));
-			if (UMaterialInterface* Mud = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_RaidMud.M_ZS_RaidMud"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+			if (UMaterialInterface* Mud = AZSRaidTerrain::LoadSurface(true))
 			{
 				Wall->GetStaticMeshComponent()->SetMaterial(0, Mud);
 			}
+		}
+	}
+	else if (What == TEXT("look"))
+	{
+		// What One is wearing and what lights him (tests: a look that changes in the middle of the mission).
+		TArray<UPrimitiveComponent*> Prims;
+		Char->GetComponents<UPrimitiveComponent>(Prims);
+		TArray<AActor*> Attached;
+		Char->GetAttachedActors(Attached, true, true);
+		for (AActor* Att : Attached) { TArray<UPrimitiveComponent*> More; Att->GetComponents<UPrimitiveComponent>(More); Prims.Append(More); }
+		for (UPrimitiveComponent* P : Prims)
+		{
+			if (!P || !P->IsVisible() || P->GetNumMaterials() == 0) { continue; }
+			FString Mats;
+			for (int32 i = 0; i < FMath::Min(P->GetNumMaterials(), 4); ++i)
+			{
+				const UMaterialInterface* M = P->GetMaterial(i);
+				Mats += (M ? M->GetName() : FString(TEXT("none"))) + TEXT(" ");
+			}
+			UE_LOG(LogZS, Log, TEXT("Raid look: %s (%s) ch %d%d%d overlay %s mats %s"), *P->GetName(), *P->GetOwner()->GetName(), P->LightingChannels.bChannel0, P->LightingChannels.bChannel1,
+				P->LightingChannels.bChannel2, (Cast<UMeshComponent>(P) && Cast<UMeshComponent>(P)->GetOverlayMaterial()) ? *Cast<UMeshComponent>(P)->GetOverlayMaterial()->GetName() : TEXT("-"), *Mats);
+		}
+		for (TObjectIterator<ULightComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == GetWorld() && It->IsVisible() && It->Intensity > 0.f && !It->IsA<UDirectionalLightComponent>()
+				&& FVector::Dist(It->GetComponentLocation(), Char->GetActorLocation()) < 800.f)
+			{
+				UE_LOG(LogZS, Log, TEXT("Raid look: light %s on %s at %.0f cm, intensity %.2f, ch %d%d%d"), *It->GetName(), It->GetOwner() ? *It->GetOwner()->GetName() : TEXT("?"),
+					FVector::Dist(It->GetComponentLocation(), Char->GetActorLocation()), It->Intensity, It->LightingChannels.bChannel0, It->LightingChannels.bChannel1, It->LightingChannels.bChannel2);
+			}
+		}
+	}
+	else if (What == TEXT("puff"))
+	{
+		// A bullet strike where the shot would land, and four more beside it a metre and a half apart (tests: the look
+		// of each surface's dust, with zs.Raid.ImpactSurface).
+		const FVector P = Char->GetAimPoint(20000.f);
+		const FVector Right = FRotationMatrix(FRotator(0.f, Char->GetControlRotation().Yaw, 0.f)).GetUnitAxis(EAxis::Y);
+		for (int32 i = -2; i <= 2; ++i)
+		{
+			FHitResult H;
+			H.ImpactPoint = H.Location = P + Right * (150.f * i);
+			H.ImpactNormal = H.Normal = FVector::UpVector;
+			ZSRaidGunFX::Impact(this, H, (P - Char->GetActorLocation()).GetSafeNormal(), i == 0 ? 1.5f : 1.f);
+		}
+		UE_LOG(LogZS, Log, TEXT("Raid puff at %s"), *P.ToCompactString());
+	}
+	else if (What == TEXT("sight"))
+	{
+		// A tap of aim (tests: the sight view on, or off again if it was on).
+		if (UZSWeaponComponent* WC = Char->GetWeaponComponent())
+		{
+			WC->SetADSHeld(true, true);
+			WC->SetADSHeld(false, true);
+			UE_LOG(LogZS, Log, TEXT("Raid sight: %s"), WC->IsSightView() ? TEXT("down the sights") : TEXT("over the shoulder"));
+		}
+	}
+	else if (What == TEXT("sightinfo"))
+	{
+		// Where the sight view's eye is against the gun, the head and the shoulder camera (tests).
+		if (const UZSWeaponComponent* WC = Char->GetWeaponComponent())
+		{
+			FVector Eye;
+			const bool bEye = WC->GetSightEye(Eye);
+			const AZSWeaponBase* W = WC->GetCurrentWeapon();
+			const APlayerCameraManager* Cam = PC->PlayerCameraManager;
+			UE_LOG(LogZS, Log, TEXT("Raid sightinfo: sight %d alpha %.2f ads %.2f aim %.2f; eye %s (%d); camera %s; head %s; gun %s hidden %d; muzzle %s; cover %d"),
+				WC->IsSightView() ? 1 : 0, WC->GetSightAlpha(), WC->GetADSAlpha(), Char->GetAimAlpha(), *Eye.ToCompactString(), bEye ? 1 : 0,
+				Cam ? *Cam->GetCameraLocation().ToCompactString() : TEXT("-"), *Char->GetMesh()->GetSocketLocation(TEXT("head")).ToCompactString(),
+				W ? *W->GetActorLocation().ToCompactString() : TEXT("-"), W ? int32(W->IsHidden()) : -1, W ? *W->GetMuzzleWorldLocation().ToCompactString() : TEXT("-"),
+				Char->GetCover() && Char->GetCover()->IsInCover() ? 1 : 0);
 		}
 	}
 	else if (What == TEXT("aim"))
@@ -864,8 +1198,10 @@ TArray<FZSInventoryWeapon> AZSGameMode_Raid::GetLoadoutWeapons() const
 
 void AZSGameMode_Raid::LogFrameRate(const TCHAR* What)
 {
-	UE_LOG(LogZS, Log, TEXT("Raid frame rate (%s): %.0f a second on average over %.0f s (%d frames), worst frame %.0f ms; %d soldiers alive."), What,
-		DevFrameTime > 0.0 ? DevFrames / DevFrameTime : 0.0, DevFrameTime, DevFrames, DevWorstFrame * 1000.f, CountFit(EZSRaidTeam::Hostile) + CountFit(EZSRaidTeam::Seal));
+	// (With the last frame's split: the game thread, the render thread and the GPU - which one holds the frame back.)
+	UE_LOG(LogZS, Log, TEXT("Raid frame rate (%s): %.0f a second on average over %.0f s (%d frames), worst frame %.0f ms; %d soldiers alive. Last frame: game %.1f ms, render %.1f ms, GPU %.1f ms."), What,
+		DevFrameTime > 0.0 ? DevFrames / DevFrameTime : 0.0, DevFrameTime, DevFrames, DevWorstFrame * 1000.f, CountFit(EZSRaidTeam::Hostile) + CountFit(EZSRaidTeam::Seal),
+		FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
 	DevFrames = 0;
 	DevFrameTime = 0.0;
 	DevWorstFrame = 0.f;

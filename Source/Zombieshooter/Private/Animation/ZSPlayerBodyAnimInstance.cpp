@@ -6,13 +6,161 @@
 #include "BonePose.h"
 #include "TwoBoneIK.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
+#include "AnimationRuntime.h"
 #include "Zombieshooter.h"
 #include "HAL/IConsoleManager.h"
+#include "Raid/ZSGameMode_Raid.h"
+#include "Bunker/ZSFrontEndGameMode.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Movement/ZSMovementComponent.h"
 
 static TAutoConsoleVariable<int32> CVarZSBodyGrip(TEXT("zs.BodyGrip"), 1,
 	TEXT("Third-person hands on the gun: 1 = palms turned to the grip and fingers wrapped round it, 0 = the clip's own hands."));
+static TAutoConsoleVariable<float> CVarZSSlidePose(TEXT("zs.Slide.Pose"), 2.f,
+	TEXT("The sprint slide's body: 2 = UltimateTraversals' knee slide (upright on the knees, rifle up); 1 = its run-and-slide (legs first, leaning back); below 1, MovementAnimsetPro's slide clip played that far in and held; 0 = no slide pose, only the crouch."));
+static TAutoConsoleVariable<FString> CVarZSAimCheek(TEXT("zs.Aim.Cheek"), TEXT("9 -14"),
+	TEXT("Third person, aiming: the head goes over onto the stock - degrees of roll to the right, then of pitch down (a Fable review of every gun: no cheek on the comb, the head upright above the sights)."));
+static TAutoConsoleVariable<float> CVarZSSlideSkip(TEXT("zs.Slide.Skip"), 0.22f,
+	TEXT("Seconds of the slide clip's run-up left out: both start on a running stride (the knee slide drops from 0.27 s, the run-and-slide from 0.37 s), and the game's slide drops at once."));
+static TAutoConsoleVariable<float> CVarZSSlideRate(TEXT("zs.Slide.Rate"), 1.3f,
+	TEXT("The run-and-slide's speed: its drop is made for a longer run-up than the game's slide."));
+static TAutoConsoleVariable<float> CVarZSSlideArms(TEXT("zs.Slide.Arms"), 0.85f,
+	TEXT("How much of the rifle crouch's upper body goes over the slide, so the gun stays in his hands (0 = the clip's own arms)."));
+static TAutoConsoleVariable<float> CVarZSRoll(TEXT("zs.Roll.Time"), 1.05f,
+	TEXT("The dodge roll's length (seconds): the Dodge Animations pack's roll, forward, to a side or back the way the dash went, played over this time - and the mission's roll carries him for all of it (0.85 before 20 Dec; 0 = no roll, only the dash)."));
+static TAutoConsoleVariable<float> CVarZSRollBlendIn(TEXT("zs.Roll.BlendIn"), 0.16f,
+	TEXT("Seconds the roll takes to take the body over (eased; 0.12 linear before 20 Dec)."));
+static TAutoConsoleVariable<float> CVarZSRollBlendOut(TEXT("zs.Roll.BlendOut"), 0.32f,
+	TEXT("Seconds the roll's get-up takes to hand the body back to the run or the stand (eased; 0.2 linear before 20 Dec)."));
+// Round 4, the weight (the owner: "more weight ... more mature and masculine", "a deliberate jog").
+static TAutoConsoleVariable<FString> CVarZSAnimRunBand(TEXT("zs.Anim.RunBand"), TEXT("130 300"),
+	TEXT("Ground speeds (cm/s) over which the body goes from the walk cycle to the run cycle. Both play at the real speed (no skating), so a lower band means longer, slower strides at the same speed: at 130-300 the 340 cm/s jog is all run cycle, about 167 steps a minute; the old 200 430 mixed in the walk's short steps, about 190 a minute."));
+static TAutoConsoleVariable<float> CVarZSMoveLean(TEXT("zs.Move.Lean"), 4.5f,
+	TEXT("The weight: degrees the upper body leans into each change of speed per 1000 cm/s^2 - forward setting off, back as he brakes, into a turn - on a soft spring, so a stop settles with a small rock (0 = none)."));
+static TAutoConsoleVariable<FString> CVarZSMoveLeanMax(TEXT("zs.Move.LeanMax"), TEXT("6 4"),
+	TEXT("The weight's lean at most: forward/back degrees, then sideways."));
+static TAutoConsoleVariable<FString> CVarZSMoveLeanSpring(TEXT("zs.Move.LeanSpring"), TEXT("1.5 0.45"),
+	TEXT("The weight's lean spring: its swing (cycles a second), then its damping (1 = no overshoot; lower rocks more as he settles)."));
+static TAutoConsoleVariable<int32> CVarZSStops(TEXT("zs.Anim.Stops"), 1,
+	TEXT("1 = letting go of the stick plays the rifle set's own stopping steps (forward, back, to a side, or out of a sprint; by the foot that is up), matched to the ground still to cover so the feet do not slide; 0 = the run cycle simply slows into the idle."));
+static TAutoConsoleVariable<int32> CVarZSStopFoot(TEXT("zs.Anim.StopFoot"), 0,
+	TEXT("Dev: 1 swaps which stopping step goes with which half of the stride."));
+static TAutoConsoleVariable<float> CVarZSCoverBlend(TEXT("zs.Anim.CoverBlend"), 0.28f,
+	TEXT("Seconds the body crossfades from its last pose going into cover and coming out of it (0 = none, as before 20 Dec)."));
+
+/** Two numbers from a CVar string ("a b", commas or underscores also part them); missing ones keep the default. */
+static FVector2D ZSParse2(const FString& S, const FVector2D& Default)
+{
+	TArray<FString> Parts;
+	S.Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+	FVector2D Out = Default;
+	if (Parts.Num() > 0) { Out.X = FCString::Atof(*Parts[0]); }
+	if (Parts.Num() > 1) { Out.Y = FCString::Atof(*Parts[1]); }
+	return Out;
+}
+static TAutoConsoleVariable<float> CVarZSProneRate(TEXT("zs.Prone.Rate"), 1.25f,
+	TEXT("How fast the rifle set's going down to prone and getting up again play (1 = as made; theirs is a slow, careful drop)."));
+static TAutoConsoleVariable<float> CVarZSProneStride(TEXT("zs.Prone.Stride"), 55.f,
+	TEXT("Ground covered by one cycle of the prone crawl (cm): the crawl plays at the speed he really goes."));
 static TAutoConsoleVariable<float> CVarZSGripCurlSign(TEXT("zs.GripCurlSign"), 1.f, TEXT("Debug: finger curl direction (1 or -1)."));
 static TAutoConsoleVariable<int32> CVarZSGripFlip(TEXT("zs.GripFlip"), 0, TEXT("Debug: flip the computed palm side of the hand frame."));
+static TAutoConsoleVariable<int32> CVarZSGripWrap(TEXT("zs.Grip.Wrap"), 1,
+	TEXT("Third-person hands: 1 = each finger closes until it meets the gun's grip or handguard (the bars the gun gives); 0 = the old fixed curls."));
+static TAutoConsoleVariable<float> CVarZSGripLeftPalm(TEXT("zs.Grip.LeftPalm"), 1.f,
+	TEXT("Which side of the left hand is its palm, from its bones (1 or -1; checked on screen: +1, the palm)."));
+static TAutoConsoleVariable<float> CVarZSGripRightPalm(TEXT("zs.Grip.RightPalm"), -1.f,
+	TEXT("Which side of the right hand is its palm, from its bones (1 or -1; checked on screen: -1, the hands being mirror images)."));
+static TAutoConsoleVariable<float> CVarZSGripPad(TEXT("zs.Grip.Pad"), 0.085f,
+	TEXT("Third-person hands: a finger's half-thickness, as a share of the hand's length (the fingers stop this far off the gun)."));
+static TAutoConsoleVariable<float> CVarZSGripLoose(TEXT("zs.Grip.Loose"), 65.f,   // (30 to 48, 20 Dec: a review saw the support hand cupped under the fore-end with its fingers splayed; 65 later that day: the Thompson's left fingers still open under the fore-end, 48 and 65 compared)
+	TEXT("Third-person hands: how far (degrees per joint) a finger bends when it never meets the gun."));
+static TAutoConsoleVariable<float> CVarZSGripOffTrigger(TEXT("zs.Grip.OffTrigger"), 10.f,
+	TEXT("Right index finger off the trigger (laid along the receiver, above the guard): bend of each of its joints, degrees (4 read as a stiff pointing finger; 16 lost it in the fist)."));
+static TAutoConsoleVariable<float> CVarZSGripElbowDown(TEXT("zs.Grip.ElbowDown"), 0.9f,
+	TEXT("Gun-holding arms: how far the firing elbow is drawn down under the shoulder-to-hand line (at zs.Grip.ElbowAngle) (0 = where the clip had it, 1 = hanging)."));
+static TAutoConsoleVariable<float> CVarZSGripElbowDownL(TEXT("zs.Grip.ElbowDownL"), 0.8f,
+	TEXT("The same for the support elbow (under the fore-end)."));
+static TAutoConsoleVariable<float> CVarZSGripElbowAngle(TEXT("zs.Grip.ElbowAngle"), 18.f,
+	TEXT("Gun-holding arms: the firing elbow's angle out from straight down, degrees (0 = hanging plumb at the ribs, 45 = the modern rifle stance, 90 = out level with the shoulder). 18 since 20 Dec (35 and 25 tried side by side: the owner wants the elbow in near the hip)."));
+static TAutoConsoleVariable<float> CVarZSGripElbowAngleL(TEXT("zs.Grip.ElbowAngleL"), 20.f,
+	TEXT("The same for the support elbow (low under the fore-end)."));
+static TAutoConsoleVariable<float> CVarZSGripElbowAngleLow(TEXT("zs.Grip.ElbowAngleLow"), 10.f,
+	TEXT("Gun-holding arms: the elbows' angle out from straight down when the hand is low (the gun at the ready or at the hip, 40 cm or more under the shoulder): near the side. Blends to zs.Grip.ElbowAngle as the gun comes up to the shoulder."));
+static TAutoConsoleVariable<float> CVarZSGripElbowIn(TEXT("zs.Grip.ElbowIn"), 0.f,
+	TEXT("Gun-holding arms: the hanging elbow's pull in toward the chest, as a share of the upper arm's length."));
+static TAutoConsoleVariable<float> CVarZSGripShoulderDrop(TEXT("zs.Grip.ShoulderDrop"), 20.f,
+	TEXT("Gun-holding arms: the collarbones turned this many degrees down before the arms reach for the gun (the shoulders relaxed, not shrugged). 20 since 20 Dec: at 8 and 14 the aimed shoulder still rode up against the helmet."));
+static TAutoConsoleVariable<float> CVarZSGripShoulderDropAim(TEXT("zs.Grip.ShoulderDropAim"), 10.f,
+	TEXT("Gun-holding arms: the firing shoulder's drop once the gun is up at the cheek (degrees; zs.Grip.ShoulderDrop with it at the hip). Less, so the shoulder stays under the butt: at the full drop the stock floated over a sunken shoulder (a review of the B pictures, 20 Dec). 20, 14, 10 and 6 compared on the BAR, G41 and Garand: 10 - lower and the shrug of before comes back."));
+static TAutoConsoleVariable<int32> CVarZSGripReachLog(TEXT("zs.Grip.ReachLog"), 0,
+	TEXT("Dev: 1 = log (twice a second at most) when the player's shooting hand ends more than 1.5 cm short of the gun's grip, with his stance and move."));
+static TAutoConsoleVariable<float> CVarZSGripStretch(TEXT("zs.Grip.Stretch"), 1.f,
+	TEXT("Gun-holding arms: how far an arm may stretch (1 = not at all, 1.05 = 5 per cent) when the gun's grip is just out of its reach, so the hand stays on it instead of stopping short."));
+static TAutoConsoleVariable<int32> CVarZSGripTriggerHook(TEXT("zs.Grip.TriggerHook"), 1,
+	TEXT("Third-person right index on the trigger: 1 = hooked forward into the guard by zs.Grip.TriggerBend; 0 = wrapped round the grip with the other fingers, a little looser (zs.Grip.TriggerReach) - it went into the fist above the guard."));
+static TAutoConsoleVariable<FString> CVarZSGripTriggerBend(TEXT("zs.Grip.TriggerBend"), TEXT("18 42 22"),
+	TEXT("Third-person right index on the trigger: the bend (degrees from straight) at its knuckle, middle and last joint - reaching forward into the guard, the pad on the trigger."));
+static TAutoConsoleVariable<float> CVarZSGripElbowFollow(TEXT("zs.Grip.ElbowFollow"), 0.f,   // (0.4 to 0, 20 Dec: it lifted the firing elbow out level with the shoulder - the owner's "elbow in the sky")
+	TEXT("Third person, hands on the gun: how far the right elbow is drawn toward where a straight wrist would put it, the left half as far (0 = where the clip had it, nudged down; 1 = all the way; past 0.5 the arm comes over the face)."));
+static TAutoConsoleVariable<float> CVarZSGripWristTwist(TEXT("zs.Grip.WristTwist"), 0.5f,
+	TEXT("Third person, hands on the gun: the share of each hand's turn round its forearm that the forearm takes along its length, so the glove's cuff does not wring into stretched polygons (0 = all at the wrist, as it was)."));
+static TAutoConsoleVariable<float> CVarZSGripTriggerReach(TEXT("zs.Grip.TriggerReach"), 2.2f,
+	TEXT("Right index finger on the trigger: how far out from the grip's surface it curls (cm), round the trigger blade."));
+static TAutoConsoleVariable<float> CVarZSGripThumbSplay(TEXT("zs.Grip.ThumbSplay"), 45.f,
+	TEXT("Third-person grip: a thumb resting more than this many degrees out from the line of the hand is laid in to it first (90 = never)."));
+static TAutoConsoleVariable<int32> CVarZSKeepProportions(TEXT("zs.Anim.KeepProportions"), 1,
+	TEXT("Bodies keep their own bone lengths when they play another skeleton's clips (only the root and the pelvis' height come from the clip). 0 = the clip's lengths (the old squeezed look). Read when a body first loads its clips."));
+static TAutoConsoleVariable<int32> CVarZSFootIK(TEXT("zs.Anim.FootIK"), 1,
+	TEXT("SEAL mission: 1 = each foot is put on the ground under it (slopes, stairs, rubble) and the hips come down for the lower one; 0 = the clips' feet as they are."));
+static TAutoConsoleVariable<int32> CVarZSCloseLOD(TEXT("zs.Raid.CloseLOD"), 1,
+	TEXT("The player's own body is always drawn at its full detail (LOD 0). 0 = the engine picks by distance."));
+
+void ZSBodyProportions::Keep(USkeleton* Skel)
+{
+	if (!Skel || CVarZSKeepProportions.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+	static TSet<FObjectKey> Done;
+	if (Done.Contains(FObjectKey(Skel)))
+	{
+		return;
+	}
+	Done.Add(FObjectKey(Skel));
+	const FReferenceSkeleton& Ref = Skel->GetReferenceSkeleton();
+	int32 Changed = 0;
+	for (int32 i = 0; i < Ref.GetRawBoneNum(); ++i)
+	{
+		const FString Name = Ref.GetBoneName(i).ToString();
+		EBoneTranslationRetargetingMode::Type Want = EBoneTranslationRetargetingMode::Skeleton;
+		if (i == 0 || Name.StartsWith(TEXT("ik_")))
+		{
+			Want = EBoneTranslationRetargetingMode::Animation;          // (the root's motion; the IK targets follow the clip)
+		}
+		else if (Name == TEXT("pelvis"))
+		{
+			Want = EBoneTranslationRetargetingMode::AnimationScaled;    // (the hips' rise and fall, scaled to this body's legs)
+		}
+		if (Skel->GetBoneTranslationRetargetingMode(i) != Want)
+		{
+			Skel->SetBoneTranslationRetargetingMode(i, Want);
+			++Changed;
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("Body proportions: %s keeps its own bone lengths (%d of %d bones changed)."), *Skel->GetName(), Changed, Ref.GetRawBoneNum());
+}
+
+static TAutoConsoleVariable<int32> CVarZSDeathClip(TEXT("zs.Anim.DeathClip"), -1,
+	TEXT("Tests: play this death clip (0-24, the table in ZSPlayerBodyAnimInstance.cpp) for every death; -1 = pick by where the round came from."));
+static TAutoConsoleVariable<float> CVarZSSprintUpright(TEXT("zs.Anim.SprintUpright"), 14.f,
+	TEXT("Degrees the spine is brought back up while sprinting (the rifle set's sprint bends him nearly flat over the gun: from behind it read as crawling). 0 = the clip as it is."));
+static TAutoConsoleVariable<float> CVarZSHitKick(TEXT("zs.Anim.HitKick"), 1.f,
+	TEXT("How hard each round knocks a soldier's upper body the way it was going before he springs back (1 = about 8 degrees for a rifle round; 0 = only the hit clip)."));
+static TAutoConsoleVariable<float> CVarZSGripThumb(TEXT("zs.Grip.Thumb"), 1.f,
+	TEXT("Third-person hands: 1 = the thumbs close onto the gun too, 0 = they keep the hand's own pose."));
 
 namespace
 {
@@ -25,6 +173,45 @@ namespace
 		return LoadObject<UAnimSequence>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 
+	/** Death clips (UE4-mannequin bones, like the rifle set). Fall: 0 backward, 1 forward, 2 to his left, 3 to his right,
+	 *  4 down where he stands. */
+	// Fall: 0 back (shot from the front), 1 forward (from behind), 2 to his left, 3 to his right, 4 a head shot.
+	// Limp: the share of the clip after which the body goes limp (1 = the clip lays him down itself; the collapses made in
+	// Blender only buckle the knees and fold him, and the ragdoll takes the rest of the way down).
+	struct FZSDeathClip { const TCHAR* Path; uint8 Fall; float Limp = 1.f; };
+	const FZSDeathClip DeathTable[] = {
+		{ TEXT("/Game/RifleAnimsetPro/Animations/InPlace/Rifle_Death_3.Rifle_Death_3"), 0 },
+		{ TEXT("/Game/RifleAnimsetPro/Animations/InPlace/Rifle_Death_L.Rifle_Death_L"), 2 },
+		{ TEXT("/Game/RifleAnimsetPro/Animations/InPlace/Rifle_Death_R.Rifle_Death_R"), 3 },
+		{ TEXT("/Game/MovementAnimsetPro/Animations/InPlace/Death_1.Death_1"), 4 },
+		{ TEXT("/Game/MovementAnimsetPro/Animations/InPlace/Death_2.Death_2"), 0 },
+		{ TEXT("/Game/Mocap_Zombie/Animation/UE4/InPlace/HitReactions/AS_UE4_IP_DieFallBack_01.AS_UE4_IP_DieFallBack_01"), 0 },
+		{ TEXT("/Game/Mocap_Zombie/Animation/UE4/InPlace/HitReactions/AS_UE4_IP_DieFallBack_02.AS_UE4_IP_DieFallBack_02"), 0 },
+		{ TEXT("/Game/Mocap_Zombie/Animation/UE4/InPlace/HitReactions/AS_UE4_IP_DieFallForward_01.AS_UE4_IP_DieFallForward_01"), 1 },
+		{ TEXT("/Game/Mocap_Zombie/Animation/UE4/InPlace/HitReactions/AS_UE4_IP_DieFallLeft_01.AS_UE4_IP_DieFallLeft_01"), 2 },
+		{ TEXT("/Game/Mocap_Zombie/Animation/UE4/InPlace/HitReactions/AS_UE4_IP_DieFallLeft_02.AS_UE4_IP_DieFallLeft_02"), 2 },
+		{ TEXT("/Game/Mocap_Zombie/Animation/UE4/InPlace/HitReactions/AS_UE4_IP_DieFallLeft_03.AS_UE4_IP_DieFallLeft_03"), 2 },
+		{ TEXT("/Game/Mocap_Zombie/Animation/UE4/InPlace/HitReactions/AS_UE4_IP_DieFallRight_01.AS_UE4_IP_DieFallRight_01"), 3 },
+		{ TEXT("/Game/Mocap_Zombie/Animation/UE4/InPlace/HitReactions/AS_UE4_IP_DieFallRight_02.AS_UE4_IP_DieFallRight_02"), 3 },
+		{ TEXT("/Game/Mocap_Zombie/Animation/UE4/InPlace/HitReactions/AS_UE4_IP_DieFallRight_03.AS_UE4_IP_DieFallRight_03"), 3 },
+		// The collapses (Tools/Blender/make_deaths.py, imported by Tools/Import/import_deaths.py): knees give, hips drop, the head goes - the way most men shot in
+		// the head or the chest really fall, and CoD's most common death. Listed under every way they suit.
+		{ TEXT("/Game/ZS_Imported/Animations/Deaths/A_ZS_Death_CrumpleFwd.A_ZS_Death_CrumpleFwd"), 4, 0.72f },
+		{ TEXT("/Game/ZS_Imported/Animations/Deaths/A_ZS_Death_CrumpleFwd.A_ZS_Death_CrumpleFwd"), 1, 0.72f },
+		{ TEXT("/Game/ZS_Imported/Animations/Deaths/A_ZS_Death_CrumpleFwd.A_ZS_Death_CrumpleFwd"), 0, 0.72f },
+		{ TEXT("/Game/ZS_Imported/Animations/Deaths/A_ZS_Death_CrumpleBack.A_ZS_Death_CrumpleBack"), 4, 0.70f },
+		{ TEXT("/Game/ZS_Imported/Animations/Deaths/A_ZS_Death_CrumpleBack.A_ZS_Death_CrumpleBack"), 0, 0.70f },
+		{ TEXT("/Game/ZS_Imported/Animations/Deaths/A_ZS_Death_TwistLeft.A_ZS_Death_TwistLeft"), 4, 0.70f },
+		{ TEXT("/Game/ZS_Imported/Animations/Deaths/A_ZS_Death_TwistLeft.A_ZS_Death_TwistLeft"), 2, 0.70f },
+		{ TEXT("/Game/ZS_Imported/Animations/Deaths/A_ZS_Death_TwistRight.A_ZS_Death_TwistRight"), 4, 0.70f },
+		{ TEXT("/Game/ZS_Imported/Animations/Deaths/A_ZS_Death_TwistRight.A_ZS_Death_TwistRight"), 3, 0.70f },
+		// (A head shot also takes the falls straight back: it was one clip for every head shot.)
+		{ TEXT("/Game/Mocap_Zombie/Animation/UE4/InPlace/HitReactions/AS_UE4_IP_DieFallBack_02.AS_UE4_IP_DieFallBack_02"), 4 },
+		{ TEXT("/Game/RifleAnimsetPro/Animations/InPlace/Rifle_Death_3.Rifle_Death_3"), 4 },
+	};
+	// The last few clips played, across every body: the next death picks another while it can.
+	TArray<FName> RecentDeaths;
+
 	// Stride per loop cycle (cm) the clips were authored at: playback is locked to the real ground speed so feet don't slide.
 	constexpr float WalkStride = 165.f;
 	constexpr float RunStride = 245.f;
@@ -35,7 +222,81 @@ namespace
 void UZSPlayerBodyAnimInstance::NativeInitializeAnimation()
 {
 	Super::NativeInitializeAnimation();
+	if (USkeletalMeshComponent* Owner = GetSkelMeshComponent(); Owner && Owner->GetSkeletalMeshAsset())
+	{
+		// (Only for the SEAL mission and its front end: the zombie modes keep the bodies the way they were tuned.)
+		const UWorld* World = Owner->GetWorld();
+		const AGameModeBase* Mode = World ? World->GetAuthGameMode() : nullptr;
+		const bool bSeal = Mode && (Mode->IsA<AZSGameMode_Raid>() || Mode->IsA<AZSFrontEndGameMode>());
+		bSealWorld = bSeal;
+		if (bSeal)
+		{
+			ZSBodyProportions::Keep(Owner->GetSkeletalMeshAsset()->GetSkeleton());
+		}
+		const APawn* Pawn = Cast<APawn>(Owner->GetOwner());
+		if (bSeal && CVarZSCloseLOD.GetValueOnGameThread() != 0 && Pawn && Pawn->IsPlayerControlled())
+		{
+			Owner->SetForcedLOD(1);   // (1 = LOD 0: his own body, a metre from the camera, at its full detail)
+		}
+	}
 	LoadClips();
+	// Round 4: the rolls' own root travel is the mission's roll (zs.Roll.UseClip): the capsule goes as the clip's root
+	// goes, so the hands and feet stay put on the ground through it.
+	if (bSealWorld)
+	{
+		const USkeletalMeshComponent* M = GetSkelMeshComponent();
+		const ACharacter* RollChar = M ? Cast<ACharacter>(M->GetOwner()) : nullptr;
+		UZSMovementComponent* ZM = RollChar ? Cast<UZSMovementComponent>(RollChar->GetCharacterMovement()) : nullptr;
+		for (int32 i = 0; ZM && i < 4; ++i)
+		{
+			const int32 Idx = static_cast<int32>(EAction::RollF) + i;
+			const UAnimSequence* Clip = ActionClips.IsValidIndex(Idx) ? ActionClips[Idx].Get() : nullptr;
+			TArray<float> Share = RootTravel(Clip, 41);
+			const float Total = Share.Num() ? Share.Last() : 0.f;
+			if (Total > 40.f)
+			{
+				for (float& S : Share) { S /= Total; }
+				ZM->SetRollProfile(i, Share);
+			}
+			if (Clip)
+			{
+				UE_LOG(LogZS, Log, TEXT("Roll clip %s: %.2f s, the root covers %.0f cm (half of it by %.0f%% of the time)."), *Clip->GetName(), Clip->GetPlayLength(), Total,
+					Total > 40.f ? 100.f * float(Share.IndexOfByPredicate([](float S) { return S >= 0.5f; })) / 40.f : -1.f);
+			}
+		}
+	}
+	// Every death clip, loaded now rather than at the moment of the kill.
+	if (bSealWorld && DeathPreload.IsEmpty())
+	{
+		for (const FZSDeathClip& D : DeathTable)
+		{
+			if (UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, D.Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				DeathPreload.AddUnique(Clip);
+				bHaveCollapses |= D.Limp < 1.f;
+			}
+		}
+	}
+	// The hand's length in the reference pose (wrist -> middle knuckle), for placing the palm on a grip.
+	if (const USkeletalMeshComponent* Mesh = GetSkelMeshComponent(); Mesh && Mesh->GetSkeletalMeshAsset())
+	{
+		const FReferenceSkeleton& Ref = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+		auto CSPos = [&Ref](int32 I)
+		{
+			FTransform X = FTransform::Identity;
+			for (; I != INDEX_NONE; I = Ref.GetParentIndex(I))
+			{
+				X = X * Ref.GetRefBonePose()[I];
+			}
+			return X.GetLocation();
+		};
+		const int32 Hand = Ref.FindBoneIndex(TEXT("hand_r"));
+		const int32 Knuckle = Ref.FindBoneIndex(TEXT("middle_01_r"));
+		if (Hand != INDEX_NONE && Knuckle != INDEX_NONE)
+		{
+			HandLength = FMath::Clamp(FVector::Dist(CSPos(Hand), CSPos(Knuckle)), 6.f, 16.f);
+		}
+	}
 }
 
 void UZSPlayerBodyAnimInstance::LoadClips()
@@ -60,6 +321,7 @@ void UZSPlayerBodyAnimInstance::LoadClips()
 		return;
 	}
 	IdleLowered = LoadRifle(TEXT("InPlace/Rifle_Idle_GunDown"));
+#if WITH_EDITOR   // (the animation data model is editor-only: a packaged game logs nothing here)
 	{
 		static bool bLogged = false;
 		if (!bLogged)
@@ -71,6 +333,7 @@ void UZSPlayerBodyAnimInstance::LoadClips()
 				M ? M->GetBoneIndex(TEXT("index_02_r")) : -2, Model ? (Model->IsValidBoneTrackName(TEXT("index_02_r")) ? 1 : 0) : -1);
 		}
 	}
+#endif
 	// Eight directions, clockwise from forward ("45" clips move forward-diagonally, "135" back-diagonally).
 	for (const TCHAR* N : { TEXT("InPlace/Rifle_WalkFwdLoop"), TEXT("InPlace/Rifle_StrafeRight45Loop"), TEXT("InPlace/Rifle_StrafeRightLoop"),
 		TEXT("InPlace/Rifle_StrafeRight135Loop"), TEXT("InPlace/Rifle_WalkBwdLoop"), TEXT("InPlace/Rifle_StrafeLeft135Loop"),
@@ -99,6 +362,34 @@ void UZSPlayerBodyAnimInstance::LoadClips()
 	AimDown = LoadRifle(TEXT("AimOffsets/Aim_D"));
 	CrouchAimUp = LoadRifle(TEXT("AimOffsets/Rifle_Crouch_AimAdditive_CU"));
 	CrouchAimDown = LoadRifle(TEXT("AimOffsets/Rifle_Crouch_AimAdditive_CD"));
+	ProneIdle = LoadRifle(TEXT("InPlace/Rifle_Prone"));
+	ProneFwd = LoadRifle(TEXT("InPlace/Rifle_Prone_WalkFwd"));
+	ProneBwd = LoadRifle(TEXT("InPlace/Rifle_Prone_WalkBwd"));
+	ProneDown = LoadRifle(TEXT("InPlace/Rifle_Idle2Prone"));
+	ProneDownCrouch = LoadRifle(TEXT("InPlace/Rifle_Crouch2Prone"));
+	ProneUp = LoadRifle(TEXT("InPlace/Rifle_Prone2Idle"));
+	ProneUpCrouch = LoadRifle(TEXT("InPlace/Rifle_Prone2Crouch"));
+	ProneAimUp = LoadRifle(TEXT("AimOffsets/Rifle_Prone_AimAdditive_CU"));
+	ProneAimDown = LoadRifle(TEXT("AimOffsets/Rifle_Prone_AimAdditive_CD"));
+	ProneReload = LoadRifle(TEXT("InPlace/Rifle_Prone_Reload"));
+	SlideClip = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/MovementAnimsetPro/Animations/InPlace/Slide.Slide"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	// (The first choice: MovementAnimsetPro's flops right over onto the back, boots at the lens.)
+	SlideStart = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/UltimateTraversals/Animations/Version_1_3/InPlace_Version/AnimSeq_Traversal_Movement_Run_n_Slide_Start.AnimSeq_Traversal_Movement_Run_n_Slide_Start"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	SlideLoop = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/UltimateTraversals/Animations/Version_1_3/InPlace_Version/AnimSeq_Traversal_Movement_Run_n_Slide_Loop.AnimSeq_Traversal_Movement_Run_n_Slide_Loop"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	KneeSlideStart = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/UltimateTraversals/Animations/Version_1_3/InPlace_Version/AnimSeq_Traversal_Movement_Run_n_KneeSlide_Start.AnimSeq_Traversal_Movement_Run_n_KneeSlide_Start"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	KneeSlideLoop = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/UltimateTraversals/Animations/Version_1_3/InPlace_Version/AnimSeq_Traversal_Movement_Run_n_KneeSlide_Loop.AnimSeq_Traversal_Movement_Run_n_KneeSlide_Loop"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (const USkeletalMeshComponent* Mesh = GetSkelMeshComponent(); Mesh && Mesh->GetSkeletalMeshAsset())
+	{
+		USkeleton* Mine = Mesh->GetSkeletalMeshAsset()->GetSkeleton();
+		for (const UAnimSequence* Clip : { SlideClip.Get(), SlideStart.Get(), SlideLoop.Get(), KneeSlideStart.Get(), KneeSlideLoop.Get() })
+		{
+			USkeleton* Theirs = Clip ? Clip->GetSkeleton() : nullptr;
+			if (Mine && Theirs && Theirs != Mine && !Mine->GetCompatibleSkeletons().Contains(TSoftObjectPtr<USkeleton>(Theirs)))
+			{
+				Mine->AddCompatibleSkeleton(Theirs);
+			}
+		}
+	}
 	// Order matches EAction.
 	for (const TCHAR* N : { TEXT("InPlace/Rifle_Reload_2"), TEXT("InPlace/Rifle_Melee_Hard"), TEXT("InPlace/Rifle_Hit_C_1"), TEXT("InPlace/Rifle_Hit_L_1"),
 		TEXT("InPlace/Rifle_Hit_R_1"), TEXT("InPlace/EquipRifle"), TEXT("InPlace/Rifle_Vault_1m"), TEXT("InPlace/HolsterRifle"),
@@ -106,6 +397,90 @@ void UZSPlayerBodyAnimInstance::LoadClips()
 	{
 		ActionClips.Add(LoadRifle(N));
 	}
+	// The dodge rolls (the Dodge Animations pack, on its own copy of the mannequin skeleton): forward over the left
+	// shoulder, to either side, and back.
+	for (const TCHAR* N : { TEXT("A_Roll_F_L"), TEXT("A_Roll_L"), TEXT("A_Roll_R"), TEXT("A_Roll_B_L") })
+	{
+		ActionClips.Add(LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/Dodge_Animations/UE4/Animations/Roll/%s.%s"), N, N), nullptr, LOAD_NoWarn | LOAD_Quiet));
+	}
+	// Round 4: the rifle set's stopping steps - the root-motion copies, whose roots say how far each step still carries
+	// him (played in place: the capsule does the travelling). Walking forward, back, left, right, then the sprint's; each
+	// with the left foot up, then the right.
+	static bool bStopsLogged = false;   // (once a run: every soldier's body loads them)
+	if (bSealWorld)
+	{
+		for (const TCHAR* N : { TEXT("RootMotion/Rifle_WalkFwdStop_LU"), TEXT("RootMotion/Rifle_WalkFwdStop_RU"), TEXT("RootMotion/Rifle_WalkBwdStop_LU"),
+			TEXT("RootMotion/Rifle_WalkBwdStop_RU"), TEXT("RootMotion/Rifle_StrafeLeftStop_LU"), TEXT("RootMotion/Rifle_StrafeLeftStop_RU"),
+			TEXT("RootMotion/Rifle_StrafeRightStop_LU"), TEXT("RootMotion/Rifle_StrafeRightStop_RU"), TEXT("RootMotion/Rifle_SprintStop_LU"), TEXT("RootMotion/Rifle_SprintStop_RU") })
+		{
+			UAnimSequence* Clip = LoadRifle(N);
+			StopClips.Add(Clip);
+			const TArray<float> Travel = RootTravel(Clip, 48);
+			TArray<float> Remain;
+			for (const float D : Travel)
+			{
+				Remain.Add(FMath::Max(Travel.Last() - D, 0.f));
+			}
+			StopRemain.Add(Remain);
+			if (Clip && !bStopsLogged)
+			{
+				UE_LOG(LogZS, Log, TEXT("Stop clip %s: %.2f s, the root covers %.0f cm."), *Clip->GetName(), Clip->GetPlayLength(), Travel.Num() ? Travel.Last() : 0.f);
+			}
+		}
+		bStopsLogged = true;
+	}
+}
+
+TArray<float> UZSPlayerBodyAnimInstance::RootTravel(const UAnimSequence* Clip, int32 Samples)
+{
+	TArray<float> Out;
+	if (!Clip || Samples < 2 || Clip->GetPlayLength() <= 0.f)
+	{
+		return Out;
+	}
+	// (Once per clip: every soldier's body loads the same ones.)
+	static TMap<TPair<FObjectKey, int32>, TArray<float>> Cache;
+	const TPair<FObjectKey, int32> Key(FObjectKey(Clip), Samples);
+	if (const TArray<float>* Found = Cache.Find(Key))
+	{
+		return *Found;
+	}
+	const double Len = Clip->GetPlayLength();
+	const FVector Start = Clip->ExtractRootTrackTransform(FAnimExtractContext(0.0), nullptr).GetLocation();
+	const FVector End = Clip->ExtractRootTrackTransform(FAnimExtractContext(Len), nullptr).GetLocation();
+	FVector Way(End.X - Start.X, End.Y - Start.Y, 0.f);
+	const float Total = Way.Size();
+	Way = Total > 1.f ? Way / Total : FVector::ZeroVector;
+	// (Along the clip's overall way, never going back: a shuffle the other way at the start would run him backwards.)
+	float Best = 0.f;
+	for (int32 i = 0; i < Samples; ++i)
+	{
+		const FVector P = Clip->ExtractRootTrackTransform(FAnimExtractContext(Len * i / (Samples - 1)), nullptr).GetLocation();
+		Best = FMath::Max(Best, static_cast<float>(FVector::DotProduct(P - Start, Way)));
+		Out.Add(Best);
+	}
+	Cache.Add(Key, Out);
+	return Out;
+}
+
+void UZSPlayerBodyAnimInstance::AddHitKick(const FVector& ShotDirWorld, float Strength)
+{
+	const float Scale = FMath::Clamp(CVarZSHitKick.GetValueOnGameThread(), 0.f, 4.f) * Strength;
+	const USkeletalMeshComponent* M = GetSkelMeshComponent();
+	const FVector D = FVector(ShotDirWorld.X, ShotDirWorld.Y, 0.f).GetSafeNormal();
+	if (!M || Scale <= 0.f || D.IsNearlyZero())
+	{
+		return;
+	}
+	// About up x the round's way: a turn that carries his head and shoulders the way the round was going (a round from
+	// the front rocks him back, one from his left throws him to the right), in the mesh's own space.
+	const FVector AxisW = FVector::CrossProduct(FVector::UpVector, D).GetSafeNormal();
+	const FVector Axis = M->GetComponentTransform().InverseTransformVectorNoScale(AxisW);
+	// (A twist as well - the shoulder hit turns away - one way or the other.)
+	const FVector Twist = M->GetComponentTransform().InverseTransformVectorNoScale(FVector::UpVector) * FMath::FRandRange(-0.35f, 0.35f);
+	KickVel += (Axis + Twist) * 250.f * Scale;
+	// (Capped: off screen the spring does not run, and a dozen hits there came back as one lurch to the clamp.)
+	KickVel = KickVel.GetClampedToMaxSize(500.f);
 }
 
 void UZSPlayerBodyAnimInstance::PlayAction(EAction InAction, float Duration)
@@ -124,7 +499,152 @@ void UZSPlayerBodyAnimInstance::PlayAction(EAction InAction, float Duration)
 	Action.Time = 0.f;
 	Action.Rate = Duration > 0.f ? Clip->GetPlayLength() / Duration : 1.f;
 	Action.bEnding = false;
-	Action.bFullBody = InAction == EAction::Vault || InAction == EAction::Land || InAction == EAction::Climb;
+	Action.bFullBody = InAction == EAction::Vault || InAction == EAction::Land || InAction == EAction::Climb || IsRoll(InAction);
+	if (IsRoll(InAction))
+	{
+		// (Another pack's copy of the mannequin skeleton: same bone names, so it plays on this body.)
+		const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+		USkeleton* Mine = Mesh && Mesh->GetSkeletalMeshAsset() ? Mesh->GetSkeletalMeshAsset()->GetSkeleton() : nullptr;
+		USkeleton* Theirs = Clip->GetSkeleton();
+		if (Mine && Theirs && Theirs != Mine && !Mine->GetCompatibleSkeletons().Contains(TSoftObjectPtr<USkeleton>(Theirs)))
+		{
+			Mine->AddCompatibleSkeleton(Theirs);
+		}
+	}
+}
+
+float UZSPlayerBodyAnimInstance::PlayDeath(const FVector& ShotDirLocal, bool bHead)
+{
+	USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	USkeleton* Mine = Mesh && Mesh->GetSkeletalMeshAsset() ? Mesh->GetSkeletalMeshAsset()->GetSkeleton() : nullptr;
+	// He goes the way the round was travelling: shot from the front he falls back, from his left he falls to his right.
+	const FVector D = ShotDirLocal.GetSafeNormal2D();
+	const uint8 Want = bHead ? 4 : (FMath::Abs(D.X) >= FMath::Abs(D.Y) ? (D.X < 0.f ? 0 : 1) : (D.Y > 0.f ? 3 : 2));
+	constexpr int32 Num = UE_ARRAY_COUNT(DeathTable);
+	TArray<int32> Pick;
+	const int32 Forced = CVarZSDeathClip.GetValueOnGameThread();
+	if (Forced >= 0 && Forced < Num)
+	{
+		Pick.Add(Forced);
+	}
+	else
+	{
+		for (int32 i = 0; i < Num; ++i) { if (DeathTable[i].Fall == Want) { Pick.Add(i); } }
+		for (int32 i = 0; i < Num && Pick.IsEmpty(); ++i) { if (DeathTable[i].Fall == 0) { Pick.Add(i); } }
+	}
+	// (Not the same fall twice running: clips played in the last few deaths go to the back of the queue.)
+	// (A man down on one knee or ducked behind cover takes a collapse, started from its own crouch - a standing clip
+	// stood him up half a metre before he fell.)
+	// (Not with the ragdoll hand-off turned off, zs.Raid.DeathSettle 0: a collapse only buckles him, and would freeze
+	// him half folded.)
+	static IConsoleVariable* SettleVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.DeathSettle"));
+	const bool bCanCollapse = bHaveCollapses && !(SettleVar && SettleVar->GetInt() <= 0);
+	if (!bCanCollapse && Forced < 0)
+	{
+		Pick = Pick.FilterByPredicate([](int32 i) { return DeathTable[i].Limp >= 1.f; });
+		for (int32 i = 0; i < Num && Pick.IsEmpty(); ++i) { if (DeathTable[i].Fall == 0 && DeathTable[i].Limp >= 1.f) { Pick.Add(i); } }
+	}
+	const bool bLow = CrouchAlpha > 0.5f && Forced < 0 && bCanCollapse;
+	if (bLow)
+	{
+		TArray<int32> Low = Pick.FilterByPredicate([](int32 i) { return DeathTable[i].Limp < 1.f; });
+		if (Low.IsEmpty())
+		{
+			for (int32 i = 0; i < Num; ++i) { if (DeathTable[i].Limp < 1.f) { Low.AddUnique(i); } }
+		}
+		Pick = Low;
+	}
+	TArray<int32> Fresh = Pick.FilterByPredicate([](int32 i) { return !RecentDeaths.Contains(FName(DeathTable[i].Path)); });
+	while (!Pick.IsEmpty())
+	{
+		TArray<int32>& From = Fresh.IsEmpty() ? Pick : Fresh;
+		const int32 K = From[FMath::RandRange(0, From.Num() - 1)];
+		Pick.Remove(K);
+		Fresh.Remove(K);
+		UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, DeathTable[K].Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Clip || Clip->GetPlayLength() <= 0.f)
+		{
+			continue;
+		}
+		// (Each pack ships its own copy of the mannequin skeleton: same bone names, so the clip plays on this body.)
+		USkeleton* Theirs = Clip->GetSkeleton();
+		if (Mine && Theirs && Theirs != Mine && !Mine->GetCompatibleSkeletons().Contains(TSoftObjectPtr<USkeleton>(Theirs)))
+		{
+			Mine->AddCompatibleSkeleton(Theirs);
+		}
+		DeathClip = Clip;
+		bDeathCollapse = DeathTable[K].Limp < 1.f;
+		// (From low, the collapse starts a third of the way in - already folding - and blends in over a quarter second.)
+		const float Start = bLow && bDeathCollapse ? 0.35f : 0.f;
+		DeathTime = Clip->GetPlayLength() * Start;
+		DeathBlend = bLow ? 0.25f : 0.08f;
+		DeathRate = FMath::FRandRange(0.95f, 1.08f);
+		DeathW = 0.f;
+		Action = FActionState();
+		RecentDeaths.Remove(FName(DeathTable[K].Path));
+		RecentDeaths.Add(FName(DeathTable[K].Path));
+		while (RecentDeaths.Num() > 4)
+		{
+			RecentDeaths.RemoveAt(0);
+		}
+		const float Limp = DeathTable[K].Limp < 1.f ? FMath::Clamp(DeathTable[K].Limp + FMath::FRandRange(-0.08f, 0.08f), 0.45f, 0.95f) : 1.f;
+		UE_LOG(LogZS, Log, TEXT("Death clip %d %s (fall %d, limp at %.0f%%)"), K, *Clip->GetName(), Want, Limp * 100.f);
+		// (The collapses go limp part-way: return that moment plus the caller's own 0.1 s margin.)
+		return Limp < 1.f ? Clip->GetPlayLength() * FMath::Max(Limp - Start, 0.15f) / DeathRate + 0.1f : Clip->GetPlayLength() / DeathRate;
+	}
+	return 0.f;
+}
+
+void UZSPlayerBodyAnimInstance::ClearDeath()
+{
+	DeathClip = nullptr;
+	DeathTime = 0.f;
+	DeathW = 0.f;
+}
+
+void UZSPlayerBodyAnimInstance::UpdateFeet(float Dt)
+{
+	float WantL = 0.f, WantR = 0.f;
+	USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	const ACharacter* Char = Mesh ? Cast<ACharacter>(Mesh->GetOwner()) : nullptr;
+	const UCharacterMovementComponent* Move = Char ? Char->GetCharacterMovement() : nullptr;
+	// (On his feet, on the ground, seen and near: not falling, dying, riding, or in a ragdoll.)
+	bool bOn = bSealWorld && CVarZSFootIK.GetValueOnGameThread() != 0 && Char && Move && Move->IsMovingOnGround() && !DeathClip && !PoseClip
+		&& !Mesh->IsAnySimulatingPhysics() && Mesh->WasRecentlyRendered(0.3f) && Char->GetCapsuleComponent();
+	if (bOn)
+	{
+		if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		{
+			bOn = FVector::DistSquared(Cam->GetCameraLocation(), Char->GetActorLocation()) < FMath::Square(4500.f);
+		}
+	}
+	if (bOn)
+	{
+		// The floor the clips stand on is the capsule's bottom; each foot goes to the ground under it instead.
+		const float Base = Char->GetActorLocation().Z - Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const float Scale = FMath::Max(Mesh->GetComponentScale().Z, 0.1f);
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSFootIK), false, Char);
+		const FCollisionObjectQueryParams Obj(ECC_WorldStatic);
+		auto Probe = [&](const TCHAR* Bone, float& Out)
+		{
+			if (Mesh->GetBoneIndex(Bone) == INDEX_NONE)
+			{
+				return;
+			}
+			const FVector F = Mesh->GetBoneLocation(Bone);
+			FHitResult Hit;
+			if (GetWorld()->LineTraceSingleByObjectType(Hit, FVector(F.X, F.Y, Base + 45.f), FVector(F.X, F.Y, Base - 50.f), Obj, Q) && !Hit.bStartPenetrating)
+			{
+				Out = FMath::Clamp(Hit.ImpactPoint.Z - Base, -40.f, 35.f) / Scale;
+			}
+		};
+		Probe(TEXT("foot_l"), WantL);
+		Probe(TEXT("foot_r"), WantR);
+	}
+	FootOffL = FMath::FInterpTo(FootOffL, WantL, Dt, 14.f);
+	FootOffR = FMath::FInterpTo(FootOffR, WantR, Dt, 14.f);
+	// (The hips come down only as far as the lower foot needs, never up: a foot on a step bends its own knee.)
+	PelvisOff = FMath::FInterpTo(PelvisOff, FMath::Max(FMath::Min3(WantL, WantR, 0.f), -30.f), Dt, 10.f);
 }
 
 float UZSPlayerBodyAnimInstance::GetLeftHandFree() const
@@ -142,6 +662,78 @@ void UZSPlayerBodyAnimInstance::StopActions()
 	Action.bEnding = true;
 }
 
+void UZSPlayerBodyAnimInstance::UpdateStop(float Dt, const FVector2D& V, float Speed, bool bAir)
+{
+	// Round 4: the stick let go at a run - the rifle set's own stopping steps, the way he was going (or out of a sprint),
+	// by the foot that is up. Distance matched: each frame the clip is at the moment with as much ground left to cover as
+	// the braking really leaves, so the feet plant instead of sliding; once he stands, the rest (the settle) plays out.
+	const bool bCan = CVarZSStops.GetValueOnGameThread() != 0 && StopClips.Num() == 10 && !bAir && !Input.bSliding && !Input.bMantling
+		&& !Input.bInCover && ProneMode == 0 && CrouchAlpha < 0.3f && !DeathClip && !PoseClip && !(Action.Clip != INDEX_NONE && Action.bFullBody);
+	if (StopClip == INDEX_NONE && bCan && Input.bNoMoveInput && Speed > 150.f && MoveAlpha > 0.6f)
+	{
+		int32 Dir = 0;
+		if (SprintAlpha > 0.5f && V.X > 0.7f * Speed) { Dir = 4; }
+		else if (FMath::Abs(V.X) >= FMath::Abs(V.Y)) { Dir = V.X >= 0.f ? 0 : 1; }
+		else { Dir = V.Y < 0.f ? 2 : 3; }   // (Y is to his right: a step left has Y below 0)
+		const bool bLeftUp = (FMath::Frac(StridePhase) < 0.5f) != (CVarZSStopFoot.GetValueOnGameThread() != 0);
+		const int32 Index = Dir * 2 + (bLeftUp ? 0 : 1);
+		if (StopClips.IsValidIndex(Index) && StopClips[Index])
+		{
+			StopClip = Index;
+			StopT = 0.f;
+			bStopEnding = false;
+		}
+	}
+	if (StopClip == INDEX_NONE)
+	{
+		StopW = 0.f;
+		return;
+	}
+	const UAnimSequence* Clip = StopClips.IsValidIndex(StopClip) ? StopClips[StopClip].Get() : nullptr;
+	const float Len = Clip ? Clip->GetPlayLength() : 0.f;
+	// Moving off again (or anything that takes the legs): the stop gives way at once.
+	const bool bAbort = !bCan || !Input.bNoMoveInput || Len <= 0.f;
+	bStopEnding |= bAbort;
+	if (!bStopEnding)
+	{
+		float Want = StopT + Dt;
+		const TArray<float>* R = StopRemain.IsValidIndex(StopClip) ? &StopRemain[StopClip] : nullptr;
+		if (R && R->Num() > 2 && (*R)[0] > 5.f && Speed > 8.f)
+		{
+			const float D = FMath::Max(Input.StopDistance, 0.f);
+			int32 i = 0;
+			while (i < R->Num() - 1 && (*R)[i] > D)
+			{
+				++i;
+			}
+			float Frac = static_cast<float>(i);
+			if (i > 0)
+			{
+				const float A0 = (*R)[i - 1], A1 = (*R)[i];
+				Frac = (i - 1) + FMath::Clamp((A0 - D) / FMath::Max(A0 - A1, 0.01f), 0.f, 1.f);
+			}
+			// (Never back, and at most 2.5 times real time getting to the match.)
+			Want = FMath::Clamp(Len * Frac / (R->Num() - 1), StopT, StopT + Dt * 2.5f);
+		}
+		StopT = FMath::Min(Want, Len);
+		if (Len - StopT < 0.25f)
+		{
+			bStopEnding = true;
+		}
+	}
+	else
+	{
+		StopT = FMath::Min(StopT + Dt, Len);
+	}
+	const float Out = bAbort ? 0.12f : 0.25f;
+	StopW = bStopEnding ? FMath::Max(0.f, StopW - Dt / Out) : FMath::Min(1.f, StopW + Dt / 0.15f);
+	if (bStopEnding && StopW <= 0.f)
+	{
+		StopClip = INDEX_NONE;
+		StopT = 0.f;
+	}
+}
+
 void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeUpdateAnimation(DeltaSeconds);
@@ -151,17 +743,151 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
 	IdleTime += Dt;
+	if (PoseClip)
+	{
+		PoseTime = FMath::Fmod(PoseTime + Dt, FMath::Max(0.1f, PoseClip->GetPlayLength()));
+	}
+	// While a death clip plays, the hips' speed (the ragdoll takes it over, so a collapse does not stop dead mid-fall).
+	if (DeathClip)
+	{
+		USkeletalMeshComponent* M = GetSkelMeshComponent();
+		if (M && !M->IsAnySimulatingPhysics() && DeltaSeconds > 0.f)
+		{
+			const FName PB = M->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE ? FName(TEXT("pelvis")) : FName(TEXT("spine_01"));
+			const FVector P = M->GetBoneLocation(PB);
+			DeathPelvisVelW = DeathPelvisPrevW.IsZero() ? FVector::ZeroVector : (P - DeathPelvisPrevW) / DeltaSeconds;
+			DeathPelvisPrevW = P;
+		}
+	}
+	else
+	{
+		DeathPelvisPrevW = DeathPelvisVelW = FVector::ZeroVector;
+	}
+	// The hit flinch: a damped spring back to nothing (a little under critical, so a hard hit rocks him once).
+	if (!KickRot.IsNearlyZero(0.01f) || !KickVel.IsNearlyZero(0.1f))
+	{
+		constexpr float K = 230.f, C = 21.f;
+		// (Two half steps: at 30 fps a single one over-shot on a heavy hit.)
+		for (int32 i = 0; i < 2; ++i)
+		{
+			const float H = Dt * 0.5f;
+			KickVel += (-K * KickRot - C * KickVel) * H;
+			KickRot += KickVel * H;
+		}
+		KickRot = KickRot.GetClampedToMaxSize(24.f);
+	}
+	else
+	{
+		KickRot = KickVel = FVector::ZeroVector;
+	}
+	UpdateFeet(Dt);
 
-	const FVector2D V(Input.LocalVelocity.X, Input.LocalVelocity.Y);
+	// (Left-handed, the whole pose is mirrored after the clips: a step to the right is the right-handed step to the left.)
+	const FVector2D V(Input.LocalVelocity.X, Input.LocalVelocity.Y * (LeftyAlpha > 0.5f ? -1.f : 1.f));
 	const float Speed = V.Size();
 	const bool bAir = Input.bFalling && !Input.bWallRunning;
 	AirAlpha = FMath::FInterpTo(AirAlpha, bAir ? 1.f : 0.f, Dt, bAir ? 6.f : 14.f);
 	CrouchAlpha = FMath::FInterpTo(CrouchAlpha, (Input.bCrouched || Input.bSliding || Input.bLowCover) ? 1.f : 0.f, Dt, 9.f);
+	// The slide: in fast, out a little slower (he gets his feet back under him).
+	const bool bSlideOn = Input.bSliding && (SlideClip || SlideStart) && CVarZSSlidePose.GetValueOnGameThread() > 0.f;
+	SlideW = FMath::FInterpConstantTo(SlideW, bSlideOn ? 1.f : 0.f, Dt, bSlideOn ? 7.f : 4.f);
+	SlideT = bSlideOn ? SlideT + Dt : (SlideW <= 0.f ? 0.f : SlideT);
+	// Prone: down to the ground (from a crouch, its own clip), lying, and up again (to the crouch if still crouched),
+	// each going down and getting up played to its end - a man half down goes the rest of the way before he rises.
+	{
+		const bool bWant = Input.bProne && HasProne();
+		const float Rate = FMath::Max(CVarZSProneRate.GetValueOnGameThread(), 0.2f);
+		switch (ProneMode)
+		{
+		case 0:
+			if (bWant)
+			{
+				ProneMode = 1;
+				ProneT = 0.f;
+				ProneMoveClip = (CrouchAlpha > 0.5f && ProneDownCrouch) ? ProneDownCrouch.Get() : ProneDown.Get();
+			}
+			break;
+		case 1:
+			ProneT += Dt * Rate;
+			if (!ProneMoveClip || ProneT >= ProneMoveClip->GetPlayLength())
+			{
+				ProneMode = 2;
+				ProneT = 0.f;
+			}
+			break;
+		case 2:
+			if (!bWant)
+			{
+				ProneMode = 3;
+				ProneT = 0.f;
+				ProneMoveClip = (Input.bCrouched && ProneUpCrouch) ? ProneUpCrouch.Get() : ProneUp.Get();
+			}
+			break;
+		default:
+			ProneT += Dt * Rate;
+			if (!ProneMoveClip || ProneT >= ProneMoveClip->GetPlayLength())
+			{
+				ProneMode = 0;   // (its last frame stays on while the prone weight runs out)
+			}
+			break;
+		}
+		if (ProneMode == 0 && ProneW < 0.01f)
+		{
+			ProneMoveClip = nullptr;
+		}
+		ProneW = FMath::FInterpTo(ProneW, ProneMode != 0 ? 1.f : 0.f, Dt, 14.f);
+		LyingW = FMath::FInterpTo(LyingW, ProneMode == 2 ? 1.f - 0.5f * FMath::Clamp(ProneCrawl, 0.f, 1.f) : 0.f, Dt, 4.f);
+	}
 	SprintAlpha = FMath::FInterpTo(SprintAlpha, (Input.bSprinting || Input.bWallRunning) ? 1.f : 0.f, Dt, 8.f);
+	{
+		const bool bStill = Speed < 25.f && !bAir && !Input.bSliding && !Input.bMantling && ProneMode == 0;   // (a roll moves him: its speed rules it out)
+		StandStillAlpha = FMath::FInterpTo(StandStillAlpha, bStill ? 1.f : 0.f, Dt, bStill ? 3.f : 10.f);
+		if (bStill != bWasStill)
+		{
+			bWasStill = bStill;
+			UE_LOG(LogZS, Verbose, TEXT("Body: %s (speed %.0f, crouch %.2f, air %d, prone %d)."), bStill ? TEXT("standing still") : TEXT("moving"), Speed, CrouchAlpha, bAir ? 1 : 0, ProneMode);
+		}
+	}
 	LoweredAlpha = FMath::FInterpTo(LoweredAlpha, Input.bHighCover && Input.AimAlpha < 0.5f ? 1.f : 0.f, Dt, 6.f);
-	const float MoveTarget = (Input.bSliding ? 0.f : FMath::GetMappedRangeValueClamped(FVector2D(20.f, 90.f), FVector2D(0.f, 1.f), Speed));
+	const float MoveTarget = (Input.bSliding ? 0.f : FMath::GetMappedRangeValueClamped(ProneMode == 2 ? FVector2D(4.f, 30.f) : FVector2D(20.f, 90.f), FVector2D(0.f, 1.f), Speed));
 	MoveAlpha = FMath::FInterpTo(MoveAlpha, MoveTarget, Dt, 10.f);
-	RunAlpha = FMath::FInterpTo(RunAlpha, FMath::GetMappedRangeValueClamped(FVector2D(200.f, 430.f), FVector2D(0.f, 1.f), Speed), Dt, 8.f);
+	// (Round 4: the run cycle from a lower speed - longer, slower strides at the jog: zs.Anim.RunBand.)
+	const FVector2D RunBand = ZSParse2(CVarZSAnimRunBand.GetValueOnGameThread(), FVector2D(130.f, 300.f));
+	RunAlpha = FMath::FInterpTo(RunAlpha, FMath::GetMappedRangeValueClamped(FVector2D(RunBand.X, FMath::Max(RunBand.Y, RunBand.X + 10.f)), FVector2D(0.f, 1.f), Speed), Dt, 8.f);
+
+	// Round 4, the weight: the upper body leans into each change of speed - forward setting off, back as he brakes, into
+	// a turn - on a soft spring, so a stop settles with a small rock instead of freezing him mid-stride (zs.Move.Lean).
+	{
+		const float PerK = FMath::Clamp(CVarZSMoveLean.GetValueOnGameThread(), 0.f, 20.f) / 1000.f;
+		const FVector2D Max = ZSParse2(CVarZSMoveLeanMax.GetValueOnGameThread(), FVector2D(6.f, 4.f));
+		const FVector2D Spring = ZSParse2(CVarZSMoveLeanSpring.GetValueOnGameThread(), FVector2D(1.5f, 0.45f));
+		const FVector2D Acc(FMath::Clamp(Input.LocalAccel.X, -4000.f, 4000.f), FMath::Clamp(Input.LocalAccel.Y, -4000.f, 4000.f));
+		AccelSmooth += (Acc - AccelSmooth) * FMath::Clamp(Dt * 14.f, 0.f, 1.f);
+		const bool bLeanOn = PerK > 0.f && !bAir && !Input.bSliding && !Input.bMantling && !IsRolling() && ProneMode == 0 && !DeathClip && !PoseClip && !Input.bInCover;
+		// (Aiming steadies it: the sights stay usable.)
+		const float Steady = 1.f - 0.7f * FMath::Clamp(Input.AimAlpha, 0.f, 1.f);
+		const FVector2D Target = bLeanOn ? FVector2D(FMath::Clamp(AccelSmooth.X * PerK, -Max.X, Max.X), FMath::Clamp(AccelSmooth.Y * PerK, -Max.Y, Max.Y)) * Steady : FVector2D::ZeroVector;
+		const float W = 2.f * PI * FMath::Clamp(Spring.X, 0.2f, 6.f);
+		const float Z = FMath::Clamp(Spring.Y, 0.05f, 2.f);
+		for (int32 i = 0; i < 2; ++i)
+		{
+			const float H = Dt * 0.5f;
+			MoveLeanVel += (Target - MoveLean) * (W * W * H) - MoveLeanVel * (2.f * Z * W * H);
+			MoveLean += MoveLeanVel * H;
+		}
+		MoveLean = FVector2D(FMath::Clamp(MoveLean.X, -12.f, 12.f), FMath::Clamp(MoveLean.Y, -12.f, 12.f));
+	}
+	UpdateStop(Dt, V, Speed, bAir);
+	// Into cover and out of it: a short crossfade from the pose he had (zs.Anim.CoverBlend).
+	if (Input.bInCover != bWasInCover)
+	{
+		bWasInCover = Input.bInCover;
+		const float B = CVarZSCoverBlend.GetValueOnGameThread();
+		if (B > 0.f)
+		{
+			RequestPoseBlend(FMath::Min(B, 1.f));
+		}
+	}
 
 	// Direction: squared cos / sin so the four crouch weights always sum to one; the standing set blends the two nearest
 	// of eight clips.
@@ -214,6 +940,18 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		Action.bEnding = true;   // moving off: the legs go back to the run
 	}
+	if (Input.DashCount != LastDashCount)
+	{
+		// A dodge: the roll the way it went - forward, to a side or back - over about the time the dash carries him.
+		LastDashCount = Input.DashCount;
+		if (!bAir && !Input.bProne && CVarZSRoll.GetValueOnGameThread() > 0.f)
+		{
+			// (Left-handed the finished pose is mirrored: a roll to his right is the right-handed roll to the left.)
+			const float A = FMath::RadiansToDegrees(FMath::Atan2(Input.DashLocal.Y * (LeftyAlpha > 0.5f ? -1.f : 1.f), Input.DashLocal.X));
+			const EAction Roll = FMath::Abs(A) <= 50.f ? EAction::RollF : FMath::Abs(A) >= 130.f ? EAction::RollB : (A > 0.f ? EAction::RollR : EAction::RollL);
+			PlayAction(Roll, FMath::Clamp(CVarZSRoll.GetValueOnGameThread(), 0.4f, 2.f));
+		}
+	}
 	if (Input.bMantling && Action.Clip != static_cast<int32>(EAction::Climb))
 	{
 		PlayAction(EAction::Climb, 0.75f);
@@ -221,6 +959,13 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	else if (!Input.bMantling && Action.Clip == static_cast<int32>(EAction::Climb) && !Action.bEnding)
 	{
 		Action.bEnding = true;
+	}
+
+	// Falling dead: the clip runs to its last frame and stays there.
+	if (DeathClip)
+	{
+		DeathTime = FMath::Min(DeathTime + Dt * DeathRate, DeathClip->GetPlayLength());
+		DeathW = FMath::Min(1.f, DeathW + Dt / FMath::Max(DeathBlend, 0.02f));
 	}
 
 	// Shoulder recoil while firing.
@@ -231,6 +976,15 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	const float Stride = FMath::Lerp(FMath::Lerp(FMath::Lerp(WalkStride, RunStride, RunAlpha), SprintStride, SprintAlpha), CrouchStride, CrouchAlpha);
 	StridePhase += Dt * FMath::Max(Speed, 0.f) / FMath::Max(Stride, 10.f);
 	StridePhase = FMath::Fmod(StridePhase, 1000.f);
+	// The crawl: its own phase (a crawl cycle is a long pull), forward or back by the way he goes.
+	if (ProneMode == 2)
+	{
+		ProneCrawl = FMath::Fmod(ProneCrawl + Dt * Speed / FMath::Max(CVarZSProneStride.GetValueOnGameThread(), 10.f), 1000.f);
+		if (Speed > 10.f)
+		{
+			ProneDir = FMath::FInterpTo(ProneDir, V.X >= -5.f ? 1.f : 0.f, Dt, 8.f);
+		}
+	}
 
 	if (Action.Clip != INDEX_NONE)
 	{
@@ -242,12 +996,20 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		else
 		{
 			Action.Time = FMath::Min(Action.Time + Dt * Action.Rate, Clip->GetPlayLength());
-			const float BlendOut = 0.2f;
+			// (Round 4: the roll eases in and out over its own times; with the stick back in use after it hands control
+			// back, the get-up blends straight into the run.)
+			const bool bRollClip = IsRoll(static_cast<EAction>(Action.Clip));
+			const float BlendOut = bRollClip ? FMath::Clamp(CVarZSRollBlendOut.GetValueOnGameThread(), 0.05f, 0.8f) : 0.2f;
+			const float BlendIn = bRollClip ? FMath::Clamp(CVarZSRollBlendIn.GetValueOnGameThread(), 0.03f, 0.5f) : 0.12f;
 			if (!Action.bEnding && (Clip->GetPlayLength() - Action.Time) / FMath::Max(Action.Rate, 0.01f) <= BlendOut)
 			{
 				Action.bEnding = true;
 			}
-			Action.Weight = Action.bEnding ? FMath::Max(0.f, Action.Weight - Dt / BlendOut) : FMath::Min(1.f, Action.Weight + Dt / 0.12f);
+			if (bRollClip && !Action.bEnding && Input.bRollControlBack && !Input.bNoMoveInput && Speed > 150.f)
+			{
+				Action.bEnding = true;
+			}
+			Action.Weight = Action.bEnding ? FMath::Max(0.f, Action.Weight - Dt / BlendOut) : FMath::Min(1.f, Action.Weight + Dt / BlendIn);
 			if (Action.bEnding && Action.Weight <= 0.f)
 			{
 				Action = FActionState();
@@ -262,11 +1024,34 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	{
 		return;
 	}
-	const float FullAction = (Action.Clip != INDEX_NONE && Action.bFullBody) ? Action.Weight : 0.f;
-	const float Base = 1.f - FullAction;
+	// A held pose (the front end) is the whole body, under a death if one comes.
+	if (PoseClip && !DeathClip)
+	{
+		AddLayer(Out, PoseClip, PoseTime, 1.f, true);
+		return;
+	}
+	// A death clip takes over the whole body (everything else fades out under it).
+	const float Live = DeathClip ? 1.f - DeathW : 1.f;
+	// (Eased: a whole-body clip - the roll, a vault - comes in and goes out on an S curve, not a straight ramp.)
+	const float ActW = FMath::Clamp(Action.Weight, 0.f, 1.f);
+	const float FullAction = (Action.Clip != INDEX_NONE && Action.bFullBody) ? ActW * ActW * (3.f - 2.f * ActW) * Live : 0.f;
+	const float Base = Live - FullAction;
 	const float Ground = Base * (1.f - AirAlpha);
-	const float Stand = Ground * (1.f - CrouchAlpha);
-	const float Crouch = Ground * CrouchAlpha;
+	const float Prone = Ground * ProneW;
+	// (Round 4: the stopping steps take their share of the standing body.)
+	const float StandAll = Ground * (1.f - CrouchAlpha) * (1.f - ProneW);
+	const float StopLayer = StopClip != INDEX_NONE ? StandAll * StopW : 0.f;
+	const float Stand = StandAll - StopLayer;
+	if (StopLayer > 0.f && StopClips.IsValidIndex(StopClip))
+	{
+		const int32 Before = Out.Num();
+		AddLayer(Out, StopClips[StopClip], StopT, StopLayer, false);
+		if (Out.Num() > Before)
+		{
+			Out.Last().bLockRoot = true;   // (the capsule does the travelling)
+		}
+	}
+	const float Crouch = Ground * CrouchAlpha * (1.f - ProneW);
 	auto Loop = [this](const UAnimSequence* A) { return A ? FMath::Frac(StridePhase) * A->GetPlayLength() : 0.f; };
 
 	// Standing.
@@ -288,11 +1073,58 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	}
 	AddLayer(Out, Sprint, Loop(Sprint), Stand * MoveAlpha * SprintAlpha, true);
 
-	// Crouched (also low cover and slides).
-	AddLayer(Out, CrouchIdle, IdleTime, Crouch * (1.f - MoveAlpha), true);
+	// Crouched (also low cover), and the slide's legs and hips over it: from its start into the drop, then held at the
+	// point (zs.Slide.Pose, a share of the clip) where he is down on the hip with the legs out; the rifle crouch's upper
+	// body over that keeps the gun in his hands.
+	// (Some of the crouch kept under it: the run-and-slide lies him flat on his back, boots in the air - with 30% of the
+	// crouch he sits up into it; the old clip threw him right over onto his left side.)
+	const float SlideLayer = Crouch * SlideW * (CVarZSSlidePose.GetValueOnGameThread() >= 2.f ? 1.f : (CVarZSSlidePose.GetValueOnGameThread() >= 1.f ? 0.7f : 0.8f));   // (the knee slide: all of it)
+	const float CrouchOnly = Crouch - SlideLayer;
+	AddLayer(Out, CrouchIdle, IdleTime, CrouchOnly * (1.f - MoveAlpha), true);
 	for (int32 i = 0; i < 4; ++i)
 	{
-		if (CrouchWalk.IsValidIndex(i)) { AddLayer(Out, CrouchWalk[i], Loop(CrouchWalk[i]), Crouch * MoveAlpha * DirWeights[i], true); }
+		if (CrouchWalk.IsValidIndex(i)) { AddLayer(Out, CrouchWalk[i], Loop(CrouchWalk[i]), CrouchOnly * MoveAlpha * DirWeights[i], true); }
+	}
+	if (SlideLayer > 0.f && (SlideStart || SlideClip))
+	{
+		const int32 Before = Out.Num();
+		const bool bKnee = CVarZSSlidePose.GetValueOnGameThread() >= 2.f && KneeSlideStart && KneeSlideLoop;
+		UAnimSequence* SlStart = bKnee ? KneeSlideStart.Get() : SlideStart.Get();
+		UAnimSequence* SlLoop = bKnee ? KneeSlideLoop.Get() : SlideLoop.Get();
+		if (SlStart && SlLoop && CVarZSSlidePose.GetValueOnGameThread() >= 1.f)
+		{
+			// The run-and-slide (or the knee slide): its drop at the slide's pace, then its loop for as long as the slide lasts.
+			const float T = SlideT * FMath::Clamp(CVarZSSlideRate.GetValueOnGameThread(), 0.5f, 3.f) + FMath::Clamp(CVarZSSlideSkip.GetValueOnGameThread(), 0.f, 0.5f);
+			const float StartLen = SlStart->GetPlayLength();
+			if (T < StartLen) { AddLayer(Out, SlStart, T, SlideLayer, false); }
+			else { AddLayer(Out, SlLoop, T - StartLen, SlideLayer, true); }
+		}
+		else if (SlideClip)
+		{
+			const float Hold = SlideClip->GetPlayLength() * FMath::Clamp(CVarZSSlidePose.GetValueOnGameThread(), 0.05f, 0.95f);
+			AddLayer(Out, SlideClip, FMath::Min(SlideT * 1.4f, Hold), SlideLayer, false);
+		}
+		if (Out.Num() > Before)
+		{
+			Out.Last().bLockRoot = true;
+		}
+		AddLayer(Out, CrouchIdle, IdleTime, SlideLayer * CVarZSSlideArms.GetValueOnGameThread(), true, true);
+	}
+	// Prone: going down or getting up (held on its last frame while the rest blends back in), or lying - still, or
+	// crawling forward or back.
+	if (Prone > 0.f)
+	{
+		if (ProneMode != 2 && ProneMoveClip)
+		{
+			AddLayer(Out, ProneMoveClip, FMath::Min(ProneT, ProneMoveClip->GetPlayLength()), Prone, false);
+		}
+		else if (ProneMode == 2)
+		{
+			auto Crawl = [this](const UAnimSequence* A) { return A ? FMath::Frac(ProneCrawl) * A->GetPlayLength() : 0.f; };
+			AddLayer(Out, ProneIdle, IdleTime, Prone * (1.f - MoveAlpha), true);
+			AddLayer(Out, ProneFwd, Crawl(ProneFwd), Prone * MoveAlpha * ProneDir, true);
+			AddLayer(Out, ProneBwd, Crawl(ProneBwd), Prone * MoveAlpha * (1.f - ProneDir), true);
+		}
 	}
 	// Take-off pose for the first part of a jump, then the falling loop.
 	const float TakeOff = JumpStart ? FMath::Clamp(1.f - (AirTime - 0.3f) / 0.25f, 0.f, 1.f) : 0.f;
@@ -305,7 +1137,7 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	// Firing: the mocap shoot loop on the upper body (the gun's own kick is procedural).
 	if (ShootLoop && FireAlpha > 0.01f)
 	{
-		AddLayer(Out, ShootLoop, FMath::Fmod(FireTime, ShootLoop->GetPlayLength()), Base * FireAlpha * 0.45f * (1.f - SprintAlpha), true, true);
+		AddLayer(Out, ShootLoop, FMath::Fmod(FireTime, ShootLoop->GetPlayLength()), Base * FireAlpha * 0.45f * (1.f - SprintAlpha) * (1.f - ProneW), true, true);
 	}
 
 	// Actions.
@@ -313,24 +1145,44 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	{
 		if (Action.bFullBody)
 		{
+			const int32 Before = Out.Num();
 			AddLayer(Out, ActionClips[Action.Clip], Action.Time, FullAction, false);
+			if (Out.Num() > Before && IsRoll(static_cast<EAction>(Action.Clip)))
+			{
+				Out.Last().bLockRoot = true;   // (the roll's own travel is the dash's: the capsule carries him)
+			}
 		}
 		else
 		{
-			// Reload, Melee, HitFront, HitLeft, HitRight, Equip, Vault, Holster, Land, Interact, Climb, HitHeavy.
-			static const float UpperScale[] = { 0.55f, 0.85f, 0.6f, 0.6f, 0.6f, 0.5f, 1.f, 0.5f, 1.f, 0.8f, 1.f, 0.7f };
+			// Reload, Melee, HitFront, HitLeft, HitRight, Equip, Vault, Holster, Land, Interact, Climb, HitHeavy, the four rolls.
+			static const float UpperScale[] = { 0.55f, 0.85f, 0.6f, 0.6f, 0.6f, 0.5f, 1.f, 0.5f, 1.f, 0.8f, 1.f, 0.7f, 1.f, 1.f, 1.f, 1.f };
 			static_assert(UE_ARRAY_COUNT(UpperScale) == static_cast<int32>(EAction::Count), "one scale per action");
-			AddLayer(Out, ActionClips[Action.Clip], Action.Time, Action.Weight * UpperScale[FMath::Clamp(Action.Clip, 0, UE_ARRAY_COUNT(UpperScale) - 1)], false, true);
+			AddLayer(Out, ActionClips[Action.Clip], Action.Time, Action.Weight * Live * UpperScale[FMath::Clamp(Action.Clip, 0, UE_ARRAY_COUNT(UpperScale) - 1)] * (1.f - ProneW), false, true);
+			// Lying down, the reload is the prone set's own (the standing ones are made upright); the rest stay off.
+			if (ProneReload && ProneMode == 2 && Action.Clip == static_cast<int32>(EAction::Reload))
+			{
+				const float Frac = Action.Time / FMath::Max(ActionClips[Action.Clip]->GetPlayLength(), 0.01f);
+				AddLayer(Out, ProneReload, Frac * ProneReload->GetPlayLength(), Action.Weight * Live * ProneW * 0.85f, false, true);
+			}
 		}
+	}
+	if (DeathClip)
+	{
+		AddLayer(Out, DeathClip, DeathTime, DeathW, false);
 	}
 
 	// Aim pitch (mesh-space additives), not while sprinting or mid-vault.
 	const float Pitch = FMath::Clamp(Input.AimPitch / 90.f, -1.f, 1.f);
 	const float AimW = (1.f - SprintAlpha) * Base * (1.f - AirAlpha * 0.5f);
-	AddLayer(Out, AimUp, 0.f, AimW * (1.f - CrouchAlpha) * FMath::Max(Pitch, 0.f), false);
-	AddLayer(Out, AimDown, 0.f, AimW * (1.f - CrouchAlpha) * FMath::Max(-Pitch, 0.f), false);
-	AddLayer(Out, CrouchAimUp, 0.f, AimW * CrouchAlpha * FMath::Max(Pitch, 0.f), false);
-	AddLayer(Out, CrouchAimDown, 0.f, AimW * CrouchAlpha * FMath::Max(-Pitch, 0.f), false);
+	const float Upright = 1.f - ProneW, Flat = ProneMode == 2 ? ProneW : 0.f;
+	AddLayer(Out, AimUp, 0.f, AimW * Upright * (1.f - CrouchAlpha) * FMath::Max(Pitch, 0.f), false);
+	AddLayer(Out, AimDown, 0.f, AimW * Upright * (1.f - CrouchAlpha) * FMath::Max(-Pitch, 0.f), false);
+	AddLayer(Out, CrouchAimUp, 0.f, AimW * Upright * CrouchAlpha * FMath::Max(Pitch, 0.f), false);
+	AddLayer(Out, CrouchAimDown, 0.f, AimW * Upright * CrouchAlpha * FMath::Max(-Pitch, 0.f), false);
+	// (Lying, the prone aim offset: its full lift at 45 degrees up or down - a man flat on his front cannot bend further.)
+	const float PronePitch = FMath::Clamp(Input.AimPitch / 45.f, -1.f, 1.f);
+	AddLayer(Out, ProneAimUp, 0.f, AimW * Flat * FMath::Max(PronePitch, 0.f), false);
+	AddLayer(Out, ProneAimDown, 0.f, AimW * Flat * FMath::Max(-PronePitch, 0.f), false);
 }
 
 FAnimInstanceProxy* UZSPlayerBodyAnimInstance::CreateAnimInstanceProxy()
@@ -338,20 +1190,170 @@ FAnimInstanceProxy* UZSPlayerBodyAnimInstance::CreateAnimInstanceProxy()
 	return new FZSBodyAnimProxy(this);
 }
 
+float UZSPlayerBodyAnimInstance::GetRightGripGap() const
+{
+	return GetProxyOnAnyThread<FZSBodyAnimProxy>().RightGap;   // (a dev check: last update's, no wait on the worker)
+}
+
+static TAutoConsoleVariable<float> CVarZSProneSpread(TEXT("zs.Prone.Spread"), 38.f,
+	TEXT("Lying prone: each foot is moved out to at least this far (cm) from the hips' centre line - legs apart about 20 degrees each, not together (0 = as the clip lies; 24 changed nothing visible)."));
+static TAutoConsoleVariable<float> CVarZSStanceNarrow(TEXT("zs.Stance.Narrow"), 22.f,
+	TEXT("Standing still, each foot is brought in to this far (cm) from the hips' centre line - the low ready's clip stands with the feet wide apart (0 = as the clip has them)."));
+
 void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 {
 	FZSLayeredAnimProxy::PreUpdate(InAnimInstance, DeltaSeconds);
 	if (const UZSPlayerBodyAnimInstance* Body = Cast<UZSPlayerBodyAnimInstance>(InAnimInstance))
 	{
 		IK = Body->GetHandIK();
-		IK.Lean = Body->GetLean();
+		Lefty = Body->GetLefty();
+		Body->GetFeet(FootL, FootR, PelvisDrop);
+		{
+			const float Upright = 1.f - Body->GetProneAlpha();   // (lying flat, the feet are not on the ground under them)
+			FootL *= Upright;
+			FootR *= Upright;
+			PelvisDrop *= Upright;
+		}
+		if (Lefty > 0.5f)
+		{
+			Swap(FootL, FootR);   // (the mirror after the IK puts the left leg's pose on the right foot's ground)
+		}
+		// (The lean is put on before the lefty mirror, which turns a roll to the right into one to the left: so it goes
+		// on the other way round for a left-handed hold, and comes out the right way after the mirror.)
+		IK.Lean = Body->GetLean() * (1.f - 2.f * Lefty);
+		NarrowTo = CVarZSStanceNarrow.GetValueOnAnyThread();
+		Narrow = NarrowTo > 0.f ? Body->GetStandStill() : 0.f;
+		// (Lying prone, the legs go apart, the feet about shoulder width or more and the toes out: the clip lay with its
+		// legs together, which a review called wrong for a rifleman on his belly.)
+		SpreadTo = CVarZSProneSpread.GetValueOnAnyThread();
+		Spread = SpreadTo > 0.f ? Body->GetLyingAlpha() : 0.f;
+		SprintBack = Body->GetSprintAlpha() * FMath::Clamp(CVarZSSprintUpright.GetValueOnAnyThread(), 0.f, 30.f);
+		HitKick = Body->GetHitKick();
+		// Round 4, the weight: the lean into speed changes - forward and back on the spine's bend, sideways on its roll
+		// (put on the other way for a left-handed hold, like the lean above, so the mirror turns it the right way).
+		{
+			const FVector2D Weight = Body->GetMoveLean();
+			SprintBack -= Weight.X;
+			IK.Lean += Weight.Y * (1.f - 2.f * Lefty);
+		}
+		bKeepLastPose = true;   // (the crossfades into and out of cover)
+		{
+			// The cheek on the stock: aiming, the head goes over to the right and down onto the comb (mirrored like the lean).
+			float Cheek[2] = { 9.f, -14.f };   // (20 Dec: three reviews running saw the head pitched down onto the gun, the nose at the receiver - up 14 in all; the last also saw the head rolled too far over, 13 -> 9)
+			// (6 down bowed the head over a gun now at the eye)
+			TArray<FString> Parts;
+			CVarZSAimCheek.GetValueOnAnyThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+			for (int32 i = 0; i < 2 && i < Parts.Num(); ++i) { Cheek[i] = FMath::Clamp(FCString::Atof(*Parts[i]), -30.f, 30.f); }
+			// (Not over a gun held at the hip.)
+			const float A = IK.bHasGun ? FMath::Clamp(Body->GetAimAlpha(), 0.f, 1.f) * (1.f - Body->GetProneAlpha()) * (1.f - FMath::Clamp(IK.ForwardLean / 16.f, 0.f, 1.f)) : 0.f;
+			CheekRoll = Cheek[0] * A * (1.f - 2.f * Lefty);
+			// (Bent over the MG 42 at the hip, the head comes back up most of the way: he looks at what he is firing at,
+			// not at the ground - in the first try he hunched over with his chin on his chest.)
+			CheekPitch = Cheek[1] * A - 0.85f * IK.ForwardLean;
+		}
+		// Falling dead: the hands let go of the gun and the lean goes with the rest of the living pose.
+		if (const float Dying = Body->GetDeathWeight(); Dying > 0.f)
+		{
+			IK.RightAlpha *= 1.f - Dying;
+			IK.LeftAlpha *= 1.f - Dying;
+			IK.Lean *= 1.f - Dying;
+			SprintBack *= 1.f - Dying;
+			IK.ForwardLean *= 1.f - Dying;
+			HitKick *= 1.f - Dying;
+			CheekRoll *= 1.f - Dying;
+			CheekPitch *= 1.f - Dying;
+		}
 	}
 }
 
 void FZSBodyAnimProxy::PostBlend(FPoseContext& Output)
 {
+	PostBlendHands(Output);
+	if (Lefty > 0.001f)
+	{
+		MirrorForLefty(Output);
+	}
+}
+
+void FZSBodyAnimProxy::MirrorForLefty(FPoseContext& Output)
+{
+	FCompactPose& Pose = Output.Pose;
+	const FBoneContainer& Bones = Pose.GetBoneContainer();
+	const int32 Num = Pose.GetNumBones();
+	if (Num <= 0)
+	{
+		return;
+	}
+	// ---- The map: each bone to its opposite by name (..._l <-> ..._r), a centre bone to itself ----
+	if (MirrorBoneCount != Num || MirrorSerial != Bones.GetSerialNumber())
+	{
+		MirrorBoneCount = Num;
+		MirrorSerial = Bones.GetSerialNumber();
+		const FReferenceSkeleton& Ref = Bones.GetReferenceSkeleton();
+		MirrorBones.SetNum(Num);
+		MirrorRefRotations.SetNum(Num);
+		TMap<FName, int32> ByName;
+		for (const FCompactPoseBoneIndex B : Pose.ForEachBoneIndex())
+		{
+			ByName.Add(Ref.GetBoneName(Bones.MakeMeshPoseIndex(B).GetInt()), B.GetInt());
+		}
+		int32 Paired = 0;
+		for (const FCompactPoseBoneIndex B : Pose.ForEachBoneIndex())
+		{
+			FString Name = Ref.GetBoneName(Bones.MakeMeshPoseIndex(B).GetInt()).ToString();
+			FString Other;
+			if (Name.EndsWith(TEXT("_l"), ESearchCase::IgnoreCase)) { Other = Name.LeftChop(2) + TEXT("_r"); }
+			else if (Name.EndsWith(TEXT("_r"), ESearchCase::IgnoreCase)) { Other = Name.LeftChop(2) + TEXT("_l"); }
+			int32 To = B.GetInt();
+			if (!Other.IsEmpty())
+			{
+				if (const int32* Found = ByName.Find(FName(*Other)))
+				{
+					To = *Found;
+					++Paired;
+				}
+			}
+			MirrorBones[B.GetInt()] = FCompactPoseBoneIndex(To);
+			// Reference pose, component space: the parent's times this bone's local rotation.
+			const FQuat Local = Bones.GetRefPoseTransform(B).GetRotation();
+			const FCompactPoseBoneIndex Parent = Bones.GetParentBoneIndex(B);
+			MirrorRefRotations[B] = Parent.IsValid() ? MirrorRefRotations[Parent] * Local : Local;
+		}
+		UE_LOG(LogZS, Log, TEXT("Player body: left-handed mirror ready (%d bones, %d paired left and right)."), Num, Paired);
+	}
+	// ---- Mirror (across the body's own side-to-side axis: the mesh faces +Y, so X) and blend in ----
+	static IConsoleVariable* AxisVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.LeftyAxis"));
+	const int32 AxisN = AxisVar ? AxisVar->GetInt() : 1;
+	const EAxis::Type Axis = AxisN == 2 ? EAxis::Y : (AxisN == 3 ? EAxis::Z : EAxis::X);
+	if (Lefty >= 0.999f)
+	{
+		FAnimationRuntime::MirrorPose(Pose, Axis, MirrorBones, MirrorRefRotations);
+		return;
+	}
+	FCompactPose Mirrored;
+	Mirrored.CopyBonesFrom(Pose);
+	FAnimationRuntime::MirrorPose(Mirrored, Axis, MirrorBones, MirrorRefRotations);
+	for (const FCompactPoseBoneIndex B : Pose.ForEachBoneIndex())
+	{
+		FTransform& T = Pose[B];
+		const FTransform& M = Mirrored[B];
+		T.SetTranslation(FMath::Lerp(T.GetTranslation(), M.GetTranslation(), Lefty));
+		T.SetRotation(FQuat::Slerp(T.GetRotation(), M.GetRotation(), Lefty).GetNormalized());
+	}
+}
+
+void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
+{
+	RightGap = 0.f;
 	const bool bLean = FMath::Abs(IK.Lean) >= 0.05f;
-	if (IK.RightAlpha <= 0.001f && IK.LeftAlpha <= 0.001f && !bLean)
+	const bool bFeet = FMath::Abs(PelvisDrop) > 0.2f || FMath::Abs(FootL) > 0.2f || FMath::Abs(FootR) > 0.2f || Narrow > 0.01f || Spread > 0.01f;
+	// (Back up while sprinting; forward over the MG 42 at the hip.)
+	const float SpineBack = SprintBack - IK.ForwardLean;
+	const bool bUpright = FMath::Abs(SpineBack) > 0.2f;
+	const float KickDeg = HitKick.Size();
+	const bool bKick = KickDeg > 0.15f;
+	const bool bCheek = FMath::Abs(CheekRoll) > 0.1f || FMath::Abs(CheekPitch) > 0.1f;
+	if (IK.RightAlpha <= 0.001f && IK.LeftAlpha <= 0.001f && !bLean && !bFeet && !bUpright && !bKick && !bCheek)
 	{
 		return;
 	}
@@ -386,31 +1388,274 @@ void FZSBodyAnimProxy::PostBlend(FPoseContext& Output)
 		}
 	}
 
-	auto Solve = [&CS, &Find](const TCHAR* Upper, const TCHAR* Lower, const TCHAR* Hand, const FVector& Target, float Alpha)
+	if (bUpright)
+	{
+		// Sprinting: the spine back up a few degrees, a third at each joint, about the body's side-to-side axis (the
+		// mesh's X: a positive turn carries "up" toward the back), so he runs bent over the rifle, not folded flat on it.
+		const FQuat Step(FVector::XAxisVector, FMath::DegreesToRadians(SpineBack / 3.f));
+		for (const TCHAR* Name : { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03") })
+		{
+			const FCompactPoseBoneIndex B = Find(Name);
+			if (B.GetInt() == INDEX_NONE)
+			{
+				continue;
+			}
+			FTransform T = CS.GetComponentSpaceTransform(B);
+			T.SetRotation(Step * T.GetRotation());
+			TArray<FBoneTransform> Set = { FBoneTransform(B, T) };
+			CS.SafeSetCSBoneTransforms(Set);
+		}
+	}
+
+	if (bKick)
+	{
+		// Hit: the upper body knocked the way the round went, shared down the spine and into the neck (the hands follow
+		// the gun, which follows the head a frame later).
+		const FVector Axis = HitKick / KickDeg;
+		static const TPair<const TCHAR*, float> Joints[] = { { TEXT("spine_01"), 0.3f }, { TEXT("spine_02"), 0.3f }, { TEXT("spine_03"), 0.22f }, { TEXT("neck_01"), 0.18f } };
+		for (const TPair<const TCHAR*, float>& J : Joints)
+		{
+			const FCompactPoseBoneIndex B = Find(J.Key);
+			if (B.GetInt() == INDEX_NONE)
+			{
+				continue;
+			}
+			FTransform T = CS.GetComponentSpaceTransform(B);
+			T.SetRotation((FQuat(Axis, FMath::DegreesToRadians(KickDeg * J.Value)) * T.GetRotation()).GetNormalized());
+			TArray<FBoneTransform> Set = { FBoneTransform(B, T) };
+			CS.SafeSetCSBoneTransforms(Set);
+		}
+	}
+
+	if (bCheek)
+	{
+		// Aiming: the head over to the right and down onto the stock's comb - two thirds at the head, a third at the neck
+		// (the mesh faces +Y: a turn about -Y rolls "up" to the right; about -X it brings the chin down).
+		const FQuat Turn = FQuat(FVector::YAxisVector, -FMath::DegreesToRadians(CheekRoll)) * FQuat(FVector::XAxisVector, -FMath::DegreesToRadians(CheekPitch));
+		for (const TPair<const TCHAR*, float>& J : { TPair<const TCHAR*, float>(TEXT("neck_01"), 0.34f), TPair<const TCHAR*, float>(TEXT("head"), 0.66f) })
+		{
+			const FCompactPoseBoneIndex B = Find(J.Key);
+			if (B.GetInt() == INDEX_NONE)
+			{
+				continue;
+			}
+			FTransform T = CS.GetComponentSpaceTransform(B);
+			T.SetRotation((FQuat::Slerp(FQuat::Identity, Turn, J.Value) * T.GetRotation()).GetNormalized());
+			TArray<FBoneTransform> Set = { FBoneTransform(B, T) };
+			CS.SafeSetCSBoneTransforms(Set);
+		}
+	}
+
+	// Feet on the ground: the hips come down for the lower foot, then each leg bends so its foot meets the ground under
+	// it - on the dunes' slopes and the house's stairs a foot no longer hangs in the air or sinks into the sand.
+	if (bFeet)
+	{
+		const FCompactPoseBoneIndex Pelvis = Find(TEXT("pelvis"));
+		struct FLeg { const TCHAR* Thigh; const TCHAR* Calf; const TCHAR* Foot; float Off; };
+		const FLeg Legs[] = { { TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), FootL }, { TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), FootR } };
+		FVector FootAt[2], KneeIn[2] = { FVector::ZeroVector, FVector::ZeroVector };
+		bool bOk = Pelvis.GetInt() != INDEX_NONE;
+		for (int32 i = 0; i < 2 && bOk; ++i)
+		{
+			const FCompactPoseBoneIndex F = Find(Legs[i].Foot);
+			bOk = F.GetInt() != INDEX_NONE && Find(Legs[i].Thigh).GetInt() != INDEX_NONE && Find(Legs[i].Calf).GetInt() != INDEX_NONE;
+			FootAt[i] = bOk ? CS.GetComponentSpaceTransform(F).GetLocation() : FVector::ZeroVector;
+		}
+		if (bOk && (Narrow > 0.01f || Spread > 0.01f))
+		{
+			// Standing still: the feet in to shoulder width, across the line of his hips (taken from the hip joints: the
+			// hero's own rig is not turned the way the mannequin's is). A review saw the low ready standing with the feet
+			// wide apart, as if braced for a fall.
+			FVector Across = CS.GetComponentSpaceTransform(Find(TEXT("thigh_l"))).GetLocation() - CS.GetComponentSpaceTransform(Find(TEXT("thigh_r"))).GetLocation();
+			Across.Z = 0.f;
+			if (Across.Normalize())
+			{
+				const FVector Mid = CS.GetComponentSpaceTransform(Pelvis).GetLocation();
+				for (int32 i = 0; i < 2; ++i)
+				{
+					const float D = FVector::DotProduct(FootAt[i] - Mid, Across);
+					static int32 GLoggedFeet = 0;
+					if (GLoggedFeet < 2 && Narrow > 0.9f)
+					{
+						++GLoggedFeet;
+						UE_LOG(LogZS, Log, TEXT("Body: foot %d is %.1f cm across from the hips (axis %s), brought to %.1f."), i, D, *Across.ToCompactString(), NarrowTo);
+					}
+					if (FMath::Abs(D) > NarrowTo)
+					{
+						const float To = FMath::Sign(D) * FMath::Lerp(FMath::Abs(D), NarrowTo, FMath::Clamp(Narrow, 0.f, 1.f));
+						FootAt[i] += Across * (To - D);
+						KneeIn[i] = Across * (To - D) * 0.8f;   // (the knee in with it: with only the foot moved, the legs bowed out)
+					}
+					// Lying prone: out to at least SpreadTo, each to its own side (Across runs from the right hip to the left).
+					const float Out = i == 0 ? 1.f : -1.f;
+					static int32 GLoggedSpread = 0;
+					if (GLoggedSpread < 2 && Spread > 0.9f)
+					{
+						++GLoggedSpread;
+						UE_LOG(LogZS, Log, TEXT("Body: lying, foot %d is %.1f cm out from the hips (axis %s), spread to %.1f."), i, D * Out, *Across.ToCompactString(), SpreadTo);
+					}
+					if (Spread > 0.01f && D * Out < SpreadTo)
+					{
+						const float To = FMath::Lerp(D, Out * SpreadTo, FMath::Clamp(Spread, 0.f, 1.f));
+						FootAt[i] += Across * (To - D);
+						KneeIn[i] = Across * (To - D) * 0.6f;
+					}
+				}
+			}
+		}
+		if (bOk)
+		{
+			FTransform P = CS.GetComponentSpaceTransform(Pelvis);
+			P.AddToTranslation(FVector(0.f, 0.f, PelvisDrop));
+			TArray<FBoneTransform> SetP = { FBoneTransform(Pelvis, P) };
+			CS.SafeSetCSBoneTransforms(SetP);
+			for (int32 i = 0; i < 2; ++i)
+			{
+				const FCompactPoseBoneIndex A = Find(Legs[i].Thigh), B = Find(Legs[i].Calf), C = Find(Legs[i].Foot);
+				FTransform TA = CS.GetComponentSpaceTransform(A);
+				FTransform TB = CS.GetComponentSpaceTransform(B);
+				FTransform TC = CS.GetComponentSpaceTransform(C);
+				const FQuat FootRot = TC.GetRotation();
+				const FVector Effector = FootAt[i] + FVector(0.f, 0.f, Legs[i].Off);
+				// (The knee stays in the plane the animation bent it in, pushed a little forward so it never locks back.)
+				const FVector Hint = TB.GetLocation() + KneeIn[i] + (TB.GetLocation() - (TA.GetLocation() + TC.GetLocation()) * 0.5f).GetSafeNormal() * 20.f;
+				AnimationCore::SolveTwoBoneIK(TA, TB, TC, Hint, Effector, false, 1.0, 1.0);
+				TC.SetRotation(FootRot);   // (the foot keeps its own angle to the ground)
+				TArray<FBoneTransform> Set = { FBoneTransform(A, TA), FBoneTransform(B, TB), FBoneTransform(C, TC) };
+				CS.SafeSetCSBoneTransforms(Set);
+			}
+		}
+	}
+
+	const float ElbowFollow = FMath::Clamp(CVarZSGripElbowFollow.GetValueOnAnyThread(), 0.f, 1.f);
+	// The owner, 20 Dec: "his elbow is in the sky ... his shoulder looks dislocated. His elbow needs to be inside near his
+	// hip, his shoulders down and relaxed." The elbows now hang: each arm's elbow is drawn down under the line from the
+	// shoulder to the hand and in toward the ribs, the way a soldier holds a rifle with the shoulders dropped, and no
+	// longer follows the clip's own elbow (which swung in and out with every running stride) or the old "keep the wrist
+	// straight" pull (zs.Grip.ElbowFollow, now 0), which lifted the firing elbow out level with the shoulder.
+	const float ElbowDownR = FMath::Clamp(CVarZSGripElbowDown.GetValueOnAnyThread(), 0.f, 1.f);
+	const float ElbowDownL = FMath::Clamp(CVarZSGripElbowDownL.GetValueOnAnyThread(), 0.f, 1.f);
+	const float ElbowIn = FMath::Clamp(CVarZSGripElbowIn.GetValueOnAnyThread(), -1.f, 1.f);
+	FVector ChestCS = FVector::ZeroVector;
+	{
+		const FCompactPoseBoneIndex Sp = Find(TEXT("spine_03"));
+		if (Sp.GetInt() != INDEX_NONE) { ChestCS = CS.GetComponentSpaceTransform(Sp).GetLocation(); }
+	}
+	// The shoulders down: each collarbone turned so the shoulder joint drops (zs.Grip.ShoulderDrop degrees) before the
+	// arms reach for the gun - the aiming clips carry the shoulders shrugged up round the ears.
+	const float ShoulderDrop = FMath::Clamp(CVarZSGripShoulderDrop.GetValueOnAnyThread(), 0.f, 20.f);
+	auto DropShoulder = [&CS, &Find](const TCHAR* Clav, const TCHAR* Upper, float Deg)
+	{
+		const FCompactPoseBoneIndex Cl = Find(Clav), Up = Find(Upper);
+		if (Deg < 0.1f || Cl.GetInt() == INDEX_NONE || Up.GetInt() == INDEX_NONE)
+		{
+			return;
+		}
+		FTransform TCl = CS.GetComponentSpaceTransform(Cl);
+		const FVector Out = CS.GetComponentSpaceTransform(Up).GetLocation() - TCl.GetLocation();
+		const FVector Axis = FVector::CrossProduct(Out, FVector(0.f, 0.f, -1.f)).GetSafeNormal();
+		if (Axis.IsNearlyZero())
+		{
+			return;
+		}
+		TCl.SetRotation((FQuat(Axis, FMath::DegreesToRadians(Deg)) * TCl.GetRotation()).GetNormalized());
+		TArray<FBoneTransform> Set = { FBoneTransform(Cl, TCl) };
+		CS.SafeSetCSBoneTransforms(Set);
+	};
+	if (IK.RightAlpha > 0.001f)
+	{
+		// The firing shoulder: all the way down with the gun low, less once it is up at the cheek, where the butt sits in the
+		// shoulder (the same hand-height blend as the elbow's, below).
+		float RightDrop = ShoulderDrop;
+		const FCompactPoseBoneIndex UpR = Find(TEXT("upperarm_r"));
+		if (UpR.GetInt() != INDEX_NONE)
+		{
+			const float HandDrop = CS.GetComponentSpaceTransform(UpR).GetLocation().Z - IK.Right.Z;
+			const float Low = FMath::Clamp((HandDrop - 18.f) / 22.f, 0.f, 1.f);
+			RightDrop = FMath::Lerp(FMath::Min(ShoulderDrop, FMath::Clamp(CVarZSGripShoulderDropAim.GetValueOnAnyThread(), 0.f, 20.f)), ShoulderDrop, Low);
+		}
+		DropShoulder(TEXT("clavicle_r"), TEXT("upperarm_r"), RightDrop * FMath::Clamp(IK.RightAlpha, 0.f, 1.f));
+	}
+	if (IK.LeftAlpha > 0.001f) { DropShoulder(TEXT("clavicle_l"), TEXT("upperarm_l"), ShoulderDrop * 0.6f * FMath::Clamp(IK.LeftAlpha, 0.f, 1.f)); }
+	auto Solve = [&CS, &Find, &ChestCS, ElbowIn](const TCHAR* Upper, const TCHAR* Lower, const TCHAR* Hand, const FVector& Target, float Alpha, const FVector& HandAlong, float ElbowFollow, float ElbowDown, float ElbowAngle) -> float
 	{
 		const FCompactPoseBoneIndex A = Find(Upper), B = Find(Lower), C = Find(Hand);
 		if (Alpha <= 0.001f || A.GetInt() == INDEX_NONE || B.GetInt() == INDEX_NONE || C.GetInt() == INDEX_NONE)
 		{
-			return;
+			return 0.f;
 		}
 		FTransform TA = CS.GetComponentSpaceTransform(A);
 		FTransform TB = CS.GetComponentSpaceTransform(B);
 		FTransform TC = CS.GetComponentSpaceTransform(C);
 		const FVector Effector = FMath::Lerp(TC.GetLocation(), Target, FMath::Clamp(Alpha, 0.f, 1.f));
 		// Elbow keeps the side the animation put it on, nudged down so it never flips up.
-		const FVector Hint = TB.GetLocation() + FVector(0.f, 0.f, -12.f);
-		AnimationCore::SolveTwoBoneIK(TA, TB, TC, Hint, Effector, false, 1.0, 1.0);
+		FVector Hint = TB.GetLocation() + FVector(0.f, 0.f, -12.f);
+		// (The old pull toward where a straight wrist would put the elbow, kept for comparison: zs.Grip.ElbowFollow.)
+		if (ElbowFollow > 0.01f && !HandAlong.IsNearlyZero())
+		{
+			const float Fore = FVector::Dist(TB.GetLocation(), TC.GetLocation());
+			const FVector Straight = Effector - HandAlong.GetSafeNormal() * Fore;
+			Hint = FMath::Lerp(Hint, Straight, ElbowFollow);
+		}
+		if (ElbowDown > 0.01f)
+		{
+			// Hanging: half way from the shoulder to the hand, then an upper arm's length down - tipped out to the side by
+			// ElbowAngle degrees (0 = straight down, 90 = out level with the shoulder, the old "elbow in the sky") - and a
+			// share of that in toward the chest. The elbow folds into that side of the reach.
+			// (Straight down, 20 Dec, first try: with the hand at the cheek the upper arm hung plumb and the forearm came
+			// back up past the chest, and the shoulder plate wrung round. Real shooters hold it about 45 degrees down.)
+			const FVector Shoulder = TA.GetLocation();
+			const float UpperLen = FMath::Max(FVector::Dist(Shoulder, TB.GetLocation()), 10.f);
+			FVector In = ChestCS - Shoulder;
+			In.Z = 0.f;
+			In = In.GetSafeNormal();
+			// (With the hand low - the gun at the ready or at the hip, crouched, walking - the elbow hangs nearly at the side: a
+			// review, 20 Dec, saw it still winged 45 degrees off the ribs there. The full angle only as the hand comes up to the
+			// shoulder, the gun shouldered.)
+			const float HandDrop = Shoulder.Z - Effector.Z;
+			const float Low = FMath::Clamp((HandDrop - 18.f) / 22.f, 0.f, 1.f);
+			const float UseAngle = FMath::Lerp(ElbowAngle, FMath::Min(ElbowAngle, CVarZSGripElbowAngleLow.GetValueOnAnyThread()), Low);
+			const float Ang = FMath::DegreesToRadians(FMath::Clamp(UseAngle, 0.f, 90.f));
+			const FVector Dir = FVector(0.f, 0.f, -FMath::Cos(Ang)) - In * FMath::Sin(Ang);
+			const FVector Hang = (Shoulder + Effector) * 0.5f + Dir * UpperLen + In * (UpperLen * ElbowIn);
+			Hint = FMath::Lerp(Hint, Hang, ElbowDown);
+		}
+		// (A grip just out of the arm's reach: a few per cent of stretch keeps the hand on it instead of short of it -
+		// zs.Grip.Stretch; the owner, 20 Dec: the shooting hand always on the handle, at the trigger.)
+		const float Stretch = FMath::Clamp(CVarZSGripStretch.GetValueOnAnyThread(), 1.f, 1.15f);
+		AnimationCore::SolveTwoBoneIK(TA, TB, TC, Hint, Effector, Stretch > 1.001f, 1.0, Stretch);
 		TArray<FBoneTransform> Set = { FBoneTransform(A, TA), FBoneTransform(B, TB), FBoneTransform(C, TC) };
 		CS.SafeSetCSBoneTransforms(Set);
+		return FVector::Dist(TC.GetLocation(), Effector);
 	};
-	Solve(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), IK.Right, IK.RightAlpha);
-	Solve(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), IK.Left, IK.LeftAlpha);
+	RightGap = Solve(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), IK.Right, IK.RightAlpha, IK.RightFingers, ElbowFollow, ElbowDownR, CVarZSGripElbowAngle.GetValueOnAnyThread());
+	// (The support arm half as far: a review saw the left elbow flare up to the chin at the full setting.)
+	Solve(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), IK.Left, IK.LeftAlpha, IK.LeftFingers, ElbowFollow * 0.5f, ElbowDownL, CVarZSGripElbowAngleL.GetValueOnAnyThread());
 
 	if (IK.bHasGun && CVarZSBodyGrip.GetValueOnAnyThread() != 0)
 	{
 		const float CurlSign = CVarZSGripCurlSign.GetValueOnAnyThread() < 0.f ? -1.f : 1.f;
 		const bool bFlip = CVarZSGripFlip.GetValueOnAnyThread() != 0;
-		// Hand grip: turn the palm onto the gun (the weapon's grip frame), then wrap the fingers round it. The clip's own
+		const bool bWrapOn = CVarZSGripWrap.GetValueOnAnyThread() != 0;
+		const float LeftPalmSign = CVarZSGripLeftPalm.GetValueOnAnyThread() < 0.f ? -1.f : 1.f;
+		const float RightPalmSign = CVarZSGripRightPalm.GetValueOnAnyThread() < 0.f ? -1.f : 1.f;
+		const float PadShare = FMath::Clamp(CVarZSGripPad.GetValueOnAnyThread(), 0.f, 0.3f);
+		const float Loose = FMath::Clamp(CVarZSGripLoose.GetValueOnAnyThread(), 0.f, 90.f);
+		const float OffTrigger = FMath::Clamp(CVarZSGripOffTrigger.GetValueOnAnyThread(), -20.f, 60.f);
+		const float TriggerReach = FMath::Clamp(CVarZSGripTriggerReach.GetValueOnAnyThread(), 0.f, 8.f);
+		// (On the trigger: a hooked finger of its own, not wrapped round the grip with the others - wrapped, its knuckle
+		// already inside the grip gave it the plain curl and it went into the fist over the guard: the owner, 20 Dec, "his
+		// fingers are on the trigger always", and the pictures that day showed an empty guard on every gun.)
+		float TriggerBend[3] = { 18.f, 42.f, 22.f };
+		const bool bTriggerHook = CVarZSGripTriggerHook.GetValueOnAnyThread() != 0;
+		{
+			TArray<FString> Parts;
+			CVarZSGripTriggerBend.GetValueOnAnyThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+			for (int32 i = 0; i < 3 && i < Parts.Num(); ++i) { TriggerBend[i] = FMath::Clamp(FCString::Atof(*Parts[i]), -20.f, 90.f); }
+		}
+		const bool bThumbWrap = CVarZSGripThumb.GetValueOnAnyThread() != 0;
+		const float ThumbSplay = FMath::Clamp(CVarZSGripThumbSplay.GetValueOnAnyThread(), 0.f, 90.f);
+		// Hand grip: turn the palm onto the gun (the weapon's grip frame), then close the fingers round it. The clip's own
 		// fingers hold an imaginary rifle at the clip's hand angle, so they are replaced, not added to.
 		auto Grip = [&](bool bRight, const FVector& FingersCS, const FVector& PalmCS, const FVector& Curl, float Alpha)
 		{
@@ -418,6 +1663,11 @@ void FZSBodyAnimProxy::PostBlend(FPoseContext& Output)
 			{
 				return;
 			}
+			const FZSHandWrap& Wrap = bRight ? IK.RightWrap : IK.LeftWrap;
+			const bool bWrap = bWrapOn && Wrap.Alpha > 0.01f;
+			// Which way the bone rule below points: out of the back of the right hand and the palm of the left (mirror images,
+			// checked on screen). The wrap needs the true palm; the old fixed curls kept the old rule.
+			const float PalmSign = bWrap ? (bRight ? RightPalmSign : LeftPalmSign) : 1.f;
 			const TCHAR* Side = bRight ? TEXT("r") : TEXT("l");
 			auto B = [&](const TCHAR* Base) { return Find(*FString::Printf(TEXT("%s_%s"), Base, Side)); };
 			const FCompactPoseBoneIndex Hand = B(TEXT("hand")), Mid = B(TEXT("middle_01")), Idx = B(TEXT("index_01")), Pky = B(TEXT("pinky_01"));
@@ -446,9 +1696,7 @@ void FZSBodyAnimProxy::PostBlend(FPoseContext& Output)
 				const FVector H = HandXf.GetLocation();
 				const FVector F = (UnderHand(Mid, HandXf).GetLocation() - H).GetSafeNormal();
 				const FVector Across = (UnderHand(Idx, HandXf).GetLocation() - UnderHand(Pky, HandXf).GetLocation()).GetSafeNormal();
-				// Checked on screen: on these survivors (index - pinky) x (wrist -> knuckles) comes out of the palm on both
-				// hands (the weapon grip frames use the same rule, so any convention error cancels out for rig-read grips).
-				FVector N = bFlip ? FVector::CrossProduct(F, Across) : FVector::CrossProduct(Across, F);
+				FVector N = (bFlip ? FVector::CrossProduct(F, Across) : FVector::CrossProduct(Across, F)) * PalmSign;
 				return FRotationMatrix::MakeFromXZ(F, N).ToQuat();
 			};
 
@@ -464,6 +1712,19 @@ void FZSBodyAnimProxy::PostBlend(FPoseContext& Output)
 				CS.SafeSetCSBoneTransforms(HandSet);
 			}
 			const FVector PalmN = FrameOf(HandXf).GetAxisZ();
+			const float HandLen = FMath::Max(1.f, (UnderHand(Mid, HandXf).GetLocation() - HandXf.GetLocation()).Size());
+
+			// The bar the hand closes round: is a point inside it (grown by a finger's thickness, plus any reach)?
+			const FVector E1 = Wrap.Across.GetSafeNormal();
+			const FVector E2 = FVector::CrossProduct(Wrap.Axis, E1).GetSafeNormal();
+			auto Inside = [&](const FVector& P, float Grow)
+			{
+				const FVector Q = P - Wrap.Point;
+				const float U = FVector::DotProduct(Q, E1) / FMath::Max(Wrap.A + Grow, 0.1f);
+				const float V = FVector::DotProduct(Q, E2) / FMath::Max(Wrap.B + Grow, 0.1f);
+				return U * U + V * V < 1.f;
+			};
+			const float Pad = PadShare * HandLen;
 
 			TArray<FBoneTransform> FingerSet;
 			for (const TCHAR* Finger : { TEXT("thumb"), TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") })
@@ -489,6 +1750,113 @@ void FZSBodyAnimProxy::PostBlend(FPoseContext& Output)
 				}
 				const FCompactPoseBoneIndex Root = Bones.GetParentBoneIndex(Chain[0]);
 				FTransform Parent = Root == Hand ? HandXf : UnderHand(Root, HandXf);
+				if (bWrap)
+				{
+					// Closing round the bar: from the straight reference pose, each joint bends (about one hinge across the
+					// finger, so it folds in a plane) just until the next joint - or the tip - would go into the gun.
+					const bool bTrigger = bRight && bIndex;
+					FVector Hinge = FVector::ZeroVector;
+					// Bends are counted from a straight finger (in line with the hand, then with the joint before), not from
+					// the rest pose: some skeletons rest with the fingers half closed, and from there a "straight" finger
+					// already ran into the gun and was lifted off it instead of closing round it.
+					const FVector HandDir = (UnderHand(Mid, HandXf).GetLocation() - HandXf.GetLocation()).GetSafeNormal();
+					FVector PrevDir = HandDir;
+					for (int32 j = 0; j < Count; ++j)
+					{
+						FTransform X = Bones.GetRefPoseTransform(Chain[j]) * Parent;
+						const FTransform Anim = CS.GetLocalSpaceTransform(Chain[j]) * Parent;
+						const FVector P = X.GetLocation();
+						const FVector EndLocal = j + 1 < Count ? Bones.GetRefPoseTransform(Chain[j + 1]).GetLocation() : Bones.GetRefPoseTransform(Chain[j]).GetLocation() * 0.8f;
+						FVector Seg = X.TransformPosition(EndLocal) - P;
+						if (bThumb && j == 0 && ThumbSplay < 89.f)
+						{
+							// A thumb that rests splayed far out (some skeletons have it sticking straight up off the palm)
+							// is first laid in toward the line of the hand, as it lies along a handguard or round a grip.
+							const FVector S0 = Seg.GetSafeNormal();
+							const float Splay = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(S0, HandDir), -1.f, 1.f)));
+							const FVector Ax = FVector::CrossProduct(S0, HandDir).GetSafeNormal();
+							if (Splay > ThumbSplay && !Ax.IsNearlyZero())
+							{
+								const FQuat Pre(Ax, FMath::DegreesToRadians((Splay - ThumbSplay) * FMath::Clamp(Wrap.Alpha, 0.f, 1.f)));
+								X.SetRotation((Pre * X.GetRotation()).GetNormalized());
+								Seg = Pre.RotateVector(Seg);
+							}
+						}
+						if (j == 0)
+						{
+							Hinge = FVector::CrossProduct(Seg.GetSafeNormal(), PalmN).GetSafeNormal() * CurlSign;
+						}
+						// How far the rest pose already has this joint closed (about the hinge), from straight. (The thumb's
+						// first joint rests out to the side by nature: its rest is its straight.)
+						float RestCurl = 0.f;
+						if (!Hinge.IsNearlyZero() && !(bThumb && j == 0))
+						{
+							const FVector A = (PrevDir - Hinge * FVector::DotProduct(PrevDir, Hinge)).GetSafeNormal();
+							const FVector Bv = (Seg - Hinge * FVector::DotProduct(Seg, Hinge)).GetSafeNormal();
+							if (!A.IsNearlyZero() && !Bv.IsNearlyZero())
+							{
+								RestCurl = FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(FVector::CrossProduct(A, Bv), Hinge), FVector::DotProduct(A, Bv)));
+								RestCurl = FMath::Clamp(RestCurl, -10.f, 80.f);
+							}
+						}
+						float Bend = 0.f;
+						if (!Hinge.IsNearlyZero() && !(bThumb && !bThumbWrap))
+						{
+							const float MaxBend = bThumb ? (j == 0 ? 30.f : 55.f) : (j == 0 ? 95.f : (j == 1 ? 105.f : 75.f));
+							const float MinBend = j == 0 ? -30.f : -8.f;
+							auto Solve = [&](float Grow)
+							{
+								auto Meets = [&](float Deg)
+								{
+									const FVector E = P + FQuat(Hinge, FMath::DegreesToRadians(Deg - RestCurl)).RotateVector(Seg);
+									return Inside(E, Grow) || Inside(P + (E - P) * 0.5f, Grow);
+								};
+								if (Inside(P, Grow))
+								{
+									return FMath::Min(Loose, MaxBend);   // already in it (hand too close): a plain curl
+								}
+								float Lo, Hi;
+								if (Meets(0.f))
+								{
+									// Straight already touches: lift it off the gun.
+									Lo = MinBend; Hi = 0.f;
+									if (Meets(Lo)) { return MinBend; }
+								}
+								else
+								{
+									Lo = 0.f; Hi = -1000.f;
+									for (float D = 5.f; D <= MaxBend + 0.01f; D += 5.f)
+									{
+										if (Meets(D)) { Hi = D; break; }
+										Lo = D;
+									}
+									if (Hi < -999.f)
+									{
+										return FMath::Min(Loose * (bThumb ? 0.5f : 1.f), MaxBend);   // never meets the gun
+									}
+								}
+								for (int32 k = 0; k < 6; ++k)
+								{
+									const float M = 0.5f * (Lo + Hi);
+									if (Meets(M)) { Hi = M; } else { Lo = M; }
+								}
+								return Lo;
+							};
+							Bend = bTrigger ? FMath::Lerp(OffTrigger, (bTriggerHook ? TriggerBend[FMath::Min(j, 2)] : Solve(Pad + TriggerReach)), FMath::Clamp(IK.Trigger, 0.f, 1.f)) : Solve(Pad);
+							// (From straight, as solved, to the turn from the rest pose; none at all as the wrap fades out.)
+							Bend = (Bend - RestCurl) * FMath::Clamp(Wrap.Alpha, 0.f, 1.f);
+						}
+						X.SetRotation((FQuat(Hinge.IsNearlyZero() ? FVector::UpVector : Hinge, FMath::DegreesToRadians(Bend)) * X.GetRotation()).GetNormalized());
+						PrevDir = FQuat(Hinge.IsNearlyZero() ? FVector::UpVector : Hinge, FMath::DegreesToRadians(Bend)).RotateVector(Seg).GetSafeNormal();
+						if (Alpha < 0.999f)
+						{
+							X.SetRotation(FQuat::Slerp(Anim.GetRotation(), X.GetRotation(), FMath::Clamp(Alpha, 0.f, 1.f)).GetNormalized());
+						}
+						FingerSet.Add(FBoneTransform(Chain[j], X));
+						Parent = X;
+					}
+					continue;
+				}
 				for (int32 j = 0; j < Count; ++j)
 				{
 					// Straighten toward the reference pose, then curl round the grip.
@@ -517,6 +1885,45 @@ void FZSBodyAnimProxy::PostBlend(FPoseContext& Output)
 		};
 		Grip(true, IK.RightFingers, IK.RightPalm, IK.RightCurl, IK.RightAlpha);
 		Grip(false, IK.LeftFingers, IK.LeftPalm, IK.LeftCurl, IK.LeftAlpha);
+	}
+	// The wrists: the grip turns each hand round its forearm, often a long way from the pose the skin was bound in, and
+	// the skin at the wrist is weighted only between the forearm and the hand (the rig's twist bones do not deform), so
+	// it wrung into a spiky fan of stretched polygons at every glove's cuff. A share of the turn goes up the forearm,
+	// which turns along its length, and the cuff takes only the rest. The hand itself stays exactly where it was put.
+	const float WristShare = FMath::Clamp(CVarZSGripWristTwist.GetValueOnAnyThread(), 0.f, 0.9f);
+	if (WristShare > 0.01f)
+	{
+		auto SpreadTwist = [&CS, &Find, &Bones, WristShare](const TCHAR* Lower, const TCHAR* Hand, float Alpha)
+		{
+			const FCompactPoseBoneIndex B = Find(Lower), C = Find(Hand);
+			if (Alpha <= 0.001f || B.GetInt() == INDEX_NONE || C.GetInt() == INDEX_NONE)
+			{
+				return;
+			}
+			const FTransform TB = CS.GetComponentSpaceTransform(B);
+			const FTransform TC = CS.GetComponentSpaceTransform(C);
+			const FTransform& RefHand = Bones.GetRefPoseTransform(C);   // the hand in the forearm's frame, as skinned
+			const FVector Axis = RefHand.GetLocation().GetSafeNormal();   // (the forearm's own length)
+			if (Axis.IsNearlyZero())
+			{
+				return;
+			}
+			const FQuat HandLocal = TB.GetRotation().Inverse() * TC.GetRotation();
+			const FQuat Delta = (HandLocal * RefHand.GetRotation().Inverse()).GetNormalized();
+			const float Angle = FMath::UnwindRadians(Delta.GetTwistAngle(Axis));
+			if (FMath::Abs(Angle) < FMath::DegreesToRadians(4.f))
+			{
+				return;
+			}
+			FTransform NewB = TB;
+			NewB.SetRotation((TB.GetRotation() * FQuat(Axis, Angle * WristShare * FMath::Clamp(Alpha, 0.f, 1.f))).GetNormalized());
+			TArray<FBoneTransform> SetB = { FBoneTransform(B, NewB) };
+			CS.SafeSetCSBoneTransforms(SetB);
+			TArray<FBoneTransform> SetC = { FBoneTransform(C, TC) };
+			CS.SafeSetCSBoneTransforms(SetC);
+		};
+		SpreadTwist(TEXT("lowerarm_r"), TEXT("hand_r"), IK.RightAlpha);
+		SpreadTwist(TEXT("lowerarm_l"), TEXT("hand_l"), IK.LeftAlpha);
 	}
 	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(CS, Output.Pose);
 }

@@ -45,7 +45,7 @@ void UZSInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		const FVector Fwd = FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal();
 		if (GetWorld()->SweepSingleByChannel(Hit, Chest, Chest + Fwd * Reach, FQuat::Identity, ZS_TRACE_INTERACT, FCollisionShape::MakeSphere(30.f), Params))
 		{
-			if (const IZSInteractable* I = Cast<IZSInteractable>(Hit.GetActor()); I && I->CanInteract(Char))
+			if (const IZSInteractable* I = Cast<IZSInteractable>(Hit.GetActor()); I && I->CanInteract(Char) && !I->NeedsLook())
 			{
 				Focused = Hit.GetActor();
 			}

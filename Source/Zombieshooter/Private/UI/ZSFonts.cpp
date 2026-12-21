@@ -23,7 +23,7 @@ namespace
 		// Rasterised big; ScaleFor() brings it back to the engine font's size the HUD was laid out with.
 		GBaseSize = Fallback ? float(FMath::Max(Fallback->LegacyFontSize, 1)) : 24.f;
 		F->LegacyFontSize = RasterSize;
-		F->CompositeFont = FCompositeFont(TEXT("Regular"), Path, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+		F->GetMutableInternalCompositeFont() = FCompositeFont(TEXT("Regular"), Path, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
 		F->AddToRoot();
 		return F;
 	}

@@ -26,10 +26,35 @@ namespace ZSCharacterCatalog
 		int32 MatchingArms = 0;
 		int32 MatchingTint = 0;
 		int32 RequiredLevel = 1;
+		/** Round 4: worn when Mesh is not on this PC yet (not imported): another body, re-dressed in code (ApplyWarGrade). */
+		const TCHAR* Fallback = nullptr;
 	};
 
 	/** The modular survivor's index in Bodies() (the default body). */
 	constexpr int32 ModularBody = 5;
+	/** 1947: the US soldiers by tier (1-4) are Bodies()[WarUSBody + tier - 1]; the Reich's converted heavy is WarReichBody. */
+	constexpr int32 WarUSBody = 6;
+	constexpr int32 WarReichBody = 10;
+	/** The campaign (20 Dec): the one hero everyone plays (the green-jumpsuit commando the gear is fitted to), and the
+	 *  Reich's Dread Commander, met only in the last mission. */
+	constexpr int32 WarHeroBody = 11;
+	constexpr int32 WarLeaderBody = 12;
+	/** Round 4 (the owner: "the normal German soldiers... they have skin"): the Reich's men, tiers 1-3, are
+	 *  Bodies()[WarReichMenBody + tier - 1] - the Grenadier (a man with a machine forearm), the Converted (half his face
+	 *  metal, a red eye) and the Iron Guard (heavy plate). Tier 4, the Machine Knight, is the big cyborg (WarReichBody).
+	 *  To swap a tier's model: its row's Mesh in Bodies(). (Added at the end: the saved looks keep their indices.) */
+	constexpr int32 WarReichMenBody = 13;
+	/** A Reich man's body (tiers 1-3, WarReichMenBody..+2). */
+	ZOMBIESHOOTER_API bool IsReichMan(int32 Index);
+	/**
+	 * Dresses a body that is worn in place of a Reich man not on this PC yet (his row's Fallback: a US soldier) as one of
+	 * theirs: field grey, the colour pulled out of the olive (zs.War.ReichGrade), the lights burning red, and for the
+	 * Converted a red eye (a part on the owner, tagged ZSReichEye, made on first use). Nothing on any other body, or when
+	 * the Reich man's own model is there. Call it after every change of mesh.
+	 */
+	ZOMBIESHOOTER_API void ApplyWarGrade(USkeletalMeshComponent* Body, int32 Index);
+	/** A 1947 soldier's body (the owner's Meshy models): its own hands, no glove meshes over them. */
+	ZOMBIESHOOTER_API bool IsWarBody(const USkeletalMeshComponent* Body);
 
 	struct FArms
 	{

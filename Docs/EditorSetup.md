@@ -1527,9 +1527,9 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
   (`Raid/ZSRaidLayout.h`).
   The same actor carries the sun (cascaded shadows only), sky, sky light, dust haze, clouds and the grade.
 - The player is always in third person here (`AZSPlayerCharacter::IsRaid()`), with one jump and no wall-run or dash.
-- cvars (all live): camera `zs.Raid.CamDist` 112, `zs.Raid.CamSide` 52, `zs.Raid.CamUp` 12, `zs.Raid.CamAimDist` 58,
-  `zs.Raid.CamAimSide` 47, `zs.Raid.CamAimUp` 8, `zs.Raid.CamFOV` -6; light `zs.Raid.SunPitch` 2.5, `zs.Raid.SunYaw` 58,
-  `zs.Raid.SunLux` 7, `zs.Raid.SkyLight` 1.15, `zs.Raid.Haze` 0.011, `zs.Raid.Clouds` 1, `zs.Raid.Exposure` -0.5.
+- cvars (all live): camera `zs.Raid.CamDist` 128, `zs.Raid.CamSide` 56, `zs.Raid.CamUp` 15, `zs.Raid.CamAimDist` 66,
+  `zs.Raid.CamAimSide` 58, `zs.Raid.CamAimUp` 8, `zs.Raid.CamFOV` -6; light `zs.Raid.SunPitch` 2.5, `zs.Raid.SunYaw` 58,
+  `zs.Raid.SunLux` 7, `zs.Raid.SkyLight` 1.7 (1.15 until the night's last review: the open desert went near black in the dunes' shade), `zs.Raid.Haze` 0.011, `zs.Raid.Clouds` 1, `zs.Raid.Exposure` 0.2 (-0.5 until the night's last review; see `zs.Raid.GroundBright`).
 
 ### Build 2: body cam and quicker feet
 
@@ -2030,3 +2030,1161 @@ Code lives in `Source/Zombieshooter/{Public,Private}/Raid`; the mode's code name
 - Test commands: front end pictures
   `-Map '/Game/ZS/Maps/L_Raid?game=FrontEnd' -Extra '-ZSAutoStepsAt=7 -ZSAutoStepsEvery=3 "-ZSAutoSteps=shot|ZSMenuPick 0 1|shot"'`
   with `Tools/Test/raid_test.ps1`; a camera direction with `-CVars 'zs.FrontEnd.Yaw=-80'`.
+
+### Hands on every gun, bugs, five additions (17 December, evening)
+
+- **Grip:** the guns' grip bars are in `ZSWeapon_*.cpp`; `AZSWeaponBase::MakeHolds` and `FillBodyHandIK` turn them
+  into hand targets, and `FZSBodyAnimProxy::PostBlend` closes the fingers.
+  - Settings: `zs.Grip.*` (Wrap, Pad, Loose, Thumb, ThumbSplay 45, OffTrigger, TriggerReach, LeftPalm, RightPalm,
+    RightBehind 0, RightAlong 0.72, GuardAngle 60, GuardTilt 25, LeftAlong 0.72, ...).
+  - `zs.Grip.Debug 1` draws the bars, targets and palms.
+- **Holding:**
+  - `zs.Hold.LowReady` sets the long guns' low ready; the default was `4_15_-30_-34_12_-6` (now the low port, below).
+  - `zs.LogHeld 1` logs the held gun every second, with its sprint, equip, state and lower blends.
+- **Test views:**
+  - `zs.CamInspect` 10/11/12 show the nearest partner's hands from the right, left and front; 13/14 show the nearest
+    guard's from the right and left.
+  - `ZSGunSheet <seconds> <aim 0|1>` gives every gun in turn and takes a picture of each.
+- **Mission:** `zs.Raid.Suppression` 1, `zs.Raid.Awareness` 1, `zs.Raid.BreachFlash` 1, `zs.Raid.SirenVolume` 1,
+  `zs.Raid.Searchlights` 1.
+- **Test commands:**
+  - `ZSRaid flash [metres]` sets off the breach's flashbang ahead of you (6 m if not given).
+  - `ZSRaid alarm` raises the alarm (siren and searchlights).
+  - `ZSRaid order 3` gives the breach order (the flashbang goes in with it).
+  - `ZSDie` without `-ZSAutoGod` shows the death camera.
+
+### The twelve-hour pass (18 to 19 December)
+
+What it does for the player is in `Docs/SealMission.md` section 9. Changed defaults: `zs.Raid.Pace` 0.82 (was 0.9);
+the camera's overall movement is now `zs.Raid.CameraMotion` 0.72 on top of `zs.Raid.BodyCam` 0.475.
+
+**Scripts** (run with the editor closed, through the Python commandlet: `UnrealEditor-Cmd.exe <project> -run=pythonscript
+-script=<path> -unattended -nullrhi -nosplash`):
+- `Tools/Import/import_m1134_parts.py`: the owner's M1134 FBX in separate parts (hull, eight wheels) for Mule.
+- `Tools/Import/create_raid_hd_materials.py`: the 4K sand, rock and wall materials from FC_CS_Nature.
+- `Tools/Import/import_modular_guns.py`: the six bundle guns (AKS-74, AKS-74 Tactical, A15, T21, MP5, UMP45) as
+  Blueprint parts lists, written to `Source/Zombieshooter/Private/Weapons/ZSGunModularParts.inl`. A gun's parts can be
+  swapped as it is read (the A15's drum for its 30-round magazine).
+
+**Test commands** (`ZSRaid <what> [a] [b] [c]`):
+- `ZSRaid gun N`: gives the catalog's gun number N (0 = P9, 1 = M4, 2 = RD704, 3 = MP9, 4 = MP7, 5 = AKS-74,
+  6 = AKS-74 Tactical, 7 = MP5, 8 = A15, 9 = UMP45, 10 = T21, then the rest).
+- `ZSRaid take`: interacts with what you are looking at, as the key does but without the hold (tests: take a dead
+  fighter's rifle or his magazines). It logs what was in reach.
+- `ZSRaid civ [A] [B]`: puts one of your rounds into the nearest civilian (tests of the rules of engagement): A 1 = a
+  killing round, else a graze; B 1 = stand you beside him first, looking at him.
+- `ZSRaid at X Y Z`: stands you at X, Y on the floor at height Z (inside a building, where `ZSWarp` lands on the roof:
+  the main house's ground floor is 0, its upper room 355).
+- `ZSRaid face Yaw Pitch`: turns your view.
+
+**Camera, pace and handling**
+
+| Setting | Default | What it does |
+|---|---|---|
+| `zs.Raid.CameraMotion` | 0.72 | Raid: how much the camera moves at all - head bob, sway, tilt, the kick of each shot, the body cam, hits and landings (1 = as it was; 0.72 = the default, 28% steadier). The lens look (grain, fringing, dark corners) is kept. |
+| `zs.Raid.Handling` | 1.2 | Raid: how heavy the guns handle - aiming in, firing out of a sprint and reloading take this many times as long (1 = as the gun's stats say; 1.2 = the default; reloads take half the extra). |
+| `zs.Raid.CoverCamPull` | 1.45 | Raid camera: how far the camera stands off in cover, as a share of its usual distance (1.45 of 205 cm = the body against the wall in full view; 1.75 of 162 before round 4). |
+| `zs.Cover.BackToWall` | 1 | Cover stance: 1 = side-on with the back to the wall, looking along it (the classic cover-shooter stance); 0 = square to the wall. |
+| `zs.Cover.BackAngle` | 32 | Cover: how far the body turns its back to the wall from looking straight along it (degrees; 0 = along the wall, 90 = back flat to it). |
+| `zs.Cover.TurnSpeed` | 6 | Cover: how quickly the body turns to face along the wall (higher = snappier; 8 before round 4). |
+| `zs.Cover.WallLean` | 9 | Cover: degrees the spine leans into the wall while settled (the shoulder pressed to it). |
+| `zs.Raid.CamDist` / `CamSide` / `CamUp` / `CamFOV` | 205 / 52 / 12 / -14 | Round 4, the Division 2 framing: a longer lens (76 degrees at the default 90) from further back, the man the same size on screen (162 / 58 / 6 / -6 before). |
+| `zs.Raid.CamLag` | "12 35 20" | Raid camera: it follows the body - lag speed, the most it trails (cm), lag speed while aiming ("22 60 22" before: bolted on). |
+| `zs.Raid.CamSprintArm` | 1.04 | Raid camera: distance at a sprint, times the usual (0.9 before: in closer). |
+| `zs.Raid.CoverCamTime` | 0.45 | Raid camera: seconds to ease out to the cover place and back, on a critically damped spring (0 = the old exponential). |
+| `zs.Move.Weight` | 1 | Mission player: 1 = the weight model (`UZSMovementComponent::CalcVelocity`): speed along the stick rises and falls at set rates and the sideways part bends over time; 0 = the engine model as before. |
+| `zs.Move.StartTime` / `SprintBuild` / `StopTime` / `TurnTime` | 0.34 / 0.45 / 0.3 / 0.22 | Weight: seconds from rest to a jog, from a jog to a sprint, from a jog to rest (about 50 cm), and for the sideways push to reach jog speed (before: about 0.1, 0.05 and 0.06 s). |
+| `zs.Move.FaceTurn` | "6.5 40" | Mission: the body's turn to the stick while moving - share of the gap a second, plus degrees a second (a sprint 1.3x); "11 60" before. |
+| `zs.Move.AimTurn` | 18 | Mission: how quickly the body follows the camera while aiming (24 before: the chest now leads, the hips a beat behind). |
+| `zs.Cover.SprintReach` | 380 | Cover: how far ahead (cm) a wall is taken at a run (480 before; below 0 = the component's own value). |
+| `zs.Move.Lean` / `LeanMax` / `LeanSpring` | 4.5 / "6 4" / "1.5 0.45" | The body leans into its own acceleration (degrees per 1000 cm/s2; most forward-back and sideways; spring Hz and damping - it rocks back once on a stop). Spine only, before the hand IK; never the camera. 0 = off. |
+| `zs.Anim.RunBand` | "130 300" | cm/s where the legs go from the walk cycle to the run cycle ("200 430" before: the jog was a walk/run mix, short quick steps). |
+| `zs.Anim.Stops` / `StopFoot` | 1 / 0 | The rifle set's stopping steps (10 clips: four ways and the sprint, each foot), distance-matched to the braking; StopFoot 1 swaps the foot. |
+| `zs.Roll.Distance` / `Time` / `Steer` / `Recover` | 360 / 1.05 / 40 / 0.8 | The roll: cm carried along the clip's own root curve (the clips cover 362) over its whole length (s), how far the stick bends it (deg/s), and the share after which the stick has him again (before: about 2 m in 0.16 s, the clip playing on for 0.85 s). |
+| `zs.Roll.BlendIn` / `BlendOut` / `FOVKick` | 0.16 / 0.32 / 1.5 | The roll's blend into and out of the run (s, smooth-stepped; 0.12 / 0.2 linear before), and how much the view widens (12 before). `zs.Roll.Legacy 1` = the old dash; `zs.Roll.UseClip 0` = a plain ease curve. |
+| `zs.Roll.CamDrop` / `CamBack` | 50 / 75 | The roll: cm the camera drops with him and stands back (35 / 45 before; at 20-35 the rolling body left the bottom of the longer round-4 lens). A slide takes 40% / 60%. |
+| `zs.Cover.Smooth` | 1 | Cover: 1 = the eased way in (from his own speed to rest on the wall, crouching on the way), a soft push off on the way out, an eased step out round an edge; 0 = the old 900 cm/s and a dead stop. |
+| `zs.Cover.EnterSpeed` / `Thump` / `ExitPush` | 430 / 0.35 / 150 | Cover: the slowest pace in (cm/s), how much of the old camera jolt is left on arrival, the push off the wall leaving it (cm/s). |
+| `zs.Cover.PeekTime` / `PopSpeed` / `CamRoll` | 0.12 / 8 / 3 | Cover: the step round a high edge on a spring (s), the pop up / lean out speed (12 before), the view's tilt on a peek (8 before). |
+| `zs.Cover.TurnEase` / `zs.Anim.CoverBlend` | 0.35 / 0.28 | Cover: the body's turn in and out comes up to speed over this long; the whole pose crossfades into and out of the cover pose over this long (0 = a cut). |
+| `zs.Cover.C2CRange` | 1000 | Cover to cover: in cover, the cover button with the camera on another cover this near (cm; along the wall or out from it) runs him there and takes it (round the end of this cover first, if that is the way; a blocked way = no move); otherwise it leaves cover. `ZSCover 3` does it from the console. 0 = off. |
+| `zs.Raid.Lefty` | 1 | Raid: swapping to the left shoulder also swaps hands - the gun goes to the left shoulder, held left-handed (0 = right-handed on either shoulder). |
+| `zs.Raid.LeftyTime` | 0.3 | Raid: seconds the hand swap takes (the gun dips across the chest). |
+| `zs.Raid.LeftyAxis` | 1 | Dev: the body mesh's side-to-side axis for the left-handed mirror (1 = X, 2 = Y, 3 = Z). |
+
+**Picture**
+
+| Setting | Default | What it does |
+|---|---|---|
+| `zs.Raid.Grit` | 1 | Raid: the grade's grit - film grain, contrast, a little less colour, warm highlights over cool shadows, sharper detail (0 = the plain grade it had, 1 = the default, 1.5 = heavy). |
+| `zs.Raid.Anamorphic` | 1 | Raid: an anamorphic lens - bright lights (the sun, muzzle flashes, headlights, fire) throw a long thin horizontal streak, and lens flares. 0 = the standard bloom. |
+| `zs.Raid.Sharpen` | 0.65 | Raid: the tonemapper's sharpening (r.Tonemapper.Sharpen) while the mission runs: crisper texture detail at a distance (the project's default is 0.4). |
+| `zs.Raid.HDMaterials` | 1 | Raid: the ground and the mud walls in their 4K versions (FC_CS_Nature's sand, rock and grain) when they have been made. 0 = the first, plainer ones. Read when the mission loads. |
+| `zs.Raid.CloseLOD` | 1 | The player's own body is always drawn at its full detail (LOD 0). 0 = the engine picks by distance. |
+| `zs.Raid.DetailRange` | 3000 | Raid: fighters closer than this to the camera (cm) are drawn at full detail (LOD 0); the team always is. 0 = the engine picks by distance. |
+
+**Guns: sound and effects**
+
+| Setting | Default | What it does |
+|---|---|---|
+| `zs.Raid.Recorded` | 1 | Raid: 1 = gunshots are the owner's WeaponVerse recordings (close, 25, 100 and 300 m, each with its own echo); 0 = the Gun Sounds pack as before. |
+| `zs.Raid.RecordedVolume` | 1 | Raid: loudness of the WeaponVerse gunshots (1 = about 2 dB hotter than the older shots they replace). |
+| `zs.Raid.SoundDelay` | 1 | Raid: 1 = a far shot's report arrives late, at the speed of sound (0.3 s from 100 m); 0 = at once. |
+| `zs.Raid.GunPack` | 1 | Raid: shots, tails, bullet strikes and falling brass from the Gun Sounds pack (0 = the game's own gun sounds). |
+| `zs.Raid.GunFX` | 1 | Raid: muzzle flashes, brass and bullet strikes from the Realistic Gun VFX pack (0 = the game's own effects). |
+| `zs.Raid.MuzzleScale` | 1 | Raid: size of the pack's muzzle flashes (1 = as made). |
+| `zs.Raid.ImpactScale` | 1 | Raid: size of the pack's bullet strikes (1 = as made). |
+| `zs.Raid.ImpactAxis` | 0 | Dev: which axis of the pack's strike effects points out of the surface (0 = X, 1 = Z). |
+| `zs.Raid.SandImpact` | 0.5 | Raid: size of a round's strike in open sand against the pack's own (which stands taller than a man). Only with `zs.Raid.DustLook` 0. |
+| `zs.Raid.DustLook` | 1 | Raid: a round striking the sand or a mud-brick wall throws the pack's brown dirt spurt; its own sand and sandstone strikes are big cream-white puffs that read as cotton at dusk. 0 = the pack's own for each surface. |
+| `zs.Raid.ImpactSurface` | (empty) | Raid tests: every bullet strike uses this pack surface (Sand, Dirt, Gravel, Sandstone, Concrete...). With `ZSRaid puff` (five strikes in a row where you aim) to compare them. |
+| `zs.Raid.HitVolume` | 1 | Raid: loudness of the pack's bullet strikes (1 = as tuned, 0 = off). |
+| `zs.Raid.BrassVolume` | 1 | Raid: loudness of your brass landing (1 = as tuned, 0 = off). |
+| `zs.Raid.PackBlood` | 1 | Raid: 1 = blood pools and splatter use the owner's RealisticBlood pack (wet, glossy) when it is installed; 0 = the game's own. |
+| `zs.Raid.Pickups` | 1 | Raid: 1 = a dead fighter's rifle can be taken (Interact over it swaps it for the gun in your hands, for this mission only). |
+
+**Deaths**
+
+| Setting | Default | What it does |
+|---|---|---|
+| `zs.Raid.DeathAnims` | 1 | Raid: 1 = a man shot dead (or down) falls through a death clip picked by where the round came from, then settles; 0 = straight to physics (with a light push). |
+| `zs.Raid.DeathSettle` | 1 | Raid: after the death clip, 1 = the body goes limp (physics, no push) to settle on the ground; 0 = it holds the clip's last frame. |
+
+**People**
+
+| Setting | Default | What it does |
+|---|---|---|
+| `zs.Raid.Civilians` | 1 | Raid: the village outside the wall and the compound's workers (civilians). 0 = nobody but fighters. |
+| `zs.Raid.CivilianHealth` | 60 | Raid: a civilian's health (a rifle round is 30 to 40 of it). |
+| `zs.Raid.CheckFires` | 1 | Raid: how many of your rounds may wound a civilian (each one a 'check fire!') before the next ends the operation. A civilian killed by you always ends it. |
+| `zs.Raid.MuzzleWarn` | 1 | Seconds your sights may rest on a partner or a civilian (within 30 m) before the team tells you to get your muzzle off him. 0 = never. |
+| `zs.Raid.EnemyChatter` | 1 | The garrison's shouts to each other, close by, as subtitles in translation (contact, reloading, grenade, man down, pinned). 0 = off. |
+| `zs.Raid.MilitiaKit` | 1 | Raid: 1 = the Sarab Network's fighters wear local clothes on the modular body (face wraps, shemaghs, pouch belts); 0 = the survivor bodies (gas masks, hazmat) they wore before. Read as each one spawns. |
+| `zs.Raid.TeamLasers` | 0 | Raid: your partners' rifles show a faint green aiming laser while the gun is up. Off by default: reviews read them as green beams, and a real team's lasers are infrared. 1 = on. |
+| `zs.Raid.TeamLaserGlow` | 0.09 | Raid: how bright the partners' aiming lasers are. |
+
+**The compound and the village**
+
+| Setting | Default | What it does |
+|---|---|---|
+| `zs.Raid.Dressing` | 1 | Raid: 1 = the buildings get their trim (lintels, sills, window bars, shutters, awnings, air conditioners, lamps, meter boxes), the power line and the washing line; 0 = bare boxes. Read when the compound is built. |
+| `zs.Raid.Furnish` | 1 | Raid: 1 = the main house and the outbuildings are furnished (rugs, mattresses, a low table, ammunition crates, racks, the Broker's desk and files); 0 = empty rooms. Read when the compound is built. |
+| `zs.Raid.PoleArm` | 0.93 | Raid: height of a power pole's cross-arm, as a share of the pole's height (where the wires hang from). Read when the compound is built. |
+| `zs.Raid.Campfire` | 0.6 | Raid: size of the village's fire (the pack's own is a bonfire, which bloomed white at dusk). Read when the compound is built. |
+
+**The vehicle**
+
+| Setting | Default | What it does |
+|---|---|---|
+| `zs.Raid.Vehicle` | 1 | Raid: Mule is the M1134 armoured vehicle with turning wheels (1, when its parts are imported) or the pickup (0). |
+| `zs.Raid.VehicleLength` | 695 | Raid: the M1134's length in cm (it is drawn to this size whatever the model's units). |
+| `zs.Raid.WheelSpin` | 1 | Raid: the vehicle's wheel turning (1 = rolling with the ground, -1 = the other way if a model's axes are flipped, 0 = still). |
+| `zs.Raid.WheelTravel` | 11 | Raid: how far (cm) each of the vehicle's wheels rides up and down over the ground under it. |
+| `zs.Raid.WheelDust` | 1 | Raid: the dust the armoured vehicle's back wheels throw up as it drives (size; 0 = none). |
+| `zs.FrontEnd.VehicleF` | 2100 | SEAL front end: how far behind the operator the armored vehicle stands, cm. |
+| `zs.FrontEnd.VehicleR` | -380 | SEAL front end: the armored vehicle's offset to the right of the camera line, cm. |
+| `zs.FrontEnd.VehicleYaw` | -12 | SEAL front end: the armored vehicle's turn from the camera's facing, degrees. |
+
+**Later the same night: lethality, checkpoints, flanking, haze**
+
+| Setting | Default | What it does |
+|---|---|---|
+| `zs.Raid.HeadshotKills` | 1 | Raid: 1 = one of your rounds in a fighter's head or neck kills him, whatever the gun (a rifle's headshot did 64 of 100 and left him standing). 0 = the gun's own headshot damage. |
+| `zs.Raid.EnemyHealth` | 64 | Raid: a guard's health when he spawns (rifles do 32-34: 64 = two rounds to the body, three to a limb or from a light gun; was 100, three or four). The Broker's bodyguards have a quarter more. |
+| `zs.Raid.EnemyDamage` | 26 | Raid: damage of one guard's bullet on the player (100 health: 26 = the fourth hit kills; was 22, the fifth). Lethal both ways: cover matters. |
+| `zs.Raid.MinRoundDamage` | 26 | Raid: the least one of the team leader's rounds does to a guard, wherever it lands and however far it has flown (26 of a guard's 64: never more than three rounds). 0 = the gun's own numbers. |
+| `zs.Raid.Checkpoints` | 1 | Raid: 1 = each new objective is a checkpoint: go down and you are back there a few seconds later, the team with you, the fight as it stands (the debrief counts it). 0 = going down ends the mission. |
+| `zs.Raid.CheckpointGrace` | 3 | Raid: seconds back at a checkpoint in which nothing hurts you (to get into cover), counted from when the picture has faded back in (the shield itself starts 1.6 s earlier, at the revive). A checkpoint is saved only in a quiet moment: nobody has hit you for 4 s, no guard within 9 m, none within 25 m with a clear line to you; until then it waits, up to 60 s. |
+| `zs.Raid.Flanking` | 1 | Raid: 1 = once you have stayed put a while, a guard goes round to take you from the side (one at a time; the team warns you which side). 0 = they hold their own cover. |
+| `zs.Raid.FlankAfter` | 6 | Raid: seconds you stay within a few metres of one place before a guard goes round your side. |
+| `zs.Raid.FlankGap` | 18 | Raid: least seconds between one guard going round your side and the next. |
+| `zs.Raid.VolumetricFog` | 1 | Raid: 1 = the haze is volumetric near the camera: the low sun throws shafts through it past the walls, and the compound's lamps glow in it. 0 = the flat haze. Read when the mission loads. |
+| `zs.Raid.FogScatter` | 0.4 | Raid: how strongly the volumetric haze throws light forward (0 = evenly every way, 0.9 = a bright glow only looking toward the light). |
+| `zs.Raid.FogThickness` | 0.5 | Raid: how thick the volumetric haze is near you, against the distant haze (1 = the same; 0.5 = the default: a room is not filled with it). |
+| `zs.Raid.LampHaze` | 1.2 | Raid: how much the compound's lamps light the haze around them (with zs.Raid.VolumetricFog 1; 1 = the engine's own, 0 = none). Read when the compound is built. |
+| `zs.Raid.Dust` | 1 | Raid: dust hanging in the air in the main house's rooms, the outbuildings and over the yard (the owner's EasyAtmos pack), catching the lamp light. 0 = none. Read when the compound is built. |
+| `zs.Raid.PackDump` | 0 | Dev: log every setting of the pack actors (EasyAtmos) the compound spawns. |
+
+`AZSRaidCompound::SpawnAtmos` places one of the EasyAtmos pack's actors and sets its type ("Dust", "Smoke",
+"Local Fog", "Bug Swarm"...) and preset by reflection before its construction script runs; `zs.Raid.PackDump 1`
+logs every one of its settings. A test that dies on purpose: `ZSDie` without `-ZSAutoGod` (with a checkpoint taken,
+you are back 3.6 s later).
+
+| Setting | Default | What it does |
+|---|---|---|
+| `zs.Raid.BreachSlowMo` | 0.45 | Raid: how fast the world runs for a moment as the breach flashbang goes off with you at the door (1 = no slow motion). |
+| `zs.Raid.BreachSlowMoTime` | 1.8 | Raid: how long (seconds you sit through) the breach slow motion lasts before the world eases back. |
+| `zs.Raid.VillageLife` | 1 | Raid: cooking smoke off two of the village's roofs and insects round its fire (EasyAtmos). 0 = none. |
+| `zs.Raid.Scatter` | 1 | Raid: what lies about the desert from FC_CS_Nature: stone patches (sunk so a boot goes over them), about 95 waist-high rocks that block movement and can be used as cover, dead branches, and dry poplars by the village. Seeded, so the same desert every time; clear of the track (7 m), the compound, the village, the drop-off and the landing zone. 0 = bare sand, 2 = twice as much. Read when the compound is built. |
+| `zs.Raid.LensBoost` | 1.5 | Raid: how much the anamorphic lens boosts the very brightest pixels before spreading them (the engine's Boost Mult, 15 by default). At 15 your own muzzle flash was a white blob with a streak across half the screen. |
+| `zs.Raid.OwnFlash` | 0.45 | Raid: your own gun's muzzle flash against everyone else's (1 = the same). A partner's flash within 4.5 m of the camera is also dimmed, to about a third at 1 m. |
+| `zs.Raid.MotionBlur` | 0.1 | Raid: motion blur amount (the engine's 0.5 smeared every turn and ghosted One). |
+| `zs.Raid.PlayerFill` | 0.3 | Raid: a soft cool fill light by the camera that lights only One and his kit (lighting channel 1), so he is not a black shape against the dusk sky. 0 = off; 1 already turns the cloth grey-white. |
+| `zs.Raid.Headlights` | 0 | Raid: Mule's two shadowless headlights (0 = off - a vehicle on a raid runs dark; 0.3 = dim; 1 = full road lights). Three reviews running saw them as a white pool or streak on the sand, even at 0.3. Read when the truck is made. |
+| `zs.Raid.PointMan` | 1 | Raid squad, among the buildings: the first man of the file walks point, 2.5 m ahead of you and 1.9 m left (in the frame). While your aim comes within about 30 degrees of him he steps out to the side of it (40 degrees off, 5 m out, or half that when a wall is in the way), not back across it; backing away, he drops behind you. On open ground both flankers do the same. 0 = he walks first in the file behind you. |
+| `zs.Raid.SunGlare` | 1.2 | Raid: stops taken off the exposure while you look into the low sun (full within 20 degrees of it, half as much again within 10, none past 45; not while the sun is behind a wall). 0 = off. |
+| `zs.Raid.CamWallSlide` | 1 | Raid camera: with a wall at the shoulder (measured over 1.3 m), the camera slides in toward the middle, and back out slowly when there is room, instead of the arm squeezing up against the wall. 0 = off. |
+| `zs.Raid.ConfirmCam` | 1 | Raid camera: while you confirm the Broker and take his ledger, the camera eases back and up and looks down on you and the body, with 2:1 letterbox bars. 0 = off (bars too). |
+| `zs.Raid.LampLevel` | 0.4 | Raid: the compound's lamps against their first brightness (1 burnt out the wall round each one). Read when the compound is built. |
+| `zs.Raid.WhiteTemp` | 5200 | Raid: the camera's white balance in kelvin. 6500 (the engine's daylight) left the low sun's desert maroon and the dunes pink; lower cools the whole picture. Live. |
+| `zs.Raid.IndoorFloor` | -7 | Raid: the lowest exposure (EV100) the camera adapts down to: in a dark room it stops opening up there, so the room stays a little dimmer than the yard. The dusk yard sits near -4 to -2 and the lamp-lit rooms near -6; -5 blacked out the Broker's room, -2 or above darkens the yard too. -10 = no limit. Live. |
+| `zs.Raid.GroundVariety` | 1 | Raid: how much the desert floor varies: greyer gravel flats, paler crests, darker hollows. 0 = one sand everywhere. Read when the mission loads. |
+| `zs.Raid.GroundBright` | 1.7 | Raid: the desert ground's brightness - its sand tint, shifted from red-brown toward khaki as it rises (1 = the material as made). Raise it with `zs.Raid.Exposure`: the eye meters the whole picture, so a brighter ground alone mostly darkens the sky. With exposure 0.2, the ground at your feet measured 77 of 255 (it was 41). Live. |
+| `zs.Raid.BrokerSlowMo` | 0.4 | Raid: the world's speed for the beat as the Broker drops with you within 30 m (1 = none); about 0.7 s of real time, then it eases back. Not while the breach's slow motion runs. Live. |
+| `zs.Raid.GroundKhaki` | 1 | Raid: how far the desert ground's colour is pulled from red-umber toward khaki (0 = the sand as made). At 1 the ground at your feet went from 92,67,54 to 90,74,57. Live. |
+| `zs.Raid.ShowMate` | 6 | Raid squad: when no partner has been in your view (3-15 m off, within 38 degrees of where you look, measured from the camera) for this many seconds while they follow you, the nearest moves up 6.5 m ahead and a little to the left, watching forward, for 6 seconds. Not while you aim or fire, not past a wall or into a doorway. 0 = never. Live. |
+| `zs.Raid.DustRate` | 160 | Raid: motes a second in each hanging-dust volume in the compound (the pack's own 1000 read as gold glitter in the lamplight). Read when the compound is built. |
+| `zs.Raid.Precompile` | 1 | Raid, run from the editor: compile every gun, strike and grenade effect at load (about 7 s more behind the deploy card) so first contact and the first grenade do not stutter for a quarter of a second. 0 = compile each on first use. A packaged game has them compiled already. |
+| `zs.Raid.SquadAbreast` | 1 | Raid squad in open ground: the two flankers walk abreast of you, 3 m out to each side and 3 m ahead (moved aside if they would be in front of your rifle), so the team is in the frame; the third man trails 4 m behind. 0 = the old wedge with everyone behind you. Inside the compound they close up into a file as before. |
+
+`AZSWeaponBase::SeatMagazinesForStill` (the icon studio calls it) puts a borrowed-rig gun's magazines back where its
+parts put them and poses a skinned gun with its resting animation. `RigFittedMags`: the magazine fitted to a skinned
+gun whose mesh has none (the M4). To re-shoot gun pictures: `ZSCaptureIcons Weapons` on `L_Rooftop` (from Git Bash,
+run the launcher with `MSYS_NO_PATHCONV=1` or the map path is rewritten), then `Tools/Import/import_icons.py`.
+
+### Bug-fix round: deaths, feet, posture, HUD (19 December, afternoon)
+
+What it does for the player is in `Docs/SealMission.md` section 10.
+
+**Scripts:**
+- `Tools/Blender/make_deaths.py` (Blender 5.3: `blender.exe -b --factory-startup --python Tools/Blender/make_deaths.py`):
+  builds the four collapse clips from the rifle idle's first frame and writes FBX files to `Saved/Blender/Deaths`.
+  Needs `Saved/Blender/Deaths/Rifle_Idle.fbx`, written by `import_deaths.py export`.
+- `Tools/Import/import_deaths.py` (Python commandlet): with `export`, writes the idle FBX for Blender; with no argument,
+  imports `A_ZS_Death_*.fbx` onto the UE4 mannequin skeleton in `/Game/ZS_Imported/Animations/Deaths`.
+
+**Test commands:**
+- `ZSRaid steep A B C`: stands you on the steepest sand within A m of X B, Y C, facing along the slope (feet tests).
+- `ZSRaid duck A`: every guard still standing ducks for A seconds (deaths from a crouch).
+- `ZSRaid kill A B` (already there): kills the nearest A guards; B 1 = a head shot.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `zs.Anim.DeathClip` | -1 | Tests: play this death for every death (0-24, the table in ZSPlayerBodyAnimInstance.cpp; 14-22 are the Blender collapses). -1 = pick by where the round came from. |
+| `zs.Anim.FootIK` | 1 | Feet planted on slopes and steps: each leg bends to meet the ground under it, the hips lower for the lower foot (SEAL mission only). 0 = off. |
+| `zs.Anim.SprintUpright` | 14 | Degrees the spine comes back up while sprinting (0 = the clip's own, nearly flat over the gun). |
+
+## 1947: tanks, blasts, debris and menu poses (19 to 20 December)
+
+The whole war game (story, map, mission, every setting and test command) is written up in `Docs/War1947.md`. What
+this round needs in the editor:
+
+**Imports (each is run once, with the editor closed):**
+- **Tanks:**
+  1. `Tools/Blender/split_tanks.py` (Blender, `-b --factory-startup --python`) cuts the Meshy Tiger and Sherman into
+     a hull and a turret.
+  2. `Tools/Import/import_tanks.py` (`-run=pythonscript`) imports them to `/Game/ZS_Imported/Meshy/Tanks`.
+- **Menu poses:**
+  1. `Tools/Blender/make_menu_poses.py` makes the four relaxed poses.
+  2. `Tools/Import/import_menu_poses.py` imports them to `/Game/ZS_Imported/Animations/Menu`.
+- **Scorch:** `Tools/Import/create_blast_materials.py` makes `/Game/ZS/Materials/M_ZS_Scorch`.
+
+**Lights:**
+- Every light added this round is shadowless, like every other local light here (see GPU hangs).
+- The flashes are set against a rifle's 24 cd and a burning house's 100-300 cd:
+
+| Light | Peak |
+|---|---|
+| Grenade flash | 1,400 cd |
+| Shell flash | 3,400 cd |
+| Heavy blast flash | 8,750 cd |
+| Tank's gun | 2,400 cd |
+| Burning tank | 420 cd |
+| Fire left by a blast | 85 cd per size |
+
+- The first versions were 10 to 30 times brighter and lit the street and the smoke white from 20 m.
+
+**Settings and test commands:** see `Docs/War1947.md` sections 4 and 5:
+- `zs.War.Tanks`, `zs.Tank.*`, `zs.Blast.*`, `zs.War.LooseProps`, `zs.Menu.Hold*`;
+- `ZSWar tank`, `ourtank`, `tankfire`, `killtank`, `blast`, `blastnear`, `propview` and `blastprop`.
+
+**Fixed after the code review and the bot runs:**
+- **Tanks:**
+  - A tank that can't safely shoot its target leaves it for 4 s, picks another and drives on. Before, it stopped and
+    stared at the same man for good.
+  - Living men in the road step out of it for 4 s (`AZSRaidSoldier::ClearRoadFor`). The hull passes through bodies.
+  - Tank shells hitting a tank no longer use the wall effect.
+  - A grenade on the far side of a wall no longer hurts a tank.
+- **Blast debris:**
+  - Thrown stones pass through bodies and don't block rounds.
+  - Scorches and fires are only left on ground that stays put.
+- **Decals:** helmets and other worn gear take no blood or bullet-hole decals, including gear put on after spawn.
+- **Menu:** the crate seat is only placed when the sitting clip is imported and the man has a gun to hold.
+- **Crates:** loose crates are not placed inside rubble, sandbags or each other.
+- **Gate stage:** it clears with none of theirs within 26 m (was 32 m). Two pillboxes out of sight of the gate held
+  it untaken for a whole run. While it isn't clear the squad says where the nearest defender is every 20 s, and the
+  test bot goes after him.
+- **Test bot:** in the war mission it heads for the landing zone, not the old raid's pickup point in the desert
+  (`AZSGameMode_Raid::BotExfilGoal`, overridden by the war mode).
+- **NavMesh:** `L_Raid`'s NavMeshBoundsVolume was sized for the desert raid and stopped at X = 7,500 (105 m up the
+  street, with nothing at all past about X = 10,500). The plaza, the landing zone, the cathedral and the drop behind
+  it had no NavMesh, so nothing could find a way there. The war mode now stretches that volume over the whole town
+  at the start (X -18,300 to 21,000, Y +/-16,000) and tells the navigation system. The level itself is unchanged.
+  `ZSWar navprobe` maps the street every 5 m (`#` reachable from the gate, `p` partial, `x` no path, `.` no
+  NavMesh); `ZSWar navat X` lists what blocks a man across the street X m up.
+- **Test commands:** `ZSWar tank` and `tankfire` with no distance use 40 m and 25 m; `killtank` kills whatever its
+  armour.
+
+**Look fixes from the frame review** (`eval-war-b32.md` in the shared notes):
+- **Skyline:** the Post-Apocalyptic pack's steel-frame high-rises (buildings 8 and 10) are gone. Burnt-out five-storey
+  blocks (building 9, at most 1.25 scale) and roofless shells (buildings 1 and 2) stand in their places.
+- **Ground:** the war tint is cooler, (0.84, 0.87, 0.95) times the brightness. The soil texture's orange read as
+  desert sand in the square.
+- **Tank strips:** `zs.Tank.Glow` (0.4) scales the Meshy material's glow. Each tank also dims its strips to 30% as
+  the camera comes within 3.5 m, and is back to full at 12 m. Beside the hull in cover they had lit two thirds of the
+  screen cyan.
+- **Colour fringing:** the body cam's share is now 0.06 per unit, at most 0.15 (it was 0.4, at most 0.9). It split
+  every edge at the frame's sides into rainbows.
+- **HUD:** objective marker labels have a dark plate behind them, and the quiet squad panel fades to 55% (it was 30%).
+- **Test commands:** `ZSWar suns` lists every directional light and sky; `ZSWar ourtank` can now be as close as 5 m.
+- **Still open from that review:**
+  - Desert hills seen between buildings at the town's edge.
+  - A lamp post can sit between the camera and you in cover.
+  - Two sun discs in one frame. Only one sun and one sky exist, so it's probably a smearing artifact on a fast turn.
+  - Red boot prints on a crate stack. They aren't any of the blood pack's six splats, and the source is unknown.
+  - Some rubble pieces look fake: a smooth dome with a wall texture, and a pale green boulder.
+
+## 1947: tank fights, breaches, the sight view, the city's edge, the glass HUD (20 December)
+
+The game side is written up in `Docs/War1947.md` ("Added 20 December", and sections 4 and 5).
+
+**Import (run once, with the editor closed):**
+- `Tools/Import/create_rubble_material.py` (`-run=pythonscript`) makes `/Game/ZS/Materials/M_ZS_RubbleWorld`.
+  - It is our own material for the Post-Apocalyptic pack's rubble pieces, the blast slabs and the breach heaps.
+  - It projects the KitBash3D damaged-brick textures and the pack's concrete from the world on three sides, so it
+    ignores each piece's UVs.
+  - The KitBash3D materials used before were laid out for the kit's own meshes. On the pack's pieces they came out
+    stretched or one flat pale colour.
+  - Without this material, `zs.War.RubbleMat 1` falls back to the kit's materials.
+
+**Lights:**
+- Every light added this round is shadowless, as before (see GPU hangs).
+- The muzzle light takes the gun's colour and goes out when a dead soldier's gun stops ticking.
+- Tank cook-offs use the existing blast flashes.
+
+**Code-side notes:**
+- **Town root:** `AZSWarTown`'s root component is static.
+  - The town's static meshes and HISMs couldn't attach to a movable root. That gave 223-286 "AttachTo ... is not
+    static ... Aborting" warnings a run, and the pieces were left loose.
+  - Those warnings are now gone.
+- **Lamp posts:** `KB3D` lamp posts ignore the camera channel. The shoulder camera hides any thin prop (a post, pole
+  or sign) that stands between it and you; its shadow stays (`zs.Raid.ThinFade`).
+- **1947 gun sights:** each gun has a sight-view eye of its own (`FZSWeaponStats::SightViewEye`, `bSightScope`), set in
+  `AZSWeapon_Collection::InitGun`.
+  - These are single meshes, so their sights are solid lumps.
+  - On a reflex sight the eye sits just ahead of the lump and the HUD draws the scope.
+  - On iron sights the eye sits 14 cm behind the rear notch, past the 5 cm near clip.
+- **Frame-rate report:** `ZSRaid fps` now logs the last frame's game-thread, render-thread and GPU times.
+- **Deprecated calls replaced:**
+  - `ClearIgnoredActors` becomes `ClearIgnoredSourceObjects`;
+  - `UFont::CompositeFont` becomes `GetMutableInternalCompositeFont()`;
+  - `bUsedWithInstancedStaticMeshes` becomes `GetUsageByFlag`.
+
+  The build has no warnings now.
+
+**Fixed after the code review:**
+- **Dying in the sight view:**
+  - It left the death camera pinned at the sights and the body headless.
+  - `UZSWeaponComponent::DropSightView` now clears it on death.
+- **The aim ray:** in the sight view the gun aimed along the shoulder camera's line, about 10° off at 3 m. The eye now
+  stays valid while the aim point is worked out.
+- **Holding breath:** it works in the sight view on a high-power scope. On every other gun, sprint still leaves the
+  sight view.
+- **Grenade, shell and rifle-butt hits:** they no longer throw bullet sparks, hit kicks or gun jolts. Only the
+  player's rounds and soldiers' rounds count.
+- **Tanks:** a tank never fires through one of its own side's tanks. A wreck in the way counts as a wall.
+- **Debris cap:** breach slabs now count toward the 140-chunk cap.
+- **Smaller fixes:**
+  - the hit-kick speed is capped while a soldier is off screen;
+  - the coloured flash at size 0 spawns nothing;
+  - the tank debug sweep skips zero-length legs.
+
+**Soldier hands (rigged again, 20 December):**
+- `Tools/Blender/rig_meshy.py` has a new step, 6b, "the hands".
+  - The outline-based fit put each wrist about a palm's length up the sleeve, so the heat weights gave the whole hand
+    to one fingertip bone.
+  - The new step finds the hand from those first weights: the arm's lowest point and the arm's surface joined up with
+    it.
+  - It moves the hand and finger bones onto that hand, turned and scaled together, each bone's twist kept.
+  - It weights the palm to `hand_*`, each finger to its two nearest joints, and shares the cuff with the forearm.
+  - `--hands 0` gives the old result.
+- **Re-rig all five soldiers:** `bash Tools/Blender/rig_all_meshy.sh`, about 40 s each.
+- **Re-import only the soldiers:** run `Tools/Import/import_meshy.py` with the argument `SK_ZS_`.
+  - The project path has a space in it, so give the commandlet a one-line wrapper script that sets
+    `sys.argv = ["import_meshy.py", "SK_ZS_"]` and runs the file with `runpy.run_path`.
+  - The bounds came out unchanged.
+- The bodies play every bone with its own length (`Skeleton` translation retargeting, set in
+  `ZSPlayerBodyAnimInstance`). That is why moving the hand bones in Blender moves them in the game.
+- Not used: the outline-time hand follow (`--handfollow 1`). It wandered down the thigh or a holster on some bodies.
+
+**Frame rate in tank fights (20 December):**
+- **The problem:** the street's navmesh is built at runtime (`RuntimeGeneration=Dynamic`). Every stone a blast threw
+  went into the navmesh and came out again. In a 45 s tank fight that was about 51,000 rebuild requests. The tiles
+  were rebuilt 13-16 ms a frame, and the fight dropped to 16-36 fps on the game thread.
+- **Thrown stones and breach slabs** (`AZSDebrisChunk`) never touch the navmesh now.
+- **Loose crates** leave it when physics wakes them, and rejoin it when they come to rest
+  (`OnComponentWake` / `OnComponentSleep`).
+- **Result:** the same fight runs 54-60 fps (the tests cap at 60), with the game thread at 9-14 ms.
+- **Finding what dirties the navmesh:** `log LogNavigationDirtyArea VeryVerbose` lists every object that does.
+- **Warm-up:** the war mode loads the blast, breach, fire and tank effects as the mission starts (`ZSBlast::Preload`,
+  `AZSWarTank::Preload`), not on the first grenade.
+  - In the editor, Niagara systems still compile on first load. A packaged build doesn't compile them.
+
+**Rubble material:** `M_ZS_RubbleWorld`'s top-face dust is darker (it read as snow on the big slabs). Rebuild it with
+`Tools/Import/create_rubble_material.py`.
+
+**Fixed after the second code review (20 December):**
+- **Scope view (`UpdateScopeHide`):**
+  - It now runs after the camera's own head and body hides.
+  - When it ends, the body, gloves and gear go back to what the camera wants *now*. It used to restore what was true
+    when the scope came up. A long frame could leave the helmet or the body invisible until the next time on the
+    sights.
+  - It also puts back each part's hidden-shadow flag. Left on, it gave a holstered gun a stray shadow.
+  - A gun swap while scoped takes a fresh picture.
+- **Objective marker over your own man:** it no longer fades when the body is hidden from the camera. The fade box is
+  capped at a fifth of the screen; up close behind the head it used to cover the whole screen.
+- **One-mesh iron sights:** the eye uses the *first* sight part (the rear one), as the aim point does.
+
+## 1947: the overnight build chain (20 December, night)
+
+The game side is written up in `Docs/War1947.md` ("Added 20 December, night", and sections 4, 5 and 6). Everything
+below is imported to `/Game/ZS_Imported` (git-ignored). Run the commandlets with the editor and the game closed:
+
+```
+UnrealEditor-Cmd Zombieshooter.uproject -run=pythonscript "-script=<abs path to the script> [args]" -unattended -nullrhi
+```
+
+Blender steps run as `blender -b --factory-startup --python <script> -- <args>`.
+
+**Bionic 47 UI kit (menus and HUD):**
+- Run `Tools/Import/import_bionic47.py`.
+- It imports the pack's plates, frames, icons and crosshairs as UI textures to `/Game/ZS_Imported/Bionic47`.
+- Skipped on purpose:
+  - the `05_Faction_Badges_and_WW2_Flags` folder (real WWII flags, some with Nazi-era symbols);
+  - the layout previews.
+
+**Bionic 47 cars:**
+1. `Tools/Blender/prep_bionic_cars.py` (Blender) prepares each car.
+   - It converts each of the ten GLBs in `SourceArt/ThirdParty/Bionic47/.../06_Cars_1940s copy/GLB` to
+     `Saved/Blender/Bionic47Cars/SM_B47_Car_<Name>/`.
+   - That folder gets an FBX with the front at -X, plus the colour, normal and roughness/metallic maps.
+   - It also writes `cars.json` with each car's size.
+   - Name stems after `--` limit it to those cars.
+2. `Tools/Import/import_bionic_cars.py` (commandlet) imports the cars.
+   - Each goes to `/Game/ZS_Imported/Bionic47/Cars/<Name>/SM_B47_Car_<Name>`.
+   - Each gets a material instance of `M_ZS_MeshyPBR`, Nanite, and a box for collision.
+   - In a commandlet `StaticMeshEditorSubsystem` is None, so the script uses `unreal.EditorStaticMeshLibrary`.
+
+**The US fighter:**
+1. Prepare it in Blender:
+
+   ```
+   prep_meshy_gun.py -- --in Saved/Blender/MeshyIn/PlaneUS/PlaneUS.fbx --name SM_ZS_PlaneUS --length 1100 --tris 150000 --bake 1 --axis x
+   ```
+
+   Use `--axis x`: the wingspan is a little longer than the fuselage, and without it the plane is laid along its
+   wings.
+2. Import it with `Tools/Import/import_meshy.py SM_ZS_PlaneUS`.
+3. The town loads the plane as it is built, so the first flight doesn't stall the game while the mesh is readied.
+4. The German plane from the same Meshy set (round 4, the air war) carries a swastika, crosses and eagles. They are
+   painted out before it is imported:
+   1. Unzip `Meshy_AI_German_Dieselpunk_Fighter_Plane` into `Saved/Blender/MeshyIn/PlaneDE/`.
+   2. Clone every mark out of all four maps with one plan (Blender 5.3, `-b --factory-startup --python`):
+
+      ```
+      Tools/Blender/clean_plane_marks.py -- <in.png> <out.png> <spots.json> <plan.json> [sheet.png]
+      ```
+
+      Run it on the colour map first: it picks a source patch for each spot and writes `plan.json`. Then run the
+      same plan on the normal, roughness and metal maps. Spots are in 4096-pixel coordinates (36 on this plane).
+   3. Look at every cleaned map close up. Then prepare the mesh in `Saved/Blender/MeshyIn/PlaneDEClean/`:
+
+      ```
+      prep_meshy_gun.py -- --in Saved/Blender/MeshyIn/PlaneDEClean/PlaneDE.fbx --name SM_ZS_PlaneDE --length 1100 --tris 150000 --bake 1 --axis x
+      ```
+
+   4. Import it with `Tools/Import/import_planes.py` (`-run=pythonscript`, editor closed). It goes to
+      `/Game/ZS_Imported/Meshy/Planes` with a material instance of `M_ZS_MeshyPBR` with a red glow, and Nanite.
+   5. Check the baked normal and AO again: they are baked from the cleaned maps.
+   6. If the import is missing, the air war flies the US plane for both sides and logs "Reich MISSING".
+
+**The hero (`SK_ZS_Hero`):**
+1. Rig it:
+
+   ```
+   rig_meshy.py -- --in <Saved/Blender/MeshyIn/Hero/Hero.fbx> --name SK_ZS_Hero --height 1.83 --bake 1 --weights direct --fingercut 1 --cuffpalm 0.025
+   ```
+
+2. Import it with `Tools/Import/import_meshy.py SK_ZS_Hero`.
+
+What `--cuffpalm 0.025` does (20 December):
+- A finger's share of each hand vertex fades to the palm over the first 2.5 cm past the wrist line, and is none
+  behind it.
+- Behind the wrist joint itself (the hand bone's head, along the forearm), no finger weight at all, and the hand's
+  own share fades out between 2 and 5 cm up the forearm; both go to the forearm. (The wrist line above comes from the
+  old weights and sits up the sleeve of the joint: some 340 vertices a side 3 to 12 cm up the forearm still followed
+  the thumb.) About 1000 vertices a side change. A Blender check with the wrist bent 70 degrees and the hand closed:
+  the old cuff tore into fins and spikes under the wrist; the new one stays whole.
+- What it fixes: the thumb's first bone starts close to the wrist, and the nearest-bone rule gave it some 290 cuff
+  vertices a side; when the game closed the hand on a grip, the thumb dragged them out into fins and shards under the
+  glove cuff.
+- Then import (`import_meshy.py SK_ZS_Hero`) and put the gloves back (`import_clean_textures.py`): the import
+  reads the unpainted colour.
+
+What `--fingercut 1` does:
+- Each vertex of the skin Meshy moulded between two fingers follows its nearest finger alone.
+- The faces joining two fingers past their first joint are cut (160 on the hero).
+- What it fixes: when the game curled one finger and left the next straight, the shared skin stretched into a sheet.
+- What it doesn't fix: a thin fin can still show beside the trigger finger in close views.
+- Tried and dropped: pulling that skin in onto each finger left shards.
+- What it needs: the model's fingers re-modelled.
+
+**The Dread Commander:**
+- He is rigged with `--rigidcut 0.03`.
+- That deletes the faces joining his sword to his coat, which streaked across the screen when he swung.
+
+**Markings painted out:**
+1. `Tools/Blender/paint_out_marks.py` writes `<mesh>_BaseColor_Clean.png` beside each texture.
+   - The marks it covers: the Tiger's crosses, and the eagle stamps on the G41 (2), the captured G41 (2) and the
+     MG42 (2; the second, on the right of the receiver, was found in a close-up on 20 December, 03:10).
+   - It also writes `<mesh>_Normal_Clean.png`: the marks are engraved, and their outlines showed in the light from
+     the normal map with the colour painted out.
+   - Spots, pixels in the 4096 textures (x, y, radius; several circles where one does not cover the shape):
+     - MG42: colour and normal (335, 3101, 76), (995, 3683, 76) and the wing tips.
+     - G41 normal: (582, 1361) and (500, 2500), about 60 each with side circles; G41B normal: (620, 2219), (2803, 1486).
+     - Tiger normal: (258, 2703), (1258, 3846), (1442, 2377), (1515, 3752), (1752, 3368), about 50 each.
+   - The source files keep the originals.
+2. `Tools/Import/import_clean_textures.py` imports each clean copy (colour and normal) over the texture its material
+   uses. The commandlet does not run a `-script=` path with a space in it: run it through a one-line wrapper elsewhere
+   (`runpy.run_path(<this file>)`).
+
+**Folded bipods** (`Tools/Blender/fold_bipod.py`): the MG42's and the BAR's bipod legs were modelled hanging open.
+1. The script turns every vertex in a box under the barrel about the bipod's hinge, legs level and pointing back at the
+   stock, takes the splay out (a straight-line fit per leg) and draws the feet in. The fold blends in over 2.5 cm below
+   the cut, so the faces crossing it do not tear into spikes.
+2. Numbers used (weapon space, cm, from each gun's `bounds.json` profile and side picture):
+   - MG42: `--x0 38.5 --x1 46.5 --zcut 5.0 --px 40.7 --pz 4.0`
+   - BAR: `--x0 44.5 --x1 54 --zcut 6.0 --px 46.6 --pz 5.0`
+3. The first run keeps the original as `<name>_Unfolded.fbx` and always works from it.
+4. Then `Tools/Import/import_meshy.py SM_ZS_MG42 SM_ZS_BAR`, and `import_clean_textures.py` again: the gun import
+   re-reads the original textures, the MG42's stamps included.
+
+**Code-side notes:**
+- **Gun holds** (`AZSWeaponBase`):
+  - `bLeftHoldFromSpec`: a gun whose table gives a `LeftHand` holds its handguard at that point. Before, it went
+    38% along for every gun.
+  - `bForeGripFixed`: a gun can carry an upright part of its own, `~Housing` on the MP40 (its magazine housing). The
+    support hand closes round it as round a fitted vertical grip.
+- **The pad's prone:**
+  - `IA_ProneHold` is the crouch button (B) with a 0.5 s hold trigger, one-shot.
+  - It only lies you down. A press while flat gets you up to a crouch, and holding it on doesn't put you back down.
+- **`ZSRaid tp`** turns the body as well as the view, and cuts the camera. Before, the body kept its old facing, so
+  `ZSWar tank D` put the tank behind you, and the jump smeared the next frame with motion blur.
+- **Test screenshots stall the game:** each 2560x1440 test screenshot costs a 330 ms frame. The log reports it as a
+  "Raid hitch" right after "Tracing Screenshot". It is not a game stall.
+- **The dodge roll** uses the Dodge Animations pack already in `Content/Dodge_Animations`, so nothing needs importing:
+  - `UE4/Animations/Roll/A_Roll_F_L`, `A_Roll_L`, `A_Roll_R` and `A_Roll_B_L`.
+  - Their skeleton is the pack's own copy of the UE4 mannequin. The body adds it as a compatible skeleton the first
+    time a roll plays, the same way it handles the death clips.
+  - The roll layer pins the root bone (`FZSAnimLayerSample::bLockRoot`), so the clip's travel is not added to the
+    dash's.
+- **Weather** (`AZSRaidTerrain::SetWarWeather`): the war game mode picks dusk, rain, dawn or night from the territory
+  before it spawns the terrain, and spawns an `AZSRain` (no lightning) for rain. The front end sets dusk.
+- **The test bot** (`ZSRaid bot`): on its way to the ship it only stops for enemies within 15 m. In the last mission
+  the drops kept coming, and it stood in the square shooting until the test ran out.
+- **The slide** plays UltimateTraversals' `AnimSeq_Traversal_Movement_Run_n_Slide_Start` and `_Loop` (InPlace_Version).
+  They are on that pack's own UE4 mannequin skeleton, which is added as compatible like the others.
+- **The player's fill light** uses lighting channel 1. Every mesh on the player and on what is attached to him is moved
+  onto channels 0 and 1 twice a second, so new gear picks it up.
+- **The test bot unsticks itself:** after 2 s without getting anywhere it steps sideways and back for 2.5 s, and logs
+  "Raid bot: stuck at ...; stepping round." Our own tank parked across its path to the gate had held it for minutes.
+- **Per-gun cheek height:** `FZSWeaponStats::TPCheekUp` (the collection table's `CheekUp`: Thompson 4, Garand 2)
+  raises the gun at the cheek weld in third person.
+- **Slide extras:** the GunFX low dirt impact (`/Game/GunFX/NiagaraSystem/ImpactFX/Dirt/NS_Impact_Dirt_Low`) is thrown
+  up from behind the knees every 0.16 s (`zs.Slide.Dust`). The sand impacts ignore their scale and buried him. The
+  rifle is carried up across the chest with the body leaning back (`zs.Slide.Port`).
+- **Street fires:** a fire smaller than 1.2 never picks the Pyro pack's rolling fireball (`NS_Fire_FX_System_02`); on
+  the bare street it was a glowing orb with nothing under it.
+- **The hero's gloves:** `Tools/Blender/paint_gloves.py -- --name SK_ZS_Hero` paints near-black leather over every
+  face skinned to the hand and finger bones in his colour texture. It keeps the texture's own shading, and it also
+  catches the skin-coloured bleed margins round those pieces, which would otherwise leave a pink rim. It writes
+  `Saved/Blender/Meshy/SK_ZS_Hero/SK_ZS_Hero_BaseColor_Clean.png`, and `import_clean_textures.py` puts that in place
+  of `/Game/ZS_Imported/Meshy/SK_ZS_Hero/SK_ZS_Hero_BaseColor`. A first try in brown read as dark skin.
+- **Each territory its own town** (`AZSWarTown::Seed`): the war game mode adds a number made from the territory's name
+  to the seeds of what the mission does not fix: which lots stand, are gutted or are heaps, the cars, the loose props,
+  the debris and the skyline. The streets, the square and every objective stay where they are. Alsace keeps seed 0,
+  the town as first laid out. The log says "War: the town for <territory>, seed N."
+- **Anti-aircraft fire beyond the roofs** (`AZSWarTown::TickFarTracers`, `zs.War.FarTracers`): a burst of 8 to 18
+  rounds 200 to 450 m off, climbing at 42 to 72 degrees, drawn by the tracer pool in red-orange. The pool's
+  `Fire(..., MinThick)` keeps them at least 14 to 45 cm thick, or they would be thinner than a pixel at that range.
+- **Gun-flash light:** the flash is a powder flash with 30% of the side's colour (it was the bolt colour lightened).
+  The US blue thrown on the reddish street at every shot came out as a lilac patch round whoever fired.
+- **The test bot leaves soldiers it cannot get at:** in the garrison stage, if it has stood within 5 m of the same
+  soldier for 8 s without putting him down (inside a wall, up on a roof), it leaves him for a minute and goes for the
+  next. It logs "Raid bot: cannot get at the soldier at ...". A whole-mission test had stood for minutes 3 m from one.
+- **Searchlights** (`AZSWarTown::BuildSearchlights`, `zs.War.Searchlights`): seven of the engine's cones
+  (`/Engine/BasicShapes/Cone`, scaled to 650 m long and 30 m across at the far end) round the town, 250 to 450 m out,
+  aimed up over the roofs and swept slowly. They are drawn with `/Game/ZS/Materials/M_ZS_Beam`, made by
+  `Tools/Import/create_beam_material.py`: unlit and additive, soft at the edges (fresnel), fading along the beam
+  (`SourceZ`/`FarZ`, the mesh's local Z), into walls (depth fade), and when seen end-on (by the angle between the view
+  and the beam's axis). Without that last fade a beam aimed at the camera piled up into a glaring blob. Brightness
+  follows the weather: night full, dusk 0.3, rain 0.22, dawn none.
+- **The standing stance** (`zs.Stance.Narrow`, the body's feet pass): standing still (speed under 25, not crouched,
+  lying, sliding or in the air), each foot is brought in to 22 cm from the hips' centre line, measured across the
+  hip joints. The hero's rig faces another way from the mannequin, so the first try along X did nothing. Each knee's
+  pole moves in with its foot (80%), or the legs bow out. The log reports the first two measurements ("Body: foot N
+  is ... cm across from the hips").
+- **The test bot when wedged:** the second time it steps round in the same place (within 2 m) it also jumps. The
+  fifth time it is put on the next point of its path ("Raid bot: wedged at ...; put on his path"). The test bot
+  only: the player never is.
+- **Sirens** (`zs.War.Sirens`): the town loads `/Game/ZS/Audio/Distant/dist_siren_1` and `_2` and, at dusk and at
+  night, plays one every 70 to 140 s as a 2D sound (0.24 at night, 0.16 at dusk). It logs "War town: a siren across
+  the city."
+- **Night light** (`ZSRaidTerrain.cpp`, the night entry in `GWarWeathers`, and `ZSWarSmoke.cpp`): at night the sky
+  atmosphere's luminance factor is (0.5, 0.44, 0.36), darker and less blue; the haze's inscatter colour is warm
+  (0.036, 0.024, 0.016, the same brightness as the cold blue it was); the moon is 0.1 of the dusk sun, not 0.08. The
+  smoke's `Lit` colour is a third as bright and warmer at night, and 0.85 in the rain.
+- **Flak bursts** (`AZSWarTown::TickFarTracers`): about one round in five (one in three at night) of each
+  anti-aircraft stream bursts 45 to 70% of the way along, 1.6 to 2.6 s after it is fired, with the distant salvos'
+  `NS_Explosion_Big_2` at a small scale (distance / 90 m, 4 to 9). At night the streams come about twice as often.
+- **Aimed hold** (`zs.Aim.Shoulder`, `UZSWeaponComponent::UpdateViewModel`): where a long gun's sight anchor
+  (`TPEyeAnchor`) sits from the head bone when aimed, in the body's frame: forward, right, up; each gun's `CheekUp`
+  is added to the height. 9 5 3, from 9 7 -3.
+- **Stock-wrist hold** (`zs.Grip.StockWrist`, `AZSWeaponBase::MakeHolds`): a grip bar raked flatter than about 40
+  degrees from level is a rifle's stock wrist (the Garand, the G41, the captured G41; not the BAR or the pistol grips).
+  On it the right hand's palm point goes 3 cm further down the bar, the palm turns about 29 degrees round under it, and
+  the fingers lean 26 degrees back from the trigger guard.
+- **The MP 40's stamps:** `paint_out_marks.py` with the spots 1661,3500 / 1661,3588 (r 47) and 2898,1240 / 2898,1318
+  (r 54), filled whole, on both the colour and normal maps; `import_clean_textures.py` now lists the MP 40.
+- **More markings painted out** (`paint_out_marks.py`, then `import_clean_textures.py`, which now lists them): the
+  heavy German soldier (`SK_ZS_DE_Heavy`), the German scopes (`SM_ZS_DE2x`, `SM_ZS_DE4x`), the German drone
+  (`SM_ZS_DEDrone`) and the German rocket launcher (`SM_ZS_DERocket`), colour and normal maps. The spots were found
+  by a scan of each 4096 texture in 1024 px tiles, then checked again after painting.
+- **The town kit's flags** (`AZSWarTown::CleanFlags`): `Tools/Blender/clean_kb_flags.py` covers the emblems on a copy
+  of the kit's `KB3D_WWT_AtlasFlags_basecolor` and `KB3D_WWT_UniqueFlagsSniper_basecolor` (exported from the editor),
+  written to `Saved/Blender/KB3D/`. `Tools/Import/import_kb_flags.py` brings them in as
+  `/Game/ZS_Imported/KB3D/T_ZS_KB3D_AtlasFlags_Clean` and `T_ZS_KB3D_UniqueFlagsSniper_Clean`. When the town is
+  built, and once more 3 s in, every mesh in the world using `KB3D_WWT_AtlasFlags` or `KB3D_WWT_UniqueFlagsSniper`
+  gets a dynamic copy of that material with `base_color` set to the clean texture. The log says "War town: N flags
+  and banners given the clean cloth" (13 in Alsace). Nothing in `/Game/worldwartwo` is changed.
+- **The test bot off a roof** (`ZSRaidMission.cpp`, `BotHighSince`): war only. More than 2.5 m above
+  `AZSRaidTerrain::HeightAt`, with the goal within 1.5 m of the ground and more than 3 m away, and no nearer it by
+  1 m for 6 s: it is put on the first navigable point near the ground found 2 to 20 m out, toward the goal first and
+  then round. It logs "Raid bot: up N m with no way down".
+- **Per-gun cheek offset** (`FGunSpec::CheekFwd` -> `FZSWeaponStats::TPCheekFwd`, added to `zs.Aim.Shoulder`'s
+  forward value in `UZSWeaponComponent::UpdateViewModel`): the anchor is the gun's sight, so a gun whose sight sits
+  further from its butt needs it further forward, or the butt rides over the shoulder. Garand 7.5, captured G41 5,
+  Thompson -2 (its `CheekUp` is now 0.5, was 4). Measure a new gun from its `ZS_GUN_PART` boxes: (reticle X - body
+  min X) against the Gewehr 41's 42 cm.
+- **MG 42 support hand**: when a gun's spec `LeftHand` is set below the handguard box (Z under its bottom),
+  `AZSWeaponBase::MakeHolds` puts the left hand there on a 4.8 x 3.2 cm bar (the folded bipod legs) instead of on
+  the handguard. The MG 42's is (28, -4.5, 2.5).
+- **Under-fire lens split**: `AZSPlayerCharacter`'s dread/suppression post process set `SceneFringeIntensity` to 1.8
+  per unit, which the camera then kept (it takes the larger). Now 0.22 per unit. If rainbow edges come back, look
+  for a post process that sets the fringe above about 0.25.
+- **Plaza clutter** (`zs.War.PlazaClutter`, `AZSWarTown::PlazaClutter`): a hand-placed list between the drop zone
+  and the gate (X -16900 to -12000), kept off the way up the middle (Y -700 to 300). Kit church debris pieces and
+  the post-apocalyptic pack's debris and barbed wire are placed without collision; the wagon, barrels
+  and crates go through `Place` (solid). Logs "N pieces on the open ground before the gate".
+- **Wet rain** (`zs.War.RainWet`): in weather 1 the ground material's `WaterLevel` drops from 1.12 by 0.24 per unit
+  (more standing water, a wider wet fringe) and `Ripple` goes from 0.18 to 0.4.
+- **Night bursts**: the distant salvo bursts are 0.55 the size at night, and the flak bursts along the far tracer
+  streams are scaled by distance / 160 m, 2.5 to 5.5 (was / 90 m, 4 to 9). The smoke columns' lean varies 0.45 to
+  1.5 and turns up to 30 degrees off the wind (was 0.65 to 1.35, and 18).
+- **Wrist twist** (`zs.Grip.WristTwist`, end of `FZSBodyAnimProxy::PostBlendHands`): the hero's skin at the wrist
+  is weighted only to `lowerarm_*` and `hand_*` (the mannequin's twist bones are non-deforming in
+  `rig_meshy.py`), so a hand turned far round its forearm from the bind pose wrung the cuff. After the hand and
+  finger IK, the hand's twist from its reference-pose rotation about the forearm axis (its own reference offset) is
+  measured, that share of it is added to the forearm bone about its length, and the hand's component-space
+  transform is put back, so the hand and fingers do not move.
+- **Old road** (`ZSWarLayout::OldRoad`, in `Cobbles` and `Rubble`): a paved strip about 9 m wide along Y -150 from
+  35 m short of the drop zone to the gate, broken by Perlin noise (30 to 100% paved), with 55% less rubble on it.
+  It is only the ground material's mask and a few centimetres of levelling (`WarHeightAt` evens out paving).
+- **Hero fill by distance**: `UpdateHeroFill` (every 0.2 s) scales the fill by (camera distance / 260 cm) squared,
+  0.04 to 1.44, so the light on the player stays the same when the camera comes in.
+- **Night fire and smoke**: in weather 3 the fire lights are 1.4 times brighter (radius is now 1100 + 800 x size
+  for all weathers), and `AZSWarSmoke` lights puffs from below: light 0.42 falling to 0.06 up the column, fire
+  glow 0.75 over the lowest 30%, 0.15 on plumes that are not fires.
+- **Prone spread** (`zs.Prone.Spread`, `FZSBodyAnimProxy`, `LyingW`): settled prone (not getting down or up; half
+  while crawling), each foot is moved out across the hips' line to at least that distance, through the leg IK.
+- **Contact callouts** past 300 m from the player are dropped (`CalloutContact`).
+- **Flip a texture patch** (`Tools/Blender/flip_patch.py`): mirrors one rectangle of a PNG in place (with
+  `--normal 1`, also negates the normal map's channel across the flip). Used for the MP 40's left-side lettering:
+  `--x0 1595 --y0 3760 --x1 1705 --y1 3945 --axis y` on `SM_ZS_MP40_BaseColor_Clean.png` and `_Normal_Clean.png`
+  (the unflipped copies are kept as `*_Clean_preflip.png`), then `import_clean_textures.py`.
+- **Night smoke shadow**: `AZSWarSmoke` also sets the puff material's `Shadow` colour, 0.3 of its (0.05, 0.046,
+  0.043) at night: the material is unlit, so the night exposure had lifted the dark side to cream.
+- **Elbow follow** (`zs.Grip.ElbowFollow`, the arm `Solve` in `PostBlendHands`): the two-bone IK's pole is drawn
+  from the clip's elbow (nudged 12 cm down), 0.4 of the way for the right arm and 0.2 for the left, toward the point one forearm length back from the hand along the hold's
+  `Fingers` direction (the hand's wrist-to-knuckle axis), where a straight wrist would put the elbow.
+- **Gun glow** (`zs.Gun.Glow` 0.1 - at 0.55 it looked the same as 1, far past white, and at 0.2 the Thompson's strip still clipped; `AZSWeaponBase::SetSightGlow`): every glowing material slot of the gun in hand
+  gets `GlowStrength` = its own value x this x (1 - 0.82 x the sight view); made on the first call, not only on the
+  first look down the sights.
+- **Test bot, no nearer** (`AZSGameMode_War::NearestEnemyForBot`): besides leaving a soldier it stood within 5 m of
+  for 8 s, the test bot leaves (for a minute) one within 15 m that it got no 1 m nearer to in 12 s - a whole-mission
+  test stood minutes 6 m from a soldier behind a crate stack, its navigation path ending where it stood.
+- **Test bot watchdog** (`AZSGameMode_Raid::TickBot`, top): playing the mission before the exfil, more than 4 m from
+  its goal and no 1.5 m from where it was in 20 s, whatever branch it was in, the test bot is put on the navigation
+  mesh 3 to 6 m on toward its goal. A whole-mission test stood against a squad mate at the gate in a branch the
+  stuck check never reached.
+- **War result line** (`AZSGameMode_War::ApplyWarResult`): names whoever held the territory going in
+  (`ZSWar::FResult::bTheirs`); a contract won in Normandy, the United States' own, read "THE REICH IN NORMANDY".
+- **Pistol-grip hand height** (`zs.Grip.RightDown` 3.6; 4.2 at first, 2.7 from 06:15; `AZSWeaponBase::MakeHolds`): the right palm's
+  centre down the grip bar from its top. At 2.7, with the finger on the trigger, the fist sat over the receiver above an
+  empty guard; 2.7 and 3.6 were compared on the Thompson, MP 40 and BAR, and at 3.6 the finger goes into the guard. The Garand's stock-wrist hold adds `3 x zs.Grip.StockWrist` (now 1) to it.
+- **Night smoke size** (`zs.War.NightSmokeSize` 2, `AZSWarSmoke::Tick`): at night (weather 3) each puff is drawn
+  this much larger and a little thinner, darker (`Light` 0.18 at its base), the fire glow only on the lowest eighth,
+  the top fading from 35% of its climb; the night tint is (0.5, 0.38, 0.3) at 0.28 of `zs.War.SmokeLit`.
+- **Night fill** (`zs.War.HeroFillNight` 1, `AZSPlayerCharacter::UpdateHeroFill`): the hero's fill light at night,
+  of the day's.
+- **Squad cuffs** (06:20): `SK_ZS_US_T1`, `T2`, `T4` and `SK_ZS_DE_Heavy` re-rigged as `Tools/Blender/rig_all_meshy.sh`
+  does, plus `--cuffpalm 0.025`; joints identical, colour and AO bakes byte-identical, the old normal maps kept.
+  `SK_ZS_US_T3` kept its old rig (its flared gauntlet split into shards). The backups are
+  `Saved/Blender/Meshy/<name>_bak_0615/`; the rejected T3 rig is `SK_ZS_US_T3_cuffpalm_rejected/`. To redo, re-run
+  `Tools/Import/import_meshy.py <names>` and then `import_clean_textures.py` (the German heavy's painted-out crosses).
+- **Test bot on a ledge** (`AZSGameMode_Raid::TickBot`): in the war the watchdog finds the navigation mesh on the
+  ground under each candidate point (`AZSRaidTerrain::HeightAt`), not round the bot's middle; the off-roof rule acts
+  from 1.7 m over the ground (was 2.5 m).
+- **Support-hand angles** (06:45, `AZSWeaponBase::MakeHolds`): `zs.Grip.GuardAngle` 45 (was 60) and
+  `zs.Grip.GuardTilt` 12 (was 25), picked from side-by-side shots with `zs.Grip.Debug 1` (the green rings are the
+  bar each hand closes on). `zs.War.HeroFillNight` 2.
+- **MG 42 support hold** (`ZSWeapon_Collection.cpp`, the MG42 spec's second vector): `(16, -4.5, 2.5)`, was 28 cm
+  ahead. With `zs.Grip.Debug 1` the hip hold's rings sat under the jacket's front half, beyond the arm's reach.
+
+## 1947: arms, sights, the brief and the war map (20 December, day)
+
+A day round after the owner's note on the hero's right arm ("his elbow is in the sky... his shoulder looks dislocated...
+his elbow needs to be inside near his hip, his shoulders down and relaxed"). Before-and-after pictures are made with
+fixed, rerunnable steps and kept in `Saved/AB/` (git-ignored; `Saved/AB/INDEX.md` lists them).
+
+### Arms on the gun (`FZSBodyAnimProxy::PostBlendHands`, ZSPlayerBodyAnimInstance.cpp)
+
+- **The elbow hangs** (`zs.Grip.ElbowDown` 0.9, `zs.Grip.ElbowDownL` 0.8): the arm solver's elbow hint is drawn to a
+  point half way from the shoulder to the hand, an upper arm's length down, tipped out from straight down by
+  `zs.Grip.ElbowAngle` (18 degrees for the firing arm, `zs.Grip.ElbowAngleL` 20 for the support arm; 35 and 25 were tried side by side). With the hand
+  low - the gun at the ready or at the hip, 40 cm or more under the shoulder - it blends to
+  `zs.Grip.ElbowAngleLow` (10): the elbow at the side. `zs.Grip.ElbowIn` (0) pulls it toward the chest as well.
+  Plumb (0 degrees) was tried first: with the hand at the cheek the forearm folded back up past the chest.
+- **The shoulders drop** (`zs.Grip.ShoulderDrop` 20; 8 and 14 left the aimed shoulder riding up against the helmet): each collarbone is turned this many degrees down before the arms
+  reach for the gun (the left at 0.6 of it), so the shoulders read relaxed, not shrugged. With the gun up at the cheek
+  the firing shoulder drops less, `zs.Grip.ShoulderDropAim` (10), blended by the hand's height like the elbow: at the
+  full 20 a review of the B pictures saw the butt float over a sunken shoulder (BAR, G41, G41B). 20, 14, 10 and 6 were
+  compared on the BAR, G41 and Garand; under 10 the shrug of before comes back.
+- **`zs.Grip.ElbowFollow` 0** (was 0.4): the old pull toward where a straight wrist would put the elbow - it was what
+  lifted the firing elbow out level with the shoulder. The same two lines serve the player, the squad, the enemies
+  and the front end's operator (one anim instance).
+- **Fingers that miss the gun** (`zs.Grip.Loose` 65; 30 at first, 48 at midday): curl further, so the support hand closes
+  round the fore-end instead of cupping it with the fingers splayed (48 and 65 compared on the Thompson).
+- WWII manuals taught a high firing elbow for the standing M1 shot; the owner asked for it down, and it is down.
+- **The support hand well out** (`zs.Grip.SupportFwd` "Garand:17 BAR:16 G41:16 G41B:16 Thompson:9 MG42:0,-5"): each 1947 gun's
+  listed hold moved this many centimetres along its handguard, after the owner's reference pictures (the left hand
+  far out on the handguard, the arm long, its elbow under the gun). 0, the default and 6 more were compared per gun from
+  four sides; at 0 the hand was at the back of the handguard, by the receiver. The plain G41 has a listed hold now
+  (9, -4.5, 2) like the captured one, so the setting moves it too. Read when the gun is made. A second number after a
+  comma (or a slash, in test steps, which split on commas) moves the hand up or down: the MG 42's goes 5 cm down, from
+  lying on top of the receiver by the drum to wrapped round its side (as listed, 0/-5 and 4/-8 compared). The MP 40 keeps its
+  housing hold.
+- **The shooting hand on the grip, the finger on the trigger, always** (the owner, 20 Dec: the right hand on the handle
+  by the trigger in every stance, idle, walking, running and aiming, the finger on the trigger): `zs.Grip.TriggerAlways`
+  (1, `AZSWeaponBase::FillBodyHandIK`) puts the index on the trigger for the player, the squad, the enemy and the front
+  end's soldiers alike; 0 lays it along the receiver until the gun comes up, as before. On the trigger it is hooked
+  forward into the guard by `zs.Grip.TriggerHook` (1) to `zs.Grip.TriggerBend` ("18 42 22": its knuckle, middle and
+  last joint, degrees from straight). Wrapped round the grip with the other fingers (`TriggerHook` 0, the old way, and
+  `zs.Grip.TriggerReach`) its knuckle was already inside the grip, so it took the plain curl and went into the fist; 8
+  30 20 was compared and lay along over the guard. The arm reaches the grip in every stance: `zs.Grip.ReachLog` 1 logs
+  (twice a second at most) whenever the player's hand ends more than 1.5 cm short of it, with the stance and move. Seven
+  guns through idle, aimed up and down, crouched, prone, walking, jogging, sprinting and moving aimed logged it twice,
+  1.7 cm on the aimed MG 42; after the change, none. `zs.Grip.Stretch` (1 = off, up to 1.15) would let the arm stretch
+  that last bit; it is left off.
+
+### The sight view (tap aim) on 1947 guns (`AZSWeapon_Collection` gun specs)
+
+- **Reflex and frame sights, looked through** (`FZSWeaponStats::bSightWindow`, `zs.Aim.SightWindow` 1; the Garand,
+  the MG 42, the Gewehr 41 and the MP 40): the owner, 20 Dec, "we have to be able to actually see through the
+  scopes". The guns are one mesh each and a sight's glass is a solid part of it (one material, no slot to clear), so
+  the eye goes on the sight's own axis (the reticle's line) `zs.Aim.WindowFwd` (1 cm) ahead of the front of the
+  sight's solid lump, `zs.Aim.WindowGun` ("Gun:forward,up"; "MG42:10", past its tall rear sight, whose guard ears filled the window) per gun. The view runs down the gun: the receiver
+  ahead of the sight, the handguard, the barrel and the support hand stay in view; nothing is hidden. The HUD
+  (`AZSHUD::DrawSightReticle`) draws the sight round the eye: its steel housing round a clear window (a mini reflex's
+  rounded window narrowing to its hood on a body and mount, or the Gewehr 41's square open frame on two posts,
+  `Stats.SightWindowStyle`), the glass's faint tint, coated rim and sheen, and the reticle in the window, lit once the
+  sight is up. `zs.Hud.WindowSize` (1) scales the window. Everything comes up with the eye (the sight alpha).
+- **Over the top** (`FZSWeaponStats::bSightOver`, only with `zs.Aim.SightWindow` 0): the eye `zs.Aim.SightBack`
+  (20 cm) behind the sight and `zs.Aim.SightUp` (0.2 cm) over its top, the reticle floating over a sight you could not
+  see through - what the owner turned down. Before it, the eye was inside the lump with the whole gun hidden.
+- **One gun's own height** (`zs.Aim.SightUpGun` "MP40:-2.4"): a further eye height for a named gun. The MP 40's sight
+  is an open notch with a ring foresight, and at the plain height the reticle floated over the ring's post.
+- **Iron sights**: the eye `zs.Aim.IronBack` (27 cm, was 14) behind the rear sight and `zs.Aim.IronUp` (2.8 cm, was
+  1.8) over its top; at 14 the BAR's rear ring filled 40% of the screen, and at 1.8 the Thompson's rear block hid the
+  front post.
+- **The HUD reticle** (`AZSHUD::DrawSightReticle`): drawn over the sight view on a reflex sight, in the side's
+  colour; its style comes from the gun's record (`ZSWarProgress::ReticleFor`, unlocked by gun level) or
+  `zs.Hud.Reticle` (0-3, -1 = the gun's own).
+- A magnifying scope (the captured G41 with its magnifier, ScopeFOV under 0.65, `Stats.bSightScope`) is a real scope
+  view: `zs.Aim.ScopeZoom` (3) times magnification (1.5-5; 0 = the gun's own aiming zoom), the gun and the body hidden
+  once the eye is in (`AZSPlayerCharacter::UpdateScopeHide`), and the HUD (`AZSHUD::DrawSightScope`) black round the
+  glass with a soft inner shadow, the lit ring, the chevron reticle and its stadia. No machine gun or SMG has one (the
+  zoom is refused on a machine gun too).
+- **Held aim** (third person): `zs.Raid.CamAimDist` 96, `zs.Raid.CamAimSide` 60, `zs.Raid.CamAimUp` 11 (were 104 /
+  54 / 2): the camera further out to the side and up, so the helmet no longer covers the gun and the aim point.
+
+### The front end's hero (`AZSRaidSoldier::UpdateMenuPose`)
+
+- **A hold by the gun** (`zs.Menu.HoldByClass` 1): rifles at port arms (`zs.Menu.HoldPort` "20:2:126:50:-70:-22":
+  across the chest, muzzle past the left shoulder, the right hand at the small of the stock, the elbow at the side),
+  machine guns at the hip (`zs.Menu.HoldHip` "24:8:104:-4:-24:-6"), the rest at a low ready across the body
+  (`zs.Menu.HoldEase` "22:6:120:-24:-58:-38", was "20:14:122:-30:-40:-28" with the elbow out). F:R:U:Pitch:Yaw:Roll
+  from his feet and facing; live (set it in the console and he changes).
+- **Hero fill into the sun** (`zs.War.HeroFillIntoSun` 8, was 12 until round 4: his back read pale grey-white facing the sun; 1.4 and 4 left him black, compared side by side): the hero's fill light is 1 + this x how squarely the
+  camera faces the sun (up to 16), so he is not a black shape when you look into the glare. Only while the sun itself
+  is in view (a trace from the camera toward it, 150 m), eased over about a second: up a street with the low sun behind
+  the roofs the full boost turned his olive suit chalk white (the whole-mission test, build 17).
+
+### The briefing in the Bionic 47 look (`AZSHUD::DrawWarBriefingB47`, ZSHUD_RaidBriefing.cpp)
+
+Under `zs.Hud.B47`: the pack's war painting drifting behind, darker under the words; the side's emblem and the
+operation; the three pages as the pack's tab plates; the page on its riveted dialog panel (body text 1.2, typed out);
+at the panel's foot the page in a few lines - WHAT IS AT STAKE (win, lose, lives), OBJECTIVES (numbered as on the
+map, from the mission's checklist), ORDERS (the squad keys); the rules as lit chips (one life, 8-15 minutes, their
+strength); the way on as a lamp plate (amber while the page is read out, green when it is). The town map is in the
+side's lamp-lit frame, inked in sepia and brass, its marks the pack's tokens and markers (the one the page is about
+pulses), scanlines and a slow sweep.
+
+### The war map, alive (`zs.WarMap.Table` 1, ZSHUD.cpp, `Page->bWarMap`)
+
+The pack's war-room table round the map (rails, radio, glasses, compass, rolled maps, its lamp over the top edge,
+the map set in from the screen's edges so none of it is cut off); each territory's ground in its holder's colour
+(the land nearer its mark than any other's, out to 1.15 map units, deeper at its mark and thinning to its edge; only
+the borders between territories are drawn, not the outer rims, which drew every territory as a ring),
+front lines marching, a token on each territory on the front (infantry, armour, artillery or air; the capitals
+armour), a turning capture ring on the one picked, our attack arrow sliding onto it with a battle marker, their last
+strike's arrow onto ours, a warm sweep and the lamp's breathing glow. 0 = the plain riveted panel.
+
+### The first map's cover (`AZSWarTown::BuildStreetCover`, `zs.War.StreetCover` 1)
+
+Something to run to every ten metres or so up the street, a side at a time: sandbag walls standing across the street
+(they stop fire coming down it), tank traps, crates, carts; two at a time on the market square; nine more across the
+open ground from the drop to the gate. Each piece keeps out of anything already standing, out of the shell holes, and
+out of a 4.4 m lane down the middle of the street where the tanks drive (a piece that reaches into it is taken away).
+0.5 = half as much, 2 = twice.
+
+### The war's rules and the soldier's level
+
+Merged from the day's helper (its notes: `Docs/War1947.md`, "20 Dec round: one life, levels and unlocks"): one life a
+mission; a win takes 30% off, a loss gives 30% back, at 100% a loss makes them strike your nearest ground for 30-40%;
+levels 1-30 with stat points; unlocks by level instead of the market; gun levels 1-10 with reticles, finishes and
+perks; the old save is migrated once and nothing owned is lost. The hooks in this round: the HUD's reticle style
+(`ReticleStyleFor`), the debrief's THEY HIT BACK / EXPERIENCE / YOUR GUN rows, the top panel's ONE LIFE, the pause
+menu's restart / back-to-base wording (and QUIT GAME counts as leaving), the root card's war level, XP and stat
+points, and the barracks hero holding the gun he carries.
+
+### The briefing's objectives with no checklist yet
+
+The MISSION page's objectives box lists the four jobs when the mission's checklist is still empty (the brief can come
+up before the game state has filled it): 1 the gate, 2 the flak guns, 3 the garrison and its orbs, 4 the landing zone.
+
+### Test pictures with the game window minimised (`RunTestLine`, ZSPlayerController.cpp)
+
+The test runner's `shot` / `HighResShot` steps are skipped, with a warning, while the game window is under 64 pixels:
+minimised, its back buffer is 8 x 8 and copying a 1920 x 1080 picture from it stopped the game (a D3D12 assertion).
+
+### The gunsmith (1947, `ZSWarMenus::OpenGunsmith`, the main menu's GUNSMITH)
+
+After the owner's reference pictures (big modern shooters' gunsmith screens): every gun shown, picked from pictures,
+then the gun itself big on screen to turn round, its parts called out.
+
+- **GUNSMITH** (the main menu's fourth row; it was UNLOCKS, which is still on the OUTFITTER page for the helmets and
+  rigs): every gun of the war as a picture, four to a row - its level, EQUIPPED or LOCKED (and the level that unlocks
+  it) - with the highlighted gun's bars, class, level and record on the left, and the hero behind holding it.
+- **Live pictures** (`AZSIconStudio::LivePicture`, the HUD's `live:<gun>:<finish>` images): each tile is the gun in its
+  own finish, shot in the level by a studio far above it that leaves the level's lights alone and stays for the level
+  (about half a second a gun, the first time it is asked for; nothing is written to disk). The 1947 guns had no
+  imported pictures, and these follow the finish picked.
+- **The bench** (`OpenGunBench`; any gun, locked ones to look at): the front end's armory bench as a studio
+  (`AZSStation::SetStudio`): the gun in the middle of the screen over a dark table, a dark wall behind it, a warm lamp
+  and a cool rim light (no shadows). The right stick or the mouse turns it; it sways slowly when left alone. Round it,
+  callouts with a line to the part: STOCK, OPTIC, FINISH above; ACTION, MAGAZINE, TRIGGER below (the places come
+  from the gun's part list, `AZSWeapon_Collection::PartPoint`). OPTIC and FINISH open their choices; the four perks show
+  FITTED or the gun level that fits them, and highlighted, the bars show what each adds (green). Bottom left: gun
+  level, experience, PERKS n / 4 and the bars; bottom right: CARRY IT and the highlighted part's words. Left and right
+  move round the callouts as well as up and down.
+- **The choices** (`OpenGunPart`): tiles beside the gun - the reticles (the camera closes in on the sight) and the
+  finishes (each tile the gun in that finish; highlighted, the gun on the bench wears it).
+- **Finishes on the 1947 guns** (`AZSWeaponBase::PaintNaniteParts`): these guns are Nanite meshes, and Nanite draws no
+  overlay material, so the patterned camos never showed on them. A finish is painted on through the guns' own material
+  (M_ZS_MeshyPBR's Tint, Saturation, Contrast, RoughnessScale, MetalScale): WOODLAND olive paint on the steel, WINTER WHITE a
+  matt whitewash, RUST burnt orange, GOLD bright polished gilt; the factory finish puts the gun's own values back. The
+  barracks hero's gun wears the finish too (it did not), and the mission gun already did (`ZSWarProgress::TuneWeapon`).
+- Settings: `zs.Gunsmith.Fill` 1.9 (how big the gun is: smaller = bigger), `zs.Gunsmith.Key` 60 (the lamp, candelas),
+  `zs.Gunsmith.Wall` 0.012 (the wall's grey; the table twice it). `zs.Gunsmith.Tall` 0.28: the most of the screen's height the
+  gun may take - a tall gun (the MP 40 and its magazine) stands further back so it stays between the callout rows. On
+  the optic and finish pages the gun stands 1.85 times further back, between the words and the tiles.
+- Test switch: `-ZSGunLevel=N` puts every gun at level N in memory, only with `-ZSNoSave` (like `-ZSWarLevel=N`).
+
+## 1947: back to the market (20 December, evening)
+
+### Loot, the market and implants (`ZSWarMarket`, `AZSWarLoot`, `ZSWarMenus::OpenMarket`)
+- **Code**: `Public/War/ZSWarMarket.h` holds the loot table (17 kinds, 5 rarities), the implants (9, up to 3 ranks),
+  the merchants' names, the deal of the day, buying and selling. `AZSWarLoot` is the piece on the ground with its
+  pillar of light. `AZSGameMode_War` drops loot (`DropLoot`), counts what the hero carries (`CarriedLoot`), and on the
+  way out banks it and pays the contract (`ApplyWarResult`), or loses it.
+- **The save**: `FZSWarState` gained `Stash`, `Implants`, `LootBanked`, `CreditsEarned`. `ProgressVersion` 2 turns
+  everything a profile's level had unlocked into owned gear, once (`ZSWarProgress::MigrateToMarket`). `ZSWarGear::Owns`
+  is now "bought (or free)": the Garand is the only free gun.
+- **Menus**: main menu > MARKET: the deal of the day, then Magpie's Pawn (sell), Rusty's Guns, the Quartermaster,
+  Doc Voss's Clinic. The gunsmith's locked guns show their price and point at Rusty's.
+- **Settings**: `zs.Loot.DropChance` 0.34, `zs.Loot.Reach` 190, `zs.Market.DealOff` 0.25, `zs.Loot.Glow` 2.2 (how bright the loot pillars glow; above about 8 the bloom turns every colour white).
+- **Tests**: `ZSWar loot N` drops N pieces in front of you. `-ZSWarStash=N` (only with `-ZSNoSave`) fills the stash in
+  memory. The test bot detours to loot within 12 m, and gives up on a piece after 15 s.
+- **Main menu**: DEPLOY is the first row (the next contract's drop, straight away); then CONTRACTS, MARKET, LEVEL,
+  OUTFITTER, GUNSMITH, SQUAD, OPTIONS. DEPLOY is hidden while the President is in danger (his rescue comes first).
+- **The deal of the day** is drawn from every priced piece by the contract count, so buying does not move it; if the
+  drawn piece is already yours there is no deal that day. **A new war with the same soldier** keeps implants, the
+  stash and his record as well as his level, guns and gear.
+
+### One carry for everyone (`zs.Hold.LowReady`, `zs.Hold.Sprint`)
+- `zs.Hold.Sprint` (new) is the long guns' sprint carry, six numbers like `zs.Hold.LowReady` (forward, right, up from
+  the head; pitch, yaw, roll).
+- The squad and the Reich's soldiers (`AZSRaidSoldier::UpdateGunAndAnim`) now read both settings too, so one change
+  of the carry moves every man; before, they had their own fixed numbers.
+- **The defaults are now the period low port** (from the research note gun-holds-research-2): `zs.Hold.LowReady`
+  `12_9_-46_4_-15_-5` and `zs.Hold.Sprint` `16_8_-44_0_-20_-10` - the gun level across the belt, butt by the right hip,
+  muzzle to the left, both elbows at the ribs, the right hand on the grip. Of five candidates (A the old muzzle-down low
+  ready, B-E port at different heights) D left the shooting hand short of the grip 5 times in 30 shots (each a single
+  frame at a gun switch) against 127 for B (too low, at the thigh) and 29 for E; pictures in `Saved/AB/sheets/`.
+- **16:40, F replaces D** (a Fable review of the D pictures against the same research: D still hung the gun at the
+  crotch 20-30 cm ahead, arms nearly straight, a tray carry; sprinting a wheelbarrow push; crouched the gun at the shin):
+  `zs.Hold.LowReady` `4_12_-36_8_-25_-5` (8 cm back, 10 up, more muzzle-up and across), `zs.Hold.Sprint`
+  `6_12_-34_10_-30_-10`, and two new settings: `zs.Hold.Crouch` `-8_0_12` (added to the low ready as he crouches, not
+  aimed: above the raised thigh) and `zs.Grip.LeftBack` 10 (the left hand 10 cm back along the handguard, so the aimed
+  left arm bends under the gun; the MG 42's bipod hold is left alone). Reach misses in the 46-shot A/B: F 2 (both a
+  single frame at a Thompson switch). Sheets `AB_carry_D_vs_F.jpg`, `F_sprint_aim_crouch.jpg`.
+
+### The QA pass (20 December, evening)
+Four read-only review agents (the code of the war mission, the player and pause, the front end, the market) and one
+that read every test log; each finding checked in the code before it was fixed.
+- **Mission** (`AZSGameMode_War`): `SetStage` does nothing once the mission is over (the last flak gun's blast could kill
+  the hero and the next stage restarted the lost mission). `BeginInsertion` no longer spawns the garrison for Defend.
+  `TickDrops`: a rider shot on the way down falls the rest in 0.8 s and is not `Landed` (no capsule left standing);
+  `NotifySoldierDied` drops his orb and loot at the drop's `Feet`. `ApplyWarResult` calls `UpdateChecklist` first.
+  `MakeVerdict`: a Defend loss says who fell. `Finish` destroys the loot still lying and takes the pawn's input.
+  `ForfeitMission` in stage 4 (the lift) settles a win quietly (it also runs from `EndPlay`).
+- **Loot** (`AZSWarLoot`): a second, wider nav projection (7 m) when the first (2.5 m) finds nothing; the flak gun's
+  drop comes after the gun is tipped, 4.5 m off.
+- **Player** (`AZSPlayerCharacter::DisableInput`): also lets go of the trigger, the aim, the breath, sprint and a
+  hold-mode crouch. (Only a crouch key really down - `UZSMovementComponent::bCrouchHeld` - so a man in low cover or
+  prone is not stood up for a frame on RESUME; found by a second review.) `AZSPlayerController::ApplyMenuInputMode` flushes the pressed keys when the last menu closes and
+  keeps the input off during the war's lift (`AZSGameMode_War::IsLifting`). The breath key no longer becomes a sprint on
+  a dead man.
+- **Front end**: BACK keeps the highlight on the same row by label (`ZSRefreshKeepingFocus`); START OVER asks first
+  (BACK under the cursor); ARMOUR shows `ZSWarMarket::TotalArmour` (gear + DERMAL PLATING); the hero's own tier (SQUAD)
+  now adds 15% health a tier above the first (`ZSWarMarket::ApplyToHealth`); the soldier card's third column is CREDITS;
+  Berlin's map row says one win ends the war.
+- **Save**: `UZSProfileSubsystem::Save` also stays read-only for any `-ZSWar...` test switch, not only `-ZSAuto...` and
+  `-ZSNoSave`.
+- **Performance and sound**: the soldiers' carry settings are parsed once, not every frame (`ZSReadHold`); the
+  Garand's suppressed shot maps to the SKS recording; the spent case's sound waits on a timer (StartTime skipped into the
+  sound instead). Hitch lines print the mission clock.
+- **Camera**: `AZSWarTown::PlaceMesh` gives decorative props of 70 cm radius or more (`zs.War.PropCamera`) a
+  camera-only collision.
+- **Not fixed** (test-only or minor): the NavMesh probe line still checks the SEAL map's extraction point in the war;
+  "ZSRaid spawn" still gives the SEAL kit; dead pages from the level-unlock days (OpenUnlocks, OpenArmoury,
+  OpenSides) are still in ZSWarMenus.cpp, unreachable.
+- **Fixed at 17:40**: the drop confirm page builds its rows in `Refresh`, so its ARMOUR figure is the new one after
+  OUTFITTER FIRST; a squad tier-up at the market calls `AZSFrontEndGameMode::RefreshWarSquad`, which re-spawns that
+  posed man on the sand (`SpawnSquadMan(Slot)`, same place, pose and seat) in his new body.
+- **Fixed at 17:45**: the Dread Commander's kill now counts in the debrief's DOWN IN ALL (you / the squad) as well as the
+  war's total (`AZSGameMode_War::LeaderDown`; Berlin read 74 against 75); `zs.Grip.LeftBack` slides the left hand back
+  along the handguard, not straight back in X (the same on a level handguard; on a sloped one the hand stays on it).
+- **Berlin, the last mission, played through by the test bot** (god mode, `-ZSWarMission=Final -ZSWarTerritory=Berlin`):
+  the gate, the flak, the Dread Commander on the square killed by the player, the landing zone, the lift - WON in 560 s,
+  "BERLIN IS TAKEN", "The war is won" on the debrief, 18 pieces $5,610 banked; 0 log errors.
+  On the last build (17:52) both again: Alsace WON (72 kills, war and debrief agree), Berlin WON (87 kills: 70 / 17);
+  0 log errors.
+
+### The war ground and the texture audit (20 December)
+- `M_ZS_CityGroundHD` (`/Game/ZS_Imported/Materials/`, made by `Tools/Import/create_city_ground_hd.py` with the editor
+  commandlet: `UnrealEditor-Cmd.exe Zombieshooter.uproject -run=pythonscript -script=<absolute path> -unattended -nullrhi`)
+  replaces `M_ZS_CityGround` on the war ground: the mud keeps its fine tile at every distance (the old one faded into a
+  7.6x magnified copy from 20 m), two soil layers against the repetition, broad light/dark patches, a detail layer at
+  your feet. It only reads the pack textures. `zs.War.GroundHD 0` (read at mission load) brings back the old material;
+  `zs.War.GroundMacro` 0.3, `zs.War.GroundDetail` 0.6, `zs.War.GroundLayerTone` 0.9 are live.
+- `zs.TexAudit [radius m = 60] [rows = 60]` (dev builds): logs the streaming pool, the components near you with their
+  largest texture (resident mips, LODBias, texels per metre) and every texture in use, those held below full size first.
+- What it found: the streamer is not short (about 450 of 6000 MB). The KitBash3D WW2 and FC_CS_Nature textures are 4096
+  but carry **LODBias 1 in their own assets**, so the game shows them at 2048; `r.Streaming.UseAllMips 1` does not lift
+  that (tried 20 Dec). Lifting it means editing the pack's assets: not done, the owner's call. The Post-Apocalyptic
+  pack's gutted shells have about 42 texels/m (one 4K atlas over a 47 m building): soft up close.
+
+### Round 4: scopes, recoil and blood (20 December, evening)
+- **Scope** (`AZSHUD::DrawSightScope`, ZSHUD.cpp, `zs.Hud.ScopeLook` 1): the captured G41's x3 is drawn as a real glass -
+  the German post reticle (Absehen 1: a thick post up to a fine point, two heavy side bars), its tip lit in the gun's
+  colour, the lens's faint cool tint, a smooth vignette, a blue-amber fringe on the edge, glare on the upper left, the
+  eye-relief shadow, a dull steel eyepiece lip. All drawn as vertex-coloured triangles (`ZSSight::FTris`) with soft,
+  anti-aliased edges at the screen's own resolution. The picture in the glass is the game's own view (no render target;
+  screen percentage 100) sharpened while the eye is on the sights (`zs.Aim.SightSharpen`); the body cam's film grain
+  drops to 15% on the sights (one line in `UZSCameraComponent::GetCameraView`).
+- **The sight moves with the gun** (`ZSSight::Step`, `zs.Hud.SightKick`): a damped spring kicked by each round (by the
+  gun's `VisualKickPitch` / `VisualKickBack`) plus the breath (still when the breath is held) and the walk. The scope's
+  tube and the reflex sights' housing ride it; the reticle stays on the point of aim. Reflex reticles are anti-aliased too.
+- **Recoil** (`AZSWeapon_Collection::InitGun`, `zs.Gun.Feel`): a table per 1947 gun - first-shot and follow-up pitch,
+  climb, drift, random yaw, sight-view scale, recovery speed and share, visual kick. The aim's return eases
+  (`UZSWeaponComponent::UpdateRecoil`).
+- **Barrel smoke and impacts**: `zs.Gun.BarrelSmoke` (a wisp off a hot muzzle after a long burst);
+  `zs.Gun.ImpactExtras` (grit and haze off brick and earth, sparks off metal, splinters off wood) on top of the GunFX
+  pack's strike (`UZSBloodSubsystem::SpawnImpact`).
+- **Blood** (`UZSBloodSubsystem::SpawnRichHit` / `TickVictims`, `zs.Blood.Rich` 1, the mission only): the player's
+  round tells the blood the bone, damage and a head shot (`NoteRound`, one hook in `TraceBullet`). Pack sprays from
+  `/Game/RealisticBlood/Hit` and `/Burst` (NS_BulletHit_Low/Med/High, NS_BloodBurst on head shots); exit splatter from the
+  owner's `/Game/blooddecals/M_blood_1..20` (and the pack's splatters) on the wall / ground behind, stretched by the
+  angle; drops under him; a wound on his body and clothes via `/Game/ZS/Materials/M_ZS_BloodOverlay` (8 slots, the
+  zombies' overlay); a drip trail while he bleeds; a pool (`RealisticBlood` puddles) spreading under the body over
+  `zs.Blood.PoolTime`. Reich soldiers: oil mixed in (runtime instances of `MI_ZS_BloodSplat` / `MI_ZS_BloodPool`, no new
+  assets) and sparks. Pooled: decals `zs.Blood.MaxDecals` (280), sprays `zs.Blood.SprayRate` (16 a second), victims
+  64. `zs.Blood.Gallery 1` lays every decal on the ground for a look.
+- **Exit spatter on open ground**: when nothing stands within reach behind the man, the spatter falls to the ground a
+  step or two behind him instead of being lost.
+- **Brass** (`UZSWeaponComponent::EjectCasing`, with `zs.Gun.Feel`): down the sights the casing leaves low and to the
+  right, off the sight picture, instead of rising through the window in front of the eye; the MG 42 throws it down.
+- **Pools** (`zs.Blood.PoolLook`, live): the pack puddles are run as dynamic instances (nothing saved), so their shine,
+  darkness and refraction can be scaled. Default `0.5_1.5_1` (redder, less sheen).
+- **The gun's kick spring** (`SpringStep`, ZSWeaponComponent.cpp) now steps at most 1/60 s at a time: one long frame
+  (a hitch) used to blow it up and fling the gun across the sight picture in a long MG 42 burst.
+- **Tests**: `zs.Gun.TestBurst S` holds the trigger S seconds; with `zs.Gun.TestAim` 1 / 2 it holds the aim on the
+  nearest live enemy's chest / head (within 30 m), with 0 it logs how far the burst walked the aim and where it sits
+  0.8 s later ("Test burst: ..."). `zs.Blood.Log 1` logs every hit, pool and trail drip. Settings rows: Docs/War1947.md.
+- No new assets were written; nothing in the packs was changed.
+
+### Gun holds, round 4: the Blender reference and `zs.Hold.Period` (20 December, evening)
+- **`Tools/Blender/hold_reference.py`** poses the game's own rigged soldier (`Saved/Blender/Meshy/SK_ZS_US_T1`) with the six
+  1947 guns (`Saved/Blender/Meshy/SM_ZS_<Gun>`) the way the period manuals and photographs hold them (the research note
+  gun-holds-research-2), closes the hands on each gun with the game's own grip geometry (the `~Grip`, `~Handguard`,
+  `~Housing` parts and `AZSWeaponBase::MakeHolds` ported to Python, with today's `zs.Grip.*` values), searches each hand's
+  turn about its palm for the straightest wrist, and renders idle (low port), walk, sprint, aimed and crouched from the
+  game's test cameras (right side as `zs.CamInspect 1`, front-left as `zs.CamInspect 2`, behind the shoulder).
+  Run: `blender -b --factory-startup --python Tools/Blender/hold_reference.py -- [--out dir] [--guns Garand,BAR]
+  [--rows idle,aimed] [--views side,front,shoulder] [--res 960x540] [--carry "Gun:ub,uo,fd,fi,pitch,yaw,roll"]`.
+  Writes `<Gun>_<n><row>_<v><view>.png` and `hold_numbers.json` (the grip from the pelvis, the sight from the head, the
+  gun's angles, the right elbow's angles, both wrists' bend, how far each hand fell short) to `Saved/AB/blender_r4`.
+- **`zs.Hold.Period`** (0 = carry F, 1 = B, the reference's numbers): the long gun's grip placed from the root of the
+  right collarbone (`clavicle_r`), so the arm hanging from the shoulder keeps the reference's elbow and forearm angles
+  whatever the stance's lean, scaled by the body's own arm (upper arm + forearm) against the reference's 58.3 cm, by kind of
+  gun - `zs.Hold.PeriodRifle` (Garand, Gewehr 41s) `17.5_1.9_-41.3_2_-28_-8`, `zs.Hold.PeriodSMG` `17.7_6.8_-44.8_-5_-15_-4`,
+  `zs.Hold.PeriodAR` (BAR) `17.1_5.2_-49_-3_-20_-6`, `zs.Hold.PeriodMG` `20.4_-5.2_-40.2_0_-34_-4` (grip forward, right, up
+  cm from the collarbone in the facing; pitch, yaw, roll), plus `zs.Hold.PeriodSprint` `-1.1_0_6.7_0` and
+  `zs.Hold.PeriodCrouch` `-6.1_0_4.8`; `zs.Grip.ReachLog 2` also logs each body's arm, collarbone, pelvis and shoulder
+  from the head once a second; each hand turned about its palm by `zs.Grip.PeriodTurn` `40_55_-10_35_35_55_-30_20` (right on a stock wrist
+  carry / aimed, right on a pistol grip, left under a handguard, left round the MP 40's housing; blended by the trigger
+  alpha), and the left hand `zs.Grip.PeriodLeftBack` `6_11` cm further back along the handguard at the carry (long guns;
+  the BAR and MG 42). The player (`UZSWeaponComponent::UpdateViewModel`) and every soldier
+  (`AZSRaidSoldier::UpdateGunAndAnim`) read it through `ZSPeriodCarry` in `ZSWeaponBase.cpp`; the hands in
+  `AZSWeaponBase::FillBodyHandIK`.
+- The A/B (20 December, 20:45): `Saved/AB/sheets/r4_holds_<gun>.jpg` (Blender reference | A = carry F | B; idle, walk,
+  sprint, aimed, crouched; right side, front-left, over the shoulder), `r4_holds_overview.jpg`, `r4_holds_hands.jpg`,
+  `r4_holds_soldiers.jpg`. Placed from the collarbone, B comes out close to F: the butt by the right hip, the gun across the
+  belt. It adds the left hand at the balance and the turned hands. The default stays F (`zs.Hold.Period 0`). B was not
+  clearly better in the pictures. Note: the test step `ZSRaid sprint 1` sprints only with `ZSRaid walk 1`.
+
+### Round 4: the armour battle, shell blasts and tank bars (20 December, night)
+
+- **Tank against tank** (`AZSGameMode_War::TickArmour` / `SendTank` / `ArmourRoute` / `FreePost`, one hook in
+  `TickMission`; the battle starts in `SetStage(1)`): `zs.War.OurTanks` 2 / `TheirTanks` 3 on the field, reserves
+  `zs.War.OurReserve` 2 / `TheirReserve` 3 sent `zs.War.TankRelief` (35 s) after a loss; seven posts a side (cm, the
+  `ZSWarLayout` frame) in the main street's lanes and the square, a move every `zs.War.TankShift` (28 s). Routes are
+  waypoints: ours through the gate passage, theirs down the north cross street or in from the cathedral plaza. No
+  navmesh. `AZSWarTank::LegBlocked` sweeps a box along the leg ahead every 1.5 s; `ClearRoute` slides the leg's end
+  aside or adds a point round what it found. Tanks back up to a post less than 22 m behind them.
+- **Fairness to the player** (`AZSWarTank::Fire`): `zs.Tank.PlayerGap` (14 s) between their tanks' shots at you, all of
+  them together; the warning round (11 m short of you, beyond 26 m) and the bracketing count per tank, kept 40 s.
+- **Shell blasts** (`ZSBlast::Explode`): a Shell with a tank as its context is drawn `zs.Tank.BlastSize` (3) times
+  bigger (`zs.Tank.BlastBall` 1: the big fireball; its first-frame flash disc and lens streak left out (`zs.Tank.BlastCut` "impact", `SetEmitterEnable` on that one component, spawned outside the pool, which would keep it); its scorch and crater core count against `zs.Tank.ScorchCap` (48 decals, the oldest faded), the core fading after about a minute and its flash light `zs.Tank.BlastLight` 0.5, so it peaks as an orange fireball, not white; `zs.Tank.BlastGlow` scales an `Emissive` user parameter when it is a float, colour or vector - in this pack it is a curve); the tank's death blast `zs.Tank.DeathBlast` (1.4). The burst's damage
+  reach `zs.Tank.ShellReach` (1.2 x 4.8 m) in `AZSWarTank::TickShells`. Grenades are unchanged.
+- **Small arms** (`AZSWarTank::TakeDamage`): tanks carry the `ZSShootable` tag (without it the weapon component never
+  damaged them); a round takes `MaxHealth * zs.Tank.MagChip / (MagSize * Pellets)` (LMG class `zs.Tank.MGChip`), the
+  engine deck `zs.Tank.DeckChip` (8) times that.
+- **Bars** (`AZSHUD::DrawTankBars`, ZSHUD_Raid.cpp, the same one call): `zs.Raid.TankBarRange` (150 m),
+  `zs.Raid.TankFocusBar` (1, the bar at the top under the compass: enemy tanks only, under the crosshair within
+  `zs.Raid.TankFocusRange` 120 m or struck by you within `zs.Raid.TankFocusHold` 6 s; hidden when
+  `UZSWeaponComponent::GetSightAlpha` > 0.2 or the gun `IsScopedView`). Our tanks' small bars only when hurt or within 60 m.
+- **Cost** with 4-8 tanks: target candidates ranked and only the best 6 traced, look times jittered, track dust skipped
+  beyond `zs.Tank.FXRange` (90 m), wrecks burn `zs.Tank.WreckBurn` (100 s; at most four at once) and stop ticking
+  when cold.
+- **Tests:** `ZSWar duel D`, `ZSWar armour`, `zs.Tank.Burst D Side`, `zs.Tank.Trigger S`, `zs.Tank.State`.
+- No new assets.
+
+### Round 4: the Reich's men and our infantry (20 December, night)
+
+- **Who fights** (`ZSWar::PickTier` / `PickRole` / `DamageFor` / `HitChanceFor` / `ToughnessFor`, ZSWar.cpp;
+  `AZSGameMode_War::PickWarTier` / `SpawnWarSoldier`, ZSGameMode_War.cpp):
+  - `zs.War.ReichMix` "55 30 12 4": their tier weights
+  - `zs.War.AllyMix` "50 30 15 5": ours
+  - `zs.War.KnightsMax` 4: tier 4 men a mission, at most; more become tier 3
+  - `zs.War.TierDamage` "1 1.1 1.25 1.6": damage a shot by tier
+  - `zs.War.MixJitter` 0.9: the mix is kept close over a mission (`ZSWar::PickTierEven`): each man is the tier most
+    behind its share of those sent so far, plus 0..this of luck; a garrison of 38 is 20-21 / 10-12 / 4-5 / 1-2
+  - `zs.War.Launchers` 0.25: the share of their tier 2 and 3 men with the Meshy anti-tank launcher slung across the back
+    (`SlingLauncher`, a look only; `SM_DERocket_Body`; the blast shield by the left hip, the tube's mouth over the
+    right shoulder)
+  - `zs.Raid.ArmouredHead` 2.5: one of your rounds in the head of their tier 3 or 4 (toughness 1.9 and up) does this many
+    times its damage instead of killing outright (`AZSRaidSoldier::TakeDamage`; 0 = killed like anyone)
+  - Their health: `zs.Raid.EnemyHealth` x the tier's toughness (1 / 1.4 / 2 / 4); their damage `zs.Raid.EnemyDamage` x
+    `TierDamage`.
+- **Bodies** (`ZSCharacterCatalog::Bodies()`): rows 13-15 are the Reich's men, `/Game/ZS_Imported/Meshy/SK_ZS_DE_T1..T3`;
+  tier 4 stays row 10 (`SK_ZS_DE_Heavy`). A row's `Fallback` is worn when its mesh is not imported on this PC (the US
+  model, graded field grey in code by `ZSCharacterCatalog::ApplyWarGrade`; tier 2 gets a red eye light):
+  - `zs.War.ReichGrade` "0.42 0.86 0.92 0.97": saturation and tint of the graded fallback
+  - `zs.War.EyeAt` "3.2 9.5 9": the fallback eye's place from the head bone (cm)
+- **Making the Reich's men:**
+  1. `blender -b --factory-startup --python Tools/Blender/reich_men.py -- --src SK_ZS_US_T1 --name SK_ZS_DE_T1 --kind grenadier`
+     (and `SK_ZS_US_T2` / `SK_ZS_DE_T2` / `converted`, `SK_ZS_US_T3` / `SK_ZS_DE_T3` / `ironguard`), 40-90 s each. It
+     repaints the rigged US soldier's maps:
+     - a green-grey field grey, black leather, the cyan lights red, the bionic forearm's panel lines lit red;
+     - the US stars, patches and letters found in the original colour (white paint), filled from the colour round them
+       in the colour map and flattened in the normal map (some were in relief), then a second pass for what was left;
+     - the Converted's left half face steel with a red eye (`--eyexz` "0.037,-0.16": metres from the top of his head).
+     It writes `Saved/Blender/Meshy/SK_ZS_DE_T<n>/` with check pictures (`check_front`, `check_head_q`, `check_head_back`,
+     `check_head_top`).
+  2. `UnrealEditor-Cmd ... -run=pythonscript -script=<abs>/Tools/Import/import_reich_men.py -unattended -nullrhi`
+     (it runs `import_meshy.py` for the three; red glow).
+- **Our infantry** (`AZSGameMode_War::SpawnAllies` / `SpawnAllySection` / `TickAllies` / `AllyMarkerPlace`; hooks in
+  `StartMission` and `TickMission`): each section follows an invisible marker the mission moves up the street every
+  1.5 s (`SetFollow`), so the men fight from cover like your squad.
+  - `zs.War.Allies` 2: sections at the start (0 = none)
+  - `zs.War.AllySize` 4: men a section
+  - `zs.War.AllyDrops` 4: fresh sections a mission, for ones wiped out
+  - `zs.War.AllyEvery` 45: seconds before a lost section is replaced
+  - `zs.War.AllyHealth` 96: their health at tier 1 (x the tier's toughness)
+  - `zs.War.AllyLead` 1: how far ahead of you they keep (x 6 m for the lead section)
+  - Only your squad talks on your radio (`Callout`), and only their deaths are called (`CalloutDeath`).
+- **Tests:**
+  - `ZSWar lineup [m]`: their four tiers and our four, posed side by side that far in front of the camera (7 m)
+  - `ZSWar lineupde [m]`: theirs only (4 m)
+  - `ZSWar units`: the count by tier in the log ("War units")
+  - `ZSWar allies`: a fresh section of ours dropped in now
+  - `ZSWar allycam [n]`: you stand behind section n's living men (the first with any), looking past them at the nearest of
+    theirs; `ZSWar hideme 1|0` takes you out of the picture
+
+### Round 4: the map opened and the stuck spots (20 December, night)
+- **How it works** (`AZSWarTown`, `ZSWarLayout`):
+  - `OpenGateRoad` hides and switches off collision and navigation on the checkpoint kit's pieces standing in its road. It picks them by name: TankBrick, Barricade, AAgun, AACannon, Crate, Mortar, Rifle, SandBags, Barrel, Ammo. The kit's assets are not edited.
+  - `OpenWays` does the same for small pieces in the two ways through the gate's line, keeps any piece over 5.2 m tall or 14 m across (a shell or a wall), and dresses the edges.
+  - `SmoothHeap` sets a heap mesh to ignore `ECC_Pawn` and stop affecting navigation, then adds `/Engine/BasicShapes/Cone`. The cone is hidden in game, casts no shadow and blocks only `ECC_Pawn`.
+  - In `OpenGateRoad`, the footbridge is checked with traces against its own triangles: one finds the deck, one finds the underside. If its collision is hulls and the underside is over 2.3 m up, the bridge ignores Pawn and Vehicle, and a hidden `/Engine/BasicShapes/Cube` slab blocks Pawn at the deck.
+  - `QuietClutter` sets `ECC_Pawn` to Ignore on components of Bldg* kit actors that are either knee-high (top 45-75 cm, under 6 m across) or junk by name and small (Bike, Debris, Planks, Lantern ...; top under 1.7 m, under 1.8 m across). It never touches Building, Wall, Floor, Roof, Stair, Stones, Bridge, SandBags, Crate, Barrel, Fence, Door or Window pieces.
+- **Settings**, read when the town is built:
+
+  | Setting | Default | Does |
+  |---|---|---|
+  | `zs.War.OpenMap` | 1 | 0 = the map as before round 4 |
+  | `zs.War.SmoothHeaps` | 1 | 0 = heaps block with their own collision |
+- **Dev commands** (`ZSWarTown.cpp`, not in shipping):
+
+  | Command | Does |
+  |---|---|
+  | `zs.War.Probe [cell] [draw s] [X0 X1 Y0 Y1 m]` | Snag, unseen, heap and pocket counts, the top blockers, the worst cells; it then runs the lane check |
+  | `zs.War.Reach [cell] [draw s]` | The flood from the drop zone |
+  | `zs.War.LaneCheck` | Solid things in the tank lanes and crossings |
+  | `zs.War.Parts X Y R` | Solid parts near a point |
+  | `zs.War.MapCam X Y Z [Yaw] [Pitch] [FOV]` / `off` | A camera for pictures; the HUD is hidden |
+
+  Draw colours: Probe red = snag, magenta = unseen, yellow = heap, orange = pocket; Reach green = reached, blue = cut off. The probe stands its capsule on a floor up to one step above the ground (the checkpoint's paving).

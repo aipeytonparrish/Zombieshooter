@@ -26,6 +26,10 @@ class ZOMBIESHOOTER_API AZSWeapon_Collection : public AZSWeaponBase
 public:
 	/** The attachments a collection gun takes: suppressor / brake / vertical grip only when it has those parts. */
 	static TArray<FName> AttachmentsFor(const TCHAR* Gun);
+	/** A part of a collection or 1947 gun as a point in its weapon space (cm): the middle of the part's box (Barrel: the
+	 *  muzzle end; Stock: the back of the body; Optic falls back to the iron sight). Gun: the import name ("Garand") or
+	 *  the catalog id ("WW_GARAND"). False if the gun or the part is not known. The 1947 gunsmith's callouts. */
+	static bool PartPoint(const FString& Gun, EZSGunPartRole Role, FVector& Out);
 
 protected:
 	/** Builds Stats (handling + parts + view model) for the gun named as in the import (e.g. "SCARL"). */
@@ -151,4 +155,136 @@ class ZOMBIESHOOTER_API AZSWeapon_MK18 : public AZSWeapon_Collection
 
 public:
 	AZSWeapon_MK18() { InitGun(TEXT("MK18")); }
+};
+
+/** The Modular Guns Bundle's AKS-74: wood furniture, folding stock, iron sights. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_AKS74 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_AKS74() { InitGun(TEXT("AKS74")); }
+};
+
+/** The same rifle in a polymer kit on a 60-round drum. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_AKS74T : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_AKS74T() { InitGun(TEXT("AKS74T")); }
+};
+
+/** The bundle's A15 carbine on iron sights. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_A15 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_A15() { InitGun(TEXT("A15")); }
+};
+
+/** The bundle's T21 bullpup. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_T21 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_T21() { InitGun(TEXT("T21")); }
+};
+
+/** The bundle's MS5: the classic 9 mm room-clearer. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_MP5 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_MP5() { InitGun(TEXT("MP5")); }
+};
+
+/** The bundle's UPR: a .45 in polymer. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_UMP45 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_UMP45() { InitGun(TEXT("UMP45")); }
+};
+
+// ---- 1947: the owner's Meshy AI guns (one textured body each; Tools/Blender/prep_meshy_gun.py, Tools/Import/import_meshy.py) ----
+
+/** US: the Thompson rebuilt round a blue charge cell. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_Thompson : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_Thompson() { InitGun(TEXT("Thompson")); }
+};
+
+/** US: the M1 Garand with a reflex sight and a charged barrel. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_Garand : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_Garand() { InitGun(TEXT("Garand")); }
+};
+
+/** US: the Browning Automatic Rifle, charged. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_BAR : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_BAR() { InitGun(TEXT("BAR")); }
+};
+
+/** Reich: the MP 40, red cell in the magazine. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_MP40 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_MP40() { InitGun(TEXT("MP40")); }
+};
+
+/** Reich: the Gewehr 41 with a red-lit barrel. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_G41 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_G41() { InitGun(TEXT("G41")); }
+};
+
+/** Reich: the MG 42 on a drum. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_MG42 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_MG42() { InitGun(TEXT("MG42")); }
+};
+
+/** A Gewehr 41 the US took and refitted with a blue sight. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_G41B : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_G41B() { InitGun(TEXT("G41B")); }
 };

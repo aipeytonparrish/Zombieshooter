@@ -264,3 +264,61 @@ from them. Extracted copies live in `Desktop\Enviorments Assets\_extract\<Pack>`
   or slam. Both packs were already in the project; no pack asset was edited.
 - **Open item (unchanged):** the harbor map's `CityCore_HongKong` pack is flagged "no AI" on Fab and still needs the
   owner's decision. These builds added no more pieces from it.
+
+## 16. 1947: the futuristic Second World War (2026-12-19 to 20)
+
+- **Nothing downloaded or bought by Claude.** The owner added these packs to the project and the six Meshy AI zips to
+  the desktop.
+- **The owner's own models (Meshy AI exports):** the soldiers by tier, guns, drones, optics and two tanks (a Tiger and
+  a Sherman). The tanks are cut into a hull and a turret by `Tools/Blender/split_tanks.py` and imported by
+  `Tools/Import/import_tanks.py` to `/Game/ZS_Imported/Meshy/Tanks` (git-ignored).
+- **KitBash3D World War II** (`/Game/WorldWarTwo`, KB3D_WWT): the old town's buildings, checkpoint, crates, ammunition
+  boxes and barrels. These are placed as they are, scaled (`zs.War.HouseScale`) or made into rigid bodies
+  (`AZSLooseProp`). The pack is not edited. Two of its textures, the flags and the sniper tower's banners, are
+  copied with their German emblems covered (`/Game/ZS_Imported/KB3D`, git-ignored) and put on the flags at runtime.
+- **Explosions (All)** (`/Game/AllExplosions`): the medium fireballs for tank shells, the big ones for a tank or flak
+  gun going up.
+- **PyroVFX** (`/Game/PyroVFX`): the grenade fireballs (`NS_Grenade_Ex_01/02`), the burning bits of big blasts
+  (`NS_Debris_FX`) and a burning wreck (`NS_Fire_FX_System_01`).
+- **RealisticFireFX** (already listed): the city's fires, and `NS_FireFloor_01/03/05` for the small fires a blast
+  leaves.
+- **GunFX** (already in the project): dirt, brick and plank impacts at blasts, tank track dust, tank muzzle flash, and
+  the plank shards of broken crates.
+- **UE5 Post-Apocalyptic City** (already listed): `Models/Rubble` bricks, concrete rocks and broken blocks, shrunk, as
+  the lumps blasts throw.
+- **Realistic Lasers**, **Dodge Animations**, **Ultra Dynamic Sky**: installed by the owner for this round.
+- **Our own:**
+  - `/Game/ZS/Materials/M_ZS_Scorch`, the scorch decal (`Tools/Import/create_blast_materials.py`);
+  - the four relaxed menu poses, made in Blender from the rifle idle (`Tools/Blender/make_menu_poses.py`) and imported
+    to `/Game/ZS_Imported/Animations/Menu`.
+- **Licence flags (Fab, `isAiForbidden`):** KitBash3D World War II, Realistic Lasers, Dodge Animations, Ultra Dynamic
+  Sky and Explosions (All) are flagged; PyroVFX is not. The owner asked for these packs to be used. No pack asset was
+  edited.
+
+## 17. Not on GitHub: the packs of the 1947 rounds (2026-12-21)
+
+The GitHub repository is public, so these packs are listed in `.gitignore` and never pushed. Restore them from Fab or
+from the owner's own downloads before opening the project from a clone:
+
+- From the owner's Fab library:
+  - Explosions (All) (`/Game/AllExplosions`)
+  - Dodge Animations (`/Game/Dodge_Animations`)
+  - Easy Atmos, Easy Fog, Easy Rain and Easy Snow (`/Game/EasyAtmos`, `/Game/EasyFog`, `/Game/EasyRain`,
+    `/Game/EasySnow`)
+  - the nature pack (`/Game/FC_CS_Nature`)
+  - GunFX (`/Game/GunFX`)
+  - Gun Sounds Collection (`/Game/Gun_Sounds_Collection_SFX`)
+  - Menu System (`/Game/MenuSystem`)
+  - Modular Gun Bundle (`/Game/ModularGunBundle`)
+  - PyroVFX (`/Game/PyroVFX`)
+  - Realistic Blood (`/Game/RealisticBlood`)
+  - Realistic Lasers (`/Game/Realistic_Lasers`)
+  - Ultra Dynamic Sky (`/Game/UltraDynamicSky`)
+  - Ultra Volumetrics (`/Game/UltraVolumetrics`)
+  - KitBash3D World War II (`/Game/worldwartwo`)
+- Also ignored are files that arrived with those packs on 2026-12-19 and are not ours: `/Content/Localization`,
+  `/Content/Splash` and `/Content/Main.umap`. The project's default maps are set in `Config/DefaultEngine.ini` and are
+  not affected.
+- `/Game/ZS_Imported` stays ignored as before. It holds the owner's Meshy models and copies made from licensed packs.
+- What is pushed: the C++ source, configs, docs, Tools scripts (Blender and import), and our own `/Game/ZS` assets
+  (materials and the weapon icons rendered in the Icon Studio).

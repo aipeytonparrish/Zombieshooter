@@ -1,6 +1,7 @@
 // Before the team's boots hit the sand: the commander's briefing, then the ride in. (Part of AZSGameMode_Raid.)
 
 #include "Raid/ZSGameMode_Raid.h"
+#include "Components/StaticMeshComponent.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Player/ZSPlayerController.h"
@@ -71,7 +72,7 @@ bool AZSGameMode_Raid::TickIntro(float DeltaSeconds)
 		GS->Phase = EZSRaidPhase::Briefing;
 		GS->BriefingPage = 0;
 		GS->BriefingPageTime = Now;
-		GS->BriefingPageReadTime = AZSHUD::RaidBriefingPageLength(0);
+		GS->BriefingPageReadTime = AZSHUD::RaidBriefingPageLength(0, GS);
 		Me->DisableInput(PC);
 		if (UZSWeaponComponent* W = Me->GetWeaponComponent())
 		{
@@ -220,6 +221,15 @@ void AZSGameMode_Raid::BeginInsertion()
 		return;
 	}
 	AddTickPrerequisiteActor(Truck);   // (the camera in the bed reads where the truck is this frame)
+	{
+		// (Its parts stay loaded after it drives off: it comes back for the extraction.)
+		TArray<UStaticMeshComponent*> Meshes;
+		Truck->GetComponents(Meshes);
+		for (const UStaticMeshComponent* M : Meshes)
+		{
+			if (M && M->GetStaticMesh()) { KeptAssets.AddUnique(M->GetStaticMesh()); }
+		}
+	}
 	const FVector2D Stop = ZSRaidLayout::DropOff + FVector2D(-150.f, 540.f);
 	Truck->StartRun({ TrackIn[0], TrackIn[1], TrackIn[2], TrackIn[3], ZSRaidLayout::DropOff + FVector2D(-3500.f, 800.f), Stop }, 1600.f, true);
 	// The team in the back.
@@ -274,6 +284,7 @@ void AZSGameMode_Raid::Dismount()
 	if (!FParse::Param(FCommandLine::Get(), TEXT("ZSRaidEmpty")))
 	{
 		SpawnGarrison();
+		SpawnCivilians();
 	}
 	Radio(TEXT("MULE"), TEXT("This is you. Call DELTA and I come and get you. Good hunting."));
 	UE_LOG(LogZS, Log, TEXT("Raid insertion: dismounted %.1f s in%s."), GetWorld()->GetTimeSeconds() - GS->InsertionTime, bInsertionSkipped ? TEXT(" (skipped)") : TEXT(""));
@@ -334,6 +345,16 @@ void AZSGameMode_Raid::UpdateInsertionCamera(float T)
 		Look = At + FVector(0.f, 0.f, 95.f);
 		Fov = 34.f;
 	}
+	else if (T < 11.2f && Truck->IsArmoured())
+	{
+		// Up through the commander's hatch: over the hull and the gun mount, the dunes running at it.
+		const FVector S = Truck->GetSize();
+		Cam = Truck->GetActorTransform().TransformPosition(FVector(-S.X * 0.12f, -S.Y * 0.16f, S.Z + 62.f));
+		Look = Cam + Fwd * 1400.f - FVector(0.f, 0.f, 190.f);
+		Roll = Truck->GetActorRotation().Roll * 0.7f;
+		Cam += FVector(0.f, 0.f, 1.6f * FMath::Sin(Time * 9.f));
+		Fov = 62.f;
+	}
 	else if (T < 11.2f)
 	{
 		// In the back with them: over their heads and the cab, at where they are going.
@@ -378,7 +399,7 @@ void AZSGameMode_Raid::AdvanceBriefing(bool bAll)
 	{
 		++GS->BriefingPage;
 		GS->BriefingPageTime = Now;
-		GS->BriefingPageReadTime = AZSHUD::RaidBriefingPageLength(GS->BriefingPage);
+		GS->BriefingPageReadTime = AZSHUD::RaidBriefingPageLength(GS->BriefingPage, GS);
 		return;
 	}
 	BeginInsertion();

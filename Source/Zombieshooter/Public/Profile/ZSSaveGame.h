@@ -65,4 +65,7 @@ public:
 	UPROPERTY(SaveGame) TArray<FName> OwnedCharms;
 	/** Valuables brought home from expeditions and not yet sold to the camp. */
 	UPROPERTY(SaveGame) TArray<FZSValuable> Stash;
+
+	// ---- 1947: the war (ZSWar) ----
+	UPROPERTY(SaveGame) FZSWarState War;
 };

@@ -16,6 +16,29 @@ float ZSGamePace()
 	return FMath::Clamp(CVarZSPace.GetValueOnGameThread(), 0.4f, 1.5f);
 }
 
+// Round 4 (20 Dec), the owner: "more weight ... more mature and masculine"; "roll a little further and it should last a
+// little longer". All read live, so a test can set the old values (A) and the new (B) in one run.
+static TAutoConsoleVariable<float> CVarMoveWeight(TEXT("zs.Move.Weight"), 1.f,
+	TEXT("Mission: 1 = the heavier ground movement - starts, stops and changes of direction each take their time (zs.Move.StartTime, StopTime, TurnTime, SprintBuild); 0 = the engine's quick model, as before 20 Dec."));
+static TAutoConsoleVariable<float> CVarMoveStartTime(TEXT("zs.Move.StartTime"), 0.34f,
+	TEXT("Mission: seconds from standing to a full jog (0.1 before 20 Dec)."));
+static TAutoConsoleVariable<float> CVarMoveSprintBuild(TEXT("zs.Move.SprintBuild"), 0.45f,
+	TEXT("Mission: seconds from a jog up to a full sprint."));
+static TAutoConsoleVariable<float> CVarMoveStopTime(TEXT("zs.Move.StopTime"), 0.3f,
+	TEXT("Mission: seconds from a full jog to standing once the stick is let go (about 0.07 before 20 Dec: he stopped dead)."));
+static TAutoConsoleVariable<float> CVarMoveTurnTime(TEXT("zs.Move.TurnTime"), 0.22f,
+	TEXT("Mission: how quickly a jog bends to a new direction - the time the sideways push takes to reach jog speed (lower = sharper turns)."));
+static TAutoConsoleVariable<int32> CVarRollLegacy(TEXT("zs.Roll.Legacy"), 0,
+	TEXT("1 = the old dodge: a 0.16 s dash of about 1.9 m with the roll animation playing on after it; 0 = the roll carries him along the roll clip's own travel for its whole length (zs.Roll.Time, zs.Roll.Distance)."));
+static TAutoConsoleVariable<float> CVarRollDistance(TEXT("zs.Roll.Distance"), 360.f,
+	TEXT("The roll's ground covered (cm), over zs.Roll.Time (the old dash covered about 190-220; the roll clips' own roots cover 362, so at 360 the hands and feet stay put)."));
+static TAutoConsoleVariable<float> CVarRollSteer(TEXT("zs.Roll.Steer"), 40.f,
+	TEXT("Degrees a second the stick can bend a roll while it lasts (0 = a straight line)."));
+static TAutoConsoleVariable<float> CVarRollRecover(TEXT("zs.Roll.Recover"), 0.8f,
+	TEXT("The share of the roll after which the stick has him again (the rest of the get-up blends into the run)."));
+static TAutoConsoleVariable<int32> CVarRollUseClip(TEXT("zs.Roll.UseClip"), 1,
+	TEXT("1 = the roll's speed follows the roll clip's own root travel (hands and feet stay put on the ground); 0 = a smooth push-off-and-ease curve."));
+
 namespace ZSMovement
 {
 	static FVector Flatten(const FVector& V)
@@ -119,6 +142,12 @@ void UZSMovementComponent::ApplyRaidPace(float Pace)
 	JogSpeed *= P;
 	SprintSpeed *= P;
 	CrouchSpeed *= P;
+	// (The slide with them: a mission's sprint topped out at 501 cm/s under the 520 a slide needed to start, and the
+	// sprint slide never happened at all.)
+	SlideMinEnterSpeed *= P;
+	SlideMinSpeed *= P;
+	SlideEnterBoost *= P;
+	SlideMaxSpeed *= P;
 	MaxWalkSpeed = JogSpeed;
 	MaxWalkSpeedCrouched = CrouchSpeed;
 }
@@ -255,6 +284,11 @@ float UZSMovementComponent::GetMaxSpeed() const
 	{
 	case MOVE_Walking:
 	case MOVE_NavWalking:
+		if (IsCrouching() && bProneMove)
+		{
+			static IConsoleVariable* ProneSpeed = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Prone.Speed"));
+			return bProneHeld ? 0.f : (ProneSpeed ? ProneSpeed->GetFloat() : 60.f) * GetHitSlow();
+		}
 		if (IsCrouching())
 		{
 			return CrouchSpeed * ExternalSpeedScale * CoverSpeedScale * GetHitSlow();
@@ -291,6 +325,103 @@ float UZSMovementComponent::GetMaxSpeed() const
 float UZSMovementComponent::GetMaxAcceleration() const
 {
 	return IsSprinting() ? SprintAcceleration : Super::GetMaxAcceleration();
+}
+
+bool UZSMovementComponent::UsesWeight() const
+{
+	// (Only the mission's player: ApplyRaidAgility runs for him alone.)
+	return bRaidAgilityApplied && CVarMoveWeight.GetValueOnGameThread() > 0.f;
+}
+
+float UZSMovementComponent::PredictStopDistance() const
+{
+	const float V = Velocity.Size2D();
+	if (UsesWeight())
+	{
+		const float StopRate = FMath::Max(JogSpeed, 50.f) / FMath::Clamp(CVarMoveStopTime.GetValueOnGameThread(), 0.03f, 2.f);
+		return V * V / (2.f * StopRate);
+	}
+	// (The engine's braking: the deceleration and the friction together, near enough.)
+	const float Decel = FMath::Max(BrakingDecelerationWalking + GroundFriction * BrakingFrictionFactor * V * 0.5f, 1.f);
+	return V * V / (2.f * Decel);
+}
+
+void UZSMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
+{
+	if (IsRollScripted())
+	{
+		return;   // (the roll sets the velocity itself, in TickDash)
+	}
+	if (!UsesWeight() || MovementMode != MOVE_Walking || bFluid || HasAnimRootMotion() || DeltaTime < MIN_TICK_TIME || IsDashing())
+	{
+		Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
+		return;
+	}
+	// The weight: the speed along the way he is going rises at the start rate (jog to sprint at the build rate) and falls
+	// at the stop rate; the push sideways that bends the path is limited too. A start, a stop and a turn each take their
+	// time, the way a man carrying kit moves, instead of the engine's near-instant changes.
+	const float Jog = FMath::Max(JogSpeed, 50.f);
+	const float StartRate = Jog / FMath::Clamp(CVarMoveStartTime.GetValueOnGameThread(), 0.03f, 2.f);
+	const float StopRate = Jog / FMath::Clamp(CVarMoveStopTime.GetValueOnGameThread(), 0.03f, 2.f);
+	const float TurnRate = Jog / FMath::Clamp(CVarMoveTurnTime.GetValueOnGameThread(), 0.03f, 2.f);
+	const float BuildRate = FMath::Max(SprintSpeed - Jog, 50.f) / FMath::Clamp(CVarMoveSprintBuild.GetValueOnGameThread(), 0.03f, 3.f);
+	const FVector In = FVector(Acceleration.X, Acceleration.Y, 0.f).GetSafeNormal();
+	const float MaxInput = In.IsNearlyZero() ? 0.f : FMath::Max(GetMaxSpeed() * AnalogInputModifier, GetMinAnalogSpeed());
+	const FVector Desired = In * MaxInput;
+	FVector V(Velocity.X, Velocity.Y, 0.f);
+	const float Speed = V.Size();
+	if (Speed < 1.f)
+	{
+		V += (Desired - V).GetClampedToMaxSize(StartRate * DeltaTime);
+	}
+	else
+	{
+		const FVector Dir = V / Speed;
+		const float DesAlong = FVector::DotProduct(Desired, Dir);
+		const FVector DesAcross = Desired - Dir * DesAlong;
+		const float Along = DesAlong > Speed
+			? FMath::Min(DesAlong, Speed + (Speed < Jog ? StartRate : BuildRate) * DeltaTime)
+			: FMath::Max(DesAlong, Speed - StopRate * DeltaTime);
+		V = Dir * Along + DesAcross.GetClampedToMaxSize(TurnRate * DeltaTime);
+		// (A turn bends the path; it never adds speed.)
+		V = V.GetClampedToMaxSize(FMath::Max(Speed, MaxInput));
+	}
+	Velocity.X = V.X;
+	Velocity.Y = V.Y;
+}
+
+void UZSMovementComponent::SetRollProfile(int32 Dir, const TArray<float>& Cumulative)
+{
+	if (Dir < 0 || Dir > 3 || Cumulative.Num() < 4)
+	{
+		return;
+	}
+	TArray<float>& P = RollProfiles[Dir];
+	P = Cumulative;
+	// (Rising from 0 to 1, whatever the clip did - a step back at the start would run the capsule backwards.)
+	float Prev = 0.f;
+	for (float& S : P)
+	{
+		S = FMath::Clamp(FMath::Max(S, Prev), 0.f, 1.f);
+		Prev = S;
+	}
+	P[0] = 0.f;
+	P.Last() = 1.f;
+}
+
+float UZSMovementComponent::RollShareAt(float U) const
+{
+	U = FMath::Clamp(U, 0.f, 1.f);
+	const TArray<float>& P = RollProfiles[FMath::Clamp(RollDir, 0, 3)];
+	if (CVarRollUseClip.GetValueOnGameThread() != 0 && P.Num() >= 4)
+	{
+		const float X = U * (P.Num() - 1);
+		const int32 I = FMath::Clamp(FMath::FloorToInt(X), 0, P.Num() - 2);
+		return FMath::Lerp(P[I], P[I + 1], X - I);
+	}
+	// Push off, carry, ease out: the speed is (1 + 2u - 3u^2) times the mean - the mean at once, a third more a third of
+	// the way in, nothing at the end.
+	return U + U * U - U * U * U;
 }
 
 float UZSMovementComponent::GetMaxBrakingDeceleration() const
@@ -694,6 +825,7 @@ void UZSMovementComponent::EnterSlide()
 	Velocity = Velocity.GetClampedToMaxSize(SlideMaxSpeed);
 
 	SetCustomMode(EZSCustomMovementMode::Slide);
+	UE_LOG(LogZS, Log, TEXT("Slide: in at %.0f cm/s."), GetHorizontalSpeed());
 }
 
 void UZSMovementComponent::ExitSlide(bool bStandUp)
@@ -1286,13 +1418,91 @@ bool UZSMovementComponent::TryStartDash()
 		--AirDashesRemaining;
 	}
 
+	// The mission's roll (round 4): over the roll clip's whole length, as far as zs.Roll.Distance, the speed following the
+	// clip's own root - instead of a 0.16 s burst with the animation playing on in place after it.
+	if (bRaidAgilityApplied && !bInAir && CVarRollLegacy.GetValueOnGameThread() == 0)
+	{
+		static IConsoleVariable* RollTimeVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Roll.Time"));
+		RollTotal = FMath::Clamp(RollTimeVar ? RollTimeVar->GetFloat() : 1.f, 0.4f, 2.f);
+		RollElapsed = 0.f;
+		RollDistance = FMath::Clamp(CVarRollDistance.GetValueOnGameThread(), 50.f, 800.f);
+		// (The same pick of clip as the body's: the way he goes against the way he faces.)
+		const FVector Local = UpdatedComponent->GetComponentTransform().InverseTransformVectorNoScale(Dir);
+		const float A = FMath::RadiansToDegrees(FMath::Atan2(Local.Y, Local.X));
+		RollDir = FMath::Abs(A) <= 50.f ? 0 : (FMath::Abs(A) >= 130.f ? 3 : (A > 0.f ? 2 : 1));
+		RollStart = UpdatedComponent->GetComponentLocation();
+		RollLastLoc = RollStart;
+		RollLastSpeed = 0.f;
+		RollBlocked = 0.f;
+		const float Recover = FMath::Clamp(CVarRollRecover.GetValueOnGameThread(), 0.3f, 1.f);
+		DashTimeRemaining = RollTotal * Recover;
+		DashCooldownRemaining = FMath::Max(DashCooldown, RollTotal * Recover + 0.35f);
+		Velocity = FVector::UpVector * Velocity.Z;   // (TickDash, straight after, gives the first step's speed)
+		++DashCount;
+		OnDashStarted.Broadcast();
+		UE_LOG(LogZS, Log, TEXT("Roll: %.0f cm over %.2f s (clip %d, %s curve)."), RollDistance, RollTotal, RollDir,
+			RollProfiles[RollDir].Num() >= 4 && CVarRollUseClip.GetValueOnGameThread() != 0 ? TEXT("the clip's") : TEXT("the smooth"));
+		return true;
+	}
+
 	Velocity = Dir * DashSpeed + FVector::UpVector * (bInAir ? 0.f : Velocity.Z);
+	++DashCount;
 	OnDashStarted.Broadcast();
+	UE_LOG(LogZS, Log, TEXT("Dash: off at %.0f cm/s%s."), DashSpeed, bInAir ? TEXT(" (in the air)") : TEXT(""));
 	return true;
 }
 
 void UZSMovementComponent::TickDash(float DeltaSeconds)
 {
+	if (RollTotal > 0.f)
+	{
+		// Held up by a wall (moved under a third of what the last step asked, for 0.15 s): the roll is over where it stands.
+		if (UpdatedComponent)
+		{
+			const FVector Here = UpdatedComponent->GetComponentLocation();
+			const float Moved = DeltaSeconds > KINDA_SMALL_NUMBER ? FVector::Dist2D(Here, RollLastLoc) / DeltaSeconds : 0.f;
+			RollBlocked = (RollLastSpeed > 120.f && Moved < 0.35f * RollLastSpeed) ? RollBlocked + DeltaSeconds : 0.f;
+			RollLastLoc = Here;
+			if (RollBlocked > 0.15f)
+			{
+				UE_LOG(LogZS, Log, TEXT("Roll: held up by something after %.2f s, %.0f cm covered: ended there."), RollElapsed, FVector::Dist2D(RollStart, Here));
+				RollTotal = 0.f;
+				DashTimeRemaining = 0.f;
+				Velocity = FVector::UpVector * Velocity.Z;
+				return;
+			}
+		}
+		RollElapsed += DeltaSeconds;
+		const float U = FMath::Clamp(RollElapsed / RollTotal, 0.f, 1.f);
+		const float U0 = FMath::Clamp((RollElapsed - DeltaSeconds) / RollTotal, 0.f, 1.f);
+		// The stick bends the roll a little.
+		const FVector In = GetInputDirection2D();
+		const float SteerDeg = FMath::Clamp(CVarRollSteer.GetValueOnGameThread(), 0.f, 360.f) * DeltaSeconds;
+		if (!In.IsNearlyZero() && SteerDeg > 0.f)
+		{
+			const float Delta = FMath::RadiansToDegrees(FMath::Atan2(FVector::CrossProduct(DashDirection, In).Z, FVector::DotProduct(DashDirection, In)));
+			DashDirection = DashDirection.RotateAngleAxis(FMath::Clamp(Delta, -SteerDeg, SteerDeg), FVector::UpVector).GetSafeNormal2D();
+		}
+		// This step's share of the roll's ground, at this step's speed.
+		const float Step = (RollShareAt(U) - RollShareAt(U0)) * RollDistance;
+		const float Speed = DeltaSeconds > KINDA_SMALL_NUMBER ? Step / DeltaSeconds : 0.f;
+		RollLastSpeed = Speed;
+		Velocity = DashDirection * Speed + FVector::UpVector * Velocity.Z;
+		const float Recover = FMath::Clamp(CVarRollRecover.GetValueOnGameThread(), 0.3f, 1.f);
+		if (U >= Recover)
+		{
+			// The stick has him again: the speed he still has is braked like any other.
+			UE_LOG(LogZS, Log, TEXT("Roll: control back after %.2f s, %.0f cm covered (%.0f cm/s still on)."), RollElapsed,
+				FVector::Dist2D(RollStart, UpdatedComponent ? UpdatedComponent->GetComponentLocation() : RollStart), Speed);
+			RollTotal = 0.f;
+			DashTimeRemaining = 0.f;
+		}
+		else
+		{
+			DashTimeRemaining = (Recover - U) * RollTotal;
+		}
+		return;
+	}
 	if (DashTimeRemaining <= 0.f)
 	{
 		return;

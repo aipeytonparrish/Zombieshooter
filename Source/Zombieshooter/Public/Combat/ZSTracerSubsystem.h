@@ -20,7 +20,8 @@ class ZOMBIESHOOTER_API UZSTracerSubsystem : public UTickableWorldSubsystem
 public:
 	/** A streak from Start to End. Speed in cm/s; Length of the streak in cm; bHot = upgraded / special round colour. */
 	void Fire(const FVector& Start, const FVector& End, bool bHot = false, float Speed = 32000.f, float Length = 260.f,
-		FLinearColor Tint = FLinearColor::Transparent);   // Tint: a camo's tracer colour (alpha 0 = standard; forged rounds keep theirs)
+		FLinearColor Tint = FLinearColor::Transparent,   // Tint: a camo's tracer colour (alpha 0 = standard; forged rounds keep theirs)
+		float MinThick = 0.f);   // cm: at least this thick (distant fire, hundreds of metres off, is otherwise thinner than a pixel)
 
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UZSTracerSubsystem, STATGROUP_Tickables); }
@@ -36,6 +37,7 @@ private:
 		float Travelled = 0.f;
 		float Speed = 0.f;
 		float Length = 0.f;
+		float MinThick = 0.f;
 		bool bActive = false;
 	};
 	TArray<FTracer> Pool;

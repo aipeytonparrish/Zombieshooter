@@ -57,6 +57,8 @@ private:
 	/** Returns true while the insertion intro owns the screen (the rest of the match HUD waits). */
 	bool DrawExpedition(const AZSGameState_Survival* GS, float Scale);
 	/** bPinToEdge: when off screen, pin it to the screen edge (else only drawn while on screen). */
+	/** Something solid within 6 m overhead: indoors. */
+	bool IsUnderRoof(const AActor* Who) const;
 	void DrawWorldMarker(const FVector& World, const FString& Label, const FLinearColor& Color, float Scale, bool bPinToEdge = true);
 	/** Open-world compass strip along the top: heading, the LZ and anything else worth steering by. */
 	void DrawCompass(const AZSGameState_Survival* GS, float Scale);
@@ -95,10 +97,28 @@ private:
 	void DrawMissionTracker(float Scale);
 	/** The SEAL mission: objective, radio, code words, the end screens. */
 	void DrawRaid(const class AZSGameState_Raid* GS, const class AZSPlayerCharacter* Char, float Scale);
+	/** 1947: a bar over each tank in sight (its name, its armour, a warning when it is about to blow) and, after a round
+	 *  of yours strikes one, whether it glanced off or found the engine deck. */
+	void DrawTankBars(const class AZSGameState_Raid* GS, const FVector& CamAt, float Scale);
+	/** The armour each tank had a moment ago: the bar shows what a hit took, draining away behind what is left. */
+	TMap<TWeakObjectPtr<const AActor>, float> TankGhost;
+	/** Where the holographic sight was drawn (screen), and on which frame: a tank's bar that would fall in it goes above it. */
+	FBox2D SightHoloRect = FBox2D(ForceInit);
+	uint64 SightHoloFrame = 0;
 	void DrawRaidBriefing(const class AZSGameState_Raid* GS, float Scale);
+	/** The cover prompt (a wall in reach / what the buttons do in cover), eased in and out. */
+	float CoverPromptAlpha = 0.f;
+	/** The raid's "CIVILIAN / HOLD FIRE" under the sights, faded in and out. */
+	float CivilianTagAlpha = 0.f;
+	FString CoverPromptText;
 public:
 	/** Seconds it takes to read out a page of the raid's briefing (the game mode times the pages by it). */
-	static float RaidBriefingPageLength(int32 PageIndex);
+	static float RaidBriefingPageLength(int32 PageIndex, const class AZSGameState_Raid* GS = nullptr);
+	/** 1947's briefing map: the village, the road, the drop zone, the objectives (ZSHUD_RaidBriefing.cpp). */
+	void DrawWarBriefingMap(const class AZSGameState_Raid* GS, int32 PageIndex, float Scale);
+	// The 1947 brief on the Bionic 47 plates: the war art behind, page tabs, the read-out on a riveted panel, the rules
+	// of the mission as lit chips, the town map in a lamp-lit frame with the pack's markers (zs.Hud.B47).
+	void DrawWarBriefingB47(const class AZSGameState_Raid* GS, int32 PageIndex, const FString& PageHead, const TArray<FString>& PageParas, float Scale);
 private:
 	void DrawCentered(const FString& Text, float Y, class UFont* Font, float TextScale, const FLinearColor& Color);
 	/** AHUD's text calls, corrected for the HUD fonts' large raster size (see ZSFonts::ScaleFor). Hides the base ones. */
@@ -151,6 +171,15 @@ private:
 	/** Where the shots go, on screen: the centre, except under the SEAL mission's body cam. */
 	FVector2D GetAimScreenPoint() const;
 	void DrawCrosshair(class UZSWeaponComponent* Weapons, float Scale);
+	/** The tapped sight view's scope on a gun whose sight is a solid lump (Stats.bSightScope; zs.Hud.SightScope). */
+	void DrawSightScope(const class AZSWeaponBase* Gun, float Alpha, float Scale);
+	void DrawSightHolo(const class AZSWeaponBase* Gun, float Alpha, float Scale);
+	/** The sight view over a reflex-sighted 1947 gun (Stats.bSightOver): only the projected reticle, the gun in view under it. */
+	void DrawSightReticle(const class AZSWeaponBase* Gun, float Alpha, float Scale);
+	/** How far below the screen's middle the crosshair's bottom tick reached last drawn (the reload bar keeps under it). */
+	float CrossBottom = 0.f;
+	/** Where the reload bar goes, below the screen's middle (pixels): under the crosshair however far it opens. */
+	float ReloadBarDrop(float Scale) const;
 	void DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale);
 	/** Where the last hits came from (arcs round the crosshair). */
 	void DrawDamageDirections(float Scale);
@@ -175,6 +204,13 @@ private:
 
 	// Left 4 Dead style plates.
 	void DrawPlate(float X, float Y, float W, float H, const FLinearColor& Tint);
+	/** 1947's panel: dark blue-black glass (opaque enough to read against a white sky), fine scanlines, a hairline
+	 *  edge and bright corner brackets in Accent, and a short tab on its top edge (zs.Hud.Holo). */
+	void DrawHolo(float X, float Y, float W, float H, const FLinearColor& Accent, float Alpha, float Scale);
+	/** The war's look is on (a 1947 mission, zs.Hud.Holo 1). */
+	bool IsWarHud() const;
+	/** 1947: the frame of the visor round the screen - four corner brackets and a read-out along the bottom edge. */
+	void DrawVisorFrame(const class AZSGameState_Raid* GS, float Scale);
 	void DrawSmear(float X, float Y, float W, float H, float Alpha);
 	void EnsureHudTextures();
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> PlateTex;
@@ -182,6 +218,15 @@ private:
 	/** Menu pictures (map thumbnails), loaded once each. */
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<class UTexture2D>> MenuImages;
 	class UTexture2D* GetMenuImage(const FString& Path);
+	/** 1947's Bionic 47 art (Content/ZS_Imported/Bionic47, Tools/Import/import_bionic47.py), by asset name; null when
+	 *  the pack isn't imported (the drawing falls back to the flat look). */
+	class UTexture2D* B47(const TCHAR* Name);
+	/** Draws Tex as a nine-slice: the source margins (texels) keep their shape at Scale screen pixels per texel, the
+	 *  edges and the middle stretch. Margins of 0 make it a three-slice (a button plate stretched along its length). */
+	void DrawNine(class UTexture2D* Tex, float X, float Y, float W, float H, float L, float T, float R, float B, float Scale, const FLinearColor& Tint, bool bSkipCentre = false);
+	/** The Bionic 47 look is on for 1947's screens (zs.Menu.B47 / zs.Hud.B47, and the art is imported). */
+	bool IsB47Menu();
+	bool IsB47Hud();
 	/** Word-wraps Text into MaxW; returns the height used. */
 	float DrawWrapped(const FString& Text, float X, float Y, float MaxW, class UFont* Font, float TextScale, float LineH, const FLinearColor& Color);
 	bool bTriedHudTextures = false;
@@ -202,6 +247,11 @@ private:
 	/** Load the menu / toast brush art once (at BeginPlay, so the first toast doesn't hitch). */
 	void EnsureMenuTextures();
 	float HealthTrail = -1.f;     // the white "damage taken" trail behind the health bar
+	/** The SEAL mission's squad list: each partner's last status and when it changed (it is loud for a few seconds, then quiet). */
+	TMap<FString, TPair<int32, float>> MateStatusSeen;
+	/** The mission's squad panel: full while something changes, faded back when the team is quiet. */
+	float SquadPanelAlpha = 1.f;
+	float SquadPanelLastTime = -1.f;
 	float LastHealthSeen = -1.f;
 	float HealthTrailHold = 0.f;
 

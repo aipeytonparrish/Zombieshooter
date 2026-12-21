@@ -121,7 +121,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Camera|FOV", meta = (ForceUnits = "deg"))
 	float BaseFOVOffset = 0.f;
 
+	/** A fixed cinematic shot the view blends to (Alpha 0..1): the mission's confirm over the Broker. */
+	void SetShotOverride(const FVector& InPos, const FRotator& InRot, float InAlpha) { ShotPos = InPos; ShotRot = InRot; ShotAlpha = InAlpha; }
+
 private:
+	FVector ShotPos = FVector::ZeroVector;
+	FRotator ShotRot = FRotator::ZeroRotator;
+	float ShotAlpha = 0.f;
 	float BobPhase = 0.f;
 	float BobWeight = 0.f;
 	float CurrentRoll = 0.f;
@@ -143,6 +149,8 @@ private:
 	// ---- Body cam (the SEAL mission only) ----
 	void UpdateBodyCam(float DeltaTime, const UZSMovementComponent* Movement, float Speed2D, float EffectScale, bool bHeadBob);
 	float BodyCamAmount = 0.f;
+	/** The SEAL mission's scale on every camera movement (zs.Raid.CameraMotion); 1 elsewhere. */
+	float MotionScale = 1.f;
 	float BodyCamTime = 0.f;
 	/** Added to the view's rotation / position (yaw-only space: X forward, Y right, Z up). */
 	FRotator BodyCamRot = FRotator::ZeroRotator;

@@ -25,7 +25,7 @@ void UZSHealthComponent::BeginPlay()
 
 void UZSHealthComponent::HandleAnyDamage(AActor* DamagedActor, float Damage, const UDamageType* DamageType, AController* InstigatedBy, AActor* DamageCauser)
 {
-	if (bDead || Damage <= 0.f)
+	if (bDead || Damage <= 0.f || (ShieldUntil > 0.0 && GetWorld() && GetWorld()->GetTimeSeconds() < ShieldUntil))
 	{
 		return;
 	}

@@ -21,6 +21,8 @@ struct FZSMenuItem
 	/** Optional picture (texture object path): a map's thumbnail in the detail panel, or the item's picture on a grid
 	 *  page's tile (UI/ZSIcons.h). Several paths split by '|' are tried in order (a fallback when a picture is missing). */
 	FString Image;
+	/** 1947 (the Bionic 47 look): a small icon (texture object path) at the right end of the row's plate. */
+	FString Icon;
 	/** Grid pages: a small badge in the tile's corner (EQUIPPED, DEAL, NEW...). */
 	FText Tag;
 	/** A thin rule and a gap above this row (sets apart OPTIONS / QUIT on the main menu). */
@@ -40,6 +42,12 @@ struct FZSMenuItem
 	FLinearColor Swatch = FLinearColor::Transparent;
 	/** Where it is on the theatre map (latitude, longitude; zero = not on the map). */
 	FVector2D MapAt = FVector2D::ZeroVector;
+	/** 1947's war map: the territory this row is about (ZSWar::Territories id). */
+	FName MapId;
+	/** 1947 gunsmith (FZSMenuPage::bGunBench): a callout round the gun on the bench - 1 above it, 2 below it (0 = an
+	 *  ordinary row) - drawn as a box with a line to GunPoint, a place on the gun in its own weapon space (cm). */
+	int32 Callout = 0;
+	FVector GunPoint = FVector::ZeroVector;
 
 	FZSMenuItem() = default;
 	FZSMenuItem(const FText& InLabel, TFunction<void()> InSelect, const FText& InValue = FText::GetEmpty(), const FText& InDetail = FText::GetEmpty(), bool bInEnabled = true)
@@ -60,6 +68,9 @@ struct FZSMenuPage
 	bool bHideDetail = false;
 	/** Draw the theatre map (Southwest Asia) under the list, with the items' MapAt markers. */
 	bool bTheatreMap = false;
+	/** 1947: the war map of Western Europe fills the right of the screen (every territory, who holds it, how strong),
+	 *  with the highlighted row's territory marked and its detail in the map's own card. */
+	bool bWarMap = false;
 	/** Called when the page leaves the stack (back or close-all). */
 	TFunction<void()> OnClosed;
 	/** The front-end's main menu: always at the bottom of the stack; Back and Pause never close it (only deploying or
@@ -74,4 +85,8 @@ struct FZSMenuPage
 	int32 GridCols = 0;
 	/** The tiles' picture shape, width / height: 2 for guns and camos, 1 for gear, charms and parts. */
 	float TileAspect = 2.f;
+	/** 1947 gunsmith: the gun big in the middle of the screen in its studio, its parts called out round it (the items
+	 *  with a Callout; left / right move between them too), its level and bars bottom left, the chosen part's words
+	 *  bottom right. Set with bShowcase (the right stick / mouse turns the gun). */
+	bool bGunBench = false;
 };

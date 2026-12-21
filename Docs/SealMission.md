@@ -101,7 +101,8 @@ or four rifle rounds; headshots kill.
 **Defaults chosen for the owner (all easy to change):**
 - The raid does not put your guns at risk: dying fails the mission but takes nothing from the armory.
 - The old zombie modes stay in the game, below the raid on the PLAY page.
-- Squad mates who go down can be helped up; the mission only fails when you die.
+- Squad mates who go down can be helped up. Since 19 December you go back to the last checkpoint when you die
+  (`zs.Raid.Checkpoints 0` makes your death end the mission, as it did before).
 
 ---
 
@@ -550,9 +551,8 @@ gunfire that hits hard. What was done:
 - At base your operator is shown in the team's issue (black head wrap, long shemagh, dark top, field cargo, pouch
   belt, radio) instead of the gas mask. Nothing is saved by it. OPERATOR's first tile switches between TEAM ISSUE and
   OWN LOOK (your saved look, which you can change piece by piece as before; the choice is kept in the look's
-  `LookVersion`, 2 = own look). **In the mission you still wear your saved look**: the issue needs the modular body,
-  and on that body the mission's rifle hold is wrong (the arm reaches out, the rifle hangs away from the body; that
-  body has another skeleton), and its pieces would add armor. Fixing that hold is the next step for the uniform.
+  `LookVersion`, 2 = own look). (Since section 8 you wear the team issue in the mission too, with both hands on
+  every gun; before that the mission kept your saved look, because the modular body's rifle hold was wrong.)
   The issue's head and face pieces can be tried without a build (`zs.Military.IssueHead`, `zs.Military.IssueFace`,
   gear ids); the night balaclava was tried and turns lilac under the menu's key light, so the black wrap stays.
 - How it opens: a game launched without a map opens the desert front end directly (`GameDefaultMap` and
@@ -596,3 +596,746 @@ run from the menu through OPERATIONS and DEPLOY NOW to a won mission (160 s, all
 **Not proven:** how the new gunfire sounds on the owner's speakers (the tests can only check that it plays and how
 loud its peaks are); the uniform switch on the owner's real profile (tests never save); the M1134 model's licence
 (it came from the owner's own CGTrader download; the store's page could not be read to confirm the licence).
+
+## 8. Hands on every gun, bugs, and five additions (17 December, evening)
+
+**The uniform in the mission.** You now wear the team issue in the mission as at base (OWN LOOK still gives your
+saved look). The modular body holds every gun properly:
+- **The hold is worked out from the gun.** Each gun names its grip bars (pistol grip, handguard, vertical grip). Each
+  hand's wrist goes where the palm meets its bar, and each finger joint bends until it touches the bar, so the fingers
+  close round it. The trigger finger lies along the frame and goes onto the trigger when you fire; the thumbs close
+  too.
+- **All 18 guns** were photographed aimed and at the low ready, on the uniform and on the survivor body.
+- **Finger bends are counted from a straight finger, not the rest pose.** The survivor body rests with its fingers
+  half closed, so they used to be lifted off the handguard. A thumb resting more than 45 degrees off the line of the
+  hand is laid in first (`zs.Grip.ThumbSplay`).
+- **New grip defaults:**
+
+  | Setting | Was | Now |
+  |---|---|---|
+  | `zs.Grip.RightBehind` | 0.35 | 0 |
+  | `zs.Grip.RightAlong` | 0.4 | 0.72 |
+  | `zs.Grip.GuardAngle` | 35 | 60 |
+  | `zs.Grip.GuardTilt` | 35 | 25 |
+  | `zs.Grip.LeftAlong` | 0.45 | 0.72 |
+
+  `zs.Grip.Debug 1` draws the bars, the hand targets and each palm.
+- **Low ready, pulled in:** the long guns' low ready sits 10 cm higher and 14 cm closer, muzzle 34 degrees down (was
+  24), and the support elbow bends instead of the arm reaching out straight. It can be tuned without a build:
+  `zs.Hold.LowReady 4_15_-30_-34_12_-6` gives the sight's place from the head (forward, right, up, cm), then pitch,
+  yaw and roll. Underscores, because the console keeps only the first word of a list. Was `18_17_-40_-24_16_-8`.
+- **The pistol's low ready:** both hands hold it low in front of the chest, muzzle down and ahead. Before, it hung
+  behind the hand. This applies to you and to every soldier.
+- **The partners' rifles sit in their hands.** Collection guns carried by soldiers were drawn about 22 cm off their
+  hands: their parts rode a hidden first-person rig that kept playing its own idle. Soldiers' guns no longer use that rig.
+
+**Bugs fixed:**
+- **Mission HUD:**
+  - The ammo card no longer shows loot rarity or gun level and XP.
+  - The grenade pips show the mission's two, not four.
+  - Low health reads "CRITICAL - GET TO COVER", not "BLEEDING OUT".
+- **Debrief and verdict:**
+  - On a failed mission, a partner still down is listed as DOWN, not "DOWN, CARRIED OUT".
+  - Anchor's verdict on a failure is a whole sentence and says when the Broker was hit but not confirmed.
+- **The squad:**
+  - It calls "We're in. Clear." only when every man reached his place.
+  - A partner who kept up on his knees with a sprinting leader no longer crawls at sprint pace once stopped.
+- **Grenades:** in the mission they leave no blood pool.
+- **Front end:**
+  - The zombie hub's card no longer flashes for a fifth of a second before the front end opens.
+  - The menus lose their last zombie and market wording: the quartermaster, no "rarer guns drop from zombies", no
+    "plated infected".
+
+**Five additions:**
+1. **Suppression.** Every enemy round that cracks past your head closes the view in, smears the lens edges, brings up
+   the heartbeat and jolts the body cam; the nearer it passed, the harder. It holds while the fire keeps coming and
+   lets go about a second after it stops (`zs.Raid.Suppression`, 1; 0 = off).
+2. **Guards noticing you.** A guard who has started to notice someone gets a chevron over his head, filling from
+   white through amber to red as he grows sure. Off screen it is a wedge round the sight, pointing his way. It goes
+   when he raises the alarm (`zs.Raid.Awareness`, 1; 0 = off).
+3. **A flashbang on the breach.** On the breach order the team calls "Flash out!" and one goes in about five metres
+   past the way in. 1.2 s later it bangs: a white flash, and every guard who had it in view is blind for 2 to 4.5
+   seconds (he neither sees nor shoots), then keeps his head down. Your screen whites out if you were facing it
+   close by (`zs.Raid.BreachFlash`, 1; 0 = off).
+4. **The alarm.** When the alarm goes up, a siren made in code winds up and down from the compound for about a minute,
+   quieter under a roof (`zs.Raid.SirenVolume`, 1). Searchlights on the two watchtowers come on and sweep the
+   ground outside the wall (`zs.Raid.Searchlights`, 1; 0 = off). They cast no shadows.
+5. **"Kestrel One is down."** When you die the body falls and the rifle drops beside it. The camera rises off you and
+   turns slowly above the body for 2.8 s, under a red wash with the words and the team's radio call, before the
+   debrief comes up.
+
+**Checked by test runs** (the save untouched on every one):
+- The hold on all 18 guns, aimed and relaxed, on both bodies.
+- The partners kneeling with their rifles.
+- The pistol held both ways.
+- The suppression and the guard chevrons with test guards.
+- The siren and lights on a raised alarm (logged), and the flashbang from a breach order (logged) and close up.
+- The death camera to the debrief.
+- The front end opening straight onto its menu.
+- A whole mission played by the test bot.
+
+**Not proven:**
+- How the siren sounds on the owner's speakers.
+- Whether the searchlights read at dusk from the drop-off: at 125 m they did not show in the pictures, so they were
+  raised to 600,000 candela; not yet seen close up.
+- Whether the new low ready suits the owner's eye.
+- Reloads with the new grip. The left hand still goes to the magazine as before, but no reload was photographed.
+
+
+## 9. The twelve-hour pass (18 to 19 December)
+
+The owner played the mission and asked for: a left-handed hold on the left shoulder, Gears-style cover with the back
+to the wall, bodies that no longer look like "gremlins", proper death falls instead of bodies flying, much better
+graphics, 25 to 30% less camera movement, a slower, more tactical pace (70% realism, 30% arcade), a mission that says
+what to do at every step, a real vehicle with turning wheels, civilians who must not be hit, and more guns. Call of
+Duty campaign footage was studied by watching it in the browser (downloading YouTube videos breaks its rules); the
+notes are in the shared notes folder as `cod-study.md`.
+
+**The mission now tells you what to do.** Every step has an objective, a "NEW OBJECTIVE" banner and a marker:
+move up on the compound, clear the main house, find the Broker and take him down (the marker says "upstairs" when he
+is a floor above you), take the Broker's ledger off the floor beside him, get the team to the extraction point, get
+aboard Mule. If you stall, a partner tells you where to go ("He's not on this floor. He went up - take the stairs.").
+Radio lines are subtitles at the bottom of the screen.
+
+**Camera, pace and handling.**
+- Camera movement is 28% lower overall (`zs.Raid.CameraMotion` 0.72): bob, sway, tilt, shot kick, the body cam,
+  hits and landings. The lens look (grain, fringing, dark corners) stays.
+- Everyone moves at 82% of the old speed (`zs.Raid.Pace` 0.82, was 0.9).
+- Guns handle heavier: aiming in, firing out of a sprint and reloading take 1.2 times as long (`zs.Raid.Handling`).
+
+**Cover.** In cover you turn side-on with your back to the wall, looking along it, and the shoulder leans into it
+(`zs.Cover.BackToWall`, `BackAngle` 32, `WallLean` 9). You ease in rather than snap (`zs.Cover.TurnSpeed` 8). The
+camera pulls out so the body against the wall is in full view (`zs.Raid.CoverCamPull` 1.75). A prompt shows when a
+wall is in reach.
+
+**Left-handed on the left shoulder.** Swapping shoulders also swaps hands: the gun dips across the chest for 0.3 s
+and comes up on the left shoulder, held left-handed; swap back and you are right-handed again (`zs.Raid.Lefty`).
+
+**Deaths.** A man shot dead falls through a death clip picked by where the round came from, then goes limp to settle
+(`zs.Raid.DeathAnims`, `zs.Raid.DeathSettle`). No push sends him flying. Grenade blasts throw bodies and blood
+outward along the ground, not up.
+
+**Bodies.** The thin, stretched "gremlin" look came from every body being stretched to the stock mannequin's bone
+lengths; each body now keeps its own proportions. Your body and your team are always drawn at full detail, and so is
+every fighter within 30 m (`zs.Raid.CloseLOD`, `zs.Raid.DetailRange`). The Sarab Network's fighters wear local
+clothes on the modular body (face wraps, shemaghs, pouch belts) instead of survivor gas masks (`zs.Raid.MilitiaKit`).
+
+**Picture.** A grittier grade: film grain, more contrast, a little less colour, warm highlights over cool shadows
+(`zs.Raid.Grit`). An anamorphic lens: bright lights throw long thin horizontal streaks (`zs.Raid.Anamorphic`).
+Sharper texture detail at a distance (`zs.Raid.Sharpen` 0.65). The ground and the mud walls use 4K materials made
+from the owner's landscape pack (FC_CS_Nature) by `Tools/Import/create_raid_hd_materials.py`
+(`zs.Raid.HDMaterials`). Your own muzzle flash is 45% of everyone else's, because a flash a metre from the camera
+washed out a quarter of the screen (`zs.Raid.OwnFlash`).
+
+**Guns.**
+- **Sound:** gunshots are the owner's WeaponVerse recordings, each gun at close range and at 25, 100 and 300 m, each
+  with its own echo (`zs.Raid.Recorded`). A far shot's report arrives late, at the speed of sound
+  (`zs.Raid.SoundDelay`).
+- **Effects:** muzzle flashes, ejected brass and bullet strikes per surface (sand, stone, concrete, metal, wood,
+  flesh) come from the owner's Realistic Gun VFX pack (`zs.Raid.GunFX`). Blood pools and splatter use the
+  RealisticBlood pack (`zs.Raid.PackBlood`). The sounds and effects are loaded with the mission, so the first shot
+  does not stall.
+- **Six new guns** from the Ultimate Modular Guns bundle, imported by `Tools/Import/import_modular_guns.py`, each with
+  its own grip fitted and checked in pictures:
+
+  | Gun | Kind | Armory price | Level |
+  |---|---|---|---|
+  | AKS-74 | rifle | 1400 | 3 |
+  | AKS-74 Tactical | rifle, 60-round drum | 2000 | 6 |
+  | MP5 | submachine gun | 900 | 1 |
+  | A15 Carbine | rifle | 1200 | 2 |
+  | UMP45 | submachine gun | 1500 | 4 |
+  | T21 Bullpup | rifle | 1900 | 5 |
+
+- **Taking a dead fighter's rifle:** look at it and **hold** Interact (about half a second; a bar fills under the
+  prompt). It swaps for the gun in your hands for this mission only. If you already carry that gun, the prompt says
+  "HOLD: TAKE HIS MAGAZINES" and gives you two. On a gamepad X is both reload and interact, so a tap still reloads.
+  `zs.Raid.Pickups`.
+- **Your partners' rifles** show a faint green aiming laser while the gun is up (`zs.Raid.TeamLasers`).
+
+**The vehicle.** Mule is the owner's M1134 armoured vehicle, imported in separate parts by
+`Tools/Import/import_m1134_parts.py`, so its eight wheels turn with the ground, the front ones steer, and each rides
+up and down over the ground under it. The back wheels throw up dust. The team rides inside and steps out of the
+back (`zs.Raid.Vehicle`; 0 = the old pickup).
+
+**Civilians.** A village of five houses with a fire, beside your approach, and three workers inside the compound:
+about a dozen people. When shooting starts they run indoors or get down. Your team will not fire with one in the
+line, and "CIVILIAN / HOLD FIRE" shows under your crosshair when you aim at one. Your first hit on a civilian gets
+"CHECK YOUR FIRE"; killing one, or a second hit, ends the operation: "RULES OF ENGAGEMENT VIOLATED, BADGE REVOKED"
+(`zs.Raid.Civilians`, `zs.Raid.CheckFires`). If your sights rest on a partner or a civilian for a second, the team
+tells you to get your muzzle off him (`zs.Raid.MuzzleWarn`).
+
+**The enemy talks.** The garrison shouts to each other when they spot you, raise the alarm, reload, throw a grenade,
+lose a man or get pinned. Lines from men within 35 m (60 m for the alarm) show as subtitles in translation, tagged
+[PASHTO], above the radio line (`zs.Raid.EnemyChatter`).
+
+**The compound is lived in.**
+- The buildings have trim: lintels, sills, window bars, shutters, awnings, air conditioners, lamps and meter boxes,
+  a power line on wooden poles that feeds the main house, and a washing line (`zs.Raid.Dressing`).
+- The rooms are furnished from the owner's Cold War bunker pack (`zs.Raid.Furnish`): in the guards' room a rug, a low
+  table with tea things and cushions, mattresses and ammunition boxes; a store with a rack, drums and a radio table;
+  the Broker's room upstairs with a desk, laptop, phone and papers, a filing cabinet, a sofa and his mattress; a
+  kitchen table in the outbuilding by the gate; ammunition in the store across the yard. Doorways, the stair and the
+  Broker's place are kept clear.
+
+**Lethal both ways.** One of your rounds in a fighter's head or neck kills him, whatever the gun (a rifle's headshot
+did 64 of his 100 and left him standing: `zs.Raid.HeadshotKills`). Two rifle rounds to the body put a guard down,
+three to a limb or from a light gun (`zs.Raid.EnemyHealth` 64, was 100; the Broker's bodyguards have a quarter
+more). Their rounds hit harder too: the fourth kills you, not the fifth (`zs.Raid.EnemyDamage` 26, was 22). Cover
+matters.
+
+**Checkpoints.** Every new objective is a checkpoint: a small "CHECKPOINT" shows under the team's panel. Go down and
+the camera rises off you as before, the screen goes black, and you are back where you stood when the objective came
+up: full health, full magazines, the rifle in your hands, the team beside you, and three seconds in which nothing
+hurts you, to get into cover. The fight goes on as it stands: the men you killed stay dead. The debrief counts the
+times you went back (`zs.Raid.Checkpoints`, `zs.Raid.CheckpointGrace` 3; 0 = going down ends the mission, as
+before). Shot off a ledge or mid-vault, the checkpoint waits until you are on your feet.
+
+**Guards go round your side.** Stay within a few metres of one place for six seconds and a guard leaves his cover
+to take you from the side: 80 degrees round, behind cover of his own. He shouts for it ("Go round! Go round the
+side!") and the nearest of your team warns you: "Flanker, left side! Watch your left!" One man at a time, at least
+18 seconds apart (`zs.Raid.Flanking`, `FlankAfter` 6, `FlankGap` 18).
+
+**Haze you can see light in.** The dusk haze is volumetric near you (`zs.Raid.VolumetricFog`): the low sun throws
+shafts past the walls, the compound's lamps glow in the air around them (`zs.Raid.LampHaze` 1.2), and the tower
+searchlights show as beams once the alarm is up. Dust hangs in the rooms and over the yard from the owner's
+EasyAtmos pack (`zs.Raid.Dust`). Explosions light the haze briefly. The haze near you is half as thick as the
+distant haze, so a room is not filled with it (`zs.Raid.FogThickness` 0.5).
+
+**The breach, slowed.** Give the breach order (4) at the main house's door and stay at it: as the team's flashbang
+goes off, the world runs at a little under half speed for under two seconds while the team goes through, then eases
+back (`zs.Raid.BreachSlowMo` 0.45, 1 = off; `zs.Raid.BreachSlowMoTime` 1.8). With you at the door it is a bang you
+were braced for: a hard flash through the doorway and a glare, not a white screen (its light a fifth as strong and
+shorter; the glare fades at your eye's pace, not the slowed world's). From across the yard it is as before.
+
+**Every rifle has its magazine.** The M4, the rifle you start with, had none: the pack's gun mesh leaves the magazine
+out (the pack fits a separate one to the gun's magazine bone), so the magwell was empty in your hands and your
+partners'. It now carries the pack's full magazine on that bone; reloads take it out, drop it and seat a fresh one as
+they did the bone. The armory's pictures of the six new guns are taken (the AKS-74s, A15, T21, MP5 and UMP45), and
+the M4's again with its magazine. The picture studio seats the magazines of guns on a borrowed reload rig where their
+own parts put them (unposed, the rig's magazine bone sat elsewhere: the MP5's magazine floated over its barrel).
+
+**Life in the village.** Thin cooking smoke rises off two of the village's roofs, and insects circle the fire
+(`zs.Raid.VillageLife`).
+
+**The desert is no longer bare sand.** The approach, the ground round the compound and the village now have stone
+patches, dead branches and about 95 waist-high rocks, all from the owner's countryside pack (FC_CS_Nature). The rocks
+block movement, so you and the team can use them as cover. Dry poplars stand by the village's houses, the way village
+trees are planted for shade and timber.
+- The layout is seeded, so it is the same desert every time and a rock beside a checkpoint is still there after a
+  retry.
+- Nothing is placed on the track, in the compound or village, at the drop-off or at the landing zone.
+- The pack's largest rock is a 46 m hillside, so it is left out. The "small" rock is really an 18 m outcrop and is
+  used at a third of that size.
+- Setting: `zs.Raid.Scatter` (0 = bare sand).
+
+**Brick's face.** His sand face wrap read as a blank pale mask against the low sun; he wears the olive one.
+
+**Fixed after the night's second review:**
+- A player who died while holding Interact over a rifle took it from the floor as a corpse; menus and death now let
+  go of the hold.
+- Your own muzzle light was dimmed only for the first frame of each flash; it now stays at `zs.Raid.OwnFlash`.
+- A dropped rifle's pickup box stood hip-high in front of doors and caches and took the look from them; it is now a
+  low box over the rifle.
+- The team's "muzzle off him" warning came while the rifle was at the low ready (looking at your own men is half of
+  moving as a team); it now counts only while you aim.
+- A guard's "man down" shout named one particular man for anyone, the Broker included.
+- The MP5's description promised a suppressor it cannot take.
+
+**Fixed after the night's third review** (checkpoints, flanking, magazines, village life):
+- **Revived, then limp.** A death from the front plays a fall animation, and its "go limp" timer was never
+  cancelled. With the longer falls it fired after the checkpoint had stood him up, about half the time: the body went
+  to ragdoll on his feet and stayed at the checkpoint while you walked an invisible man. The timer is cancelled on the
+  revive and checks that he is still down.
+- **Weapon state through a revive.** A reload cut off by the fall left the M4's magazine hidden until the next reload,
+  and a shot asked for as he fell went off just after the revive, still in the dark. Both are cleared.
+- **Pausing while down** gave the controls back to a dead man. A man who is down no longer gets them back from a menu.
+- **The grace after a checkpoint** started while the screen was still black, so most of it was spent unseen, and the
+  controls came back 0.8 s before the picture. The controls now come back as the picture fades in, and the 3 s grace
+  runs from when you can see.
+- **Checkpoints in the middle of a firefight.** A checkpoint is now saved only when nobody has hit you for 4 s, no guard
+  is within 9 m, and none within 25 m can see you. Until then it waits, up to a minute. One that comes due while you
+  are down is no longer lost.
+- **Partners on a retry** could be put on the far side of a wall or off a roof's edge. Each now goes to a spot on the
+  NavMesh that One can see, a nearer one if that fails, and stays where he is if none will do. Their standing order
+  goes back to Follow, so a Hold or Breach order doesn't walk them back into the fight.
+- **Flanking.**
+  - The spot round the side was worked out 90 cm too high, which favoured ledges and missed spots below you. It now
+    starts from your feet.
+  - Guards past about 27 m asked for a flank that could never be found. The limit is now 27 m.
+  - A guard whose flank failed was left standing out of cover. He now keeps his cover and doesn't try that spot again.
+- **Impact sounds** read the material by the collision shape's number, not the face that was hit. They now use the
+  face when the trace knows it, and "indoor" no longer counts as a door.
+- **First-shot stutter.** Your own guns' recordings, plain and suppressed, and the glass, plastic, brick and rock
+  strikes are now loaded before the shooting starts.
+- **Extraction stall.** The M1134's parts loaded from disk the moment it came back for you, a half-second freeze; the
+  Broker's papers did the same when the objective changed. All of them load at the start now.
+- **The test bot** shot a compound worker who was standing behind a guard: it only checked the line up to its target.
+  It now checks 15 m past him too.
+
+**Fixed after the night's fourth review** (a frame-by-frame look at a whole run against the Call of Duty notes):
+- **Your own muzzle flash blinded the screen.** The anamorphic lens boosted the brightest pixels fifteen times before
+  spreading them, so every burst put a white blob and a streak across half the frame. The boost is now 1.5
+  (`zs.Raid.LensBoost`), your own flash is a little smaller (`zs.Raid.OwnFlash` 0.45), and a partner's flash within
+  4.5 m of the camera is dimmed (to about a third at a metre), which was the likely white-out in the exfil.
+- **The grade.** Half the picture sat under 8 % brightness with maroon shadows. The shadows are lifted a hair and
+  cooled, contrast and saturation a touch lower. Motion blur is down to 0.2 (it smeared every turn), the colour fringe
+  is a quarter of what it was (it turned far fires into rainbows), the vignette and the lens flares are softer.
+- **One was a black shape against the sky.** A soft, cool fill light by the camera now lights only him and his kit (its
+  own lighting channel), so the cloth reads (`zs.Raid.PlayerFill`, 0.3).
+- **Markers.**
+  - The objective marker hides while you aim and when you are standing on it.
+  - The ammunition marker showed from 45 m and sat on top of the objective for most of the fight. It is now a small
+    "AMMO" within 25 m, never over the objective's marker, and not while you aim or confirm the Broker.
+  - The Broker's marker followed him through the walls. It now marks where the team says he went (the upper room's
+    door, or the room he was last seen in) and goes away once you can see him or are on the spot.
+- **The objective line.** "MULE 20 S OUT" ran over the last word of the objective. When Mule reached the point before
+  the team, "Get the team to the extraction point" was ticked DONE with the team 150 m away; it no longer is. And the
+  big NEW OBJECTIVE banner no longer comes up in the middle of the screen once the compound is alerted (the line top
+  left glows instead).
+- **HUD.**
+  - The health card shows only while you are hurt, and for 5 s after a hit.
+  - "SPRINT: HOLD BREATH" read as an order to sprint; it is now "HOLD SPRINT TO STEADY".
+  - "TAKE COVER" came up indoors at every wall and under the confirm bar. It now shows only in a fight, outdoors, with
+    no progress bar up.
+  - The magazine count turns amber at three tenths and red at one tenth.
+- **Radio.** The reminder said "one floor up" for a point up a dune; floors are now named only inside the compound.
+  Anchor's "call DELTA: Mule will meet you..." is two plain sentences.
+- **Mule has headlights** (`zs.Raid.Headlights`), so the team can find it on the point at dusk.
+- **The camera indoors.** With a wall at the shoulder the arm squeezed up against it and the wall filled the frame. The
+  camera now slides in toward the middle, and back out slowly when there is room (`zs.Raid.CamWallSlide`).
+- The laser dot read the view from a rotation that was never set when its holder had no controller.
+
+- **The confirm is a shot of its own.** Standing over the Broker, and then over his ledger, the camera eases back and
+  up and looks down on One and the body, with letterbox bars, instead of a full screen of floor
+  (`zs.Raid.ConfirmCam`).
+- **A mate firing beside the camera** lit One's hood and the wall white: his muzzle light (and flash) now dims the
+  nearer it is to the lens, to a tenth at 60 cm.
+- **The ammunition cache** is three real ammunition cans (the owner's ammo box pack) on the crate, not pale boxes.
+- **Exposure** adapts to a bright moment at half the engine's speed, so a burst no longer darkens the scene after it.
+- **Hit markers** in the mission are four short ticks, small and brief; a kill is the same mark tinted red.
+- The longest radio lines are shorter, in radio brevity ("Foot patrol inbound off the desert, moving to cut you off.").
+
+**Fixed after the night's fifth review** (the code of the above, and the frames of a fresh run):
+- The wall slide followed the wanted offset itself, so a shoulder swap, a lean or going into cover crept out at a
+  third of the speed. It now measures the room over a fixed reach.
+- A marker out on the sand said "/ BELOW" from a dune; floors are named only inside the compound, at the radio's
+  heights.
+- The hunt replacing "Clear the main house" ticked that step DONE when it wasn't.
+- The near-lens dimming of mates' muzzle lights only worked with the pack effects on; it now always does in the
+  mission. The magazine colours had changed in every game mode; they are back as they were outside the mission.
+- The AMMO marker could still sit on an objective marker pinned to the screen's edge.
+- The front end's fallback truck got Mule's headlights.
+- **Tracers.** One round in four is a tracer, as in a loaded magazine, and the streak is shorter: streams of long
+  streaks read as lasers.
+- **Lights.** The compound's door lamps burnt out the wall round them: a third as bright (`zs.Raid.LampLevel` 0.4).
+  Mule's headlights made hard white pools: dimmer, wider, and the beam shows in the dust. The lens's ghost flares are
+  off (the anamorphic streak stays), the colour fringe halved again, and the picture a little less red.
+- **Bullet strikes.** Side by side at dusk, the pack's sand and sandstone strikes were big cream-white puffs that read as
+  cotton; its dirt strike is a brown spurt that sinks back. Rounds into the desert floor and the mud-brick walls now
+  throw dirt (`zs.Raid.DustLook`; `ZSRaid puff` with `zs.Raid.ImpactSurface` compares the pack's surfaces).
+- **Searchlights.** At 70,000 candela their pool on the sand was a hard white streak that blew out One and his rifle
+  when it crossed him. Under a twentieth of that (2,500), with a soft edge, aimed steeper so the pool is round, not a
+  streak.
+- **Camera.** Two reviews in a row found One's hood filling a fifth to a quarter of the frame. The shoulder camera sits
+  a little further back, out and up (`zs.Raid.CamDist` 128, `CamSide` 56, `CamUp` 15; aiming `CamAimDist` 66,
+  `CamAimSide` 58), still close: the hood sits lower and takes less of the view.
+- **The team in the frame.** The review counted partners in 2 of 22 frames: in open ground they walked 2 to 5 m behind
+  One, where the shoulder camera never looks. The two flankers now walk abreast of him, under 3 m out each side and
+  a little ahead, and the third man trails (`zs.Raid.SquadAbreast`; 0 = the old wedge). While he aims or fires, or
+  backs away from what he faces, they drop back level with his shoulders, out of his line of fire.
+- **Words.** Mule said "thirty seconds" while the timer read 20: it now says the timer's number. Its marker sits over
+  the roof, not on the hull, and its timer fits inside the objective's band. The checkpoint screen no longer shows a
+  count in brackets. The health card stays hidden above 90 unless you were hit in the last 5 s.
+
+**Fixed after the night's sixth review** (the code above, and the frames of a fresh run):
+- **Your own tracers never drew in the mission.** The tracer code ran only for the first-person camera, and the
+  mission is always over the shoulder. One round in four of yours is now a short plain streak, counted by the rounds
+  left in the magazine so it holds at any rate of fire (the last round is always one). A guard's or partner's first
+  round of every burst is a tracer, so a man firing at you always shows where from.
+- **Your muzzle flash** drew a lens streak across most of the frame and lit the rifle white-hot: the streak is less
+  than half as bright and shorter, your own muzzle light is half what it was, and the lens's colour fringe stays out
+  of the middle of the frame, where it split the hood and rifle into rainbows.
+- **The open desert still read as Mars.** The camera's white balance is cooler (`zs.Raid.WhiteTemp` 5200 K, the
+  engine's 6500 left the ground maroon and the dunes pink), and the mud walls' tint takes a little of the red out.
+  The low sun stays warm on the walls.
+- **The confirm camera** left the view pitched at the floor for the walk out: it now eases back up to near level as
+  it lets go. Facing a wall it showed a full frame of plaster with the body behind One: it now also turns toward the
+  body, then the ledger.
+- **The main house read as a cave**, with the Broker's ceiling blown out white. Walls, ceilings and floors were all
+  one rock-like plaster. The rooms now have a faded blue-green band of paint round the lower walls, a paler plaster
+  ceiling, and dark timber beams across it a pace apart, their ends showing through the front walls. The two
+  downstairs lamps are shaded and throw their light down; the Broker's is a bare bulb at the far end of his room.
+  (A plain-paint ceiling leaked the sky light and glowed flat white; it is the walls' own plaster now.)
+- **One's outfit burnt white** over the Broker's body: his lamp hung two metres from where he falls, and lit One's
+  grey cloth far brighter than the mud walls round it. The lamp is at the far end of the room now, and the camera no
+  longer opens right up in a dark room (`zs.Raid.IndoorFloor`), so a room stays a little dimmer than the yard.
+  (`ZSRaid look` lists what One wears and every light within 8 m; nothing about the outfit changes in the mission.)
+- **The confirm camera** no longer drags the view back to the body once the player walks off, or while he aims or
+  fires: it steers only while the hold is filling.
+- **The desert was one sand** from the feet to the hills. It now has broad greyer gravel flats, paler wind-scoured
+  crests and darker hollows (`zs.Raid.GroundVariety`).
+- **The squad list** is quieter: each partner's status is bright for four seconds after it changes, then dims; the
+  order keys show for the first minute and for a few seconds after each order; a dark backing keeps it readable
+  against the sky. Motion blur on a quick turn is capped lower.
+- **The night's last review** (eval round G, a whole run's frames):
+  - the partners walking in open ground were out of the shoulder camera's view: the flankers now walk ahead, the left
+    one (the camera's blind side) further ahead and wider;
+  - the open desert went near black in the dunes' shade: more sky light in the shadows (`zs.Raid.SkyLight` 1.7);
+  - the muzzle flash burnt a wall edge white from half a metre: in the mission its light has no glint and a 2.5 m reach;
+  - a cold white oval on the open desert with no source was a tower searchlight: dimmer, warmer, and it stops at the
+    compound's edge;
+  - the partners' green aiming lasers read as sci-fi beams: off (`zs.Raid.TeamLasers` 1 brings them back);
+  - motion blur halved again; Mule's marker no longer reads "MULE 3 m" beside it;
+  - the militia's pale sand wraps read as blank eggs in shadow: a dark bandana instead;
+  - the hanging dust still read as sparks drifting through the rooms: fewer motes again (`zs.Raid.DustRate` 160).
+  - no partner was ever clearly on screen: when none has been in view for six seconds while they follow, the nearest
+    moves up into it - 6.5 m ahead, a little left of where One looks - and watches forward for six seconds
+    (`zs.Raid.ShowMate`);
+  - not done, for the owner to decide: swapping the camera's shoulder on its own when a wall crowds it (it would
+    fight the shoulder the player picked).
+- **A ninth review** (eval round H, a whole run's frames) and the cover check after it:
+  - the kill and the ledger played out over a black screen: coming in off the bright roof, the eye opened to the dark
+    room at the engine's one stop a second; now 2.5. The confirm shot's bars come in only when the camera really goes
+    over to the body, and the objective, squad list, compass and camera stamp step aside for them (the bars cut them
+    in half);
+  - the open desert was still near black at One's feet (41 of 255): the ground is brighter and more khaki
+    (`zs.Raid.GroundBright` 1.7) and the exposure a little up (`zs.Raid.Exposure` 0.2) - 77 of 255, the sky as it was;
+  - Mule's headlights made a near-white hard oval a metre clear of the bumper: dimmer, tungsten yellow, soft from the
+    middle out;
+  - tracers read as beams: a streak passing within two metres of the lens is not drawn (it spanned half the screen),
+    and the guards' streaks are shorter;
+  - Brick's olive hood read as a cream bald head in the sun, and so did the militia's: black hoods;
+  - rainbow fringes on every edge: the lens fringe is halved;
+  - partners' name tags over men three metres away: they come in from six metres;
+  - the health bar stayed white at 40%: amber under half, red under 30%;
+  - in cover, a shoulder swap turned One to face the lens: with the camera on the side he looks to, he looks straight
+    along the wall, shoulder to it, instead of turning his back to it;
+  - leaving cover with his back to the wall he stopped turning 110 degrees short of where he looked, his head wrung
+    round over his shoulder: he turns all the way now.
+  - "All four of us, coming home" played over an empty vehicle - the team was put inside the hull out of sight the
+    moment One got there: now the three file up to the back of Mule in front of the camera, each in his own lane, and
+    it rolls a beat after the last man is in (the camera starts on the back of the hull and turns with it as it goes);
+  - a white pickup with red and blue livery in the militia's yard read as a police truck: the rusted one instead;
+  - "HOLD SPRINT TO STEADY" read as a riddle: "HOLD BREATH (SPRINT KEY)".
+  - the dunes showed fish scales - the sand's 3.8 m detail and the rock's 5.2 m tiled across faces a hundred metres
+    off under the low sun: past 25 m the ground material blends to the same textures twelve and ten times larger and
+    its bumps flatten out by 85 m (`Tools/Import/create_raid_hd_materials.py`, rebuilt);
+  - the sand's pebbles stood up like coins at One's feet: their bumps at 60% and their contact shadow eased (the
+    stones are in the texture's colour too, so they still show).
+  - The one stall every bot run logged (380-400 ms, 18-20 s in) is the test's own first screenshot: it lands on the
+    same frame in every run and moves with it. Play without screenshots has no stall there.
+- The tenth review (round I, `eval-round-i.md`, a full bot run) and a code review of the night's changes. Fixed:
+  - a partner was sent across the front of One's rifle every few seconds in open ground - the "is anyone in view" test
+    measured from One's feet, where the flankers stand 38 and 44 degrees out, though plainly in the frame from the
+    camera: it measures from the camera now (38 degrees), and never on the mission's first moment;
+  - shot dead in cover, One's body swung round as it fell (leaving cover asked it to turn to the camera): not once dead;
+  - the confirm's letterbox bars vanished the instant the confirm completed while the camera was still easing back:
+    they come and go with the camera;
+  - the near-lens tracer cull (a mission fix) had reached the other modes, where a tracer to a target a few metres off
+    was never drawn: the mission only;
+  - the muzzle flash still burnt a white blot into One's glove with every shot: his own gun's light sits further out,
+    past the hand;
+  - Mule's headlights, flagged in two reviews running as a hard white pool on the sand: blackout drive, as a vehicle on
+    a raid runs (`zs.Raid.Headlights` 0.3; 1 = full road lights) - and then, still a pale streak at a distance in
+    the next review, off: it runs dark (`zs.Raid.Headlights` 0);
+  - the red X (the gun's own line blocked) sat on wall corners and on Mule's hull, far off the crosshair, with the gun
+    lowered: in the mission only with the gun up, aimed or firing;
+  - RELOADING sat on top of CONFIRMING TARGET over the crosshair: no reload bar under a hold bar;
+  - the team's "move" nudge read the objective's own sentence over the radio ("Move up on the compound with the team:
+    dead ahead, 22 metres"): it names the place - "One, we need to move. Gate, behind you, 81 metres.";
+  - "He's not on this floor" was heard in the yard when the hunt for the Broker starts on the clock: outside, the
+    line says where he has gone ("Broker's gone up top in the main house. Outside stair - we take it together.");
+  - the squad panel, one of nine things on screen walking through empty desert: it fades back after eight seconds with
+    no order, no man's status changing and nobody hurt, and comes straight back up when any of that changes;
+  - the open desert still read red-umber, "Mars" (81,55,45): `zs.Raid.GroundKhaki` 1 pulls it toward khaki (92,67,54
+    -> 90,74,57 at the same spot);
+  - the boarding beat 3 -> 3.6 s and a brisker walk: the last two men were going in from a metre short of the hull;
+  - the lamp over the front door burnt a white blot into the plaster: further off the wall and dimmer.
+  - "He's not on this floor" still came in the yard in front of the house (the hunt starts 14 m from the door): the line
+    is picked by being inside the house's walls.
+  - (Dev) `zs.CamInspect 0` left the camera where the close-up had put it (looking at One's belt): it goes back on the
+    arm's end.
+- New: the Broker's fall in slow motion. As he drops with One within 30 m, the world runs at 0.4 for about 0.7 s of
+  real time and eases back (`zs.Raid.BrokerSlowMo`, 1 = none) - the breach's own slow motion is not doubled up. The
+  confirm camera then frames the body (checked: the letterbox, the body under the lamp, the bar).
+- The eleventh review (round J, `eval-round-j.md`). Fixed:
+  - the confirm had no subject - in a small room the shoulder camera's arm folded against the wall and the frame was
+    plaster and the top of One's hood: the confirm (and the ledger after it) is now a set shot. As the hold starts,
+    a camera is placed once, 2.9 m off at a little over head height, looking down across the body and One - from a
+    three-quarter angle on his side, or whichever of nine angles the room has space for - and the view eases into it
+    and out again; no crosshair or ammo panel over it;
+  - Mako called "Broker is down" while the Broker was still on one knee: the call comes as he hits the floor;
+  - firing beside cover lit the wall white-hot (the muzzle light, moved out past the glove, had landed on the plaster):
+    it stops 70 cm short of whatever the muzzle points at, and One's own is at 0.3 of a partner's;
+  - the tower searchlights still laid a cold white oval on the sunlit sand on the way out: 300 cd and a softer edge;
+  - the squad panel never faded in a fight (a man's status changes every second or two): only an order, a man going
+    down, or one badly hurt brings it back up;
+  - the red X showed during a reload.
+  - a partner hit beside One threw the spray's streaks across a fifth of the screen like red ribbons: within 4 m of
+    the camera the blood is the small spray, smaller still;
+  - rainbow edges on the towers, rifles and windows (two reviews running): the body cam's lens fringe at about two
+    thirds of what it was.
+- The twelfth review (round K, `eval-round-k.md`) and a code review of rounds I and J. Fixed:
+  - the confirm's set shot stood behind One, who hid all but the Broker's legs: it is taken from the side first, the
+    two of them side by side, and the bars are EMBER's weight (2.2:1);
+  - after a checkpoint restart "Kestrel One is down" was still on screen under him for a second; the line before the
+    Broker fell (the outside stair) hung on under CONFIRM THE KILL: both cleared;
+  - the camera inside a partner who stepped into it - half the frame his blurred hood: while the lens is within his
+    body he and his rifle are not drawn;
+  - nobody on screen in a fight (a partner in 3 frames of 44): while One aims or fires, the left man - the side the
+    camera looks past - holds his place ahead and out to the left instead of dropping back level with One, as long as
+    he and his place are more than 30 degrees off One's aim (else he drops back as before, and steps out of the line
+    as every place does) - with only the line test he took a friendly round or two a run;
+  - the searchlights' oval on the sand on the way out: 150 cd, and they reach 32 m, not 45; the bulb in the Broker's
+    room (the ledger's wall near-white) 12 to 7; One's own muzzle light 0.22 of a partner's, dimmer still when a wall
+    in front pulls it back to the muzzle;
+  - code review: on the pistol and the tactical rifle the light was placed in the gun mesh's own axes - out to the
+    side of the barrel, through the wall beside One: placed along the barrel in the world; One could vanish from the
+    set shot (the body hides when the shoulder camera folds into his head - not in the set shot); a set shot picked
+    late cut the view in one frame (picked once per hold); a partner lost for good kept the squad panel up for the rest
+    of the night; the breach's and the Broker's slow motions could interleave their timers (one clears the other); a
+    blood spray from a steep round could still go straight up (the slope is clamped now, not the raw height).
+  - a round into the wall beside One (firing round a corner) threw the strike's white star across a third of the
+    screen: impacts are smaller the nearer they land to the lens, half within 1.5 m;
+  - "MULE 6 m" jammed against the compass and LOCKDOWN: mission markers stay below them; and a marker's label that
+    would sit on the reload bar goes above its diamond instead.
+  - a guard knelt upright on top of the last one's body behind the same crate: a cover spot within 1.1 m of a body
+    is taken.
+- The thirteenth review (round L, `eval-round-l.md`). Fixed:
+  - a partner was clearly in shot in 5 frames of 42 - among the buildings the whole file walked behind One: the first
+    man now walks point, 2.6 m ahead and a little left, in the frame (`zs.Raid.PointMan`, 1), dropping back into the
+    file whenever One's aim comes within 30 degrees of him or his place, or One backs away;
+  - over the confirm the Broker was a black shape under One's legs: a weak warm fill low beside the body on the
+    camera's side (0.45 cd - 5 by the lens lit One's grey cloth white), and One steps back off the body if he is
+    standing on it (not while the stick is in use);
+  - looking into the low sun the sky burnt half the frame white (the LEDGER card unreadable on it): the exposure comes
+    down 0.6 stops while the view faces the sun (full within 20 degrees, none past 45; `zs.Raid.SunGlare`).
+  - in the set shot in a dark room One glowed blue-white: his own fill light (by the shoulder camera, half a metre
+    from him) fades out while the set shot is up;
+  - the crosshair's bottom tick cut through RELOADING when it opened up on the move: the mission's reload bar sits
+    lower (84 px under the centre at 1080p scale, was 60).
+  - a code review of rounds K and L: the man kept ahead (the point man, the open-ground left flanker) could run 4-6 m
+    back and forth several times a second with One's aim near the 30-degree line - out above 34 degrees, back under 28,
+    each held a second, back at once under 15 or when One backs away; and the point place moved out to 2.5 m ahead,
+    1.9 m left (at 1.1 m left he was 23 degrees off the line of travel and went behind every time One raised his
+    rifle); the sun-glare exposure stepped four times a second (the terrain ticked at 0.25 s: now every frame, the rest
+    still four times a second) and also darkened rooms facing the sun's side (only with open sky toward the sun now);
+    the step back off the body stuttered (it mistook its own push for the stick); a downed partner could vanish while
+    One helped him up (the lens hide is for men on their feet); and a marker near the top of the screen was thrown
+    round to the edge circle instead of held under the compass where it stood.
+- The fourteenth review (round M, `eval-round-m.md`). Fixed:
+  - a partner under the crosshair at a corner, and hit: the forward man (point man or open-ground left flanker) no
+    longer drops back across One's aim when it comes near him - he steps out square to it, 2.4 m off, on the side he
+    is already on;
+  - LEDGER into the low sun still 79% white behind the card: the glare cut is 1.2 stops (`zs.Raid.SunGlare`), and
+    the code word cards sit on a dark band that fades out at its ends;
+  - in shade by a wall One's hood was brighter than in the sun (his fill light, with the eye opened up): the fill is
+    at 40% while the sun is hidden from his head;
+  - over the set shot a stale guard's shout hung behind Mako's line: shouts are not shown during it; the bars are
+    2.3:1, EMBER's weight;
+  - a marker's label flipped above and below its diamond as it crossed the reload bar's band even with no reload on:
+    only while reloading;
+  - the test bot stops short of the body over the confirm and of Mule's hull at the mount-up, as a player does (it
+    stood on the Broker and pressed the camera into the armour, in every review).
+  - then, with the bot a step off the body, the set shot looked halfway up between them and the body lay under the
+    bottom bar: it looks lower (a third of the way up from the body) when One stands a metre or more off; his fill is
+    at 35% over the set shot, not out (out, he was a black shape); the code word band is a smooth gradient (drawn in
+    strips it read as a striped grey box).
+- The fifteenth review (round N, `eval-round-n.md`): 7 of 10, up from 6.5. No partner under the crosshair and no
+  friendly hit logged; at the gate the partners fought from their own sides, the best squad stretch yet. Fixed after
+  it:
+  - the set shot over the Broker showed a partner (in black) in the foreground and the Broker from the waist down:
+    it is now a low three-quarter shot from beyond the body, 3.2 m off and a little over a metre up, looking past
+    the Broker laid across the foreground at One standing over him (and the ledger by his feet); a partner standing
+    between the camera and the body, near the middle of the picture, is not drawn while the shot is up; the hold bar
+    sits thin in the bottom bar instead of across the picture;
+  - LEDGER, out of the dark house into the low sun, still blown out: the eye adapts down twice as fast (3 stops a
+    second, was 1.5), another half of the glare cut within 10 degrees of the sun, and the code word band is darker;
+  - One's hood glowed in the dim Broker's room: under a roof his fill is at 18%;
+  - a round into a wall at arm's length threw a dust cloud over a fifth of the screen: strikes that close are drawn
+    at 30%;
+  - a marker's label still jumped over its diamond as the marker came off the edge circle into the picture: over it
+    only at the bottom of the circle;
+  - in the open the team was behind the camera: a flanker who has to step out of One's aim now goes 50 degrees off it
+    and 3.6 m out, in the frame (at 80 degrees and 2.4 m he was out of it), and the right-hand flanker does the same
+    instead of dropping back; the test log says how often a partner was in the camera's view, in the open and among
+    the buildings.
+- The sixteenth review (round O, `eval-round-o.md`): 7 of 10. The exposure out of the house, the code word band and
+  One's light indoors are fixed; a partner was in shot in 9 frames of 47 (7 of 42 before), the best squad frame yet a
+  flanker aiming across One's path on the way out. Fixed after it:
+  - with the Broker fallen near a corner the set shot stood back into it, facing a wall, the body under the bottom
+    bar: each angle must now see the body (and is marked down if it cannot see One), it looks a little lower, and
+    the health card is not drawn during it; where no angle sees the body, the shoulder camera stays;
+  - crowded against a wall in cover the lens sat inside the hood's cloth and the hood showed see-through: One's body
+    is hidden from 46 cm (was 38);
+  - run dry on the way out, One walked half a minute to Mule on 0 | 0: with his spare magazines gone and the gun
+    low, the nearest partner within 8 m passes him two ("Mag! Here, take two."), at most once a minute;
+  - dust from a round into a wall at arm's length still covered the reticle: strikes within 1.5 m of the camera are
+    drawn at an eighth of their size.
+  Still open from it: bodies piling at the gate corner; two boot-print blood decals on a wall (one of the blood
+  pack's splatter decals); a partner's torso passing into another's back as they board Mule; the white flare on the
+  rifle while firing.
+- The last code review (`code-review-o.md`, seven bugs, all fixed):
+  - partners standing between the set shot's camera and the body are hidden by the shot's own fixed place, from
+    halfway through the move into it, with a margin (hidden inside 34 degrees, shown again past 38): tested against
+    the moving camera from the first frame, a man beside One vanished from the shoulder view as the hold began, and
+    one at the edge could blink;
+  - a hidden partner's aiming laser no longer hangs in the picture without him;
+  - the floor under the body is found by the floor itself, not the first thing the ray met (the Broker's own ragdoll,
+    or a partner standing over him, which framed the shot on the air above);
+  - standing right on the body, One steps away from the set shot's camera, never toward it;
+  - the hold bar moves into the bottom bar only once the bars are in;
+  - the test bot stops short of the body only on its floor (with the Broker dead upstairs it stopped below him and the
+    run stalled);
+  - the fill light's indoor state is cleared with its shade state.
+- The seventeenth review (round P, `eval-round-p.md`): 7 of 10. The set shot over the Broker is fixed - "a real
+  climax shot", the body whole in the foreground, One over it. In that run Mako was down for 50 s and the team was in
+  shot in only 2 frames of 40. Fixed after it:
+  - firing into the cover One hugs, the strikes' white star and dust hung between the camera and his hood and made
+    the hood look see-through: within 4 m of the camera every strike is the small one, and its size falls to 8% at
+    1.5 m (full size from 7 m);
+  - a flanker stepping out of One's aim goes 40 degrees off it and 5 m out (from 50 and 3.6, which put him at the
+    edge of the frame or past it);
+  - the men boarding Mule step in half a second apart (all at once, one walked into the back of the man ahead).
+  - among the buildings the forward man's place was past a wall most of the time and he fell back into the file
+    behind One (a partner in the camera's view 3-4% of the time there): when his place is ahead and blocked, he tries
+    the same place half as far out before falling back. In the last run a partner was in view 27% of the time among
+    the buildings and 25% in the open (from 4% and 19-31%).
+- The last runs on the last build: t154 and t155, both MISSION COMPLETE (157 s and 152 s), 35 of 35 guards down, all
+  three partners up at the end; in t154 Mako passed One two magazines when he ran dry. Partners called a hit from
+  One's own fire once and twice; their line of fire was crossed 0.13% and 0.41% of the time. Keeping the team in the
+  frame costs the odd round from the test bot, which fires constantly; a person firing in bursts at what is in front
+  of him should cross them less. `zs.Raid.PointMan 0` and `zs.Raid.SquadAbreast 0` put the team back behind One.
+- A man down in a long fight: partners went to him only when no guard was in their sights, and in one run Mako lay
+  50 s with nobody going to him. Doc, the team's medic, is now first choice to go (unless he is much further off),
+  and after 15 s down the helper goes even with the fight still on ("Doc moving to Mako. Cover me!"). Tested by
+  shooting Mako down in the middle of the gate fight: Doc had him up 10 s later; the mission went on to MISSION
+  COMPLETE in 141 s with all three up and no hit from One's own fire.
+- One's hood in cover can still look see-through (the window bars behind it showing through it) in some frames.
+  Ruled out: the body materials (all opaque or masked, no camera fade or dither - checked in the editor), depth of
+  field (off), and the body flicking between drawn and hidden (it now has a margin - hidden inside 46 cm, shown again
+  past 58 - and a test run logged no flicker). Left to try with the editor open: the temporal upscaler's blending
+  while the camera sways in cover, and the strike dust from rounds into the wall One hugs.
+- The last run on the last build (t157): MISSION COMPLETE in 155 s, 35 of 35, all three partners up, save file
+  untouched. Across the last six runs the partners called a hit from One's own fire 0 to 3 times a run (none went
+  down from it); keeping them in the frame trades against that, and the test bot fires far more than a person.
+  - Left: the camera's framing (the review would have it lower and level, the hero at a third of the width - the close
+    shoulder camera is the owner's call); a reload behind cover holds the rifle muzzle-up by the face (a real
+    technique, kept); the codeword cards repeat the radio line under them.
+  - Left as they are: Mule's turret is the model's own cream missile-launcher paint (it would need its material
+    changed); a dead man can still come to rest propped against a door or another body.
+- **The health card** (440 px, a big number in it) is a slim bar with no number in the mission: it shows when One is
+  hurt and fades four seconds after the last hit; "CRITICAL - GET TO COVER" still shows when he is nearly gone.
+- **Glitter.** The hanging dust in the rooms read as gold glitter in the lamplight: under a third of the motes
+  (`zs.Raid.DustRate`). Mule's headlights are dimmer again, warmer, with a softer edge.
+- **Stutters.** A run logged three: a quarter of a second at first contact (the editor compiling each effect on
+  its first use), the first grenade, and a third of a second at DELTA (Mule's model and the patrol's bodies loading).
+  All of it now happens behind the loading card. (A packaged game compiles effects ahead anyway.) Test runs now log
+  each slow frame with when it came (`Raid hitch:`).
+- The health card's damage trail kept a stale value while hidden; it keeps up now.
+
+Still open: the compound's plain boxes and the team's survivor clothes (no art for them in the project), and the pace of the fight. A review measured 2 min 35 s and
+about forty men down, against eight to twelve minutes in a campaign mission; that is the test bot's speed, and
+making the garrison smaller and the walk longer is a design choice for the owner.
+
+**Checked by test runs** (the save untouched on every one):
+- The whole mission played by the test bot, from the briefing to MISSION COMPLETE with the M1134 extraction. The
+  last runs of the night: 139, 155, 155 and 154 s, every partner up, no log errors, 58 frames a second on average
+  (tests cap at 60).
+- The confirm and ledger framing, Mule's spoken time against its timer (20 s said, 20 s taken), the marker over its
+  roof, the surface-by-surface bullet strikes (`ZSRaid puff`) and the searchlight pool, each photographed.
+- Taking a rifle, and taking magazines with the same gun in hand (logged).
+- The enemy shouts (logged and on screen).
+- The MP5, A15, T21 and UMP45 held in both hands, aimed and relaxed.
+- Every furnished room, photographed from inside.
+
+**Not proven:**
+- The hold-to-take input with real hands: no test presses the button, so it was checked by reading the code.
+- The muzzle warning: the test guard stood below the sights, so it never fired in a test.
+- How the WeaponVerse shots and the siren sound on the owner's speakers.
+- The M1134 model's licence: its store page could not be read.
+- The team and the guards still have no helmets, plate carriers or proper soldier bodies: the project has none.
+
+## 10. Bug-fix round: deaths, feet, posture, HUD (19 December, afternoon)
+
+The owner asked for two hours of bug fixing and quality, with Blender used for the bodies, and deaths that fall
+naturally instead of flying, never the same one twice running. Two reviews ran on the build before the round: one
+on 70 frames from a full run and a death test (`eval-round-q.md` in the shared notes), one on the code
+(`code-review-q.md`).
+
+**Deaths**
+- **Four new collapses made in Blender** (`Tools/Blender/make_deaths.py`, imported by `Tools/Import/import_deaths.py`
+  into the git-ignored imports folder): a forward crumple, a backward crumple, and a twist to each side. Each one only
+  buckles him - knees fold, the hips drop, the head goes over - and the ragdoll takes over two thirds of the way down
+  with the speed the clip had him falling at (capped at 1.2 m/s across, 2.2 m/s down), so he lands under his own
+  weight. A first cut ended kneeling with the hips over the heels and froze in a "prayer" pose; the hips now end
+  ahead of the knees (or behind them, falling back) and he tips flat.
+- **25 deaths in the table** (14 stock clips, the Blender ones, and two more stock clips for head shots). A death is
+  never one of the last four played across the whole fight, and the moment he goes limp varies a little each time.
+- **From a crouch** a man takes a collapse started a third of the way in, blended over a quarter second: a standing
+  clip stood a kneeling guard up half a metre before he fell.
+- **The rifle falls out of his hands** to the ground under them (or the sand, off a roof's edge) in the time a drop
+  from that height takes, and the pickup goes on it there. It was put straight on the ground in the frame he was hit.
+- **No more shoves.** A clip that lays him down itself hands over at rest (its last frame's speed slid bodies along
+  the ground); the old no-clip fallback impulse is a light, level push at the chest, never up and never on the head.
+  Ragdolls are damped like dead weight, so none rolls over its shoulders.
+- **Bodies rest when they are still**, after a second without moving (at most 15 s), not at a fixed six seconds that
+  froze one sliding down a dune.
+- **Civilians** go limp at the end of their fall too, and fall the right way: two stock clips were swapped (measured
+  from the pelvis at each clip's end), so a civilian shot from the front fell toward the shooter.
+- **Downed partners** keep the same rules: the rifle drops from the hands, the fall speed is tracked while down.
+- Every death clip loads with the map: the first use of each hitched mid-fight and sent the body limp early.
+
+**Bodies and feet**
+- **Feet on the ground.** Each foot is traced to the ground under it; the hips lower for the lower foot and each leg
+  bends to reach it (`zs.Anim.FootIK`). On a 29-degree dune a boot hung in the air before; now both are planted.
+- **Sprint posture.** The rifle set's sprint bent the body nearly flat over the gun; from behind it read as
+  crawling. The spine comes back up 14 degrees while sprinting (`zs.Anim.SprintUpright`).
+
+**Fixes**
+- Riders' rifles in the M1134 are hidden with the riders (they hung inside the hull, through its sides).
+- A checkpoint retry helps up any partner lying wounded (his bleed-out kept running through the fade).
+- After your death, partners walk through where you stood (the capsule stayed as an invisible post until the retry).
+- The objective marker fades back when you look straight at it, as in CoD (the crosshair cut through "GATE 25 m").
+- The RELOADING bar keeps under the crosshair however far it opens. "CHECKPOINT" reads "CHECKPOINT REACHED".
+- Less colour fringing at the screen's edges (about half), and your own muzzle flash is smaller at arm's length.
+
+**After the round's code review** (`code-review-r.md`): your own death in a collapse kept no speed when the ragdoll
+took over and stopped dead mid-fall under the death camera; it now carries on at the clip's speed, damped like the
+others. With `zs.Raid.DeathSettle 0` no collapse is chosen (it would freeze him half folded). Civilians go limp from
+the fall's real last pose even off screen, damped, and rest once still (or at once when no fall clip loads). The
+reload bar no longer keeps a stale crosshair height when the crosshair is not drawn, and the marker label's flip off
+the bar follows the bar's new place. The marker's pulse ring fades too, measured from where the crosshair actually is.
+
+- A partner's name tag is faint when a dune or a wall is between you and him (a review saw "BRICK" hanging over an
+  empty hill). Mule's marker sits just over its roof, not well clear of it.
+- Bullet strikes within 9 m of the lens are the small kind (a round into the wall at 2-3 m threw a white star the
+  size of a head over the reticle).
+- Interiors, photographed from inside both floors of the main house at two lamp levels: the rooms read clearly at
+  the current level, and brighter lamps barely changed the picture (the exposure follows). The doorway that looks
+  black is seen from the daylight outside; the lamps are left as they were.
+
+**Not done** (from the reviews): the camera sits close behind the hood by design; the bullet strikes' white star is
+the pack's own; distant fires show colour edges; a lamp close over the player's hood lights it brighter than the
+room; the team still wears survivor clothes.
+
+**Checked by test runs** (the save untouched on every one):
+- Five whole missions played by the test bot on this round's builds: 167, 178, 149, 177 and 158 s, MISSION COMPLETE
+  each time with all three partners up and no log errors; 13 or 14 different death clips in each (the Blender
+  collapses about half of the deaths), at most one friendly-fire call a run. One run had the player die once; the death
+  camera, the retry and the partners walking through where he fell all worked.
+- Deaths photographed at 8 frames a second from 5 m: a twist to the right sinking onto his side, and a fall back
+  onto his seat and then flat, each with the rifle falling out of his hands and lying beside him. Guards ducking
+  under fire (`ZSRaid duck`) folded where they knelt. No body left the ground.
+- Feet on the steepest dune (29 degrees): a boot hung in the air with `zs.Anim.FootIK 0`, both planted with it on.
+- The sprint from behind: bent over the rifle, no longer folded flat.
+- The pelvis of each stock death clip measured at its end in the editor (which way each one falls).
+- The hood "see-through in cover" seen by the reviews: at full size, and with anti-aliasing off, it is solid; it is
+  the pale cloth under the dust haze. Nothing changed for it.
+
+- A civilian killed beside you (`ZSRaid civ 1 1`): he crumples and lies flat on the sand, then CEASE FIRE and the
+  failed debrief.
+
+**Not proven:** the riders' rifles hidden inside the M1134 (not photographed from outside); the objective marker's
+fade with real aiming.

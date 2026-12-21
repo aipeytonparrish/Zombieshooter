@@ -25,6 +25,8 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Core/ZSCharacterCatalog.h"
 #include "Animation/AnimSequence.h"
+#include "Engine/Texture2D.h"
+#include "EngineUtils.h"
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<float> CVarIconKey(TEXT("zs.Icon.Key"), 20.f, TEXT("Icon studio: key light brightness."));
@@ -213,6 +215,9 @@ bool AZSIconStudio::Shoot(const TArray<UPrimitiveComponent*>& Comps, const FRota
 		Capture->SetWorldLocationAndRotation(C - Fwd * Dist, View);
 		PlaceLights(C, View, LightRadius);
 		Capture->PostProcessSettings.AutoExposureBias += ExtraEV;
+		// The lights and the camera just moved: hand that to the renderer before the shot (captured at once, the lights'
+		// GPU-scene data was a frame old - "Data for Id ... in GPU Scene Lights is stale", a handled ensure).
+		GetWorld()->SendAllEndOfFrameUpdates();
 		Capture->TextureTarget = ColorTarget;
 		Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
 		Capture->CaptureScene();
@@ -306,6 +311,26 @@ bool AZSIconStudio::Shoot(const TArray<UPrimitiveComponent*>& Comps, const FRota
 			}
 		}
 	}
+	if (bLive)
+	{
+		// A menu's live picture: straight into a texture of its own (FColor is BGRA in memory), kept by key.
+		UTexture2D* Tex = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8);
+		if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
+		{
+			Pending.Remove(File);
+			return false;
+		}
+		Tex->SRGB = true;
+		Tex->LODGroup = TEXTUREGROUP_UI;
+		void* Data = Tex->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+		FMemory::Memcpy(Data, Out.GetData(), static_cast<SIZE_T>(W) * H * sizeof(FColor));
+		Tex->GetPlatformData()->Mips[0].BulkData.Unlock();
+		Tex->UpdateResource();
+		Pictures.Add(File, Tex);
+		Pending.Remove(File);
+		UE_LOG(LogZS, Log, TEXT("[Icons] live picture %s (%dx%d, drawn %dx%d)"), *File, W, H, FMath::RoundToInt(BW), FMath::RoundToInt(BH));
+		return true;
+	}
 	const FString Path = FPaths::ProjectSavedDir() / TEXT("Icons") / File;
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
 	FImageView Image(Out.GetData(), W, H, ERawImageFormat::BGRA8);
@@ -332,6 +357,7 @@ AZSWeaponBase* AZSIconStudio::SpawnGun(FName ItemId, const TArray<FName>& Attach
 	Gun->ItemId = ItemId;
 	Gun->FinishSpawning(T);
 	Gun->PrepareThirdPerson();
+	Gun->SeatMagazinesForStill();   // (no hands here to pose its rig: the magazine where the gun's parts put it)
 	Gun->SetActorEnableCollision(false);
 	Gun->ApplyCamo(Camo.IsNone() ? FName(TEXT("NONE")) : Camo);
 	return Gun;
@@ -900,6 +926,7 @@ void AZSIconStudio::Tick(float DeltaSeconds)
 		{
 			const FBox Focus = Job.Focus ? Job.Focus() : FBox(ForceInit);
 			Written += Shoot(JobComps, Job.View, Job.W, Job.H, Job.Fill, Job.File, Job.ExtraEV, Job.Focus ? &Focus : nullptr) ? 1 : 0;
+			if (bLive) { Pending.Remove(Job.File); }   // (shot or not: asked again, it is tried again)
 		}
 		if (Job.Cleanup) { Job.Cleanup(); }
 		ReleaseHeld();
@@ -908,6 +935,12 @@ void AZSIconStudio::Tick(float DeltaSeconds)
 	++JobIndex;
 	if (JobIndex >= Jobs.Num())
 	{
+		if (bLive)
+		{
+			Jobs.Reset();   // (a live studio stays: the next picture asked for starts a new list)
+			JobIndex = -1;
+			return;
+		}
 		const int32 Wanted = Jobs.FilterByPredicate([](const FJob& J) { return !J.File.IsEmpty(); }).Num();
 		UE_LOG(LogZS, Warning, TEXT("[Icons] done: %d of %d pictures written to %s"), Written, Wanted, *(FPaths::ProjectSavedDir() / TEXT("Icons")));
 		Jobs.Reset();
@@ -935,4 +968,66 @@ void AZSIconStudio::Tick(float DeltaSeconds)
 #else
 	JobWait = 1.6f;
 #endif
+	if (bLive) { JobWait = FMath::Min(JobWait, 0.5f); }   // (a menu waits on it: the textures were asked in full at once)
+}
+
+UTexture2D* AZSIconStudio::LivePicture(UWorld* World, FName Gun, FName Finish, bool bRequest)
+{
+	if (!World || Gun.IsNone())
+	{
+		return nullptr;
+	}
+	const bool bFactory = Finish.IsNone() || Finish == FName(TEXT("NONE"));
+	const FString Key = FString::Printf(TEXT("%s:%s"), *Gun.ToString(), bFactory ? TEXT("NONE") : *Finish.ToString());
+	AZSIconStudio* Live = nullptr;
+	for (TActorIterator<AZSIconStudio> It(World); It; ++It)
+	{
+		if (It->bLive) { Live = *It; break; }
+	}
+	if (Live)
+	{
+		if (const TObjectPtr<UTexture2D>* T = Live->Pictures.Find(Key)) { return *T; }
+	}
+	if (!bRequest)
+	{
+		return nullptr;
+	}
+	if (!Live)
+	{
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Live = World->SpawnActor<AZSIconStudio>(AZSIconStudio::StaticClass(), FTransform(StudioPoint()), P);
+		if (!Live)
+		{
+			return nullptr;
+		}
+		Live->bLive = true;   // (set before its first tick: it never turns the level's lights off, and never goes)
+	}
+	Live->QueueLiveGun(Gun, bFactory ? FName(TEXT("NONE")) : Finish, Key);
+	return nullptr;
+}
+
+void AZSIconStudio::QueueLiveGun(FName Gun, FName Finish, const FString& Key)
+{
+	if (Pending.Contains(Key) || Pictures.Contains(Key))
+	{
+		return;
+	}
+	Pending.Add(Key);
+	FJob Job;
+	Job.File = Key;   // (a live studio keeps it by this key instead of writing a file)
+	Job.W = 640;
+	Job.H = 320;
+	Job.Fill = 0.92f;
+	Job.View = FRotator(-3.f, -90.f, 0.f);   // from the gun's right: muzzle to the right, as the gunsmith shows it
+	TSharedRef<TWeakObjectPtr<AZSWeaponBase>> Made = MakeShared<TWeakObjectPtr<AZSWeaponBase>>();
+	Job.Spawn = [Gun, Finish, Made](AZSIconStudio& Studio, TArray<UPrimitiveComponent*>& Out)
+	{
+		AZSWeaponBase* G = Studio.SpawnGun(Gun, {}, Finish);
+		*Made = G;
+		VisibleComponents(G, Out);
+		return Out.Num() > 0;
+	};
+	Job.Cleanup = [Made]() { if (Made->IsValid()) { Made->Get()->Destroy(); } };
+	Jobs.Add(MoveTemp(Job));
 }

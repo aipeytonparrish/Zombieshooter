@@ -76,6 +76,13 @@ AZSWeapon_Pistol::AZSWeapon_Pistol()
 	S.LeftHand.ThumbCurl = 15.f;
 	S.LeftHand.ElbowHint = FVector(-20.f, -25.f, -40.f);
 
+	// Third person: the P9's grip in its mesh's space (Y = muzzle, Z = up), raked back at the bottom.
+	GripBar.From = FVector(0.f, -10.6f, -7.2f);
+	GripBar.To = FVector(0.f, -8.5f, 1.8f);
+	GripBar.HalfWidth = 1.45f;
+	GripBar.HalfDepth = 2.4f;
+	bGripBarsInMeshSpace = true;
+
 	// ---- Animated rig (ProFPS Animation Bundle: Pistol V2) ----
 	{
 		const FString P = TEXT("/Game/ProFPSAnimationBundleV2/PistolAnimationV2");

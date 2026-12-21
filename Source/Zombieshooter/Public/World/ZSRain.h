@@ -64,6 +64,14 @@ public:
 private:
 	void UpdateLightning(float DeltaSeconds);
 	bool IsSheltered(const FVector& P) const;
+	/** Under a roof (three traces up from round the camera all hit within 25 m): the rain fades out, so it does not fall
+	 *  through the ceiling indoors where no shelter box was set. */
+	void UpdateRoof(const FVector& Camera, float DeltaSeconds);
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> DropsMID;
+	float RoofCheckIn = 0.f;
+	float RoofFade = 1.f;
+	bool bUnderRoof = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UDirectionalLightComponent> Sun;

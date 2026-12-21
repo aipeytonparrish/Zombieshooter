@@ -58,8 +58,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "ZS|Player")
 	UZSHealthComponent* GetHealthComponent() const { return HealthComponent; }
+	/** The SEAL mission's checkpoint: up off the floor at Feet, looking along View, the gun back in hand, full health,
+	 *  and a few seconds in which nothing hurts. */
+	void RaidRevive(const FVector& Feet, const FRotator& View, float GraceSeconds);
 
 	UZSInteractionComponent* GetInteraction() const { return Interaction; }
+	/** 0..1 while a hold-to-use key is down (the HUD fills the prompt's chip). */
+	float GetInteractHoldProgress() const;
 
 	/** World time the player last took damage (HUD damage flash). */
 	float GetLastDamageTime() const { return LastDamageTime; }
@@ -84,6 +89,13 @@ public:
 
 	/** 0 relaxed .. 1 the body faces the crosshair with the gun up (aiming, firing, meleeing, popped out of cover). */
 	float GetAimAlpha() const { return AimAlpha; }
+	/** The mission: how far the camera has gone over to the confirm shot over the Broker (0..1). */
+	float GetConfirmCam() const { return ConfirmCam; }
+	/** The set shot over the body is up: where its camera looks (the body), for partners to keep out of it. */
+	bool IsInConfirmShot() const { return bConfirmShot && ConfirmCam > 0.05f; }
+	FVector GetConfirmBodyAt() const { return ConfirmBodyAt; }
+	FVector GetConfirmShotPos() const { return ConfirmShotPos; }
+	FRotator GetConfirmShotRot() const { return ConfirmShotRot; }
 	/** Keeps the body squared to the crosshair for a moment after a shot / melee. */
 	void HoldAim(float Seconds) { AimHoldUntil = FMath::Max(AimHoldUntil, GetWorld() ? GetWorld()->GetTimeSeconds() + Seconds : 0.f); }
 	/** High-power scope fully in: the camera moves to the eye and the body is hidden. */
@@ -93,6 +105,10 @@ public:
 	bool IsFirstPerson() const { return bFirstPerson; }
 	/** The SEAL mission (AZSGameMode_Raid): always the close over-the-shoulder camera, feet on the ground. */
 	bool IsRaid() const { return bRaid; }
+	/** Lying flat (Z): down on the ground with the rifle set's own prone - a slow crawl, the gun at the shoulder. Up again
+	 *  with Z, jump or sprint (standing) or crouch (to a crouch). Not in cover, a slide or the air. */
+	bool IsProne() const { return bProne; }
+	void SetProne(bool bOn, bool bToCrouch = false);
 	/** The SEAL mission: leaning out to the side to look and shoot round a corner. -1 = full left .. +1 = full right. */
 	float GetLean() const { return LeanAlpha; }
 	/** The lean as the body shows it (degrees of spine roll, + right) and as the camera shows it (degrees of roll). */
@@ -147,6 +163,7 @@ public:
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void RecalculateBaseEyeHeight() override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -173,6 +190,10 @@ protected:
 	/** Worn gear pieces (ZSGearCatalog), rebuilt by ApplyLook. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> GearParts;
+	/** The campaign: the hero's fitted gear (helmet, chest rig), skeletal meshes following his bones (ZSWarGear::Dress). */
+	UPROPERTY(Transient) TArray<TObjectPtr<USkeletalMeshComponent>> WarGear;
+	/** The war gear hides as the body and the head do: the helmet with the head (on the sights), the rig with the body. */
+	void SyncWarGearHide();
 	/** The gloves you picked, on the body's own hands (ZSCharacterCatalog::ApplyBodyGloves). */
 	UPROPERTY(Transient)
 	TObjectPtr<class UZSBodyGlovesComponent> BodyGloves;
@@ -250,6 +271,10 @@ private:
 	void UpdateBodyAnim();
 	void UpdateFacing(float DeltaSeconds);
 	void UpdateCameraRig(float DeltaSeconds);
+	/** A thin thing (a lamp post, a pole, a sign) between the shoulder camera and you is hidden while it is in the way
+	 *  (zs.Raid.ThinFade): in cover beside one, it stood across the middle of the screen. */
+	void FadeThinOccluders();
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> ThinHidden;
 	/** Puts the camera at the eye with the arms / gun on it (first person), or leaves the shoulder rig (third person). */
 	void ApplyViewMode();
 
@@ -261,18 +286,49 @@ private:
 	bool bLeanRightKeyHeld = false;
 	/** The frame an interact press was used (that press must not also start a lean). */
 	uint64 InteractUsedFrame = 0;
+	/** A hold-to-use thing (a rifle on the ground): what is being held for, and since when. */
+	TWeakObjectPtr<AActor> HoldTarget;
+	double HoldStart = 0.0;
+	/** A reload press while a hold-to-use thing was in the sights: the frame, and whether it was the same button. */
+	uint64 PendingReloadFrame = 0;
+	bool bReloadOnTap = false;
+	void TickInteractHold();
 	float LeanAlpha = 0.f;
+	/** The spine's lean into the wall while in cover (degrees, eased). */
+	float CoverLean = 0.f;
 	void UpdateLean(float DeltaSeconds);
 	bool bRightShoulder = true;
 	float ShoulderSide = 1.f;
+	/** In cover: the side (+1 right, -1 left, 0 not yet) the camera last took on its own - round a left edge or looking left
+	 *  along the wall it goes over the left shoulder. */
+	int32 CoverShoulderSide = 0;
+	/** The mission: out of cover (or the camera swung round behind), turning to face the way he looks until he does. */
+	bool bTurnToLook = false;
+	bool bWasInCover = false;
 	float AimAlpha = 0.f;
 	float AimHoldUntil = -10.f;
 	float RigAds = 0.f, RigSprint = 0.f, RigCover = 0.f;
+	float RigCoverVel = 0.f;
 	bool bScopedFP = false;
 	bool bBodyHiddenForCamera = false;
+	bool bHeadHiddenForSights = false;   // (the sight view: the head and its gear hidden, the eye is where it was)
+	/** What the scope hid, and how each was before (hidden from you, its shadow drawn while hidden), put back as it
+	 *  leaves; and the gun it was hidden for (another gun in hand is a new picture). */
+	struct FScopeWas { bool bNoSee = false; bool bHiddenShadow = false; };
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, FScopeWas> ScopeHidden;
+	TWeakObjectPtr<AActor> ScopeGun;
+	void ShowScopeHidden();
+	/** The scope view: hides you and the gun from your own camera while it is up (UpdateCameraRig, last). */
+	void UpdateScopeHide(class UZSWeaponComponent* WC);
+	bool bDevInspecting = false;   // (dev: zs.CamInspect was on last frame)
 	bool bCrouchPressWasCover = false;
 	bool bBodyRunning = false;
 	float LastBodyYaw = 0.f;
+	/** Round 4: last frame's velocity (the body leans into the change: the weight). */
+	FVector LastBodyVel = FVector::ZeroVector;
+	/** Round 4: cover - the body's turn into and out of it eases up (0 .. 1 over zs.Cover.TurnEase seconds). */
+	float CoverTurnEase = 1.f;
+	bool bCoverTurnWas = false;
 	FDelegateHandle LookChangedHandle;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> BodyIdle;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> BodyRun;
@@ -286,6 +342,10 @@ private:
 	void Input_JumpStarted(const FInputActionValue& Value);
 	void Input_JumpCompleted(const FInputActionValue& Value);
 	void Input_CrouchStarted(const FInputActionValue& Value);
+	void Input_Prone(const FInputActionValue& Value);
+	void Input_ProneHold(const FInputActionValue& Value);
+	/** Prone, each tick: up again if the ground goes, the movement held while the body goes down or gets up. */
+	void UpdateProne();
 	void Input_Lethal(const FInputActionValue& Value);
 public:
 	/** Pipe charges carried (thrown with G / RB). Start of a run 2, +2 each new round, carry 4. */
@@ -297,6 +357,10 @@ public:
 	static constexpr int32 MaxGrenades = 4;
 	void AddGrenades(int32 Count) { Grenades = FMath::Clamp(Grenades + Count, 0, MaxGrenades); }
 	void ThrowGrenade();
+	/** The mission: a round cracked past your head. The view closes in and jolts, and it holds while the fire keeps
+	 *  coming (Amount about 0.1 - 0.3 a round; zs.Raid.Suppression scales it). */
+	void AddSuppression(float Amount);
+	float GetSuppression() const { return Suppression; }
 private:
 	double NextGrenadeTime = 0.0;
 	void Input_CrouchCompleted(const FInputActionValue& Value);
@@ -314,6 +378,7 @@ private:
 	void Input_SwitchWeapon(const FInputActionValue& Value);
 	void Input_FireMode(const FInputActionValue& Value);
 	void Input_Interact(const FInputActionValue& Value);
+	void Input_InteractCompleted(const FInputActionValue& Value);
 	void Input_Melee(const FInputActionValue& Value);
 	void Input_Cover(const FInputActionValue& Value);
 	void Input_ShoulderSwap(const FInputActionValue& Value);
@@ -377,6 +442,15 @@ private:
 	static FVector2D ApplyRadialDeadZone(const FVector2D& Raw, float Inner, float Outer);
 
 	void UpdateEyeHeight(float DeltaSeconds);
+	/** 1947, third person: a faint light from the camera on him alone (lighting channel 1), so against the low sun he is
+	 *  a man and not a black cut-out. */
+	void UpdateHeroFill(float DeltaSeconds);
+	UPROPERTY(Transient)
+	TObjectPtr<class UPointLightComponent> HeroFill;
+	float HeroFillCheckIn = 0.f;
+	/** Third person: dust and grit thrown up from under the knees through a slide (zs.Slide.Dust). */
+	void UpdateSlideDust(float DeltaSeconds);
+	float SlideDustIn = 0.f;
 	void DrawMovementDebug() const;
 
 	UFUNCTION()
@@ -390,6 +464,61 @@ private:
 	float LastDamageTime = -10.f;
 	/** 0..1, eased: how much is on top of you out of sight (UZSPackSubsystem::GetDread). Drives the camera's dread. */
 	float DreadAlpha = 0.f;
+	/** 0..1: rounds going past in the mission (see AddSuppression). */
+	float Suppression = 0.f;
+	double SuppressedAt = -100.0;
+	/** 0..1 once you are down in the mission: the camera rises off the body. */
+	float DeathCam = 0.f;
+	/** Standing over the Broker: the camera stands back and looks down on the two of them (0..1, eased). */
+	float ConfirmCam = 0.f;
+	/** 1947: 0-1, the camera up over his head while he sets a charge on a flak gun. */
+	float ChargeCam = 0.f;
+	bool bProne = false;
+	bool bProneUpToCrouch = false;
+	float ProneCam = 0.f;
+	/** The view's pitch when the confirm camera took over (-100 = none), eased back to as it lets go. */
+	float ConfirmPitchBefore = -100.f;
+	float ConfirmProgressSeen = 0.f;   // last frame's confirm progress (the camera steers only while the hold is filling)
+	/** The confirm's set shot: where it stands and looks, picked once as the confirm starts. */
+	bool bConfirmShot = false;
+	bool bConfirmShotTried = false;   // (picked once per hold: a late pick cut the view in one frame)
+	FVector ConfirmShotPos = FVector::ZeroVector;
+	FVector ConfirmBodyAt = FVector::ZeroVector;   // (the body on the floor, for the fill light)
+	FVector ConfirmStepPush = FVector::ZeroVector;   // (the step back off the body last frame: not mistaken for the stick)
+	FRotator ConfirmShotRot = FRotator::ZeroRotator;
+	bool PickConfirmShot(const FVector& Target);
+	/** What the body was before it went limp, and where the rifle was held before it fell (for RaidRevive). */
+	bool bHavePreDeath = false;
+	/** The mission's fill light: a soft lamp by the camera on a lighting channel of its own, so One reads against a dusk
+	 *  sky instead of a black shape. It lights him and what he carries, nothing else. zs.Raid.PlayerFill. */
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> FillLight;
+	/** The confirm's set shot: a weak fill from the camera's side on the body (and One). */
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> ConfirmFill;
+	float FillRefresh = 0.f;
+	/** The fill out of the sun: weaker (in shade it lit him brighter than the sun did). */
+	float ShadeCheckIn = 0.f;
+	float ShadeFill = 1.f;
+	bool bInShade = false;
+	bool bIndoors = false;
+	/** Room beside the head on the shoulder's side (cm, smoothed): indoors the camera slides in toward the middle
+	 *  instead of the arm squeezing up against the wall until the wall fills the frame. */
+	float CamSideRoom = 100.f;
+	/** 0..1: the camera standing back for a roll (1) or a slide (0.6), eased (zs.Roll.CamBack). */
+	float LowMovePull = 0.f;
+	void TickRaidFill(float DeltaSeconds);
+	/** The body goes limp when the fall animation ends: cleared by RaidRevive, or a revived man would ragdoll on his feet. */
+	FTimerHandle LimpTimer;
+	/** Input back once the picture has faded in after a checkpoint (RaidRevive). */
+	FTimerHandle ReviveInputTimer;
+	ECollisionEnabled::Type PreDeathCollision = ECollisionEnabled::QueryOnly;
+	ECollisionChannel PreDeathObjectType = ECC_Pawn;
+	FCollisionResponseContainer PreDeathResponses;
+	EVisibilityBasedAnimTickOption PreDeathTick = EVisibilityBasedAnimTickOption::AlwaysTickPose;
+	ECollisionResponse PreDeathCapsulePawn = ECR_Block;   // (the capsule lets partners through while he lies there)
+	TWeakObjectPtr<AActor> DroppedGun;
+	TWeakObjectPtr<USceneComponent> DroppedGunParent;
+	FName DroppedGunSocket;
+	FTransform DroppedGunRelative;
 
 	float GamepadFullDeflectionTime = 0.f;
 	float CurrentEyeHeight = 0.f;

@@ -82,6 +82,10 @@ public:
 	bool bSentOut = false;
 	/** Hostile: his health is the garrison's (zs.Raid.EnemyHealth) times this. Set before FinishSpawning. */
 	float Toughness = 1.f;
+	/** 1947: how much bigger than a man he stands (a converted soldier), and the colour of his fire (alpha 0: the
+	 *  SEAL mission's plain tracer, one round in four; else every round is a bolt of this colour). */
+	float BodyScale = 1.f;
+	FLinearColor BoltColor = FLinearColor::Transparent;
 
 	// ---- Tuning (per team defaults are applied in BeginPlay unless bCustomTuning) ----
 	bool bCustomTuning = false;
@@ -102,6 +106,9 @@ public:
 	bool IsDown() const { return State == EZSRaidState::Down; }
 	/** Can fight right now. */
 	bool IsFit() const { return State != EZSRaidState::Dead && State != EZSRaidState::Down; }
+	/** A tank of his own side wants the road he stands in: he goes to Spot (the side of it) and stays there until
+	 *  Until (world seconds), whatever he was doing. Called again while he is still in the way. */
+	void ClearRoadFor(const FVector& Spot, double Until) { RoadSpot = Spot; RoadUntil = Until; }
 	EZSRaidState GetState() const { return State; }
 	bool IsAlerted() const { return bAlerted; }
 	bool SeesTarget() const { return bTargetVisible; }
@@ -112,6 +119,9 @@ public:
 	/** Where others aim at this fighter (the chest; lower when crouched). */
 	FVector GetChestLocation() const;
 	AZSWeaponBase* GetGun() const { return Gun; }
+	/** 1947: the colour his rounds burn - the make of the gun in his hands (a Reich gun fires red whoever holds it), else
+	 *  BoltColor. Alpha 0 outside the war. */
+	FLinearColor ShotColour() const;
 	int32 GetShotsFired() const { return ShotsFired; }
 	/** 0..1: how sure an unalerted guard is that he has seen someone. */
 	float GetNotice() const { return Notice; }
@@ -125,6 +135,9 @@ public:
 	void StandTo(const FVector& Where, bool bGunfire);
 	/** Rounds going past him: head down, and his own shooting suffers. */
 	void Suppress(float Seconds);
+	/** A flashbang went off in his face: blind for Seconds (he neither sees nor shoots), then head down. */
+	void Flash(float Seconds);
+	bool IsFlashed() const;
 	bool IsInCover() const { return bInCover; }
 	bool IsChasing() const { return bChasing; }
 	/** In a fight with a man he can see right now. */
@@ -134,6 +147,9 @@ public:
 	bool IsReloading() const { return GetWorld() && GetWorld()->GetTimeSeconds() < ReloadUntil; }
 	/** In the truck (or just out of it, waiting for the word): he does nothing of his own. */
 	void SetRiding(bool bNowRiding) { bRiding = bNowRiding; }
+	/** The front end: a relaxed pose held with the gun in both hands - 1 at ease, 2 at ease on the other leg, 3 sat on
+	 *  a crate (46 cm), 4 down on one knee; 0 = none. Phase = seconds into the breathing loop (so no two match). */
+	void SetMenuPose(int32 Pose, float Phase = 0.f) { MenuPose = Pose; MenuPhase = Phase; bMenuPoseOn = false; bRiding = bRiding || Pose > 0; }
 	/** A man sent after the team (the patrol on the way out): he goes where he is told they are, however far. */
 	void SetHunter(bool bNowHunter) { bHunter = bNowHunter; }
 	bool IsHunter() const { return bHunter; }
@@ -205,6 +221,8 @@ public:
 	/** When he last gave up the job of helping a man because he was pinned (the next pick passes him over a while). */
 	double HelpGaveBackAt = -100.0;
 private:
+	/** Rounds fired, for one tracer in four. */
+	int32 TracerCount = 0;
 	TWeakObjectPtr<AZSRaidSoldier> HelpMate;
 	float HelpTime = 0.f;
 	float HelpTravel = 0.f;
@@ -239,6 +257,10 @@ private:
 	// ---- Acting (every frame) ----
 	void UpdateFacing(float Dt);
 	void UpdateFire(float Dt);
+	/** The team's rifles: a faint green aiming laser along the barrel while the gun is up (zs.Raid.TeamLasers). And
+	 *  every body near the camera drawn at full detail. */
+	void UpdateTeamLaser();
+	void UpdateDetail(float Dt);
 	/** False: he held the round (a friend on the line). */
 	bool FireOneShot();
 	void UpdateGunAndAnim(float Dt);
@@ -247,6 +269,12 @@ private:
 	void SpawnGun();
 	void SetGunAwake(bool bAwake);
 	void Die(AController* Killer);
+	/** The fall is over: the body goes to physics where it lies, with no shove, to settle on the ground (or, with
+	 *  zs.Raid.DeathSettle 0, holds the clip's last frame). */
+	void SettleBody();
+	/** Falls (dead or wounded) through a death clip; then SettleBody. False when no clip played. */
+	bool FallThroughClip(bool bHead);
+	FTimerHandle SettleTimer;
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UZSHealthComponent> Health;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> AimBody;
@@ -288,6 +316,8 @@ private:
 	/** How long this one waits before pushing on a target he has lost (each differs, so they do not all rush at once). */
 	float PushDelay = 2.5f;
 	double NextSidestepTime = 0.0;
+	FVector RoadSpot = FVector::ZeroVector;
+	double RoadUntil = 0.0;
 	/** Standing to: the way the trouble is. */
 	float WatchYaw = 0.f;
 	bool bWatching = false;
@@ -301,6 +331,9 @@ private:
 	bool bInCover = false;
 	bool bDucked = false;
 	double NextCoverSearch = 0.0;
+	/** Flanking (AZSGameMode_Raid::MayFlank): when he next weighs going round the side, and whether he has. */
+	double NextFlankCheck = 0.0;
+	bool bFlanked = false;
 	double DuckUntil = 0.0;
 	double NextDuckTime = 0.0;
 	double ReloadUntil = 0.0;
@@ -330,6 +363,7 @@ protected:
 	float AimAlpha = 0.f;
 	float KickBack = 0.f;
 	double SuppressedUntil = 0.0;
+	double FlashedUntil = 0.0;
 	double LastHitReactTime = -100.0;
 	double LastShoutTime = -100.0;
 	int32 ScanCounter = 0;
@@ -339,6 +373,10 @@ protected:
 	FVector LastHitLocation = FVector::ZeroVector;
 	FVector LastHitDirection = FVector::ForwardVector;
 	FName LastHitBone;
+	/** The last hit was a round (not a blast): sparks off him in the round's colour (1947), and a flinch. */
+	bool bLastHitRound = false;
+	/** 1947: the colour of the round that hit him (its gun's make). */
+	FLinearColor LastHitColour = FLinearColor::Transparent;
 
 	// Movement.
 	FVector MoveGoal = FVector::ZeroVector;
@@ -352,11 +390,37 @@ protected:
 	float LastYaw = 0.f;
 	double DeathTime = 0.0;
 	bool bSettled = false;
+	// (The pelvis's speed while the death clip plays: the ragdoll takes it on, so a body folding at the knees keeps
+	// falling instead of stopping dead in the air when physics takes over.)
+	FVector DeathPelvisPrev = FVector::ZeroVector;
+	FVector DeathPelvisVel = FVector::ZeroVector;
+	void TrackFallSpeed(float Dt);
+	// The rifle falling out of his hands when he is hit (it was put straight on the ground: it looked teleported).
+	void DropGun(bool bPickup);
+	void TickGunDrop(float Dt);
+	FTransform GunDropFrom, GunDropTo;
+	float GunDropT = -1.f, GunDropTime = 0.4f;
+	bool bGunDropPickup = false;
+	float StillFor = 0.f;
+	/** A partner the camera has ended up inside: what was hidden, to show again once it has left him. */
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> LensHidden;
+	bool bShotHidden = false;   // (hidden for the set shot over the Broker, not for the shoulder camera)
+	void UpdateLensHide();
 	bool bRiding = false;
+	int32 MenuPose = 0;
+	float MenuPhase = 0.f;
+	bool bMenuPoseOn = false;
+	bool UpdateMenuPose();
 	/** The field kit's head and face pieces (a balaclava, a shemagh). */
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> KitParts;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> TeamLaser;
+	float DetailTimer = 0.f;
+	int32 DetailLOD = -1;
 	/** Mako, Brick and Doc: the modular body in the team's field kit instead of a survivor body. */
 	void PutOnFieldKit();
+	/** The Sarab Network's fighters: the same body as everyone, in mismatched local clothes - face wraps and shemaghs,
+	 *  head wraps, pouch belts - picked by the man (the Broker in his own dark clothes, his face bare). */
+	void PutOnMilitiaKit();
 	bool bHunter = false;
 	bool bGunAwake = true;
 };

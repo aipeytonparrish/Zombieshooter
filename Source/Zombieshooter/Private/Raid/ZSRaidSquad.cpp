@@ -10,11 +10,19 @@
 #include "Movement/ZSMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Camera/PlayerCameraManager.h"
 #include "NavigationSystem.h"
 #include "Player/ZSPlayerController.h"
 #include "Weapons/ZSWeaponComponent.h"
+#include "Weapons/ZSWeaponBase.h"
 #include "Zombieshooter.h"
 
+static TAutoConsoleVariable<int32> CVarRaidSquadAbreast(TEXT("zs.Raid.SquadAbreast"), 1,
+	TEXT("Raid squad, open ground: 1 = the two flankers abreast of you and 3 m ahead, out to each side (in the frame), the third man behind; 0 = the old wedge with everyone behind you."));
+static TAutoConsoleVariable<float> CVarRaidShowMate(TEXT("zs.Raid.ShowMate"), 6.f,
+	TEXT("Raid squad: when no partner has been in your view for this many seconds while they follow you, the nearest moves up into it - ahead, off to one side, watching forward - for a few seconds (0 = never)."));
+static TAutoConsoleVariable<int32> CVarRaidPointMan(TEXT("zs.Raid.PointMan"), 1,
+	TEXT("Raid squad, among the buildings: 1 = the first man of the file walks point, 2.6 m ahead of you and a little to the left (in the frame), dropping back behind you whenever your aim comes within 30 degrees of him or you back away; 0 = the whole file behind you."));
 static TAutoConsoleVariable<float> CVarRaidSquadSpacing(TEXT("zs.Raid.SquadSpacing"), 1.f,
 	TEXT("Raid: how spread out the squad moves (1 = as designed; 0.7 = tight; 1.5 = loose)."));
 
@@ -82,7 +90,20 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 		bSquadFile = bInside;
 		UE_LOG(LogZS, Log, TEXT("Raid squad: %s"), bSquadFile ? TEXT("closing up into a file (among the buildings)") : TEXT("opening out into a wedge (open ground)"));
 	}
-	static const FVector2D Wedge[] = { FVector2D(-230.f, -270.f), FVector2D(-230.f, 270.f), FVector2D(-480.f, 0.f) };
+	// (Open ground: the two flankers abreast of One and a little ahead, under 3 m out each side, so the team is in the
+	// frame with him - behind him, the shoulder camera never saw them; the third man trails. zs.Raid.SquadAbreast 0 = the
+	// old wedge, everyone behind.)
+	static const FVector2D WedgeBehind[] = { FVector2D(-230.f, -270.f), FVector2D(-230.f, 270.f), FVector2D(-480.f, 0.f) };
+	// (Ahead and out: at 1.8 m ahead neither was in the shoulder camera's view. The camera is over the right shoulder,
+	// so the left man walks further ahead and wider - nearer in, he stood behind One's own head.)
+	static const FVector2D WedgeAbreast[] = { FVector2D(450.f, -430.f), FVector2D(380.f, 300.f), FVector2D(-400.f, 0.f) };
+	const FVector2D* Wedge = CVarRaidSquadAbreast.GetValueOnGameThread() != 0 ? WedgeAbreast : WedgeBehind;
+	// (While he aims or fires, or backs away from what he faces, the flankers drop back level with his shoulders' rear:
+	// ahead of him they were in his line of fire as he swung, and backing off they stood between him and the enemy.)
+	const UZSWeaponComponent* LeadWeapon = Me->GetWeaponComponent();
+	const bool bLeadAiming = LeadWeapon && (LeadWeapon->IsADSHeld() || LeadWeapon->IsTriggerHeld());
+	const bool bLeadShooting = bLeadAiming
+		|| (Speed > 120.f && FMath::Abs(FMath::FindDeltaAngleDegrees(Me->GetControlRotation().Yaw, Vel.Rotation().Yaw)) >= 110.f);
 	static const FVector2D File[] = { FVector2D(-170.f, -60.f), FVector2D(-320.f, 60.f), FVector2D(-470.f, -50.f) };
 	const float Spacing = FMath::Clamp(CVarRaidSquadSpacing.GetValueOnGameThread(), 0.5f, 2.5f);
 
@@ -92,6 +113,33 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 		return;
 	}
 	SquadNextSlots = Now + 0.2;
+	// (A review: run dry on the way out, One walked half a minute to Mule on 0 | 0 with NO AMMO under the reticle. A
+	// team shares its ammunition: with his spare magazines gone and the one in the gun low, the nearest partner within
+	// 8 m passes him two - "Mag!" - and not again for a minute.)
+	if (UZSWeaponComponent* LeadGuns = Me->GetWeaponComponent(); LeadGuns && Now > SquadMagShareAt && bMissionStarted && !IsMissionOver())
+	{
+		const AZSWeaponBase* W = LeadGuns->GetCurrentWeapon();
+		if (W && !W->HasInfiniteReserve() && W->GetReserveAmmo() <= 0 && W->GetAmmoInMag() <= W->Stats.MagSize / 3)
+		{
+			const AZSRaidSoldier* Giver = nullptr;
+			float GiverD = 800.f;
+			for (const AZSRaidSoldier* S : Squad)
+			{
+				if (IsValid(S) && S->IsFit() && FVector::Dist(S->GetActorLocation(), Lead) < GiverD)
+				{
+					Giver = S;
+					GiverD = FVector::Dist(S->GetActorLocation(), Lead);
+				}
+			}
+			if (Giver)
+			{
+				LeadGuns->AddMagsTo(W->ItemId, 2);
+				Radio(*Giver->CallSign.ToString().ToUpper(), TEXT("Mag! Here, take two."));
+				SquadMagShareAt = Now + 60.0;
+				UE_LOG(LogZS, Log, TEXT("Raid squad: %s passed One two magazines."), *Giver->CallSign.ToString());
+			}
+		}
+	}
 	SquadSlotsSerial = OrderSerial;
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World);
 	const FRotator Heading(0.f, SquadHeading, 0.f);
@@ -99,6 +147,55 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 	SquadSlotYaw.SetNum(Squad.Num());
 	SquadSlotOk.SetNumZeroed(Squad.Num());
 	int32 Place = 0;   // the men still on their feet close up the formation
+
+	// (A review of a whole run's frames: no partner was ever clearly on screen - following, they are behind the shoulder
+	// camera. Is one in view now, 3-15 m off and within 30 degrees of where One looks? If none has been for a while, the
+	// nearest moves up into it.)
+	const float ShowAfter = CVarRaidShowMate.GetValueOnGameThread();
+	const float LookYaw = Me->GetControlRotation().Yaw;
+	const FVector LookFwd = FRotator(0.f, LookYaw, 0.f).Vector();
+	// (From the camera, not One's feet: the abreast flankers stand 38 and 44 degrees off his feet but plainly in the
+	// frame from 1.3 m behind him, and the test kept calling a man in view unseen and sending him across the rifle.)
+	const APlayerController* LeadPC = Cast<APlayerController>(Me->GetController());
+	const FVector ViewFrom = LeadPC && LeadPC->PlayerCameraManager ? LeadPC->PlayerCameraManager->GetCameraLocation() : LeadFeet;
+	if (SquadSeenAt <= 0.0)
+	{
+		SquadSeenAt = Now;   // (not the first pass of the mission)
+	}
+	int32 Nearest = -1;
+	float NearestAngle = 1e9f;
+	bool bMateInView = false;
+	for (int32 i = 0; i < Squad.Num(); ++i)
+	{
+		const AZSRaidSoldier* S = Squad[i];
+		if (!IsValid(S) || !S->IsFit())
+		{
+			continue;
+		}
+		const FVector To = S->GetFeetLocation() - ViewFrom;
+		const float Dist = To.Size2D();
+		const float Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(To.GetSafeNormal2D(), LookFwd), -1.f, 1.f)));
+		bMateInView |= Dist > 300.f && Dist < 1600.f && Angle < 38.f;
+		if (Dist < 2500.f && Angle < NearestAngle)
+		{
+			NearestAngle = Angle;
+			Nearest = i;
+		}
+	}
+	if (bMateInView)
+	{
+		SquadSeenAt = Now;
+	}
+	if (ShowMate >= 0 && (Now > ShowMateUntil || SquadOrder != EZSRaidOrder::Follow || bLeadShooting || !Squad.IsValidIndex(ShowMate) || !IsValid(Squad[ShowMate]) || !Squad[ShowMate]->IsFit()))
+	{
+		ShowMate = -1;
+	}
+	if (ShowMate < 0 && ShowAfter > 0.f && Nearest >= 0 && SquadOrder == EZSRaidOrder::Follow && !bLeadShooting && Now - SquadSeenAt > ShowAfter)
+	{
+		ShowMate = Nearest;
+		ShowMateUntil = Now + 6.0;
+		SquadSeenAt = Now;   // (and the next only after another while without one)
+	}
 	for (int32 i = 0; i < Squad.Num(); ++i)
 	{
 		const AZSRaidSoldier* S = Squad[i];
@@ -135,14 +232,106 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 			}
 			continue;
 		}
-		const FVector2D Off = (bSquadFile ? File[P] : Wedge[P] * Spacing);
+		FVector2D Off = (bSquadFile ? File[P] : Wedge[P] * Spacing);
+		// (Except the left man while One only aims or fires: he holds his place ahead and out to the left, the side the
+		// camera looks past - with everyone dropped back, a review counted a partner on screen in 3 frames of 44, the
+		// fight played as one man with voices in his ear. If One swings onto him he still steps out of the line, as
+		// every place does.)
+		// (And only while he is well off the rifle - 30 degrees, where he stands now and where his place is: ahead, he
+		// took the odd round from a swing onto the next man.)
+		auto OffAim = [&](const FVector& At) { return FMath::Abs(FMath::FindDeltaAngleDegrees(LookYaw, (At - LeadFeet).Rotation().Yaw)); };
+		// (Out at more than 34 degrees off the aim, back under 28, each held a second - with one 30-degree line and the
+		// aim near it he ran 4-6 m back and forth five times a second. Under 15, or One backing away: back at once.)
+		SquadAhead.SetNumZeroed(Squad.Num());
+		SquadAheadSince.SetNumZeroed(Squad.Num());
+		const bool bBacking = Speed > 120.f && FMath::Abs(FMath::FindDeltaAngleDegrees(Me->GetControlRotation().Yaw, Vel.Rotation().Yaw)) >= 110.f;
+		auto KeepAhead = [&](const FVector2D& Place) -> bool
+		{
+			const float Clear = bLeadAiming ? FMath::Min(OffAim(S->GetFeetLocation()), OffAim(LeadFeet + Heading.RotateVector(FVector(Place.X, Place.Y, 0.f)))) : 180.f;
+			const bool bWas = SquadAhead[i] != 0;
+			bool bNow = bWas;
+			if (bBacking || Clear < 15.f)
+			{
+				bNow = false;
+			}
+			else if (Now - SquadAheadSince[i] > 1.0)
+			{
+				bNow = bWas ? Clear > 28.f : Clear > 34.f;
+			}
+			if (bNow != bWas)
+			{
+				SquadAhead[i] = bNow ? 1 : 0;
+				SquadAheadSince[i] = Now;
+			}
+			return bNow;
+		};
+		// Not clear of the aim: he steps out square to it, on the side he is already on, rather than back across it (going
+		// back, his way to the rear crossed the line - a review saw him under the crosshair at a corner, and hit).
+		// (50 degrees off and 3.6 m out: at 80 and 2.4 m he was clear of the rifle but out of the frame too, level with
+		// One's shoulder - a review counted the team in 7 frames of 42.)
+		auto Aside = [&]() -> FVector2D
+		{
+			const float Side = FMath::FindDeltaAngleDegrees(LookYaw, (S->GetFeetLocation() - LeadFeet).Rotation().Yaw) >= 0.f ? 1.f : -1.f;
+			// (40 degrees and 5 m, from 50 and 3.6: a review still found him at the very edge of the frame or past it.)
+			const FVector Local = Heading.UnrotateVector(FRotator(0.f, LookYaw + Side * 40.f, 0.f).Vector() * 500.f);
+			return FVector2D(Local.X, Local.Y);
+		};
+		// (Open ground: both flankers, not only the left one - dropped back, the right man was behind the camera for every
+		// fight in the open.)
+		const bool bForwardMan = (P == 0 || P == 1) && Wedge == WedgeAbreast && !bSquadFile && bLeadAiming;
+		const bool bKeepAhead = bForwardMan && KeepAhead(Off);
+		if (bForwardMan && !bKeepAhead && !bBacking)
+		{
+			Off = Aside();
+		}
+		else if (!bSquadFile && bLeadShooting && Off.X > -150.f && !bKeepAhead)
+		{
+			Off.X = -150.f;
+		}
+		// Among the buildings the first man walks point - ahead and a little left, in the frame - as a team clears a
+		// compound. (With the whole file behind One, two reviews running found a partner in 3 and 5 frames of 40-odd: the
+		// fight played as one man with voices in his ear.) Not while One's aim is near him or his place, nor while One
+		// backs away: then he is first in the file behind, as before. A place past a wall or in a doorway fails the same
+		// checks as any other, and he falls back into the file.
+		// (2.5 m ahead and 1.9 m left: 37 degrees off the way the team walks, so aiming straight down it One is clear of
+		// him - at 1.1 m left he was 23 degrees off and went back behind every time One raised his rifle.)
+		if (bSquadFile && P == 0 && CVarRaidPointMan.GetValueOnGameThread() != 0)
+		{
+			const FVector2D Point(250.f, -190.f);
+			if (KeepAhead(Point))
+			{
+				Off = Point;
+			}
+			else if (bLeadAiming && !bBacking)
+			{
+				Off = Aside();
+			}
+		}
 		// Stopped, each man covers his own arc: left man left, right man right, the last man the way they came.
 		SquadSlotYaw[i] = SquadHeading + (P == 2 ? 180.f : (Off.Y < 0.f ? -65.f : 65.f));
-		// Three shapes, best first: his place in the formation; straight behind the leader, one after another (no
-		// room: a wall, a drop); close beside and behind him (backed into a corner). Never in front of him.
+		if (i == ShowMate)
+		{
+			// Sent up into One's view: 6.5 m out, 20 degrees to the left of where he looks (the camera is over his right
+			// shoulder: to the right he stands behind One's own head), facing the way One looks. (Not past a wall or
+			// into a doorway: the same checks as any place in the formation, and if it fails he keeps his own.)
+			const FVector Want = FRotator(0.f, LookYaw - 20.f, 0.f).Vector() * 650.f;
+			const FVector Local = FRotator(0.f, SquadHeading, 0.f).UnrotateVector(Want);
+			Off = FVector2D(Local.X, Local.Y);
+			SquadSlotYaw[i] = LookYaw - 15.f;
+		}
+		// Four shapes, best first: his place in the formation (in open ground the flankers out to the sides, a little
+		// ahead, never in front of his rifle); the same place half as far out, when it is ahead of the leader (among the
+		// buildings the full place was past a wall most of the time, and the point man fell back into the file - a
+		// partner was in the camera's view 3% of the time there); straight behind the leader, one after another (no
+		// room: a wall, a drop); close beside and behind him (backed into a corner).
 		auto Eval = [&](int32 Try, FVector& Out) -> bool
 		{
-			const FVector Local = Try == 0 ? FVector(Off.X, Off.Y, 0.f) : (Try == 1 ? FVector(-150.f * (P + 1), 0.f, 0.f) : FVector(-50.f - 30.f * P, (P % 2 ? 1.f : -1.f) * (120.f + 50.f * P), 0.f));
+			if (Try == 1 && Off.X < 60.f)
+			{
+				return false;
+			}
+			const FVector Local = Try == 0 ? FVector(Off.X, Off.Y, 0.f) : Try == 1 ? FVector(Off.X * 0.55f, Off.Y * 0.55f, 0.f)
+				: (Try == 2 ? FVector(-150.f * (P + 1), 0.f, 0.f) : FVector(-50.f - 30.f * P, (P % 2 ? 1.f : -1.f) * (120.f + 50.f * P), 0.f));
 			const FVector Want = LeadFeet + Heading.RotateVector(Local);
 			FNavLocation On;
 			if (!Nav || !Nav->ProjectPointToNavigation(Want, On, FVector(120.f, 120.f, 300.f)))
@@ -184,7 +373,7 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 		SquadSlotBetterSince.SetNumZeroed(Squad.Num());
 		FVector Found = FVector::ZeroVector;
 		int32 First = -1;
-		for (int32 Try = 0; Try < 3 && First < 0; ++Try)
+		for (int32 Try = 0; Try < 4 && First < 0; ++Try)
 		{
 			First = Eval(Try, Found) ? Try : -1;
 		}
@@ -297,6 +486,8 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 			const float Along = FVector::DotProduct(To, Aim);
 			SquadStatInLine += Along > 60.f && Along < 2500.f && (To - Aim * Along).SizeSquared() < FMath::Square(70.f) ? 1 : 0;
 		}
+		++SquadStatTicks[bSquadFile ? 1 : 0];
+		SquadStatSeen[bSquadFile ? 1 : 0] += bMateInView ? 1 : 0;
 	}
 #endif
 }
@@ -324,6 +515,8 @@ void AZSGameMode_Raid::LogSquadStats() const
 	{
 		UE_LOG(LogZS, Log, TEXT("Raid squad stats: %d samples; mean %.1f m from the leader, furthest %.1f m, more than 15 m away %.1f%% of the time, in his line of fire %.2f%% of the time"),
 			SquadStatSamples, SquadStatDist / SquadStatSamples / 100.f, SquadStatMaxDist / 100.f, 100.f * SquadStatFar / SquadStatSamples, 100.f * SquadStatInLine / SquadStatSamples);
+		UE_LOG(LogZS, Log, TEXT("Raid squad stats: a partner in the camera's view %.0f%% of the time in the open, %.0f%% among the buildings."),
+			100.f * SquadStatSeen[0] / FMath::Max(1, SquadStatTicks[0]), 100.f * SquadStatSeen[1] / FMath::Max(1, SquadStatTicks[1]));
 	}
 #endif
 }
@@ -332,10 +525,11 @@ void AZSGameMode_Raid::LogSquadStats() const
 
 namespace
 {
-	const TCHAR* Upper(const AZSRaidSoldier* S)
+	FString Upper(const AZSRaidSoldier* S)
 	{
+		// (Each man by his own name: 1947's squad are not Mako, Brick and Doc.)
 		const FString Name = S ? S->CallSign.ToString() : FString();
-		return Name == TEXT("Mako") ? TEXT("MAKO") : (Name == TEXT("Brick") ? TEXT("BRICK") : (Name == TEXT("Doc") ? TEXT("DOC") : TEXT("KESTREL")));
+		return Name.IsEmpty() ? FString(TEXT("KESTREL")) : Name.ToUpper();
 	}
 }
 
@@ -365,6 +559,11 @@ bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Lin
 	{
 		return false;
 	}
+	// (1947, round 4: the infantry fighting beside the squad are on their own net - only the squad talks on yours.)
+	if (Speaker->Team == EZSRaidTeam::Seal && Squad.Num() > 0 && !Squad.Contains(const_cast<AZSRaidSoldier*>(Speaker)))
+	{
+		return false;
+	}
 	// (A man down is always said. A line from the mission itself is left on screen longer than the team's chatter.)
 	// An answer to an order (4) comes at once whatever was last said: a key that gets no answer looks dead.
 	if (Priority < 6 && Now - LastCalloutTime < (LastCalloutPriority >= 6 ? 3.0 : (Priority > LastCalloutPriority || Priority >= 4 ? 0.8 : (LastCalloutPriority >= 5 ? 5.0 : 3.2))))
@@ -372,7 +571,7 @@ bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Lin
 		return false;
 	}
 	bInCallout = true;
-	Radio(Upper(Speaker), Line);
+	Radio(*Upper(Speaker), Line);
 	bInCallout = false;
 	LastCalloutTime = Now;
 	LastCalloutPriority = Priority;
@@ -381,6 +580,15 @@ bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Lin
 
 void AZSGameMode_Raid::CalloutContact(const AZSRaidSoldier* Spotter, const AActor* Enemy, const FVector& Where)
 {
+	// (Nothing past 300 m from the leader is called: a test heard "Contact right, 12375 metres" - something seen on
+	// the far side of the map.)
+	if (const APawn* Leader = UGameplayStatics::GetPlayerPawn(this, 0))
+	{
+		if (FVector::DistSquared2D(Leader->GetActorLocation(), Where) > FMath::Square(30000.f))
+		{
+			return;
+		}
+	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	LastFightTime = Now;
 	bCalledClear = false;
@@ -454,8 +662,8 @@ void AZSGameMode_Raid::CalloutDeath(const AZSRaidSoldier* Soldier, const AContro
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (Soldier->Team == EZSRaidTeam::Seal)
 	{
-		// The worst news there is: it cuts in over anything.
-		if (const AZSRaidSoldier* Mate = NearestOfSquad(Soldier->GetActorLocation(), Soldier))
+		// The worst news there is: it cuts in over anything. (Not for a man of the infantry beside the squad: round 4.)
+		if (const AZSRaidSoldier* Mate = Squad.Contains(const_cast<AZSRaidSoldier*>(Soldier)) ? NearestOfSquad(Soldier->GetActorLocation(), Soldier) : nullptr)
 		{
 			// (Shot down for good, or not reached in time.)
 			Callout(Mate, Soldier->GetTimesDown() > 0 ? FString::Printf(TEXT("We've lost %s. He's gone."), *Soldier->CallSign.ToString())
@@ -474,7 +682,7 @@ void AZSGameMode_Raid::CalloutDeath(const AZSRaidSoldier* Soldier, const AContro
 	{
 		if (Now - LastKillCallout > 5.0)
 		{
-			static const TCHAR* Lines[] = { TEXT("Tango down."), TEXT("He's down."), TEXT("Got him."), TEXT("One down.") };
+			static const TCHAR* Lines[] = { TEXT("Got one."), TEXT("He's down."), TEXT("Got him."), TEXT("One down.") };   // ("Tango down" was a modern radio word: wrong in 1947)
 			if (Callout(Shooter, Lines[FMath::RandRange(0, 3)], 1))
 			{
 				LastKillCallout = Now;
@@ -799,7 +1007,17 @@ void AZSGameMode_Raid::TickOrders(float DeltaSeconds)
 					}
 				}
 			}
-			Callout(NearestOfSquad(OrderPoint), TEXT("Breaching!"), 4);
+			Callout(NearestOfSquad(OrderPoint), TEXT("Flash out!"), 4);
+			{
+				// Into the room, about five metres past the way in (short of a wall in between).
+				FHitResult Wall;
+				FVector Bang = OrderPoint + OrderDir * 480.f + FVector(0.f, 0.f, 40.f);
+				if (World->LineTraceSingleByChannel(Wall, OrderPoint + FVector(0.f, 0.f, 100.f), Bang, ECC_Visibility, FCollisionQueryParams(SCENE_QUERY_STAT(ZSRaidFlashIn), false)))
+				{
+					Bang = Wall.ImpactPoint - OrderDir * 60.f;
+				}
+				BreachFlash(Bang, 1.2f);
+			}
 			UE_LOG(LogZS, Log, TEXT("Raid order: breach - going in"));
 		}
 		else if (BreachStage == 1 && (bAllThere || Now - BreachStageSince > 9.0))
@@ -809,7 +1027,7 @@ void AZSGameMode_Raid::TickOrders(float DeltaSeconds)
 			GS->SquadOrder = SquadOrder;
 			BreachStageSince = Now;
 			UE_LOG(LogZS, Log, TEXT("Raid order: breach - in%s"), bAllThere ? TEXT("") : TEXT(" (not everyone made it to his place)"));
-			if (!bContact)
+			if (!bContact && bAllThere)
 			{
 				Callout(NearestOfSquad(OrderPoint), TEXT("We're in. Clear."), 2);
 			}

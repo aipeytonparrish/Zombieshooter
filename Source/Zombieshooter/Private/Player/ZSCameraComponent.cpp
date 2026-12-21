@@ -4,8 +4,16 @@
 #include "Core/ZSGameUserSettings.h"
 #include "Camera/CameraTypes.h"
 #include "Player/ZSPlayerCharacter.h"
+#include "Weapons/ZSWeaponComponent.h"
 #include "HAL/IConsoleManager.h"
 
+// Round 4 (20 Dec): the roll and the peek, calmer (the Division 2 camera: no FOV pop on a roll, almost no tilt on a peek).
+static TAutoConsoleVariable<float> CVarRollFOVKick(TEXT("zs.Roll.FOVKick"), 1.5f,
+	TEXT("The dodge roll: how much the view widens (degrees; the old quick dash took the full DashFOVKick, 12 - the pop read as fast and abrupt). Below 0 = the old kick."));
+static TAutoConsoleVariable<float> CVarCoverCamRoll(TEXT("zs.Cover.CamRoll"), 3.f,
+	TEXT("Cover: how far the view tilts stepping out round a high cover's edge (degrees; 8 before 20 Dec). Below 0 = the old 8."));
+static TAutoConsoleVariable<float> CVarRaidCameraMotion(TEXT("zs.Raid.CameraMotion"), 0.72f,
+	TEXT("Raid: how much the camera moves at all - head bob, sway, tilt, the kick of each shot, the body cam, hits and landings (1 = as it was; 0.72 = the default, 28% steadier). The lens look (grain, fringing, dark corners) is kept."));
 static TAutoConsoleVariable<float> CVarRaidBodyCam(TEXT("zs.Raid.BodyCam"), 0.475f,
 	TEXT("Raid: how much the camera moves like a body-worn camera - the wearer's breathing and weight shifts, each footfall, a roll into turns (0 = steady, 0.475 = the default (was 0.5), 1 = full). Also scaled by the camera-effects setting."));
 
@@ -17,13 +25,14 @@ UZSCameraComponent::UZSCameraComponent()
 
 void UZSCameraComponent::AddLandingImpact(float FallSpeed)
 {
-	const float Dip = FMath::Min(FMath::Max(0.f, FallSpeed) * LandingDipPerSpeed, LandingDipMax);
+	const float Dip = FMath::Min(FMath::Max(0.f, FallSpeed) * LandingDipPerSpeed, LandingDipMax) * MotionScale;
 	// Push the spring downward; it settles back to zero on its own.
 	DipVelocity -= Dip * 12.f;
 }
 
 void UZSCameraComponent::AddShotPunch(float Strength)
 {
+	Strength *= MotionScale;
 	PunchVel.Pitch += Strength * FMath::FRandRange(18.f, 26.f);
 	PunchVel.Yaw += Strength * FMath::FRandRange(-12.f, 12.f);
 	PunchVel.Roll += Strength * FMath::FRandRange(-30.f, 30.f);
@@ -33,26 +42,43 @@ void UZSCameraComponent::AddShotPunch(float Strength)
 void UZSCameraComponent::AddKillPunch(bool bHeadshot)
 {
 	// About a 1-1.5 degree zoom-in on the shot-punch spring, gone in ~0.15 s.
-	PunchFOVVel = FMath::Max(PunchFOVVel - (bHeadshot ? 90.f : 50.f), -140.f);   // a multi-kill doesn't stack
+	PunchFOVVel = FMath::Max(PunchFOVVel - (bHeadshot ? 90.f : 50.f) * MotionScale, -140.f);   // a multi-kill doesn't stack
 }
 
 void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent* Movement)
 {
 	{
 		// Shot punch springs: stiff and well damped, so each shot is a sharp jolt that's gone in ~0.1 s.
+		// (Stepped in pieces of at most 1/120 s, and a long frame counted as a tenth of a second at most: integrated in one
+		// step, a 0.6 s hitch - a load, a screenshot - right after the slide's dip blew the spring up and turned the view
+		// upside down.)
 		const float K = 520.f, D = 38.f;
-		auto Spring = [DeltaTime, K, D](double& X, double& V) { V += (-K * X - D * V) * DeltaTime; X += V * DeltaTime; };
-		Spring(Punch.Pitch, PunchVel.Pitch);
-		Spring(Punch.Yaw, PunchVel.Yaw);
-		Spring(Punch.Roll, PunchVel.Roll);
+		const float Total = FMath::Min(DeltaTime, 0.1f);
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt(Total * 120.f));
+		const float H = Total / Steps;
+		auto Spring = [H, K, D](double& X, double& V) { V += (-K * X - D * V) * H; X += V * H; };
 		float FX = PunchFOV, FV = PunchFOVVel;
-		FV += (-K * FX - D * FV) * DeltaTime;
-		FX += FV * DeltaTime;
-		PunchFOV = FX;
+		for (int32 S = 0; S < Steps; ++S)
+		{
+			Spring(Punch.Pitch, PunchVel.Pitch);
+			Spring(Punch.Yaw, PunchVel.Yaw);
+			Spring(Punch.Roll, PunchVel.Roll);
+			FV += (-K * FX - D * FV) * H;
+			FX += FV * H;
+		}
+		Punch.Pitch = FMath::Clamp(Punch.Pitch, -20.0, 20.0);
+		Punch.Yaw = FMath::Clamp(Punch.Yaw, -20.0, 20.0);
+		Punch.Roll = FMath::Clamp(Punch.Roll, -20.0, 20.0);
+		PunchFOV = FMath::Clamp(FX, -20.f, 20.f);
 		PunchFOVVel = FV;
 	}
 	const UZSGameUserSettings* Settings = UZSGameUserSettings::Get();
-	const float EffectScale = FMath::Clamp(Settings->CameraEffectsScale, 0.f, 1.f);
+	// The SEAL mission scales every movement of the camera at once (zs.Raid.CameraMotion); the lens look is not motion.
+	{
+		const AZSPlayerCharacter* MotionChar = Cast<AZSPlayerCharacter>(GetOwner());
+		MotionScale = MotionChar && MotionChar->IsRaid() ? FMath::Clamp(CVarRaidCameraMotion.GetValueOnGameThread(), 0.f, 1.5f) : 1.f;
+	}
+	const float EffectScale = FMath::Clamp(Settings->CameraEffectsScale, 0.f, 1.f) * MotionScale;
 
 	float TargetRoll = 0.f;
 	float TargetFOVKick = 0.f;
@@ -89,7 +115,7 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 			CoverComp && CoverComp->IsInCover() && CoverComp->IsHighCover())
 		{
 			// Peeking round the edge of high cover leans the view out that way (and back in when you let go).
-			TargetRoll = CoverComp->GetEdgeSide() * CoverLeanRoll * CoverComp->GetPopAlpha();
+			TargetRoll = CoverComp->GetEdgeSide() * (CVarCoverCamRoll.GetValueOnGameThread() >= 0.f ? CVarCoverCamRoll.GetValueOnGameThread() : CoverLeanRoll) * CoverComp->GetPopAlpha();
 		}
 		else if (const AActor* Owner = GetOwner())
 		{
@@ -119,7 +145,7 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 		if (bSprinting)                 TargetFOVKick = FMath::Max(TargetFOVKick, SprintFOVKick + (Movement->IsTacSprinting() ? TacSprintFOVKick : 0.f));
 		if (Movement->IsSliding())      TargetFOVKick = FMath::Max(TargetFOVKick, SlideFOVKick);
 		if (Movement->IsWallRunning())  TargetFOVKick = FMath::Max(TargetFOVKick, WallRunFOVKick);
-		if (Movement->IsDashing())      TargetFOVKick = FMath::Max(TargetFOVKick, DashFOVKick);
+		if (Movement->IsDashing())      TargetFOVKick = FMath::Max(TargetFOVKick, Movement->IsRollScripted() && CVarRollFOVKick.GetValueOnGameThread() >= 0.f ? CVarRollFOVKick.GetValueOnGameThread() : DashFOVKick);
 	}
 
 	// ---- Head bob ----
@@ -136,9 +162,17 @@ void UZSCameraComponent::UpdateFeel(float DeltaTime, const UZSMovementComponent*
 	const float BobY = FMath::Sin(BobPhase) * BobHorizontalAmplitude * AmpScale;
 
 	// ---- Landing dip (damped spring) ----
-	const float SpringAccel = -LandingSpringStiffness * DipOffset - LandingSpringDamping * DipVelocity;
-	DipVelocity += SpringAccel * DeltaTime;
-	DipOffset += DipVelocity * DeltaTime;
+	{
+		// (Stepped like the punch above, so a long frame cannot blow it up.)
+		const float Total = FMath::Min(DeltaTime, 0.1f);
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt(Total * 120.f));
+		const float H = Total / Steps;
+		for (int32 S = 0; S < Steps; ++S)
+		{
+			DipVelocity += (-LandingSpringStiffness * DipOffset - LandingSpringDamping * DipVelocity) * H;
+			DipOffset += DipVelocity * H;
+		}
+	}
 	DipOffset = FMath::Clamp(DipOffset, -LandingDipMax * 1.5f, LandingDipMax);
 
 	// Winded: the view rises and falls with the breath, deeper and quicker the harder you have run.
@@ -238,7 +272,10 @@ void UZSCameraComponent::UpdateBodyCam(float DeltaTime, const UZSMovementCompone
 
 	// Through a scope the reticle is fixed to the middle of the picture, so the picture must be the aim: the layer
 	// fades out as the scoped view comes in.
-	BodyCamUnscoped = FMath::FInterpTo(BodyCamUnscoped, Char->IsScopedFirstPerson() ? 0.f : 1.f, DeltaTime, 14.f);
+	// (Down the iron sights as well: the front sight is the reticle.)
+	const UZSWeaponComponent* SightWC = Char->GetWeaponComponent();
+	const bool bOnSights = SightWC && SightWC->GetSightAlpha() > 0.5f;
+	BodyCamUnscoped = FMath::FInterpTo(BodyCamUnscoped, Char->IsScopedFirstPerson() || bOnSights ? 0.f : 1.f, DeltaTime, 14.f);
 	const float U = BodyCamUnscoped;
 	BodyCamRot = FRotator(
 		(Pitch + StepPitch) * K + BodyCamJolt.X,
@@ -261,17 +298,44 @@ void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desire
 	{
 		DesiredView.Location += YawOnly.RotateVector(FVector(0.f, BodyCamOffset.Y, 0.f)) + FVector(0.f, 0.f, BodyCamOffset.Z);
 		DesiredView.Rotation += BodyCamRot;
-		// The lens of a small worn camera: grain, colour fringing toward the edges, darker corners.
-		const float K = BodyCamAmount * 2.f;
+		// The lens of a small worn camera: grain, colour fringing toward the edges, darker corners. (From the body cam's
+		// own strength: the steadier camera keeps the look.)
+		const float K = BodyCamAmount * 2.f / FMath::Max(MotionScale, 0.25f);
 		FPostProcessSettings& PP = DesiredView.PostProcessSettings;
 		DesiredView.PostProcessBlendWeight = 1.f;
 		PP.bOverride_FilmGrainIntensity = true;
-		PP.FilmGrainIntensity = FMath::Min(0.32f * K, 0.7f);
-		PP.SceneFringeIntensity = FMath::Max(PP.bOverride_SceneFringeIntensity ? PP.SceneFringeIntensity : 0.f, FMath::Min(1.1f * K, 2.5f));
+		PP.FilmGrainIntensity = FMath::Min(0.32f * K, 0.7f) * FMath::Lerp(0.15f, 1.f, BodyCamUnscoped);   // (gunplay r4: a clean picture through the glass)
+		// (1.1 per unit: two reviews running saw rainbow edges on the towers, the rifles and the windows - a little less.)
+		// (0.75 per unit, up to 1.8: a third review still saw strong rainbow edges at the screen's sides - about half.)
+		// (0.4 per unit, up to 0.9: a fourth review called the fringe on a tank at the frame's side "a broken render" -
+		// down to a trace; then half again, still split at the frame's sides at 1080p.)
+		// (0.06 per unit, up to 0.15: a fifth review still saw lights at the frame's side split into rainbow rays - a trace.)
+		PP.SceneFringeIntensity = FMath::Max(PP.bOverride_SceneFringeIntensity ? PP.SceneFringeIntensity : 0.f, FMath::Min(0.02f * K, 0.05f));
 		PP.bOverride_SceneFringeIntensity = true;
 		// (Never less than what low health / aiming / dread already asked for.)
 		PP.VignetteIntensity = FMath::Max(PP.bOverride_VignetteIntensity ? PP.VignetteIntensity : 0.f, FMath::Min(0.42f + 0.16f * K, 0.8f));
 		PP.bOverride_VignetteIntensity = true;
+	}
+	// The sight view: the eye goes from over the shoulder down onto the gun's own sights (the gun is placed there by the
+	// weapon component, pointing where the view looks).
+	if (const AZSPlayerCharacter* SightChar = Cast<AZSPlayerCharacter>(GetOwner()))
+	{
+		const UZSWeaponComponent* WC = SightChar->GetWeaponComponent();
+		FVector Eye;
+		if (WC && WC->GetSightAlpha() > 0.f && WC->GetSightEye(Eye))
+		{
+			const float A = WC->GetSightAlpha();
+			const float E = A * A * (3.f - 2.f * A);
+			// (The bob and the tilt stay, less: a held rifle still moves with the breath, but the sights must stay usable.)
+			DesiredView.Location = FMath::Lerp(DesiredView.Location, Eye + (DesiredView.Location - GetComponentLocation()) * 0.35f, E);
+			DesiredView.Rotation.Roll = FMath::Lerp(DesiredView.Rotation.Roll, DesiredView.Rotation.Roll * 0.3f, E);
+		}
+	}
+	if (ShotAlpha > 0.f)
+	{
+		// A set shot (the confirm): eased in from wherever the shoulder camera was, still breathing a little.
+		DesiredView.Location = FMath::Lerp(DesiredView.Location, ShotPos, ShotAlpha);
+		DesiredView.Rotation = FQuat::Slerp(DesiredView.Rotation.Quaternion(), ShotRot.Quaternion(), ShotAlpha).Rotator() + BodyCamRot * (0.4f * ShotAlpha);
 	}
 }
 

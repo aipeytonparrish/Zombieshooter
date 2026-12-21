@@ -410,6 +410,37 @@ struct FZSWeaponStats
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ViewModel")
 	float ADSEyeRelief = 14.f;
 
+	/** Third person, aimed: the gun raised this much (cm) at the cheek weld. The weld goes by the sight, so a gun whose
+	 *  sight stands high over its stock (the Thompson) sat with its stock under the chin. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ViewModel")
+	float TPCheekUp = 0.f;
+	/** Third person, aiming: the gun moved forward (+) or back (cm) - its sight stands further from the butt on some guns than others, and the butt must land in the shoulder pocket. */
+	float TPCheekFwd = 0.f;
+
+	/** The tapped sight view's eye (weapon space). Zero = the cheek weld (SightPoint less ADSEyeRelief). The 1947 guns are
+	 *  one solid mesh each, their sights solid lumps: the eye goes just ahead of the lump (so it is behind the camera)
+	 *  with bSightScope, or over an iron sight's rear notch. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ViewModel")
+	FVector SightViewEye = FVector::ZeroVector;
+
+	/** The sight view draws a scope ring and reticle in the gun's colour (the sight itself can't be seen through). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ViewModel")
+	bool bSightScope = false;
+
+	/** The sight view looks over the top of a solid reflex-sight lump (the eye behind it, a little over its top), so the gun
+	 *  stays in the picture under a reticle the HUD draws (the owner, 20 Dec: "when you aim down sight, you can't see your gun
+	 *  at all"). Set instead of bSightScope on the reflex-sighted 1947 guns; the captured G41's real scope keeps bSightScope. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ViewModel")
+	bool bSightOver = false;
+
+	/** The sight view looks THROUGH a reflex / frame sight's window (the owner, 20 Dec: "we have to be able to actually see
+	 *  through the scopes"): the eye on the sight's own axis, just past its solid glass (the 1947 guns are one mesh each, the
+	 *  glass a solid part of it), the gun ahead of the sight still in view, and the HUD draws the sight's housing round a
+	 *  clear window with the reticle in it (AZSHUD::DrawSightReticle). Replaces bSightOver on those guns. */
+	bool bSightWindow = false;
+	/** bSightWindow's housing: 0 a mini reflex (a hooded window with two guard ears), 1 an open frame sight (thin bars). */
+	uint8 SightWindowStyle = 0;
+
 	/** Barrel end (weapon space). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ViewModel")
 	FVector MuzzlePoint = FVector(30.f, 0.f, 8.f);

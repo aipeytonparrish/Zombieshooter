@@ -40,7 +40,7 @@ const TArray<FGear>& All()
 		Add(TEXT("FACE_BANDANA_RED"), NSLOCTEXT("ZS", "GBandanaRed", "Red Bandana"), ESlot::Face, 2, Red, 800, 3, 12.f, NSLOCTEXT("ZS", "GBandanaRedD", "A raider's colours. +12 max armor."));
 		Add(TEXT("FACE_WRAP_OLIVE"), NSLOCTEXT("ZS", "GWrapOlive", "Olive Face Wrap"), ESlot::Face, 4, Olive, 1200, 5, 15.f, NSLOCTEXT("ZS", "GWrapD", "Layered cloth, tied tight. +15 max armor."));
 		Add(TEXT("FACE_WRAP_SAND"), NSLOCTEXT("ZS", "GWrapSand", "Desert Wrap"), ESlot::Face, 5, Sand, 1500, 8, 18.f, NSLOCTEXT("ZS", "GWrapSandD", "Heavy weave. +18 max armor."));
-		Add(TEXT("FACE_SHEMAGH"), NSLOCTEXT("ZS", "GShemagh", "Long Shemagh"), ESlot::Face, 3, Grey, 2200, 12, 22.f, NSLOCTEXT("ZS", "GShemaghD", "Covers the neck too. +22 max armor."));
+		Add(TEXT("FACE_SHEMAGH"), NSLOCTEXT("ZS", "GShemagh", "Long Shemagh"), ESlot::Face, 3, FLinearColor(0.1f, 0.092f, 0.075f), 2200, 12, 22.f, NSLOCTEXT("ZS", "GShemaghD", "Covers the neck too. +22 max armor."));
 		Add(TEXT("HEAD_HOOD_BLK"), NSLOCTEXT("ZS", "GHoodBlk", "Black Head Wrap"), ESlot::Head, 9, Black, 1000, 2, 15.f, NSLOCTEXT("ZS", "GHoodD", "+15 max armor."));
 		Add(TEXT("HEAD_HOOD_OLIVE"), NSLOCTEXT("ZS", "GHoodOlive", "Olive Head Wrap"), ESlot::Head, 11, Olive, 1600, 6, 20.f, NSLOCTEXT("ZS", "GHoodOliveD", "+20 max armor."));
 		Add(TEXT("HEAD_FULL_NAVY"), NSLOCTEXT("ZS", "GFullNavy", "Night Balaclava"), ESlot::Head, 13, Navy, 2500, 10, 25.f, NSLOCTEXT("ZS", "GFullNavyD", "Face and head in one. +25 max armor."));
@@ -311,13 +311,18 @@ void ApplyToBody(AActor* Owner, USkeletalMeshComponent* Body, FName Face, FName 
 		C->SetStaticMesh(Mesh);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCanEverAffectNavigation(false);
+		C->SetReceivesDecals(false);   // (blood and bullet holes swim on what a man wears)
 		C->SetupAttachment(Body, TEXT("head"));
 		C->SetRelativeTransform(Rel);
 		if (Paint)
 		{
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Paint, C);
 			MID->SetVectorParameterValue(TEXT("Color"), G->Color);
-			C->SetMaterial(0, MID);
+			// Every slot: the head wrap's knot is a second one, and left alone it kept the pack's white.
+			for (int32 m = 0; m < FMath::Max(Mesh->GetStaticMaterials().Num(), 1); ++m)
+			{
+				C->SetMaterial(m, MID);
+			}
 		}
 		C->RegisterComponent();
 		Parts.Add(C);

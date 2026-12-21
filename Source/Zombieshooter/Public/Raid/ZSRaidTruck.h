@@ -6,10 +6,15 @@
 
 class UStaticMeshComponent;
 class UNiagaraComponent;
+class UNiagaraSystem;
 
 /**
- * "Mule": the pickup that brings the team in and comes back for it. A static mesh driven along a path over the
- * dunes (it follows the ground, pitches and rolls with it, brakes to a stop at the end). Men ride in its bed.
+ * "Mule": the vehicle that brings the team in and comes back for it, driven along a path over the dunes (it follows
+ * the ground, pitches and rolls with it, brakes to a stop at the end).
+ *  - The M1134 (the owner's model, imported in parts by Tools/Import/import_m1134_parts.py): eight wheels that turn
+ *    with the ground covered, the front two axles steering into the bends, each wheel riding the sand under it; the
+ *    team rides inside (out of sight) and steps out of the back.
+ *  - Without those parts, the pickup, men kneeling in its bed (zs.Raid.Vehicle 0 asks for it).
  */
 UCLASS()
 class ZOMBIESHOOTER_API AZSRaidTruck : public AActor
@@ -42,6 +47,12 @@ public:
 	static void Unseat(class ACharacter* Who, const FVector& Feet, float Yaw);
 	/** The model loaded (without it there is nothing to ride in). */
 	bool HasBody() const;
+	/** The armoured vehicle (men ride inside it, out of sight), not the pickup. */
+	bool IsArmoured() const { return bArmoured; }
+	/** Length, width and height as placed. */
+	FVector GetSize() const { return Size; }
+
+	virtual void BeginPlay() override;
 
 protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
@@ -49,6 +60,34 @@ protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UNiagaraComponent> Dust;
 
 	void Place(float DeltaSeconds, bool bSnap);
+	/** The M1134 from its parts, if they were imported; false leaves the pickup. */
+	bool BuildArmoured();
+	/** Turn, steer and settle the wheels for this frame. */
+	void UpdateWheels(float DeltaSeconds);
+
+	struct FWheel
+	{
+		USceneComponent* Pivot = nullptr;
+		FVector Rest = FVector::ZeroVector;   // pivot, kit space
+		float Radius = 40.f;                  // world cm
+		int32 Axle = 0;                       // 0 = front .. 3 = back
+		float Bounce = 0.f;
+	};
+	TArray<FWheel> Wheels;
+	UPROPERTY(Transient) TObjectPtr<USceneComponent> Kit;
+	UPROPERTY(Transient) TArray<TObjectPtr<USceneComponent>> KitParts;
+	bool bArmoured = false;
+	float KitScale = 1.f;
+	/** Kit-space side-to-side axis (the wheels' axles). */
+	FVector Axle = FVector::RightVector;
+	float WheelAngle = 0.f;
+	float Steer = 0.f;
+	float LastYaw = 0.f;
+	float WheelBase = 400.f;
+	/** The armoured version's dust: the gun pack's sand strike thrown up behind the back wheels as it drives. */
+	UPROPERTY(Transient) TObjectPtr<UNiagaraSystem> WheelDust;
+	float DustTimer = 0.f;
+	int32 DustWheel = 0;
 
 	FInterpCurveVector Path;
 	float PathLength = 0.f;

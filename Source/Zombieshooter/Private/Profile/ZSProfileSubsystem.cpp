@@ -96,7 +96,10 @@ void UZSProfileSubsystem::Save()
 	// Automated screenshot / test launches (-ZSAutoShot=...) quit mid-run; they must never touch the player's save
 	// (the next launch would count it as a force quit and take the deployed weapons).
 	// Any -ZSAuto... automation flag (substitute guns, cover tests, bots) counts as a test launch.
-	static const bool bReadOnly = FCString::Strifind(FCommandLine::Get(), TEXT("-ZSAuto")) != nullptr || FParse::Param(FCommandLine::Get(), TEXT("ZSNoSave"));
+	// (20 Dec: and the war's test switches - -ZSWarSide=, -ZSWarMission=, -ZSWarTerritory=, -ZSWarLevel=, ... - change the war in
+	// memory; a launch with one and no -ZSNoSave that lost would have saved "war lost" into the player's profile.)
+	static const bool bReadOnly = FCString::Strifind(FCommandLine::Get(), TEXT("-ZSAuto")) != nullptr || FCString::Strifind(FCommandLine::Get(), TEXT("-ZSWar")) != nullptr
+		|| FParse::Param(FCommandLine::Get(), TEXT("ZSNoSave"));
 	if (bReadOnly)
 	{
 		return;

@@ -14,6 +14,43 @@ class USoundBase;
 class USkeletalMeshComponent;
 class UZSFPAnimInstance;
 class UAnimSequence;
+struct FZSBodyHandIK;
+
+/** A part of a gun a hand closes round, as a bar: centre line From -> To, and across it an ellipse HalfWidth to the
+ *  side (Y) by HalfDepth the other way. */
+struct ZOMBIESHOOTER_API FZSGripBar
+{
+	FVector From = FVector::ZeroVector;
+	FVector To = FVector::ZeroVector;
+	float HalfWidth = 1.5f;
+	float HalfDepth = 1.5f;
+	bool IsSet() const { return !From.Equals(To, 0.1f); }
+	/** A pistol grip from its bounding box, raked back at the bottom as grips are (From = bottom, To = top). */
+	static FZSGripBar Grip(const FVector& Min, const FVector& Max);
+	/** A handguard (or the barrel or receiver the hand holds instead) from its box, along X (From = rear, To = front). */
+	static FZSGripBar Guard(const FVector& Min, const FVector& Max);
+	/** A vertical grip from its box (From = bottom, To = top). */
+	static FZSGripBar Upright(const FVector& Min, const FVector& Max);
+	FZSGripBar Moved(const FTransform& X) const;
+};
+
+/** One hand's hold, weapon space: the bar's centre line through Point along Axis, its ellipse A along Across and B along
+ *  Axis x Across; the palm faces Palm (toward the bar), wrist -> knuckles along Fingers. Reach: the bar's surface from
+ *  its centre line on the palm's side. Along: share of the hand's length from the wrist to where the palm meets it. */
+struct ZOMBIESHOOTER_API FZSGripHold
+{
+	FVector Point = FVector::ZeroVector;
+	FVector Axis = FVector::UpVector;
+	FVector Across = FVector::RightVector;
+	FVector Palm = FVector::LeftVector;
+	FVector Fingers = FVector::ForwardVector;
+	float A = 1.5f;
+	float B = 1.5f;
+	float Reach = 1.5f;
+	float Along = 0.45f;
+	/** Where the wrist goes for a hand HandLength long (cm). */
+	FVector Wrist(float HandLength) const;
+};
 
 /** The animation set after loading (raw pointers; kept alive by AZSWeaponBase::KeepAlive). */
 struct FZSLoadedAnimSet
@@ -134,6 +171,23 @@ public:
 	FVector TPLeftFingers = FVector(0.85f, 0.5f, -0.15f), TPLeftPalm = FVector(0.f, 1.f, 0.f);
 	FVector TPRightCurl = FVector(60.f, 25.f, 25.f), TPLeftCurl = FVector(65.f, 60.f, 20.f);
 	bool bThirdPersonReady = false;
+	/** The parts of the gun the hands close round in third person: the pistol grip, the handguard, and a vertical grip
+	 *  (held only with UB_VGRIP fitted). The code-built guns give them in weapon space; the animated ones in their gun
+	 *  mesh's own space (bGripBarsInMeshSpace), which PrepareThirdPerson moves into weapon space. Unset ones are made
+	 *  from the wrist positions. */
+	FZSGripBar GripBar, GuardBar, ForeGripBar;
+	/** The gun's table gives its support hand's place (Stats.LeftHand): the hand holds the handguard there, not at zs.Grip.GuardAt. */
+	bool bLeftHoldFromSpec = false;
+	/** ForeGripBar is part of the gun itself (the MP40's magazine housing), not a fitted vertical grip: always held. */
+	bool bForeGripFixed = false;
+	bool bGripBarsInMeshSpace = false;
+	/** Both hands on this gun for a body's hand IK, in the body's component space: wrists, hand frames, and the bars to
+	 *  close the fingers round. HandLength: the body's wrist -> middle knuckle. Trigger: 0 = finger off it .. 1 = on it. */
+	void FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponToWorld, const FTransform& BodyXf, float HandLength, float Trigger) const;
+	/** The two holds (weapon space) made from the bars and the zs.Grip.* settings; false when the gun has no bars. */
+	bool MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const;
+	/** Grip and handguard bars of the usual size where the wrists were put, for guns that do not give their own. */
+	void FillMissingGripBars();
 
 	/** Fire sound (random variation) + weapon fire clip + muzzle flash. */
 	void PlayShotEffects(bool bAimed, float Loudness = 1.f);
@@ -183,9 +237,27 @@ public:
 	FVector GetMuzzleWorldLocation() const;
 	FTransform GetWeaponSpaceToWorld() const;
 	void PlayMuzzleFlash();
+	/** 1947: the colour this gun fires in - blue for a United States make, red for a Reich one, whoever holds it (alpha 0
+	 *  outside the war, or for a gun of neither make: then Fallback). */
+	FLinearColor GetWarTint(const FLinearColor& Fallback = FLinearColor::Transparent) const;
+	/** A soldier's shot (soldiers fire without PlayMuzzleFlash): the muzzle light flashes once in Colour and fades. Only
+	 *  while the gun is ticking (the fade runs in Tick). */
+	void PulseMuzzleLight(const FLinearColor& Colour, float Scale = 1.f);
+	/** Puts the muzzle light out now (a gun whose tick is stopping would leave it lit). */
+	void KillMuzzleLight();
+	/** Dims the gun's own glowing strips (the Meshy guns' GlowStrength) by Dim, 0..1: down the sights the strip right
+	 *  under the eye glared across the bottom of the picture. */
+	void SetSightGlow(float Dim);
+	TArray<TWeakObjectPtr<class UMaterialInstanceDynamic>> SightGlowMIDs;
+	TArray<float> SightGlowBase;
+	float SightGlowShown = 0.f;
+	float SightGlowScale = -1.f;   // (zs.Gun.Glow as last applied; -1 = never)
+	bool bSightGlowFound = false;
 
 	/** Flash size / light scale for the next shot (the weapon component shrinks it while aiming down sights). */
 	float MuzzleFlashScale = 1.f;
+	/** The SEAL mission's own-gun dimming (zs.Raid.OwnFlash) of the muzzle light, held through its fade. */
+	float OwnLightScale = 1.f;
 
 	/** Offsets the magazine part(s) (weapon space) - used by the procedural reload. */
 	void SetMagazineOffset(const FVector& Offset, const FRotator& Rotation);
@@ -202,6 +274,9 @@ public:
 	void SetRigMagCues(bool bHideMain, bool bShowReserve);
 	/** Animated rigs: the old magazine falls out of the gun (the pack's drop cue). */
 	void DropRigMagazine(const FVector& Velocity);
+	/** For a still picture (the icon studio): a gun on a borrowed rig, whose skeleton is never posed there, gets its
+	 *  magazines back where the gun's own parts put them (unposed, the rig's magazine bone sits elsewhere). */
+	void SeatMagazinesForStill();
 	/** The rig's magazine bones (for the log). */
 	FString DescribeRigMags() const;
 
@@ -266,6 +341,11 @@ private:
 	TArray<FFlatPart> FlatParts;   // optic housings squashed flat while aiming
 	float FlatAlpha = 0.f;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> NoCamoParts;
+	// Nanite parts (the 1947 guns) draw no overlay material: a finish is painted on through their own material's tint,
+	// saturation, contrast, roughness and metal. Each such part's own values, to go back to for the factory finish.
+	struct FPaintedPart { TWeakObjectPtr<UStaticMeshComponent> Comp; float Sat = 1.f, Con = 1.f, Rough = 1.f, Metal = 1.f; FLinearColor Tint = FLinearColor::White; };
+	TArray<FPaintedPart> PaintedParts;
+	void PaintNaniteParts(FName CamoId);
 	/** Laser sight: a short beam on the view model and a dot in the world where the hip shot goes. */
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> LaserBeam;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> LaserDot;
@@ -292,6 +372,11 @@ private:
 	FName RigMainMagBone;
 	FName RigReserveMagBone;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> RigMainMags;
+	/** The magazine fitted to a skinned gun whose own mesh has none (the M4's pack mesh: its magazine is separate). */
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> RigFittedMags;
+	/** Where each magazine sat on the gun before it went on to the rig's magazine bone (SeatMagazinesForStill). */
+	struct FMagHome { TWeakObjectPtr<UStaticMeshComponent> Mag; TWeakObjectPtr<USceneComponent> Parent; FName Socket; FTransform Rel; };
+	TArray<FMagHome> RigMagHomes;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> RigReserveMags;
 	UPROPERTY(Transient) TObjectPtr<UStaticMesh> RigDropMesh;   // the empty magazine dropped by a pack gun
 	bool bRigMagInMesh = false;   // the pack gun's own magazine is skinned in (hidden by bone)

@@ -12,6 +12,7 @@
 #include "Rounds/ZSGameMode_Survival.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Raid/ZSRaidSoldier.h"
+#include "Raid/ZSRaidCivilian.h"
 #include "Rounds/ZSGameState_Survival.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -42,10 +43,24 @@
 #include "HAL/IConsoleManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Raid/ZSRaidGunFX.h"
+#include "War/ZSWar.h"
 #include "Zombieshooter.h"
 
 static TAutoConsoleVariable<float> CVarZSRaidGunVolume(TEXT("zs.Raid.GunVolume"), 1.35f,
 	TEXT("SEAL mission: loudness of your own gun's shot (1 = as in the other modes)."));
+static TAutoConsoleVariable<float> CVarZSRaidHandling(TEXT("zs.Raid.Handling"), 1.2f,
+	TEXT("Raid: how heavy the guns handle - aiming in, firing out of a sprint and reloading take this many times as long (1 = as the gun's stats say; 1.2 = the default; reloads take half the extra)."));
+static TAutoConsoleVariable<float> CVarZSRaidSightTap(TEXT("zs.Raid.SightTap"), 0.22f,
+	TEXT("Mission, over the shoulder: aim pressed and let go inside this many seconds is a tap, and looks down the gun's own sights until tapped again (holding aim stays over the shoulder). 0 = aim is only ever held."));
+static TAutoConsoleVariable<float> CVarZSRaidSightTime(TEXT("zs.Raid.SightTime"), 0.24f,
+	TEXT("Mission: seconds the eye takes to go down onto the sights after a tap (0.16 before 20 Dec: a snap; 0.24 lets the eye travel onto the stock, the Division 2 pace)."));
+static TAutoConsoleVariable<float> CVarZSRaidHoldZoom(TEXT("zs.Raid.HoldZoom"), 0.3f,
+	TEXT("Mission, over the shoulder: how much of the gun's aiming zoom holding aim gives (0 = none, 1 = all of it, as before)."));
+static TAutoConsoleVariable<float> CVarZSRaidSightZoom(TEXT("zs.Raid.SightZoom"), 1.f,
+	TEXT("Mission: the zoom down the sights, times the gun's own (below 1 zooms further in)."));
+static TAutoConsoleVariable<float> CVarZSAimScopeZoom(TEXT("zs.Aim.ScopeZoom"), 3.f,
+	TEXT("Mission: the magnification down a real scope (a gun with Stats.bSightScope - the captured Gewehr 41; never a machine gun), times the plain view (1.5-5; 0 = the gun's own aiming zoom, as before 20 Dec)."));
 static TAutoConsoleVariable<float> CVarZSRaidShotWeight(TEXT("zs.Raid.ShotWeight"), 1.3f,
 	TEXT("SEAL mission: how heavy each of your shots feels - the echo's loudness and depth, the dust it kicks up and the camera's jolt (1 = as in the other modes)."));
 static TAutoConsoleVariable<FString> CVarZSReloadPose(TEXT("zs.ReloadPose"), TEXT("-4 -6 7 -32 10 -8"),
@@ -59,6 +74,26 @@ static TAutoConsoleVariable<FString> CVarZSFPArmsMesh(TEXT("zs.FPArmsMesh"), TEX
 	TEXT("Dev: arms mesh for animated guns. Empty = the profile's arms; 'driver' = the animation pack's own arms; or an asset path."));
 static TAutoConsoleVariable<FString> CVarZSVMOffset(TEXT("zs.VMOffset"), TEXT(""),
 	TEXT("Dev: extra view-model offset for animated rigs at the hip, 'x,y,z' cm (X forward, Y right, Z up; '_' also separates)."));
+static TAutoConsoleVariable<int32> CVarZSRaidLefty(TEXT("zs.Raid.Lefty"), 1,
+	TEXT("Raid: swapping to the left shoulder also swaps hands - the gun goes to the left shoulder, held left-handed (0 = right-handed on either shoulder)."));
+static TAutoConsoleVariable<int32> CVarZSRaidLeftyAxis(TEXT("zs.Raid.LeftyAxis"), 1,
+	TEXT("Dev: the body mesh's side-to-side axis for the left-handed mirror (1 = X, 2 = Y, 3 = Z)."));
+static TAutoConsoleVariable<float> CVarZSRaidLeftyTime(TEXT("zs.Raid.LeftyTime"), 0.3f,
+	TEXT("Raid: seconds the hand swap takes (the gun dips across the chest)."));
+static TAutoConsoleVariable<float> CVarZSSlidePort(TEXT("zs.Slide.Port"), 1.f,
+	TEXT("Third person: in a slide the rifle is carried up in front of the chest, muzzle high, and the body leans back a little (0 = the sprint's carry). Live."));
+static TAutoConsoleVariable<float> CVarZSHoldMGHip(TEXT("zs.Hold.MGHip"), 1.f,
+	TEXT("Third person: the MG 42 aimed from the hip, stock under the arm and the body bent over it (1); 0 = shouldered like a rifle. Its sight view and prone still shoulder it."));
+// (zs.Hold.Period, round 4: the period carry measured off the Blender reference - ZSWeaponBase.cpp.)
+bool ZSPeriodCarry(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, float BodyYawDeg, float Crouch, float (&LR)[6], float (&SP)[6]);
+static TAutoConsoleVariable<FString> CVarZSLowReady(TEXT("zs.Hold.LowReady"), TEXT("4 12 -36 8 -25 -5"),
+	TEXT("(20 Dec, 16:40: F, from a Fable review against the period research - D \"12 9 -46 4 -15 -5\" hung the gun at the crotch, arms straight; F has it at the belt, butt by the right hip, elbows bent at the ribs.) Third person, a long gun at the low ready: where its sight sits from the head (forward, right, up, cm) and how it points (pitch, yaw, roll); spaces or underscores between. 20 Dec, evening: the period low port from the research - level at the belt, butt by the right hip, muzzle across to the left, both elbows at the ribs (was 4 15 -30 -34 12 -6, the modern muzzle-down low ready; before that 18 17 -40 -24 16 -8)."));
+static TAutoConsoleVariable<FString> CVarZSHoldSprint(TEXT("zs.Hold.Sprint"), TEXT("6 12 -34 10 -30 -10"),
+	TEXT("(20 Dec, 16:40: F; was \"16 8 -44 0 -20 -10\", a wheelbarrow push with locked arms.) Third person, a long gun carried at the sprint: where its sight sits from the head (forward, right, up, cm) and how it points (pitch, yaw, roll), as zs.Hold.LowReady. 20 Dec, evening: run with it at port, across the belt (was 14 12 -38 -30 38 -24, muzzle down and out)."));
+static TAutoConsoleVariable<FString> CVarZSHoldCrouch(TEXT("zs.Hold.Crouch"), TEXT("-8 0 12"),
+	TEXT("Third person, a long gun at the low ready crouched: added to zs.Hold.LowReady's place (forward, right, up, cm) as he crouches, not aimed or sprinting. A Fable review, 20 Dec: crouched, the gun hung at the shin ahead of the knee, the butt in the raised thigh."));
+static TAutoConsoleVariable<FString> CVarZSAimShoulder(TEXT("zs.Aim.Shoulder"), TEXT("7 5 3"),
+	TEXT("Third person, aiming a long gun: where its sight sits from the head bone (forward, right, up, cm; each gun's own cheek height is added to the last). Was 9 7 -3: the sights at the jaw, the eye well over them; then 9 5 3, 2 back: the Gewehr 41 head craned forward to it. Each gun also has its own forward offset, from where its sight sits on it.)"));
 static TAutoConsoleVariable<int32> CVarZSLogHeld(TEXT("zs.LogHeld"), 0, TEXT("Log where the held gun and the hand targets are (third person), every second."));
 static TAutoConsoleVariable<int32> CVarZSShowImpacts(TEXT("zs.ShowImpacts"), 0,
 	TEXT("Draw bullet impact points (1) and tracers (2)."));
@@ -69,9 +104,16 @@ namespace
 
 	float SpringStep(float& Value, float& Velocity, float Stiffness, float Damping, float DeltaTime)
 	{
-		const float Accel = -Stiffness * Value - Damping * Velocity;
-		Velocity += Accel * DeltaTime;
-		Value += Velocity * DeltaTime;
+		// (Round 4: in steps of at most 1/60 s. One long frame - a hitch - in a single step blew the gun's kick spring up and
+		//  flung the gun across the sight picture in a long MG 42 burst. At 60 a second and up it is one step, as before.)
+		const int32 Steps = FMath::Clamp(FMath::CeilToInt(DeltaTime * 60.f - 0.01f), 1, 30);
+		const float Dt = DeltaTime / Steps;
+		for (int32 i = 0; i < Steps; ++i)
+		{
+			const float Accel = -Stiffness * Value - Damping * Velocity;
+			Velocity += Accel * Dt;
+			Value += Velocity * Dt;
+		}
 		return Value;
 	}
 
@@ -82,7 +124,44 @@ namespace
 		const float Out = FMath::Clamp((End - T) / Blend, 0.f, 1.f);
 		return EaseInOut(FMath::Min(In, Out));
 	}
+
+	// Round 4 gunplay (the player's one gun component): the test trigger, the sharper picture down the sights, the
+	// barrel's heat (smoke off it after a long burst).
+	double GTestBurstEnd = -1.0;
+	double GTestSettleAt = -1.0;
+	FRotator GTestStartRot = FRotator::ZeroRotator;
+	int32 GTestShots = 0;
+	float GSharpenBase = -1.f;
+	float GSharpenSet = -1.f;
+	float GBarrelHeat = 0.f;
+	float GBarrelSmokeClock = 0.f;
+
+	void RestoreSightSharpen()
+	{
+		if (GSharpenSet >= 0.f)
+		{
+			if (IConsoleVariable* Sharp = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Tonemapper.Sharpen")))
+			{
+				if (FMath::IsNearlyEqual(Sharp->GetFloat(), GSharpenSet, 0.001f))
+				{
+					Sharp->Set(GSharpenBase, ECVF_SetByCode);   // (only if nobody else has set it since)
+				}
+			}
+			GSharpenSet = -1.f;
+		}
+	}
 }
+
+static TAutoConsoleVariable<float> CVarZSGunTestBurst(TEXT("zs.Gun.TestBurst"), 0.f,
+	TEXT("Tests: hold the trigger this many seconds, then let go (resets to 0)."));
+static TAutoConsoleVariable<int32> CVarZSGunTestAim(TEXT("zs.Gun.TestAim"), 0,
+	TEXT("Tests: while zs.Gun.TestBurst holds the trigger, keep the aim on the nearest standing guard within 30 m (1 = his chest, 2 = his head; 0 = where it points)."));
+static TAutoConsoleVariable<float> CVarZSAimSightSharpen(TEXT("zs.Aim.SightSharpen"), 0.3f,
+	TEXT("The mission's sight view (scope, reflex window, iron sights): this much more tonemapper sharpening while the eye is on the sights, for a crisp picture through the glass (0 = none)."));
+static TAutoConsoleVariable<float> CVarZSGunBarrelSmoke(TEXT("zs.Gun.BarrelSmoke"), 1.f,
+	TEXT("A hot barrel smokes: after a long burst a thin wisp rises off the muzzle for a second or two (0 = none, 2 = twice as thick)."));
+static TAutoConsoleVariable<int32> CVarZSGunFeel(TEXT("zs.Gun.Feel"), 1,
+	TEXT("Round 4 recoil: 1 = each 1947 gun kicks in its own way (the Garand's single heavy shove, the MG 42's fast hammering, the MP 40's easy climb) and the aim eases back after a shot; 0 = the shared pattern and the even return of before (A/B). Read when the gun is made (the recovery live)."));
 
 UZSWeaponComponent::UZSWeaponComponent()
 {
@@ -139,6 +218,9 @@ void UZSWeaponComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		}
 	}
 	Weapons.Reset();
+	RestoreSightSharpen();
+	GTestBurstEnd = -1.0;
+	GBarrelHeat = 0.f;
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -305,6 +387,23 @@ void UZSWeaponComponent::RefillWeapon(FName ItemId)
 	}
 }
 
+bool UZSWeaponComponent::IsReserveFullFor(FName ItemId) const
+{
+	for (const AZSWeaponBase* W : Weapons)
+	{
+		if (W && W->ItemId == ItemId) { return W->IsReserveFull(); }
+	}
+	return false;
+}
+
+void UZSWeaponComponent::AddMagsTo(FName ItemId, int32 Mags)
+{
+	for (AZSWeaponBase* W : Weapons)
+	{
+		if (W && W->ItemId == ItemId) { W->AddReserveMags(Mags); }
+	}
+}
+
 void UZSWeaponComponent::GiveWeapon(FName ItemId, const TArray<FName>& Attachments)
 {
 	const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(ItemId);
@@ -333,6 +432,11 @@ void UZSWeaponComponent::GiveWeapon(FName ItemId, const TArray<FName>& Attachmen
 	{
 		Weapons.Add(New);
 	}
+	// The gun in hand goes away (EquipIndex hides the current one, but the current one is cleared first below).
+	if (AZSWeaponBase* Held = GetCurrentWeapon(); Held && Held != New)
+	{
+		Held->SetWeaponVisible(false);
+	}
 	CurrentIndex = INDEX_NONE;
 	EquipIndex(Slot, false);
 }
@@ -347,6 +451,22 @@ void UZSWeaponComponent::AwardWeaponKill(AZSWeaponBase* W, bool bHead)
 	for (const FText& Msg : Profile->AddWeaponXP(W->ItemId, bHead ? 150 : 100))
 	{
 		AZSHUD::Toast(GetCharacter(), Msg);
+	}
+}
+
+void UZSWeaponComponent::ReviveHold()
+{
+	SetComponentTickEnabled(true);
+	// (A reload cut off by the fall, and a shot asked for as he went down, both stay behind with him.)
+	CancelReload();
+	bFireQueued = false;
+	BurstRemaining = 0;
+	SetTriggerHeld(false);
+	SetADSHeld(false);
+	RefillAllAmmo();
+	if (Weapons.IsValidIndex(CurrentIndex))
+	{
+		EquipIndex(CurrentIndex, true);
 	}
 }
 
@@ -431,8 +551,20 @@ void UZSWeaponComponent::SetTriggerHeld(bool bHeld)
 	bTriggerHeld = bHeld;
 }
 
-void UZSWeaponComponent::SetADSHeld(bool bHeld)
+bool UZSWeaponComponent::UsesSightTap() const
 {
+	const AZSPlayerCharacter* Char = GetCharacter();
+	return Char && Char->IsRaid() && !Char->IsFirstPerson() && CVarZSRaidSightTap.GetValueOnGameThread() > 0.f;
+}
+
+float UZSWeaponComponent::GetScopeAlpha() const
+{
+	return UsesSightTap() ? FMath::Min(ADSAlpha, SightAlpha) : ADSAlpha;
+}
+
+void UZSWeaponComponent::SetADSHeld(bool bHeld, bool bPressed)
+{
+	const double Now = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
 	if (bHeld && !bADSHeld)
 	{
 		if (AZSPlayerCharacter* Char = GetCharacter())
@@ -442,6 +574,27 @@ void UZSWeaponComponent::SetADSHeld(bool bHeld)
 				Char->CancelSprint();
 			}
 		}
+		ADSPressedAt = bPressed ? Now : -100.0;
+		// (A press while looking down the sights takes the eye off them: let go, and it is the shoulder view again.)
+		bPressLeftSight = bSightView && bPressed;
+		if (bPressed)
+		{
+			bSightView = false;
+		}
+	}
+	else if (!bHeld && bADSHeld)
+	{
+		// A quick tap - pressed and let go inside zs.Raid.SightTap seconds - puts the eye down the sights and keeps it there.
+		if (bPressed && UsesSightTap() && !bPressLeftSight && Now - ADSPressedAt <= CVarZSRaidSightTap.GetValueOnGameThread() && GetCurrentWeapon())
+		{
+			bSightView = true;
+		}
+		bPressLeftSight = false;
+	}
+	else if (!bHeld && !bPressed)
+	{
+		// (The game letting go for him - a cutscene, going down: off the sights too.)
+		bSightView = false;
 	}
 	bADSHeld = bHeld;
 }
@@ -760,6 +913,7 @@ float UZSWeaponComponent::GetLookInputScale(bool bGamepad) const
 	const UZSGameUserSettings* Settings = UZSGameUserSettings::Get();
 	const float ADSSens = bGamepad ? Settings->GamepadADSSensitivity : Settings->MouseADSSensitivity;
 	float Scale = FMath::Lerp(1.f, ADSSens, ADSAlpha);
+	Scale *= FMath::Clamp(ScopeLookScale, 0.2f, 1.f);
 	if (bGamepad)
 	{
 		Scale *= FrictionScale;
@@ -822,6 +976,89 @@ void UZSWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	UpdateAimSway(DeltaTime);
 	UpdateAimAssist(DeltaTime, LookDelta);
 	UpdateViewModel(DeltaTime, LookDelta);
+
+	// ---- Round 4: the test trigger, a crisp picture down the sights, the hot barrel ----
+	{
+		const double NowT = GetWorld()->GetTimeSeconds();
+		const float Burst = CVarZSGunTestBurst.GetValueOnGameThread();
+		if (Burst > 0.f)
+		{
+			CVarZSGunTestBurst.AsVariable()->Set(0.f, ECVF_SetByConsole);
+			GTestBurstEnd = NowT + Burst;
+			SetTriggerHeld(true);
+			GTestStartRot = PC->GetControlRotation();
+			GTestShots = 0;
+			GTestSettleAt = -1.0;
+		}
+		else if (GTestBurstEnd > 0.0 && (NowT >= GTestBurstEnd || NowT < GTestBurstEnd - 60.0))
+		{
+			GTestBurstEnd = -1.0;
+			SetTriggerHeld(false);
+			if (CVarZSGunTestAim.GetValueOnGameThread() == 0)
+			{
+				// (Tests: how far the burst walked the aim, and where it settles - the recoil, gun by gun.)
+				const FRotator D = (PC->GetControlRotation() - GTestStartRot).GetNormalized();
+				UE_LOG(LogZS, Log, TEXT("Test burst: %s (feel %d, sights %s), %d rounds, aim up %.2f deg, sideways %.2f deg"), *GetNameSafe(GetCurrentWeapon()),
+					CVarZSGunFeel.GetValueOnGameThread(), SightAlpha > 0.5f ? TEXT("on") : TEXT("off"), GTestShots, D.Pitch, D.Yaw);
+				GTestSettleAt = NowT + 0.8;
+			}
+		}
+		if (GTestSettleAt > 0.0 && NowT >= GTestSettleAt)
+		{
+			GTestSettleAt = -1.0;
+			const FRotator D = (PC->GetControlRotation() - GTestStartRot).GetNormalized();
+			UE_LOG(LogZS, Log, TEXT("Test burst: 0.8 s later the aim is up %.2f deg, sideways %.2f deg"), D.Pitch, D.Yaw);
+		}
+		if (GTestBurstEnd > 0.0 && CVarZSGunTestAim.GetValueOnGameThread() != 0 && PC->PlayerCameraManager)
+		{
+			// (Tests: the burst on the nearest standing guard, chest or head, so a run can show what a hit does.)
+			const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+			const AZSRaidSoldier* Mark = nullptr;
+			float Best = FMath::Square(3000.f);
+			for (const AZSRaidSoldier* G : TActorRange<AZSRaidSoldier>(GetWorld()))
+			{
+				const float D2 = G && G->Team == EZSRaidTeam::Hostile && G->IsFit() ? FVector::DistSquared(G->GetActorLocation(), Eye) : FLT_MAX;
+				if (D2 < Best) { Best = D2; Mark = G; }
+			}
+			if (Mark && Mark->GetMesh())
+			{
+				const FName Part = CVarZSGunTestAim.GetValueOnGameThread() == 2 ? FName(TEXT("head")) : FName(TEXT("spine_03"));
+				const FVector At = Mark->GetMesh()->GetBoneIndex(Part) != INDEX_NONE ? Mark->GetMesh()->GetBoneLocation(Part) : Mark->GetActorLocation() + FVector(0.f, 0.f, 30.f);
+				PC->SetControlRotation((At - Eye).Rotation());
+			}
+		}
+		// Sharper through the glass: the tonemapper's sharpening raised while the eye is on the sights, put back after.
+		const float SharpenWant = Char->IsRaid() && SightAlpha > 0.5f ? FMath::Clamp(CVarZSAimSightSharpen.GetValueOnGameThread(), 0.f, 1.5f) : 0.f;
+		if (SharpenWant > 0.f && GSharpenSet < 0.f)
+		{
+			if (IConsoleVariable* Sharp = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Tonemapper.Sharpen")))
+			{
+				GSharpenBase = Sharp->GetFloat();
+				GSharpenSet = GSharpenBase + SharpenWant;
+				Sharp->Set(GSharpenSet, ECVF_SetByCode);
+			}
+		}
+		else if (SharpenWant <= 0.f)
+		{
+			RestoreSightSharpen();
+		}
+		// A long burst heats the barrel: a thin wisp rises off the muzzle once the firing stops.
+		GBarrelHeat = FMath::Max(0.f, GBarrelHeat - DeltaTime * 0.3f);
+		const float SmokeK = FMath::Clamp(CVarZSGunBarrelSmoke.GetValueOnGameThread(), 0.f, 3.f);
+		GBarrelSmokeClock -= DeltaTime;
+		if (SmokeK > 0.f && GBarrelHeat > 0.25f && TimeSinceLastShot > 0.12f && GBarrelSmokeClock <= 0.f && State != EZSWeaponState::Reloading)
+		{
+			GBarrelSmokeClock = 0.07f;
+			if (UZSBloodSubsystem* FX = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
+			{
+				const AZSWeaponBase* Hot = GetCurrentWeapon();
+				const FVector At = Hot->GetMuzzleWorldLocation() + FMath::VRand() * 1.5f;
+				const float H = FMath::Clamp(GBarrelHeat, 0.f, 1.5f);
+				FX->SpawnSmoke(At, FVector(FMath::FRandRange(-6.f, 6.f), FMath::FRandRange(-6.f, 6.f), FMath::FRandRange(28.f, 46.f)) + Char->GetVelocity() * 0.5f,
+					1.6f, FMath::FRandRange(10.f, 16.f), FMath::FRandRange(1.1f, 1.7f), FLinearColor(0.5f, 0.5f, 0.52f), FMath::Min(0.11f * H * SmokeK, 0.22f));
+			}
+		}
+	}
 
 	// Our own control changes this frame are not "player look" next frame.
 	LastControlRotation = PC->GetControlRotation();
@@ -973,7 +1210,7 @@ void UZSWeaponComponent::BeginReload()
 	if (UZSPackSubsystem* Pack = GetWorld()->GetSubsystem<UZSPackSubsystem>()) { Pack->NotifyOpening(); }
 	StateTime = 0.f;
 	StateDuration = (bReloadWasEmpty ? W->Stats.EmptyReloadTime : W->Stats.TacticalReloadTime) *
-		(AZSGameState_Survival::HasPerkIn(GetWorld(), EZSPerk::QuickHands) ? 0.6f : 1.f);
+		(AZSGameState_Survival::HasPerkIn(GetWorld(), EZSPerk::QuickHands) ? 0.6f : 1.f) * FMath::Lerp(1.f, RaidHandling(), 0.5f);
 	BurstRemaining = 0;
 	if (AZSPlayerCharacter* Char = GetCharacter())
 	{
@@ -1040,15 +1277,32 @@ void UZSWeaponComponent::CancelReload()
 
 void UZSWeaponComponent::UpdateADS(float DeltaTime)
 {
+	ScopeLookScale = 1.f;   // (set again below when a scope is up; an early return leaves no stale slow look)
 	AZSWeaponBase* W = GetCurrentWeapon();
 	AZSPlayerCharacter* Char = GetCharacter();
 	const bool bSprinting = Char->GetZSMovement() && Char->GetZSMovement()->IsSprinting();
-	const bool bCanADS = bADSHeld && !bSprinting && LowerAlpha < 0.5f &&
+	// The sight view ends with a sprint, a reload, the gun lowered or put away (or the shoulder camera gone).
+	if (bSightView && (bSprinting || LowerAlpha >= 0.5f || State == EZSWeaponState::Reloading || State == EZSWeaponState::Unequipping
+		|| State == EZSWeaponState::Equipping || !UsesSightTap()))
+	{
+		bSightView = false;
+	}
+	const bool bCanADS = (bADSHeld || bSightView) && !bSprinting && LowerAlpha < 0.5f &&
 		State != EZSWeaponState::Reloading && State != EZSWeaponState::Unequipping;
 
-	const float AdsTime = W->Stats.ADSTime * (AZSGameState_Survival::HasPerkIn(GetWorld(), EZSPerk::FleetFoot) ? 0.7f : 1.f);
+	const float AdsTime = W->Stats.ADSTime * (AZSGameState_Survival::HasPerkIn(GetWorld(), EZSPerk::FleetFoot) ? 0.7f : 1.f) * RaidHandling();
 	const float Rate = DeltaTime / FMath::Max(AdsTime, 0.05f);
 	ADSAlpha = FMath::Clamp(ADSAlpha + (bCanADS ? Rate : -Rate * 1.3f), 0.f, 1.f);
+	// The eye goes to the sights a little behind the gun coming up, and comes off them quicker.
+	SightAlpha = FMath::FInterpConstantTo(SightAlpha, bSightView && bCanADS ? 1.f : 0.f, DeltaTime,
+		bSightView && bCanADS ? 1.f / FMath::Max(CVarZSRaidSightTime.GetValueOnGameThread(), 0.03f) : 9.f);
+	// (The gun's own glowing strips fade with the eye down the sights; a gun put away is lit again.)
+	W->SetSightGlow(SightAlpha);
+	if (SightGlowGun.IsValid() && SightGlowGun.Get() != W)
+	{
+		SightGlowGun->SetSightGlow(0.f);
+	}
+	SightGlowGun = W;
 
 	// ADS snap (aim assist) on the frame aiming starts.
 	if (bCanADS && !bWasADSActive && IsUsingGamepad())
@@ -1091,7 +1345,30 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 	}
 	bWasADSActive = bCanADS;
 
-	Char->GetFirstPersonCamera()->SetADSFOVMultiplier(FMath::Lerp(1.f, W->Stats.ADSFOVMultiplier, EaseInOut(ADSAlpha)), ADSAlpha);
+	// Over the shoulder, holding aim only closes in a little (the gun's whole zoom was too much: you could not see round
+	// you); down the sights it is the gun's own.
+	ScopeLookScale = 1.f;
+	float Zoomed = W->Stats.ADSFOVMultiplier;
+	if (UsesSightTap())
+	{
+		const float Hold = FMath::Lerp(1.f, W->Stats.ADSFOVMultiplier, FMath::Clamp(CVarZSRaidHoldZoom.GetValueOnGameThread(), 0.f, 1.f));
+		float Sight = W->Stats.ADSFOVMultiplier * FMath::Clamp(CVarZSRaidSightZoom.GetValueOnGameThread(), 0.4f, 1.5f);
+		// (A real scope - the captured G41's - magnifies as one: zs.Aim.ScopeZoom times, the HUD's black ring round it.)
+		const float ScopeX = CVarZSAimScopeZoom.GetValueOnGameThread();
+		if (W->Stats.bSightScope && ScopeX > 0.f && W->Stats.WeaponClass != EZSWeaponClass::LMG)
+		{
+			const float WasSight = FMath::Max(Sight, 0.05f);
+			Sight = 1.f / FMath::Clamp(ScopeX, 1.5f, 5.f);
+			// (And the look slows with it: at 3x the aim swept the screen 1.8 times as fast as before. A review, 20 Dec.)
+			ScopeLookScale = FMath::Lerp(1.f, Sight / WasSight, EaseInOut(SightAlpha) * ADSAlpha);
+		}
+		else
+		{
+			ScopeLookScale = 1.f;
+		}
+		Zoomed = FMath::Lerp(Hold, Sight, EaseInOut(SightAlpha));
+	}
+	Char->GetFirstPersonCamera()->SetADSFOVMultiplier(FMath::Lerp(1.f, Zoomed, EaseInOut(ADSAlpha)), ADSAlpha);
 	if (UZSMovementComponent* Move = Char->GetZSMovement())
 	{
 		// (Leaning out, the SEAL mission: a careful shuffle, not a walk.)
@@ -1100,6 +1377,11 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 }
 
 // ---- Firing ---------------------------------------------------------------------------------
+
+float UZSWeaponComponent::RaidHandling() const
+{
+	return GetWorld() && GetWorld()->GetAuthGameMode<AZSGameMode_Raid>() ? FMath::Clamp(CVarZSRaidHandling.GetValueOnGameThread(), 0.5f, 2.f) : 1.f;
+}
 
 bool UZSWeaponComponent::CanFireNow() const
 {
@@ -1118,7 +1400,7 @@ bool UZSWeaponComponent::CanFireNow() const
 	{
 		return false;
 	}
-	return TimeSinceSprint >= W->Stats.SprintToFireTime;
+	return TimeSinceSprint >= W->Stats.SprintToFireTime * RaidHandling();
 }
 
 void UZSWeaponComponent::UpdateFiring(float DeltaTime)
@@ -1301,6 +1583,9 @@ void UZSWeaponComponent::FireShot()
 
 	TimeSinceLastShot = 0.f;
 	++ShotsInSequence;
+	++GTestShots;
+	// (Round 4: each round heats the barrel a little - a full-power rifle round more; the smoke comes once it is hot.)
+	GBarrelHeat = FMath::Min(2.f, GBarrelHeat + FMath::Clamp(W->Stats.Damage / 300.f, 0.06f, 0.2f));
 
 	const FZSWeaponStats& S = W->Stats;
 	const FVector Forward = GetPC()->GetControlRotation().Vector();
@@ -1371,6 +1656,26 @@ void UZSWeaponComponent::FireShot()
 		{
 			TraceBullet(RayStart, Dir, S.Damage);
 		}
+		// The SEAL mission (always this camera): one round in four is a tracer, as in a loaded magazine - counted by the
+		// rounds left, so it holds at any rate of fire, and the last round is one - a short plain streak (a stream of
+		// long ones read as lasers; no camo colours in this mission). Only the first pellet of a shotgun blast.
+		const AZSGameMode_Raid* RaidMode = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>();
+		if (Char->IsRaid() && Pellet == 0 && RaidMode && RaidMode->IsWar())
+		{
+			// 1947: every round a bolt in the colour of the gun's make (blue for a United States gun, red for a Reich one -
+			// a Reich rifle picked up off the street fires red in American hands).
+			if (UZSTracerSubsystem* Tracers = GetWorld()->GetSubsystem<UZSTracerSubsystem>())
+			{
+				Tracers->Fire(Muzzle, bBlocked ? Block.ImpactPoint : Target, false, 26000.f, 210.f, W->GetWarTint(ZSWar::BoltColor(ZSWar::PlayerSide(this))));
+			}
+		}
+		else if (Char->IsRaid() && Pellet == 0 && W->GetAmmoInMag() % 4 == 0)
+		{
+			if (UZSTracerSubsystem* Tracers = GetWorld()->GetSubsystem<UZSTracerSubsystem>())
+			{
+				Tracers->Fire(Muzzle, bBlocked ? Block.ImpactPoint : Target, false, 32000.f, 170.f, FLinearColor::Transparent);
+			}
+		}
 		if (CVarZSShowImpacts.GetValueOnGameThread() >= 2)
 		{
 			DrawDebugLine(GetWorld(), Muzzle, bBlocked ? Block.ImpactPoint : Target, bBlocked ? FColor::Red : FColor::Cyan, false, 0.5f, 0, 0.6f);
@@ -1400,24 +1705,44 @@ void UZSWeaponComponent::FireShot()
 	{
 		EjectCasing(W);
 	}
+	else if (!Char->IsFirstPerson() && ZSRaidGunFX::FXOn(this))
+	{
+		// Over the shoulder in the mission: the pack's brass out of the port (a hand's width behind the magazine well).
+		const FRotator AimRot = GetPC() ? GetPC()->GetControlRotation() : Char->GetActorRotation();
+		const FVector Port = W->GetMuzzleWorldLocation() - AimRot.Vector() * (W->Stats.WeaponClass == EZSWeaponClass::Pistol ? 14.f : 48.f);
+		ZSRaidGunFX::Eject(this, W->Stats.WeaponClass, Port, AimRot, true);
+	}
 	AZSGameMode_Raid* RaidMode = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>();
 	const bool bSuppressedShot = W->Attachments.Contains(FName(TEXT("MUZ_SUPPRESSOR")));
 	const float RaidWeight = RaidMode ? FMath::Clamp(CVarZSRaidShotWeight.GetValueOnGameThread(), 0.5f, 2.f) : 1.f;
+	// The mission: the owner's recording of this gun, close up, in your head (the gun's own sounds below stand down).
+	const bool bRecorded = RaidMode && ZSRaidGunFX::PlayRecordedShot(this, W->Stats.WeaponClass, W->ItemId, Muzzle, bSuppressedShot, true,
+		FMath::Clamp(CVarZSRaidGunVolume.GetValueOnGameThread(), 0.f, 2.5f));
 	if (W->IsAnimated())
 	{
 		const bool bAimed = ADSAlpha > 0.5f;
-		W->PlayShotEffects(bAimed, RaidMode ? FMath::Clamp(CVarZSRaidGunVolume.GetValueOnGameThread(), 0.f, 2.5f) : 1.f);
+		W->PlayShotEffects(bAimed, bRecorded ? 0.f : (RaidMode ? FMath::Clamp(CVarZSRaidGunVolume.GetValueOnGameThread(), 0.f, 2.5f) : 1.f));
 		const FZSLoadedAnimSet& L = W->GetLoadedAnims();
 		if (UZSFPAnimInstance* ArmsAnim = W->GetArmsAnim())
 		{
 			UAnimSequence* FireAnim = bAimed && L.FireAimed ? L.FireAimed : L.Fire;
 			ArmsAnim->PlayAction(FireAnim, 1.f, 0.025f, 0.18f);
 		}
-		bTailPending = true;
+		bTailPending = !bRecorded;
 	}
-	if ((!W->IsAnimated() || W->IsBorrowedRig()) && W->FireSound)
+	if (!bRecorded && (!W->IsAnimated() || W->IsBorrowedRig()) && W->FireSound)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, W->FireSound, W->GetMuzzleWorldLocation());
+		USoundBase* Sound = W->FireSound;
+		float Vol = 1.f;
+		if (RaidMode && ZSRaidGunFX::SoundsOn(this))
+		{
+			if (USoundBase* Pack = ZSRaidGunFX::Shot(W->Stats.WeaponClass))
+			{
+				Sound = Pack;
+				Vol = FMath::Clamp(CVarZSRaidGunVolume.GetValueOnGameThread(), 0.f, 2.5f);
+			}
+		}
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, W->GetMuzzleWorldLocation(), Vol, FMath::FRandRange(0.97f, 1.03f));
 	}
 	// What the place does with the shot: a rolling return on open ground, slap-backs in a street, a boom indoors.
 	{
@@ -1476,6 +1801,11 @@ void UZSWeaponComponent::PlayHitConfirm(bool bKill, bool bHead)
 	if (HitConfirmSound)
 	{
 		UGameplayStatics::PlaySound2D(this, HitConfirmSound, bHead ? 0.5f : 0.35f, bHead ? 1.9f : 1.6f);
+	}
+	// (Round 4: felt in the hands on a pad - a short tap on a hit, a heavier knock on a kill.)
+	if (APlayerController* Pad = GetPC())
+	{
+		Pad->PlayDynamicForceFeedback(bKill ? 0.5f : (bHead ? 0.32f : 0.2f), bKill ? 0.13f : 0.05f, false, true, bKill, true);
 	}
 }
 
@@ -1557,9 +1887,17 @@ void UZSWeaponComponent::EjectCasing(AZSWeaponBase* Weapon)
 	const FVector Up = FRotationMatrix(View).GetUnitAxis(EAxis::Z);
 	const FVector Eye = Char->GetFirstPersonCamera()->GetComponentLocation();
 	const float AdsT = ADSAlpha;
-	const FVector Port = Eye + Fwd * FMath::Lerp(32.f, 26.f, AdsT) + Right * FMath::Lerp(9.f, 4.f, AdsT) - Up * FMath::Lerp(9.f, 5.f, AdsT);
+	// (Round 4, zs.Gun.Feel: down the sights the brass goes out low and to the right, off the sight picture, instead of up
+	//  through the window in front of the eye; the MG 42 throws it down, as the real one does.)
+	const bool bFeel = CVarZSGunFeel.GetValueOnGameThread() != 0;
+	const bool bDown = bFeel && GetNameSafe(Weapon).Contains(TEXT("MG42"));
+	const FVector Port = bFeel
+		? Eye + Fwd * FMath::Lerp(32.f, 24.f, AdsT) + Right * FMath::Lerp(9.f, 8.f, AdsT) - Up * FMath::Lerp(9.f, 11.f, AdsT)
+		: Eye + Fwd * FMath::Lerp(32.f, 26.f, AdsT) + Right * FMath::Lerp(9.f, 4.f, AdsT) - Up * FMath::Lerp(9.f, 5.f, AdsT);
 	Casing->SetWorldLocationAndRotation(Port, (Right).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
-	const FVector Vel = Char->GetVelocity() + Right * FMath::FRandRange(170.f, 240.f) + Up * FMath::FRandRange(90.f, 150.f) - Fwd * FMath::FRandRange(10.f, 50.f);
+	const float UpLo = bDown ? -90.f : (bFeel ? FMath::Lerp(90.f, 0.f, AdsT) : 90.f);
+	const float UpHi = bDown ? -40.f : (bFeel ? FMath::Lerp(150.f, 45.f, AdsT) : 150.f);
+	const FVector Vel = Char->GetVelocity() + Right * FMath::FRandRange(170.f, 240.f) + Up * FMath::FRandRange(UpLo, UpHi) - Fwd * FMath::FRandRange(10.f, 50.f);
 	Casing->SetPhysicsLinearVelocity(Vel);
 	Casing->SetPhysicsAngularVelocityInDegrees(FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(600.f, 1400.f), FMath::FRandRange(-900.f, 900.f)));
 	if (CasingSound && FMath::FRand() < 0.6f)
@@ -1891,7 +2229,18 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 				// (The SEAL mission's count of rounds on target, and its floor under a rifle round's damage.)
 				RaidMan->RoundIncoming = S.PelletCount > 1 ? 2 : 1;
 			}
+			// (Round 4: the blood his hit spills knows the bone, the round's weight and a head shot.)
+			UZSBloodSubsystem* BloodFX = World->GetSubsystem<UZSBloodSubsystem>();
+			if (BloodFX)
+			{
+				BloodFX->NoteRound(HitActor, Hit.BoneName, Hit.ImpactPoint, Direction, Final, bHead);
+			}
 			UGameplayStatics::ApplyPointDamage(HitActor, Final, Direction, Hit, GetPC(), W, UDamageType::StaticClass());
+			if (!bWasAlive && BloodFX && Cast<AZSRaidSoldier>(HitActor))
+			{
+				// A body on the ground still bleeds where it is shot (it takes no more damage, so nothing else would).
+				BloodFX->SpawnHitBlood(Hit.ImpactPoint, Direction, 0.7f);
+			}
 
 			if (bWasAlive && W->IsForged())
 			{
@@ -1901,7 +2250,8 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			{
 				ZSForgedRounds::OnIncendiaryHit(W, HitActor, Hit.ImpactPoint, GetPC());
 			}
-			if (bWasAlive)
+			// (No hit marker, kill sound or kill feel for a round into a civilian: nothing about it should feel like a score.)
+			if (bWasAlive && !Cast<AZSRaidCivilian>(HitActor))
 			{
 				FZSHitInfo Info;
 				Info.Location = Hit.ImpactPoint;
@@ -2015,7 +2365,8 @@ bool UZSWeaponComponent::CanHoldBreath() const
 	const AZSPlayerCharacter* Char = GetCharacter();
 	const AZSWeaponBase* W = GetCurrentWeapon();
 	const UZSMovementComponent* Move = Char ? Char->GetZSMovement() : nullptr;
-	return W && bADSHeld && ADSAlpha > 0.6f && State != EZSWeaponState::Reloading && BreathLockout <= 0.f
+	// (In the sight view only on a high-power scope: on any other gun the sprint key still sprints out of it.)
+	return W && (bADSHeld || (bSightView && W->IsScopedView())) && ADSAlpha > 0.6f && State != EZSWeaponState::Reloading && BreathLockout <= 0.f
 		&& (!Move || Move->GetExertion() < 0.85f) && (W->IsScopedView() || AimSwayAmp > 0.09f);
 }
 
@@ -2102,8 +2453,18 @@ void UZSWeaponComponent::UpdateRecoil(float DeltaTime, const FRotator& PlayerLoo
 		return;
 	}
 	const float Floor = RecoilPeak.Y * (1.f - S.RecoilRecoveryFraction);
-	const float StepPitch = FMath::Min(S.RecoilRecoveryRate * DeltaTime, FMath::Max(0.f, RecoilOffset.Y - Floor));
-	const float StepYaw = FMath::Sign(RecoilOffset.X) * FMath::Min(S.RecoilRecoveryRate * 0.5f * DeltaTime, FMath::Abs(RecoilOffset.X));
+	float StepPitch = FMath::Min(S.RecoilRecoveryRate * DeltaTime, FMath::Max(0.f, RecoilOffset.Y - Floor));
+	float StepYaw = FMath::Sign(RecoilOffset.X) * FMath::Min(S.RecoilRecoveryRate * 0.5f * DeltaTime, FMath::Abs(RecoilOffset.X));
+	if (CVarZSGunFeel.GetValueOnGameThread() != 0)
+	{
+		// Round 4: the aim eases back - quick at first, settling gently onto the mark (a shoulder letting the gun come
+		// down), not at an even speed that stops dead.
+		const float Excess = FMath::Max(0.f, RecoilOffset.Y - Floor);
+		const float Ease = 1.f - FMath::Exp(-DeltaTime * S.RecoilRecoveryRate * 0.55f);
+		StepPitch = FMath::Min(Excess, FMath::Max(Excess * Ease, S.RecoilRecoveryRate * 0.12f * DeltaTime));
+		const float YawLeft = FMath::Abs(RecoilOffset.X);
+		StepYaw = FMath::Sign(RecoilOffset.X) * FMath::Min(YawLeft, FMath::Max(YawLeft * Ease * 0.8f, S.RecoilRecoveryRate * 0.06f * DeltaTime));
+	}
 	RecoilOffset.Y -= StepPitch;
 	RecoilOffset.X -= StepYaw;
 	ApplyControlDelta(FRotator(-StepPitch, -StepYaw, 0.f));
@@ -2244,14 +2605,18 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 {
 	AZSWeaponBase* W = GetCurrentWeapon();
 	AZSPlayerCharacter* Char = GetCharacter();
+	// (Last frame's eye stays valid while this frame's is worked out: the aim point below rays from it. Cleared on the
+	// ways out that hold no gun in third person.)
 	if (Char && Char->IsFirstPerson())
 	{
+		bSightEyeValid = false;
 		UpdateViewModelFP(DeltaTime, PlayerLookDelta);
 		return;
 	}
 	USkeletalMeshComponent* Body = Char ? Char->GetMesh() : nullptr;
 	if (!ViewModelRoot || !W || !Body || !Body->GetSkinnedAsset())
 	{
+		bSightEyeValid = false;
 		return;
 	}
 	if (!W->bThirdPersonReady)
@@ -2262,18 +2627,100 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 	const float AdsEase = EaseInOut(ADSAlpha);
 	const float Aim = Char->GetAimAlpha();
 	const UZSCoverComponent* Cover = Char->GetCover();
+	// Left shoulder in the mission: left-handed. Everything below is worked out right-handed (toward the mirror image of
+	// the target), then the gun is placed at the mirror of that hold and the body's finished pose is mirrored with it.
+	{
+		const bool bWantLefty = Char->IsRaid() && !Char->IsRightShoulder() && CVarZSRaidLefty.GetValueOnGameThread() != 0;
+		LeftyAlpha = FMath::FInterpConstantTo(LeftyAlpha, bWantLefty ? 1.f : 0.f, DeltaTime, 1.f / FMath::Max(CVarZSRaidLeftyTime.GetValueOnGameThread(), 0.05f));
+	}
+	const float Lefty = EaseInOut(LeftyAlpha);
+	const FTransform BodyMirrorXf = Body->GetComponentTransform();
+	const FVector MirrorN = BodyMirrorXf.GetUnitAxis(CVarZSRaidLeftyAxis.GetValueOnGameThread() == 2 ? EAxis::Y : (CVarZSRaidLeftyAxis.GetValueOnGameThread() == 3 ? EAxis::Z : EAxis::X));
+	const FVector MirrorO = BodyMirrorXf.GetLocation();
+	auto MirrorPoint = [&MirrorN, &MirrorO](const FVector& P) { return P - 2.f * FVector::DotProduct(P - MirrorO, MirrorN) * MirrorN; };
+	auto MirrorDir = [&MirrorN](const FVector& V) { return V - 2.f * FVector::DotProduct(V, MirrorN) * MirrorN; };
 	const UZSMovementComponent* Move = Char->GetZSMovement();
 	const float Comfort = FMath::Clamp(UZSGameUserSettings::Get()->CameraEffectsScale, 0.f, 1.f);
 
 	// ---- Where the gun sits: the cheek weld (weapon-space TPEyeAnchor) goes to a point by the head, in the body's frame ----
 	const FRotator BodyYaw(0.f, Char->GetActorRotation().Yaw, 0.f);
 	const FVector Head = Body->DoesSocketExist(TEXT("head")) ? Body->GetSocketLocation(TEXT("head")) : Char->GetActorLocation() + FVector(0.f, 0.f, 70.f);
-	const FVector Relaxed(18.f, 17.f, -40.f);     // low ready across the chest
+	// (A pistol's anchor is its sight picture, about 40 cm out along the slide: at its low ready, both hands hold it
+	// low in front of the chest, muzzle down and ahead.)
+	const bool bPistol = S.WeaponClass == EZSWeaponClass::Pistol;
+	// (The long guns' low ready is zs.Hold.LowReady: six numbers, the place then the angles.)
+	float LR[6] = { 4.f, 15.f, -30.f, -34.f, 12.f, -6.f };
+	{
+		TArray<FString> Parts;
+		CVarZSLowReady.GetValueOnGameThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);   // (spaces, commas or underscores: the console keeps only the first word of a list)
+		for (int32 i = 0; i < 6 && i < Parts.Num(); ++i) { LR[i] = FCString::Atof(*Parts[i]); }
+	}
+	// (zs.Hold.Period 1, round 4: the period carry measured off the Blender reference - the grip placed from the pelvis by
+	// kind of gun, so the butt is by the right hip on every gun whatever its length; crouched and sprinting included.)
+	float PeriodSP[6] = {};
+	const bool bPeriod = !bPistol && ZSPeriodCarry(W, Body, BodyYaw.Yaw, Char->GetBodyAnim() ? Char->GetBodyAnim()->GetCrouchAlpha() : 0.f, LR, PeriodSP);
+	const FVector Relaxed = bPistol ? FVector(2.f, 5.f, -13.f) : FVector(LR[0], LR[1], LR[2]);     // low ready
 	const FVector Ready(14.f, 11.f, -17.f);       // up and pointed, hip fire
-	const FVector Shouldered(9.f, 7.f, -7.f);     // cheek on the stock, aiming
+	// (Cheek on the stock, aiming: 4 cm higher than it was, the sights at the eye and not at the chin - and the head
+	// comes over and down onto the comb, zs.Aim.Cheek.)
+	// (A Fable review, 20 Dec: still no cheek weld - the gun under the chin and right of the face, the head bowed down to
+	// it. Up 6 cm and 2 in: the sight line at the right eye; zs.Aim.Shoulder.)
+	FVector Shouldered(7.f, 5.f, 3.f);
+	{
+		TArray<FString> Parts;
+		CVarZSAimShoulder.GetValueOnGameThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+		for (int32 i = 0; i < 3 && i < Parts.Num(); ++i) { Shouldered[i] = FMath::Clamp(FCString::Atof(*Parts[i]), -40.f, 40.f); }
+		Shouldered.Z += S.TPCheekUp;
+		Shouldered.X += S.TPCheekFwd;
+	}
 	FVector Local = FMath::Lerp(Relaxed, FMath::Lerp(Ready, Shouldered, AdsEase), Aim);
-	Local = FMath::Lerp(Local, FVector(14.f, 12.f, -38.f), SprintAlpha * (1.f - Aim));
-	FVector Anchor = Head + BodyYaw.RotateVector(Local);
+	// Prone: the rifle stays at the shoulder, as the prone clips hold it (a low ready would put it in the dirt).
+	const float ProneHold = Char->GetBodyAnim() ? Char->GetBodyAnim()->GetProneAlpha() : 0.f;
+	// The MG 42 aimed from the hip, as it was carried in the assault: the stock clamped under the right arm, the gun at
+	// the belt and the body over it. Through its sight (the sight view), or lying down, it goes to the shoulder.
+	// (A Fable review: shouldered standing, like a rifle, it was the least true hold in the game.)
+	const float MGHip = S.WeaponClass == EZSWeaponClass::LMG && !bPistol
+		? FMath::Clamp(CVarZSHoldMGHip.GetValueOnGameThread(), 0.f, 1.f) * (1.f - EaseInOut(SightAlpha)) * (1.f - ProneHold) * Aim : 0.f;
+	Local = FMath::Lerp(Local, FVector(18.f, 13.f, -44.f), MGHip);
+	HipLean = 10.f * MGHip;   // (16 hunched him over the gun with his head down: assault fire was near upright)
+	Local = FMath::Lerp(Local, Shouldered, ProneHold);
+	// (Crouched, the knee comes up under the gun: zs.Hold.Crouch lifts it and draws it in. The period carry has its own.)
+	if (!bPistol && !bPeriod)
+	{
+		const float CrouchK = (Char->GetBodyAnim() ? Char->GetBodyAnim()->GetCrouchAlpha() : 0.f) * (1.f - Aim) * (1.f - ProneHold);
+		if (CrouchK > 0.f)
+		{
+			TArray<FString> Parts;
+			CVarZSHoldCrouch.GetValueOnGameThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+			FVector CR = FVector::ZeroVector;
+			for (int32 i = 0; i < 3 && i < Parts.Num(); ++i) { CR[i] = FMath::Clamp(FCString::Atof(*Parts[i]), -40.f, 40.f); }
+			Local += CR * CrouchK;
+		}
+	}
+	// (The long guns' sprint carry is zs.Hold.Sprint, read as the low ready is.)
+	float SP[6] = { 14.f, 12.f, -38.f, -30.f, 38.f, -24.f };
+	{
+		TArray<FString> Parts;
+		CVarZSHoldSprint.GetValueOnGameThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+		for (int32 i = 0; i < 6 && i < Parts.Num(); ++i) { SP[i] = FCString::Atof(*Parts[i]); }
+	}
+	if (bPeriod)
+	{
+		for (int32 i = 0; i < 6; ++i) { SP[i] = PeriodSP[i]; }
+	}
+	Local = FMath::Lerp(Local, bPistol ? FVector(0.f, 6.f, -16.f) : FVector(SP[0], SP[1], SP[2]), SprintAlpha * (1.f - Aim));
+	// Sliding (not aiming): the rifle comes up in front of the chest, muzzle high - kept out of the dirt and ready. Under
+	// the sprint's carry it pointed at the ground by the knee.
+	{
+		const bool bSlideHold = !bPistol && Move && Move->IsSliding() && CVarZSSlidePort.GetValueOnGameThread() > 0.f;
+		SlideHold = FMath::FInterpTo(SlideHold, bSlideHold ? 1.f : 0.f, DeltaTime, bSlideHold ? 9.f : 5.f);
+	}
+	const float SlideK = EaseInOut(SlideHold) * (1.f - Aim);
+	Local = FMath::Lerp(Local, FVector(16.f, 8.f, -32.f), SlideK);
+	// (Left-handed, the body's pose is already mirrored, so its head is on the left: the right-handed hold is worked out
+	// from where the head would be right-handed - its mirror - and the gun mirrored back with it at the end. From the
+	// head as it is, the gun was mirrored twice and stayed on the right shoulder.)
+	FVector Anchor = FMath::Lerp(Head, MirrorPoint(Head), Lefty) + BodyYaw.RotateVector(Local);
 
 	// Blind fire: held up over the top of low cover, or round the edge of high cover.
 	if (Cover && Cover->IsBlindFiring())
@@ -2286,20 +2733,22 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 		else
 		{
 			const FVector Right = FRotationMatrix(BodyYaw).GetUnitAxis(EAxis::Y);
-			Anchor += Right * Cover->GetEdgeSide() * 48.f;
+			Anchor += Right * Cover->GetEdgeSide() * (Lefty > 0.5f ? -48.f : 48.f);   // (worked out right-handed: mirrored after)
 		}
 	}
 
 	// ---- Which way it points: at the crosshair's target when up; ahead and down when relaxed ----
-	const FVector AimPoint = Char->GetAimPoint();
-	FRotator AimRot = GetPC()->GetControlRotation();
+	const FVector AimPoint = FMath::Lerp(Char->GetAimPoint(), MirrorPoint(Char->GetAimPoint()), Lefty);
+	FRotator AimRot = FMath::Lerp(GetPC()->GetControlRotation().Vector(), MirrorDir(GetPC()->GetControlRotation().Vector()), Lefty).Rotation();
 	if (FVector::Dist(AimPoint, Anchor) > 120.f)
 	{
 		AimRot = (AimPoint - Anchor).Rotation();
 	}
-	const FRotator RelaxedRot(-24.f + FMath::Clamp(FRotator::NormalizeAxis(AimRot.Pitch), -30.f, 30.f) * 0.3f, BodyYaw.Yaw + 16.f, -8.f);
-	FQuat Q = FQuat::Slerp(RelaxedRot.Quaternion(), AimRot.Quaternion(), Aim);
-	Q = FQuat::Slerp(Q, FRotator(-30.f, BodyYaw.Yaw + 38.f, -24.f).Quaternion(), SprintAlpha * (1.f - Aim));
+	const float LookPitch = FMath::Clamp(FRotator::NormalizeAxis(AimRot.Pitch), -30.f, 30.f) * 0.3f;
+	const FRotator RelaxedRot = bPistol ? FRotator(-40.f + LookPitch, BodyYaw.Yaw + 4.f, 0.f) : FRotator(LR[3] + LookPitch, BodyYaw.Yaw + LR[4], LR[5]);
+	FQuat Q = FQuat::Slerp(RelaxedRot.Quaternion(), AimRot.Quaternion(), FMath::Max(Aim, ProneHold));
+	Q = FQuat::Slerp(Q, (bPistol ? FRotator(-50.f, BodyYaw.Yaw + 8.f, 0.f) : FRotator(SP[3], BodyYaw.Yaw + SP[4], SP[5])).Quaternion(), SprintAlpha * (1.f - Aim));
+	Q = FQuat::Slerp(Q, FRotator(28.f, BodyYaw.Yaw - 14.f, 0.f).Quaternion(), SlideK);
 	// A touch of lag so fast turns swing the gun instead of snapping it.
 	if (!bHasHeldRotation)
 	{
@@ -2319,6 +2768,9 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 	const float Hidden = 1.f - EaseInOut(EquipAlpha);
 	Anchor.Z -= 26.f * Hidden;
 	Rot.Pitch -= 50.f * Hidden;
+	// (Changing hands: the gun dips a little as it crosses the chest.)
+	Anchor.Z -= 9.f * FMath::Sin(PI * Lefty);
+	Rot.Pitch -= 14.f * FMath::Sin(PI * Lefty);
 
 	FVector MagOffset = FVector::ZeroVector;
 	float LeftHandToMag = 0.f;
@@ -2341,6 +2793,17 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 		W->SetMagazineOffset(MagOffset, FRotator::ZeroRotator);
 	}
 
+	// (The sight view's eye: where the cheek weld is before the shot's kick, so the gun comes back at the eye with each
+	// round rather than the eye riding with it.)
+	// (A gun with its own sight-view eye - the 1947 guns' solid sights - moves it off the cheek weld, in the gun's frame.)
+	FVector EyeAt = Anchor;
+	if (!W->IsAnimated() && !S.SightViewEye.IsZero())
+	{
+		EyeAt += Rot.Quaternion().RotateVector(S.SightViewEye - W->TPEyeAnchor);
+	}
+	SightEye = FMath::Lerp(EyeAt, MirrorPoint(EyeAt), Lefty);
+	bSightEyeValid = true;
+
 	SpringStep(KickBack, KickBackVel, 380.f, 24.f, DeltaTime);
 	SpringStep(KickPitch, KickPitchVel, 300.f, 20.f, DeltaTime);
 	Anchor -= Rot.Vector() * KickBack * 1.4f;
@@ -2349,45 +2812,100 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 	// ---- Weapon space -> world ----
 	const FQuat Final = Rot.Quaternion();
 	const FTransform WeaponToWorld(Final, Anchor - Final.RotateVector(W->TPEyeAnchor));
-	ViewModelRoot->SetWorldTransform(WeaponToWorld);
+	if (Lefty > 0.001f)
+	{
+		// The mirror of the right-handed hold: the barrel, up and the place mirrored, the gun's own side axis turned
+		// round so it is the same gun (not a mirror image of it) held in the left hand.
+		const FQuat R = WeaponToWorld.GetRotation();
+		const FMatrix M(MirrorDir(R.GetAxisX()), -MirrorDir(R.GetAxisY()), MirrorDir(R.GetAxisZ()), FVector::ZeroVector);
+		const FQuat MirroredQ = M.ToQuat().GetNormalized();
+		ViewModelRoot->SetWorldTransform(FTransform(FQuat::Slerp(R, MirroredQ, Lefty).GetNormalized(),
+			FMath::Lerp(WeaponToWorld.GetLocation(), MirrorPoint(WeaponToWorld.GetLocation()), Lefty), WeaponToWorld.GetScale3D()));
+	}
+	else
+	{
+		ViewModelRoot->SetWorldTransform(WeaponToWorld);
+	}
 	if (CVarZSLogHeld.GetValueOnGameThread() > 0 && GFrameCounter % 60 == 0)
 	{
-		UE_LOG(LogZS, Warning, TEXT("Held %s: char %s head %s anchor %s root %s actor %s hidden %d muzzle %s aim %.2f"), *W->GetName(),
+		UE_LOG(LogZS, Warning, TEXT("Held %s: char %s head %s anchor %s root %s actor %s hidden %d muzzle %s aim %.2f sprint %.2f equip %.2f state %d lower %.2f"), *W->GetName(),
 			*Char->GetActorLocation().ToCompactString(), *Head.ToCompactString(), *Anchor.ToCompactString(),
 			*ViewModelRoot->GetComponentLocation().ToCompactString(), *W->GetActorLocation().ToCompactString(), W->IsHidden() ? 1 : 0,
-			*W->GetMuzzleWorldLocation().ToCompactString(), Aim);
+			*W->GetMuzzleWorldLocation().ToCompactString(), Aim, SprintAlpha, EquipAlpha, int32(State), LowerAlpha);
+		UE_LOG(LogZS, Warning, TEXT("Held lefty %.2f: gun %.1f cm right of the body (anchor %.1f), mirror normal %s (actor right %s)"), Lefty,
+			FVector::DotProduct(W->GetActorLocation() - Char->GetActorLocation(), Char->GetActorRightVector()),
+			FVector::DotProduct(Anchor - Char->GetActorLocation(), Char->GetActorRightVector()), *MirrorN.ToCompactString(), *Char->GetActorRightVector().ToCompactString());
 	}
 
 	// ---- Hands on the gun (component space of the body) ----
 	if (UZSPlayerBodyAnimInstance* BodyAnim = Char->GetBodyAnim())
 	{
 		const FTransform& BodyXf = Body->GetComponentTransform();
-		FVector LeftW = WeaponToWorld.TransformPosition(W->TPLeftGrip);
+		FZSBodyHandIK IK;
+		// Finger on the trigger once the gun comes up (aiming or firing); laid along the receiver at the low ready.
+		TriggerAlpha = FMath::FInterpTo(TriggerAlpha, (Aim > 0.4f || bTriggerHeld) && State != EZSWeaponState::Reloading ? 1.f : 0.f, DeltaTime, 12.f);
+		W->FillBodyHandIK(IK, WeaponToWorld, BodyXf, BodyAnim->GetHandLength(), TriggerAlpha);
+		// (Sliding, the body leans back a little over the knees: a negative lean, which the body takes as a lean back.)
+		IK.ForwardLean = HipLean - 9.f * SlideK;
 		if (LeftHandToMag > 0.f)
 		{
+			// Reaching for the magazine: the support hand leaves the handguard and opens.
 			const FVector MagW = WeaponToWorld.TransformPosition(FVector(0.f, -5.f, -2.f) + MagOffset + (W->IsAnimated() ? FVector(28.f, 0.f, -10.f) : FVector::ZeroVector));
-			LeftW = FMath::Lerp(LeftW, MagW, LeftHandToMag);
+			IK.Left = FMath::Lerp(IK.Left, BodyXf.InverseTransformPosition(MagW), LeftHandToMag);
+			IK.LeftCurl *= 1.f - 0.6f * LeftHandToMag;
+			IK.LeftWrap.Alpha *= 1.f - LeftHandToMag;
 		}
-		FZSBodyHandIK IK;
-		IK.Right = BodyXf.InverseTransformPosition(WeaponToWorld.TransformPosition(W->TPRightGrip));
-		IK.Left = BodyXf.InverseTransformPosition(LeftW);
 		const bool bVisible = !W->IsHidden();
-		IK.Gun = BodyXf.InverseTransformRotation(Final);
 		IK.bHasGun = bVisible;
 		IK.RightAlpha = bVisible ? 1.f : 0.f;
 		IK.LeftAlpha = bVisible ? (1.f - Hidden) * (1.f - BodyAnim->GetLeftHandFree()) : 0.f;
-		IK.RightFingers = BodyXf.InverseTransformVectorNoScale(Final.RotateVector(W->TPRightFingers));
-		IK.RightPalm = BodyXf.InverseTransformVectorNoScale(Final.RotateVector(W->TPRightPalm));
-		IK.LeftFingers = BodyXf.InverseTransformVectorNoScale(Final.RotateVector(W->TPLeftFingers));
-		IK.LeftPalm = BodyXf.InverseTransformVectorNoScale(Final.RotateVector(W->TPLeftPalm));
-		IK.RightCurl = W->TPRightCurl;
-		IK.LeftCurl = W->TPLeftCurl;
-		if (LeftHandToMag > 0.f)
-		{
-			// Reaching for the magazine: the support hand opens.
-			IK.LeftCurl *= 1.f - 0.6f * LeftHandToMag;
-		}
 		BodyAnim->SetHandIK(IK);
+		BodyAnim->SetLefty(Lefty);
+		// (Dev: where the shooting hand falls short of the grip - the owner, 20 Dec: the right hand on the handle, at the
+		// trigger, in every stance and move.)
+		static const IConsoleVariable* ReachLog = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Grip.ReachLog"));
+		if (ReachLog && ReachLog->GetInt() != 0 && bVisible)
+		{
+			const float Gap = BodyAnim->GetRightGripGap();
+			static double LastReachLog = 0.0;
+			const double NowS = FPlatformTime::Seconds();
+			if (Gap > 1.5f && NowS - LastReachLog > 0.5)
+			{
+				LastReachLog = NowS;
+				const UCharacterMovementComponent* CM = Char->GetCharacterMovement();
+				UE_LOG(LogZS, Log, TEXT("Grip reach: the shooting hand %.1f cm short of the grip (%s; aim %.2f sprint %.2f lower %.2f state %d; %s, %.0f cm/s)."), Gap, *W->ItemId.ToString(),
+					Aim, SprintAlpha, LowerAlpha, int32(State), Char->bIsCrouched ? TEXT("crouched") : TEXT("standing"), CM ? CM->Velocity.Size2D() : 0.f);
+			}
+		}
+#if ENABLE_DRAW_DEBUG
+		static const IConsoleVariable* GripDebug = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Grip.Debug"));
+		if (GripDebug && GripDebug->GetInt() != 0)
+		{
+			// The hands as posed (last frame): wrist -> middle finger in yellow, the thumb in cyan.
+			for (const TCHAR* Side : { TEXT("l"), TEXT("r") })
+			{
+				for (const TCHAR* Finger : { TEXT("middle"), TEXT("thumb") })
+				{
+					FVector Prev = Body->GetSocketLocation(FName(FString::Printf(TEXT("hand_%s"), Side)));
+					for (int32 j = 1; j <= 3; ++j)
+					{
+						const FName Bone(FString::Printf(TEXT("%s_0%d_%s"), Finger, j, Side));
+						if (!Body->DoesSocketExist(Bone)) { break; }
+						const FVector P = Body->GetSocketLocation(Bone);
+						DrawDebugLine(GetWorld(), Prev, P, Finger[0] == TEXT('t') ? FColor::Cyan : FColor::Yellow, false, -1.f, SDPG_Foreground, 0.f);
+						Prev = P;
+					}
+				}
+				// The palm as posed (magenta, 6 cm out of it): across the knuckles x along the hand, to the thumb's side.
+				auto At = [Body, Side](const TCHAR* Base) { return Body->GetSocketLocation(FName(FString::Printf(TEXT("%s_%s"), Base, Side))); };
+				const FVector H = At(TEXT("hand")), M = At(TEXT("middle_01"));
+				FVector N = FVector::CrossProduct((At(TEXT("index_01")) - At(TEXT("pinky_01"))).GetSafeNormal(), (M - H).GetSafeNormal()).GetSafeNormal();
+				if (FVector::DotProduct(At(TEXT("thumb_01")) - H, N) < 0.f) { N = -N; }
+				const FVector C = (H + M) * 0.5f;
+				DrawDebugLine(GetWorld(), C, C + N * 6.f, FColor::Magenta, false, -1.f, SDPG_Foreground, 0.f);
+			}
+		}
+#endif
 	}
 	(void)PlayerLookDelta;
 	(void)Move;

@@ -156,6 +156,80 @@ struct FZSRunResult
 	UPROPERTY(BlueprintReadOnly, Category = "Run") TArray<FText> Unlocks;
 };
 
+/**
+ * 1947 (the war game, ZSWar): the side you fight for, the codex orbs you have brought home, who holds each territory
+ * of the war map and how strong they are there, and the men who drop in with you. Never written by a test launch.
+ */
+USTRUCT(BlueprintType)
+struct FZSWarState
+{
+	GENERATED_BODY()
+
+	/** 0 not chosen yet, 1 the United States, 2 the Reich (EZSWarSide). */
+	UPROPERTY(SaveGame) uint8 Side = 0;
+	/** Codex orbs brought home: what new soldiers are made from. */
+	UPROPERTY(SaveGame) int32 Orbs = 0;
+	/** The territories (ZSWar::Territories ids): who holds each (an EZSWarSide), and that side's strength there, 0..100. */
+	UPROPERTY(SaveGame) TMap<FName, uint8> Holder;
+	UPROPERTY(SaveGame) TMap<FName, float> Strength;
+	/** The three men who drop in with you, by tier (1 = a man, 4 = mostly machine). */
+	UPROPERTY(SaveGame) TArray<uint8> Roster;
+	/** Your own soldier's tier, and the gun you take in (a ZSWeaponCatalog id; none = your side's rifle). */
+	UPROPERTY(SaveGame) uint8 Tier = 1;
+	UPROPERTY(SaveGame) FName Primary;
+	/** The territory last chosen on the war map. */
+	UPROPERTY(SaveGame) FName Target;
+	UPROPERTY(SaveGame) int32 Won = 0;
+	UPROPERTY(SaveGame) int32 Lost = 0;
+	UPROPERTY(SaveGame) int32 Kills = 0;
+
+	// ---- The campaign (20 December): contracts, the market, the hero's gear, how the war ends ----
+	/** Money: contracts pay it, the market takes it. */
+	UPROPERTY(SaveGame) int32 Credits = 500;
+	/** Market items bought (ZSWarGear ids). */
+	UPROPERTY(SaveGame) TArray<FName> Owned;
+	/** What the hero wears into the next run, per slot (none = bare). */
+	UPROPERTY(SaveGame) FName FitHead;
+	UPROPERTY(SaveGame) FName FitChest;
+	/** 0 the war goes on; 1 won (the Dread Commander is dead); 2 lost (the President is dead). */
+	UPROPERTY(SaveGame) uint8 Outcome = 0;
+	/** The Reich has reached the President's headquarters: the next mission is to defend him. */
+	UPROPERTY(SaveGame) bool bPresidentThreatened = false;
+	/** Contracts run, and wars fought with this soldier (a new war after a defeat can keep him). */
+	UPROPERTY(SaveGame) int32 Contracts = 0;
+	UPROPERTY(SaveGame) int32 Wars = 1;
+	/** What the Reich's last strike back took or hit (for the war map's report line). */
+	UPROPERTY(SaveGame) FName LastStrike;
+
+	// ---- 20 December: the soldier's own record (ZSWarProgress). Credits and Owned above are kept (gear is unlocked by
+	// level now; whatever was bought before stays usable). ----
+	/** The hero's experience, all told; his level (1..30) is worked out from it (ZSWarProgress::LevelOf). */
+	UPROPERTY(SaveGame) int32 XP = 0;
+	/** Stat points spent, by stat id (AGILITY, SPEED, AIM, HANDLING, STEADINESS), 0..10 each. A level gives one point. */
+	UPROPERTY(SaveGame) TMap<FName, int32> StatPoints;
+	/** Each gun's own experience (by ZSWeaponCatalog id, e.g. WW_GARAND); its level (1..10) is worked out from it. */
+	UPROPERTY(SaveGame) TMap<FName, int32> GunXP;
+	/** The reticle picked for each gun's sight view (0 ring and dot, 1 dot, 2 chevron, 3 crosshair ring). */
+	UPROPERTY(SaveGame) TMap<FName, uint8> GunReticle;
+	/** The finish picked for each gun (a ZSWeaponCatalog camo id; none = as it left the factory). */
+	UPROPERTY(SaveGame) TMap<FName, FName> GunFinish;
+	/** 0 = a profile from before the 20 December round: its record is turned into experience once (then 1). */
+	UPROPERTY(SaveGame) int32 ProgressVersion = 0;
+	/** The last strike on your ground: how much it took, and whether the territory fell (the war map's report). */
+	UPROPERTY(SaveGame) float LastStrikeHit = 0.f;
+	UPROPERTY(SaveGame) bool bLastStrikeFell = false;
+
+	// ---- 20 December, evening: back to the market (ZSWarMarket). Loot is carried out of a mission and sold; credits buy guns,
+	// gear and implants. ----
+	/** Loot brought home and not yet sold (the fence buys it). */
+	UPROPERTY(SaveGame) TArray<FZSValuable> Stash;
+	/** Implants fitted at the clinic, by ZSWarMarket implant id: the rank (1..3). */
+	UPROPERTY(SaveGame) TMap<FName, int32> Implants;
+	/** The record: loot brought out (its value), and credits earned in all. */
+	UPROPERTY(SaveGame) int32 LootBanked = 0;
+	UPROPERTY(SaveGame) int32 CreditsEarned = 0;
+};
+
 USTRUCT(BlueprintType)
 struct FZSLifetimeStats
 {

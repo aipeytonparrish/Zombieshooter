@@ -1,4 +1,6 @@
 #include "Bunker/ZSBunkerMenus.h"
+#include "War/ZSWar.h"
+#include "War/ZSWarMenus.h"
 #include "UI/ZSIcons.h"
 #include "Profile/ZSLoot.h"
 #include "Core/ZSGearCatalog.h"
@@ -91,8 +93,8 @@ namespace ZSBunkerMenus
 
 	static TAutoConsoleVariable<int32> CVarZSTeamIssue(TEXT("zs.Military.TeamIssue"), 1,
 		TEXT("SEAL game: 1 = at base the operator is shown in the team's issue (black head wrap, long shemagh, night top, field cargo, pouch belt, radio) ")
-		TEXT("until OWN LOOK is picked on the OPERATOR page; 0 = always the saved look. Nothing is saved by wearing it. In the mission ")
-		TEXT("the saved look is worn (the modular body's rifle hold there is not right yet, and the pieces would add armor)."));
+		TEXT("until OWN LOOK is picked on the OPERATOR page; 0 = always the saved look. Nothing is saved by wearing it. It is worn in the ")
+		TEXT("mission too (no armor comes with it there)."));
 
 	static TAutoConsoleVariable<FString> CVarZSIssueHead(TEXT("zs.Military.IssueHead"), TEXT("HEAD_HOOD_BLK"),
 		TEXT("SEAL game: the team issue's head piece (a gear id: HEAD_HOOD_BLK, HEAD_HOOD_OLIVE, HEAD_FULL_NAVY, or none)."));
@@ -274,6 +276,16 @@ namespace ZSBunkerMenus
 		return Out;
 	}
 
+	FZSWeaponStats FactoryStats(FName ItemId)
+	{
+		return BuiltStats(ItemId, {}, nullptr);
+	}
+
+	TArray<FZSMenuItem::FStat> StatBars(const FZSWeaponStats& S, const FZSWeaponStats* Before)
+	{
+		return WeaponBars(S, Before);
+	}
+
 	/** One line under the bars: the numbers behind them. */
 	static FText StatNumbers(const FZSWeaponStats& S)
 	{
@@ -355,7 +367,7 @@ namespace ZSBunkerMenus
 		{
 			S += (S.IsEmpty() ? TEXT("") : TEXT(", ")) + N.ToString();
 		}
-		return FText::FromString(S.IsEmpty() ? TEXT("(empty - buy a weapon at the market)") : S);
+		return FText::FromString(S.IsEmpty() ? (IsMilitary() ? TEXT("(empty - draw a weapon from the quartermaster)") : TEXT("(empty - buy a weapon at the market)")) : S);
 	}
 
 	void OpenMapTable(AZSPlayerController* PC)
@@ -708,7 +720,7 @@ namespace ZSBunkerMenus
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
 			if (!Profile) { return; }
-			P.Subtitle = NSLOCTEXT("ZS", "LevelsSub", "Every gun starts at level 1. Kills with it (your own, wall buys, the box) level it up and unlock its attachments and camos.");
+			P.Subtitle = NSLOCTEXT("ZS", "LevelsSub", "Every gun starts at level 1. Kills with it level it up and unlock its attachments and camos.");
 			P.Items.Reset();
 			for (const ZSWeaponCatalog::FEntry& E : ZSWeaponCatalog::All())
 			{
@@ -764,7 +776,7 @@ namespace ZSBunkerMenus
 				// Loot: rarity, gear score and rolled bonuses.
 				FString Lines = FString::Printf(TEXT("%s gun, gear score %d."), *ZSLoot::RarityName(W->Rarity).ToString(), ZSLoot::GearScore(*W));
 				for (const FZSRolledStat& B : W->Bonuses) { Lines += TEXT("\n") + ZSLoot::BonusText(B).ToString(); }
-				if (W->Bonuses.Num() == 0) { Lines += TEXT("\nNo bonus stats. Rarer guns drop from zombies in a run - survive it to keep them."); }
+				if (W->Bonuses.Num() == 0) { Lines += IsMilitary() ? TEXT("\nNo bonus stats.") : TEXT("\nNo bonus stats. Rarer guns drop from zombies in a run - survive it to keep them."); }
 				P.Items.Emplace(FText::Format(NSLOCTEXT("ZS", "GearScoreItem3", "GS {0}"), FText::AsNumber(ZSLoot::GearScore(*W))), []() {},
 					FText::GetEmpty(), FText::FromString(Lines), false);
 				P.Items.Last().Tag = ZSLoot::RarityName(W->Rarity);
@@ -845,7 +857,7 @@ namespace ZSBunkerMenus
 					if (A && A->Slot == EZSAttachmentSlot::Ammo) { Load = A->DisplayName; LoadId = AttId; }
 				}
 				P.Items.Emplace(NSLOCTEXT("ZS", "AmmoItem", "AMMO"), [WeakPC, WeaponId]() { OpenWeaponPage(WeakPC, WeaponId, true); }, Load,
-					NSLOCTEXT("ZS", "AmmoItemDetail", "Hollow-point for soft targets, armour-piercing for plated infected and alphas, incendiary to set them alight."));
+					NSLOCTEXT("ZS", "AmmoItemDetail", "Hollow-point for soft targets, armour-piercing for plated targets, incendiary to set them alight."));
 				P.Items.Last().Image = ZSIcons::Attachment(LoadId);
 			}
 			if (!bAmmoOnly)
@@ -1571,7 +1583,7 @@ namespace ZSBunkerMenus
 			}
 			if (Profile->GetWeapons().Num() == 0)
 			{
-				P.Items.Emplace(NSLOCTEXT("ZS", "GunsmithEmpty", "NO GUNS YET - VISIT THE MARKET"), [WeakPC]() { if (WeakPC.IsValid()) { WeakPC->PopMenu(); OpenMarket(WeakPC.Get()); } });
+				P.Items.Emplace((IsMilitary() ? NSLOCTEXT("ZS", "GunsmithEmptyQm", "NO GUNS YET - SEE THE QUARTERMASTER") : NSLOCTEXT("ZS", "GunsmithEmpty", "NO GUNS YET - VISIT THE MARKET")), [WeakPC]() { if (WeakPC.IsValid()) { WeakPC->PopMenu(); OpenMarket(WeakPC.Get()); } });
 			}
 		};
 		PC->PushMenu(Page);
@@ -1631,7 +1643,7 @@ namespace ZSBunkerMenus
 			P.Items.Emplace(NSLOCTEXT("ZS", "OptFlashes", "REDUCE FLASHES"), [WeakPC]()
 			{
 				if (WeakPC.IsValid()) { WeakPC->ZSReduceFlashes(!UZSGameUserSettings::Get()->bReduceFlashes); }
-			}, OnOff(S->bReduceFlashes), NSLOCTEXT("ZS", "OptFlashesD", "On: the blackout's flickering lights become a smooth dim."));
+			}, OnOff(S->bReduceFlashes), NSLOCTEXT("ZS", "OptFlashesD", "On: flickering lights become a smooth dim."));
 			P.Items.Emplace(NSLOCTEXT("ZS", "OptGore", "GORE"), [WeakPC]()
 			{
 				if (WeakPC.IsValid()) { WeakPC->ZSGore((UZSGameUserSettings::Get()->GoreLevel + 2) % 3); }
@@ -1703,7 +1715,12 @@ namespace ZSBunkerMenus
 		{
 			UZSProfileSubsystem* Profile = ProfileOf(WeakPC);
 			if (!Profile) { return; }
-			if (IsMilitary())
+			if (IsMilitary() && ZSWar::IsOn())
+			{
+				// 1947: your side, the war map, the squad, the armoury.
+				ZSWarMenus::FillRoot(P, WeakPC);
+			}
+			else if (IsMilitary())
 			{
 				// The SEAL game: operations, what you carry, your guns, your operator, the quartermaster.
 				P.Items.Reset();
@@ -1762,6 +1779,7 @@ namespace ZSBunkerMenus
 				Confirm.Index = 1;
 				WeakPC->PushMenu(Confirm);
 			}, FText::GetEmpty(), NSLOCTEXT("ZS", "MmQuitD", "QUIT\nBack to the desktop. Everything is saved."));
+			P.Items.Last().Icon = TEXT("/Game/ZS_Imported/Bionic47/T_B47_Icon_Quit.T_B47_Icon_Quit");   // (drawn only in 1947's Bionic 47 look)
 		};
 		PC->PushMenu(Page);
 		UE_LOG(LogZS, Log, TEXT("Front-end: main menu up"));

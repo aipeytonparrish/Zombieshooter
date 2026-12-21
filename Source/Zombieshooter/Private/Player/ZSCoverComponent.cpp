@@ -7,10 +7,38 @@
 #include "Animation/ZSPlayerBodyAnimInstance.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Zombieshooter.h"
+
+static TAutoConsoleVariable<float> CVarCoverBackToWall(TEXT("zs.Cover.BackToWall"), 1.f,
+	TEXT("Cover stance: 1 = side-on with the back to the wall, looking along it (the classic cover-shooter stance); 0 = square to the wall."));
+static TAutoConsoleVariable<float> CVarCoverBackAngle(TEXT("zs.Cover.BackAngle"), 32.f,
+	TEXT("Cover: how far the body turns its back to the wall from looking straight along it (degrees; 0 = along the wall, 90 = back flat to it)."));
+static TAutoConsoleVariable<float> CVarCoverWallLean(TEXT("zs.Cover.WallLean"), 9.f,
+	TEXT("Cover: degrees the spine leans into the wall while settled (the shoulder pressed to it)."));
+static TAutoConsoleVariable<float> CVarCoverTurnSpeed(TEXT("zs.Cover.TurnSpeed"), 6.f,
+	TEXT("Cover: how quickly the body turns to face along the wall (higher = snappier; 8 before 20 Dec)."));
+// Round 4 (20 Dec), the owner: "getting behind cover ... very smooth going into cover and out of cover".
+static TAutoConsoleVariable<int32> CVarCoverSmooth(TEXT("zs.Cover.Smooth"), 1,
+	TEXT("Cover: 1 = into cover on an eased path - from where he is at the speed he was going, slowing to rest on the wall (the crouch on the way in), a soft step off it on the way out and an eased step out round an edge; 0 = the old straight run in at 900 cm/s and stop dead."));
+static TAutoConsoleVariable<float> CVarCoverEnterSpeed(TEXT("zs.Cover.EnterSpeed"), 430.f,
+	TEXT("Cover: the slowest pace into cover (cm/s); from a run he keeps his own speed and slows onto the wall."));
+static TAutoConsoleVariable<float> CVarCoverThump(TEXT("zs.Cover.Thump"), 0.35f,
+	TEXT("Cover: how much of the old jolt the camera takes as he meets the wall (1 = as before 20 Dec, 0 = none)."));
+static TAutoConsoleVariable<float> CVarCoverExitPush(TEXT("zs.Cover.ExitPush"), 150.f,
+	TEXT("Cover: the push off the wall leaving it (cm/s; it brakes away to a short step)."));
+static TAutoConsoleVariable<float> CVarCoverPeekTime(TEXT("zs.Cover.PeekTime"), 0.12f,
+	TEXT("Cover: the step out round a high cover's edge and back, eased over about this many seconds (0 = the old straight 520 cm/s)."));
+static TAutoConsoleVariable<float> CVarCoverPopSpeed(TEXT("zs.Cover.PopSpeed"), 8.f,
+	TEXT("Cover: how quickly he rises over low cover or leans out to aim, and back (12 before 20 Dec: about 0.19 s; 8 is about 0.29 s, the Division 2 pace)."));
+static TAutoConsoleVariable<float> CVarCoverSprintReach(TEXT("zs.Cover.SprintReach"), 380.f,
+	TEXT("Cover: how far ahead (cm) a wall is taken at a run (480 before 20 Dec: almost 5 m of automatic travel; below 0 = the component's SprintReach)."));
+static TAutoConsoleVariable<float> CVarCoverC2CRange(TEXT("zs.Cover.C2CRange"), 1000.f,
+	TEXT("Cover to cover: how far (cm) the next cover can be - the cover button held in cover with the camera on it runs him there and into it (0 = off)."));
 
 namespace
 {
@@ -122,7 +150,7 @@ bool UZSCoverComponent::TryEnterCover(const FVector& PreferredDir)
 {
 	AZSPlayerCharacter* C = GetChar();
 	UZSMovementComponent* Move = C ? C->GetZSMovement() : nullptr;
-	if (!C || !Move || State != EZSCoverState::None || !Move->IsMovingOnGround() || Move->IsMantling())
+	if (!C || !Move || State != EZSCoverState::None || !Move->IsMovingOnGround() || Move->IsMantling() || Move->IsRollScripted())
 	{
 		return false;
 	}
@@ -132,9 +160,10 @@ bool UZSCoverComponent::TryEnterCover(const FVector& PreferredDir)
 		Dir = FRotator(0.f, C->GetController()->GetControlRotation().Yaw, 0.f).Vector();
 	}
 	const bool bFast = Move->IsSprinting() || Move->IsSliding() || Move->Velocity.Size2D() > Move->JogSpeed * 0.9f;
-	const float Dist = (bFast ? SprintReach : Reach) + C->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const float RunReach = CVarCoverSprintReach.GetValueOnGameThread() >= 0.f ? CVarCoverSprintReach.GetValueOnGameThread() : SprintReach;
+	const float Dist = (bFast ? RunReach : Reach) + C->GetCapsuleComponent()->GetScaledCapsuleRadius();
 
-	FVector Point, Normal;
+	FVector Point = FVector::ZeroVector, Normal = FVector::ForwardVector;
 	float TopZ = 0.f;
 	bool bIsLow = true;
 	bool bFound = false;
@@ -161,6 +190,25 @@ bool UZSCoverComponent::TryEnterCover(const FVector& PreferredDir)
 	const float Radius = C->GetCapsuleComponent()->GetScaledCapsuleRadius();
 	EnterTarget = FVector(Point.X, Point.Y, C->GetActorLocation().Z) + Normal * (Radius + 3.f);
 	EnterSpeedNow = FMath::Max(EnterSpeed, Move->Velocity.Size2D() * 1.05f);
+	// Round 4: the eased way in - a curve from where he is to the wall that starts at the speed he was already going toward
+	// it and ends at rest against it, over a time set by the distance (zs.Cover.EnterSpeed the slowest pace).
+	{
+		const FVector Way = Flat(EnterTarget - C->GetActorLocation());
+		const float WayLen = Way.Size();
+		const float V0 = WayLen > 1.f ? FMath::Max(0.f, static_cast<float>(FVector::DotProduct(Flat(Move->Velocity), Way / WayLen))) : 0.f;
+		const float Pace = FMath::Max(FMath::Max(CVarCoverEnterSpeed.GetValueOnGameThread(), 100.f), V0);
+		// (An eased curve averages about two thirds of its top speed: the time is stretched to match.)
+		EnterDur = FMath::Clamp(WayLen / Pace * 1.4f, 0.18f, 0.75f);
+		EnterM0 = WayLen > 1.f ? FMath::Clamp(V0 * EnterDur / WayLen, 0.f, 2.5f) : 0.f;
+		EnterStart = C->GetActorLocation();
+		EnterT = 0.f;
+		// (He turns to look along the wall on the way in, not once he is on it.)
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, -Normal);
+		const FVector Look = C->GetController() ? C->GetController()->GetControlRotation().Vector() : C->GetActorForwardVector();
+		FaceSide = FVector::DotProduct(Look, Right) >= 0.f ? 1.f : -1.f;
+	}
+	bC2C = false;
+	StepOutVel = 0.f;
 	State = EZSCoverState::Entering;
 	StepOut = 0.f;
 	PopAlpha = 0.f;
@@ -176,20 +224,65 @@ bool UZSCoverComponent::TryEnterCover(const FVector& PreferredDir)
 	return true;
 }
 
+float UZSCoverComponent::GetFacingYaw() const
+{
+	const float Style = FMath::Clamp(CVarCoverBackToWall.GetValueOnGameThread(), 0.f, 1.f);
+	const FVector Into = -WallNormal;
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Into);
+	float Deg = FMath::Clamp(CVarCoverBackAngle.GetValueOnGameThread(), 0.f, 90.f);
+	// (With the camera on the side he looks to - facing the wall and the shoulder swapped, say - turning his back to the
+	// wall turned him to face the lens. Then he looks straight along the wall, his shoulder pressed to it, instead: a
+	// profile. Measured against the wall's own line, not his facing, so it does not rock between the two.)
+	if (const APawn* P = Cast<APawn>(GetOwner()))
+	{
+		if (const APlayerController* PC = Cast<APlayerController>(P->GetController()); PC && PC->PlayerCameraManager)
+		{
+			const FVector ToCam = Flat(PC->PlayerCameraManager->GetCameraLocation() - P->GetActorLocation()).GetSafeNormal();
+			const float CamOnFacingSide = FVector::DotProduct(Right * FaceSide, ToCam);
+			Deg = FMath::Lerp(Deg, -8.f, FMath::Clamp((CamOnFacingSide + 0.05f) / 0.3f, 0.f, 1.f));
+		}
+	}
+	const float A = FMath::DegreesToRadians(Deg);
+	const FVector Along = (Right * FaceSide * FMath::Cos(A) + WallNormal * FMath::Sin(A)).GetSafeNormal();
+	// (Style 0: facing the wall, as before; 1: side-on, back to it.)
+	const FVector Face = Style >= 0.999f ? Along : (Style <= 0.001f ? Into : FMath::Lerp(Into, Along, Style).GetSafeNormal());
+	return Face.Rotation().Yaw;
+}
+
+float UZSCoverComponent::GetWallLean() const
+{
+	if (State != EZSCoverState::InCover || PopAlpha > 0.3f || bBlindFire || CVarCoverBackToWall.GetValueOnGameThread() < 0.5f)
+	{
+		return 0.f;
+	}
+	// Facing along the wall's right, the wall is on the body's left: lean left into it (and the other way round).
+	return -FaceSide * FMath::Clamp(CVarCoverWallLean.GetValueOnGameThread(), 0.f, 25.f) * (1.f - PopAlpha);
+}
+
 void UZSCoverComponent::Settle()
 {
 	AZSPlayerCharacter* C = GetChar();
 	State = EZSCoverState::InCover;
+	const bool bSmooth = CVarCoverSmooth.GetValueOnGameThread() != 0;
+	// Face along the wall: toward an edge if there is one close, else the side the camera is already looking. (Smooth:
+	// chosen on the way in, so the turn is already under way.)
+	if (!bSmooth)
+	{
+		const FVector Into = -WallNormal;
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Into);
+		const FVector Look = C->GetController() ? C->GetController()->GetControlRotation().Vector() : C->GetActorForwardVector();
+		FaceSide = FVector::DotProduct(Look, Right) >= 0.f ? 1.f : -1.f;
+	}
 	SetCrouched(bLow);
 	if (UZSMovementComponent* Move = C->GetZSMovement())
 	{
 		Move->StopMovementImmediately();
 		Move->SetCoverSpeedScale(AlongWallSpeedScale);
 	}
-	// Thump into the wall.
+	// Thump into the wall (smooth: a touch of it - the owner wants the camera still).
 	if (UZSCameraComponent* Cam = C->GetFirstPersonCamera())
 	{
-		Cam->AddShotPunch(EnterSpeedNow > 1000.f ? 0.9f : 0.5f);
+		Cam->AddShotPunch((EnterSpeedNow > 1000.f ? 0.9f : 0.5f) * (bSmooth ? FMath::Clamp(CVarCoverThump.GetValueOnGameThread(), 0.f, 1.f) : 1.f));
 	}
 	if (APlayerController* PC = Cast<APlayerController>(C->GetController()))
 	{
@@ -217,7 +310,10 @@ void UZSCoverComponent::ForceReset()
 		}
 		return;
 	}
+	bC2C = false;
+	bNoExitPush = true;   // (no step off the wall: a death or a teleport)
 	ExitCover();
+	bNoExitPush = false;
 }
 
 void UZSCoverComponent::ExitCover()
@@ -230,6 +326,7 @@ void UZSCoverComponent::ExitCover()
 	State = EZSCoverState::None;
 	PopAlpha = 0.f;
 	StepOut = 0.f;
+	StepOutVel = 0.f;
 	bBlindFire = false;
 	if (C)
 	{
@@ -237,6 +334,11 @@ void UZSCoverComponent::ExitCover()
 		if (UZSMovementComponent* Move = C->GetZSMovement())
 		{
 			Move->SetCoverSpeedScale(1.f);
+			// (Smooth: a soft step off the wall, braked away by the weight, rather than standing up glued to it.)
+			if (CVarCoverSmooth.GetValueOnGameThread() != 0 && !bNoExitPush && Move->IsMovingOnGround() && !Move->IsRollScripted())
+			{
+				Move->Velocity += WallNormal * FMath::Clamp(CVarCoverExitPush.GetValueOnGameThread(), 0.f, 400.f);
+			}
 		}
 	}
 }
@@ -378,6 +480,26 @@ void UZSCoverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	case EZSCoverState::Entering:
 	{
 		const FVector Loc = C->GetActorLocation();
+		if (CVarCoverSmooth.GetValueOnGameThread() != 0)
+		{
+			// Round 4: along the eased curve - a cubic from where he was (at the speed he had toward the wall) to rest on it.
+			EnterT += DeltaTime;
+			const float U = FMath::Clamp(EnterT / FMath::Max(EnterDur, 0.01f), 0.f, 1.f);
+			const float P = EnterM0 * (U * U * U - 2.f * U * U + U) + (3.f * U * U - 2.f * U * U * U);
+			const FVector Want = EnterStart + (EnterTarget - EnterStart) * P;
+			FHitResult Hit;
+			C->SetActorLocation(FVector(Want.X, Want.Y, Loc.Z), true, &Hit);
+			// (Low cover: down into the crouch on the way in, not once there.)
+			if (bLow && U > 0.35f)
+			{
+				SetCrouched(true);
+			}
+			if (U >= 1.f || Hit.bBlockingHit)
+			{
+				Settle();
+			}
+			break;
+		}
 		const FVector Delta = Flat(EnterTarget - Loc);
 		const float Step = EnterSpeedNow * DeltaTime;
 		if (Delta.Size() <= Step + 1.f)
@@ -400,7 +522,33 @@ void UZSCoverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		break;
 
 	default:
+	{
+		if (bC2C)
+		{
+			UpdateCoverToCover(DeltaTime);
+		}
+		// Out of cover: is there a wall to take, where you are heading or looking? (The prompt; five times a second.)
+		ReachProbeTimer -= DeltaTime;
+		if (ReachProbeTimer <= 0.f)
+		{
+			ReachProbeTimer = 0.2f;
+			bCoverInReach = false;
+			const UZSMovementComponent* Move = C->GetZSMovement();
+			if (State == EZSCoverState::None && Move && Move->IsMovingOnGround() && !C->IsFirstPerson())
+			{
+				FVector Dir = C->GetVelocity().GetSafeNormal2D();
+				if (Dir.IsNearlyZero() && C->GetController())
+				{
+					Dir = FRotator(0.f, C->GetController()->GetControlRotation().Yaw, 0.f).Vector();
+				}
+				FVector P, N;
+				float Top;
+				bool bIsLow;
+				bCoverInReach = ProbeCover(C->GetActorLocation(), Dir, Reach + C->GetCapsuleComponent()->GetScaledCapsuleRadius(), P, N, Top, bIsLow);
+			}
+		}
 		break;
+	}
 	}
 	MoveIntent = FVector::ZeroVector;
 }
@@ -443,11 +591,16 @@ void UZSCoverComponent::UpdateInCover(float DeltaTime)
 
 	// ---- Edges ----
 	FHitResult Tmp;
+	const bool bWasAtEdge = bAtRightEdge || bAtLeftEdge;
 	bAtRightEdge = !WallAt(Chest - Right * StepOut + Right * (Radius + 16.f), Into, Probe + 10.f, Tmp);
 	bAtLeftEdge = !WallAt(Chest - Right * StepOut - Right * (Radius + 16.f), Into, Probe + 10.f, Tmp);
 	if (bAtRightEdge != bAtLeftEdge)
 	{
 		EdgeSide = bAtRightEdge ? 1.f : -1.f;
+		if (!bWasAtEdge && MoveIntent.IsNearlyZero())
+		{
+			FaceSide = EdgeSide;   // settled next to an edge: look round it
+		}
 	}
 
 	// ---- Height can change along a wall (sandbags next to a truck) ----
@@ -472,7 +625,7 @@ void UZSCoverComponent::UpdateInCover(float DeltaTime)
 	const bool bFP = C->IsFirstPerson();
 	const bool bAim = WC && WC->GetCurrentWeapon() && (WC->IsADSHeld() || (bFP && bTrigger));
 	bBlindFire = !bFP && bTrigger && !bAim && (bLow || IsAtEdge());
-	PopAlpha = FMath::FInterpTo(PopAlpha, bAim ? 1.f : 0.f, DeltaTime, 12.f);
+	PopAlpha = FMath::FInterpTo(PopAlpha, bAim ? 1.f : 0.f, DeltaTime, CVarCoverSmooth.GetValueOnGameThread() != 0 ? FMath::Clamp(CVarCoverPopSpeed.GetValueOnGameThread(), 2.f, 30.f) : 12.f);
 	if (bLow)
 	{
 		SetCrouched(!bAim);   // pop up over the top to aim
@@ -483,7 +636,31 @@ void UZSCoverComponent::UpdateInCover(float DeltaTime)
 	}
 	// High cover: aiming at an edge steps out round it, and back in on release.
 	const float WantStep = (!bLow && bAim && (IsAtEdge() || FMath::Abs(StepOut) > 5.f)) ? EdgeSide * StepOutDistance : 0.f;
-	if (!FMath::IsNearlyEqual(StepOut, WantStep, 0.5f))
+	const float PeekTime = FMath::Clamp(CVarCoverPeekTime.GetValueOnGameThread(), 0.f, 0.6f);
+	if (CVarCoverSmooth.GetValueOnGameThread() != 0 && PeekTime > 0.01f && (!FMath::IsNearlyEqual(StepOut, WantStep, 0.5f) || FMath::Abs(StepOutVel) > 5.f))
+	{
+		// Round 4: eased out round the edge and back in (a critically damped spring: no start or stop with a jolt).
+		float S = StepOut, SV = StepOutVel;
+		// (In short steps: the spring's approximation holds below half its time, and a long frame still covers its time.)
+		for (float Left = FMath::Min(DeltaTime, 0.5f); Left > KINDA_SMALL_NUMBER; Left -= PeekTime * 0.45f)
+		{
+			FMath::CriticallyDampedSmoothing(S, SV, WantStep, 0.f, FMath::Min(Left, PeekTime * 0.45f), PeekTime);
+		}
+		const float Delta = S - StepOut;
+		FHitResult Hit;
+		C->SetActorLocation(C->GetActorLocation() + Right * Delta, true, &Hit);
+		StepOut += Hit.bBlockingHit ? Delta * Hit.Time : Delta;
+		StepOutVel = Hit.bBlockingHit ? 0.f : SV;
+		if (Hit.bBlockingHit && WantStep == 0.f)
+		{
+			StepOut = 0.f;
+		}
+		if (FMath::IsNearlyEqual(StepOut, WantStep, 0.5f) && FMath::Abs(StepOutVel) < 5.f)
+		{
+			StepOutVel = 0.f;
+		}
+	}
+	else if (!FMath::IsNearlyEqual(StepOut, WantStep, 0.5f))
 	{
 		const float Delta = FMath::Clamp(WantStep - StepOut, -520.f * DeltaTime, 520.f * DeltaTime);
 		FHitResult Hit;
@@ -516,6 +693,10 @@ void UZSCoverComponent::UpdateInCover(float DeltaTime)
 			AwayTime = 0.f;
 		}
 		const bool bBlocked = (Along > 0.f && bAtRightEdge) || (Along < 0.f && bAtLeftEdge);
+		if (FMath::Abs(Along) > 0.2f)
+		{
+			FaceSide = FMath::Sign(Along);   // (turns to look the way he is moving, even against an edge)
+		}
 		if (FMath::Abs(Along) > 0.2f && !bBlocked)
 		{
 			C->AddMovementInput(Right * FMath::Sign(Along), FMath::Abs(Along));
@@ -525,4 +706,117 @@ void UZSCoverComponent::UpdateInCover(float DeltaTime)
 	{
 		AwayTime = 0.f;
 	}
+}
+
+bool UZSCoverComponent::TryCoverToCover()
+{
+	// Round 4: cover to cover - the cover the camera looks at, within zs.Cover.C2CRange, run to and taken (the move a
+	// cover shooter is built round). Not straight back into this wall; the next cover must be a good step away, and the
+	// way there clear for his body (not through this wall's end).
+	AZSPlayerCharacter* C = GetChar();
+	UZSMovementComponent* Move = C ? C->GetZSMovement() : nullptr;
+	const float Range = CVarCoverC2CRange.GetValueOnGameThread();
+	if (!C || !Move || Range < 200.f || State != EZSCoverState::InCover || !C->GetController())
+	{
+		return false;
+	}
+	const FVector Look = FRotator(0.f, C->GetController()->GetControlRotation().Yaw, 0.f).Vector();
+	if (FVector::DotProduct(Look, WallNormal) < -0.85f)
+	{
+		return false;
+	}
+	FVector P, N;
+	float Top;
+	bool bIsLow;
+	// (From a little off this wall, so the probe does not find it again.)
+	const FVector From = C->GetActorLocation() + WallNormal * 30.f;
+	if (!ProbeCover(From, Look, Range, P, N, Top, bIsLow) || FVector::Dist2D(P, C->GetActorLocation()) < 180.f)
+	{
+		return false;
+	}
+	const float Radius = C->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	C2CTarget = FVector(P.X, P.Y, C->GetActorLocation().Z) + N * (Radius + 25.f);
+	bC2CVia = false;
+	{
+		const float HalfH = C->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const FVector Start = C->GetActorLocation() + FVector(0.f, 0.f, HalfH * 0.25f);
+		const FVector End(C2CTarget.X, C2CTarget.Y, Start.Z);
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSCoverToCover), false, C);
+		FCollisionObjectQueryParams Objects;
+		Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+		Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+		const FCollisionShape Body = FCollisionShape::MakeCapsule(Radius * 0.9f, HalfH * 0.7f);
+		auto Clear = [&](const FVector& A, const FVector& B) { return !GetWorld()->SweepTestByObjectType(A, B, FQuat::Identity, Objects, Body, Q); };
+		if (!Clear(Start, End))
+		{
+			// Blocked - most often by this cover's own end: round it first. Along the wall toward the target's side to
+			// where it stops, then on past by a body's width, and from there the straight run.
+			const FVector Into = -WallNormal;
+			const FVector Right = FVector::CrossProduct(FVector::UpVector, Into);
+			const float Side = FVector::DotProduct(End - Start, Right) >= 0.f ? 1.f : -1.f;
+			const FVector Chest(Start.X, Start.Y, FeetZ() + 55.f);
+			float EdgeAt = -1.f;
+			FHitResult Tmp;
+			for (float D = 20.f; D <= 400.f; D += 20.f)
+			{
+				if (!WallAt(Chest + Right * Side * D, Into, Radius + 50.f, Tmp))
+				{
+					EdgeAt = D;
+					break;
+				}
+			}
+			const FVector Via = Start + Right * Side * (EdgeAt + Radius + 25.f);
+			if (EdgeAt < 0.f || !Clear(Start, Via) || !Clear(Via, End))
+			{
+				UE_LOG(LogZS, Log, TEXT("Cover to cover: the way to the cover %.0f cm off is blocked."), FVector::Dist2D(Start, End));
+				return false;
+			}
+			bC2CVia = true;
+			C2CVia = FVector(Via.X, Via.Y, C->GetActorLocation().Z);
+		}
+	}
+	C2CDir = Flat(C2CTarget - C->GetActorLocation()).GetSafeNormal();
+	C2CTime = 0.f;
+	ExitCover();
+	bC2C = true;
+	Move->SetSprintInput(true);
+	UE_LOG(LogZS, Log, TEXT("Cover to cover: %s cover %.0f cm away."), bIsLow ? TEXT("low") : TEXT("high"), FVector::Dist2D(C->GetActorLocation(), C2CTarget));
+	return true;
+}
+
+void UZSCoverComponent::UpdateCoverToCover(float DeltaTime)
+{
+	AZSPlayerCharacter* C = GetChar();
+	UZSMovementComponent* Move = C ? C->GetZSMovement() : nullptr;
+	C2CTime += DeltaTime;
+	const FVector To = C ? Flat(C2CTarget - C->GetActorLocation()) : FVector::ZeroVector;
+	const float Dist = To.Size();
+	// (Given up if it takes too long, he leaves the ground, rolls, or is steered well away from it.)
+	const bool bSteeredOff = C2CTime > 0.3f && Move && Move->Velocity.Size2D() > 100.f && !bC2CVia && FVector::DotProduct(Move->Velocity.GetSafeNormal2D(), To.GetSafeNormal()) < -0.2f;
+	if (!C || !Move || !Move->IsMovingOnGround() || Move->IsRollScripted() || C2CTime > 4.f || bSteeredOff)
+	{
+		bC2C = false;
+		if (C) { C->CancelSprint(); }
+		return;
+	}
+	// Close enough: into it, from the run (the eased way in takes the speed on).
+	if (Dist < 140.f)
+	{
+		bC2C = false;
+		C->CancelSprint();
+		TryEnterCover(To.GetSafeNormal());
+		return;
+	}
+	// (Round the end of the cover he left first, if that is the way.)
+	if (bC2CVia)
+	{
+		const FVector ToVia = Flat(C2CVia - C->GetActorLocation());
+		if (ToVia.Size() > 50.f)
+		{
+			C->AddMovementInput(ToVia.GetSafeNormal(), 1.f);
+			return;
+		}
+		bC2CVia = false;
+	}
+	C->AddMovementInput(To / Dist, 1.f);
 }

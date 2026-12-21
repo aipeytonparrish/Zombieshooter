@@ -15,6 +15,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimMontage.h"
 #include "Kismet/GameplayStatics.h"
+#include "Camera/PlayerCameraManager.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "NiagaraComponent.h"
@@ -24,6 +25,8 @@
 #include "GameFramework/Controller.h"
 #include "Engine/PostProcessVolume.h"
 #include "EngineUtils.h"
+#include "Animation/ZSPlayerBodyAnimInstance.h"
+#include "DrawDebugHelpers.h"
 
 // Peak muzzle light (candelas). It was 120: in the dark bunker, with the eye adapted to the dark, every shot
 // whited out the hands and the near walls.
@@ -51,10 +54,15 @@ float ZSMapLightScale(UWorld* World)
 	return Cached;
 }
 
+static TAutoConsoleVariable<float> CVarRaidOwnFlash(TEXT("zs.Raid.OwnFlash"), 0.45f,
+	TEXT("Your own gun's muzzle flash in the mission, against everyone else's (1 = the same). A flash a metre from the camera, through the anamorphic bloom, washed out a quarter of the screen on every burst."));
 static TAutoConsoleVariable<int32> CVarZSMuzzleFX(TEXT("zs.MuzzleFX"), 0, TEXT("Pack muzzle flash Niagara: 0 off (our own spark flash), 1 pack flame, 2 pack flame + smoke. The pack's flame reads as a pink smudge 70 cm in front of the camera in daylight."));
 #include "Sound/SoundBase.h"
 #include "Weapons/ZSWeaponCatalog.h"
 #include "Weapons/ZSWeaponComponent.h"
+#include "Raid/ZSRaidGunFX.h"
+#include "Raid/ZSGameMode_Raid.h"
+#include "War/ZSWar.h"
 #include "Zombieshooter.h"
 
 namespace ZSWeaponPaths
@@ -183,9 +191,11 @@ void AZSWeaponBase::BorrowRifleRig()
 void AZSWeaponBase::BuildVisuals()
 {
 	USceneComponent* PartsParent = WeaponRoot;
-	// A borrowed rig is a first-person thing: in the (dev) third-person view the gun is built the old way.
+	// A borrowed rig is a first-person thing: in a third-person view, and in any other man's hands (the SEAL team, the
+	// garrison: the rig's hip idle carried their gun's parts off their hands), the gun is built the old way.
 	const AZSPlayerCharacter* OwnerChar = Cast<AZSPlayerCharacter>(GetOwner());
-	const bool bSkipBorrowed = AnimSet.bBorrowedRig && OwnerChar && !OwnerChar->IsFirstPerson();
+	const bool bOtherMan = !OwnerChar && Cast<APawn>(GetOwner()) != nullptr;
+	const bool bSkipBorrowed = AnimSet.bBorrowedRig && ((OwnerChar && !OwnerChar->IsFirstPerson()) || bOtherMan);
 	if (bSkipBorrowed)
 	{
 		AnimSet.bBorrowedRig = false;
@@ -400,6 +410,7 @@ void AZSWeaponBase::SolveBorrowedRig()
 				if (Mag)
 				{
 					Mag->UpdateComponentToWorld();
+					RigMagHomes.Add({ Mag, Mag->GetAttachParent(), Mag->GetAttachSocketName(), Mag->GetRelativeTransform() });
 					Mag->AttachToComponent(WeaponMesh, FAttachmentTransformRules::KeepWorldTransform, MagBone);
 					Mains.Add(Mag);
 				}
@@ -453,6 +464,66 @@ void AZSWeaponBase::ApplyCamo(FName CamoId)
 	{
 		if (P && !NoCamoParts.Contains(P)) { P->SetOverlayMaterial(MID); }
 	}
+	for (UStaticMeshComponent* P : RigFittedMags)
+	{
+		if (P) { P->SetOverlayMaterial(MID); }
+	}
+	PaintNaniteParts(C ? C->Id : FName(TEXT("NONE")));
+}
+
+void AZSWeaponBase::PaintNaniteParts(FName CamoId)
+{
+	// The 1947 guns are Nanite meshes, and Nanite draws no overlay material (the patterns above never showed on them).
+	// Their material (M_ZS_MeshyPBR) takes Tint, Saturation, Contrast, RoughnessScale and MetalScale: the finish is
+	// painted on with those - whitewash, olive paint, rust, gilt - on the full-detail mesh.
+	struct FPaint { float Sat, Con, Rough, Metal; FLinearColor Tint; };
+	const ZSWeaponCatalog::FCamo* C = ZSWeaponCatalog::FindCamo(CamoId);
+	const bool bFactory = !C || C->Id == FName(TEXT("NONE"));
+	FPaint Paint{ 1.f, 1.f, 1.f, 1.f, FLinearColor::White };
+	if (!bFactory)
+	{
+		if (C->Id == FName(TEXT("WOODLAND"))) { Paint = { 0.45f, 1.05f, 1.25f, 0.45f, FLinearColor(0.62f, 0.78f, 0.42f) }; }      // olive drab on the steel, the wood browner
+		else if (C->Id == FName(TEXT("ARCTIC"))) { Paint = { 0.f, 0.5f, 1.45f, 0.25f, FLinearColor(1.9f, 1.95f, 2.0f) }; }   // whitewash: lifted, grey-white, matt
+		else if (C->Id == FName(TEXT("RUST"))) { Paint = { 0.45f, 1.2f, 1.5f, 0.35f, FLinearColor(1.0f, 0.44f, 0.2f) }; }      // burnt orange and old iron, dull (brighter read salmon under the bench lamp)
+		else if (C->Id == FName(TEXT("GOLD"))) { Paint = { 0.f, 0.75f, 0.45f, 4.f, FLinearColor(2.1f, 1.5f, 0.55f) }; }       // gilt: bright, metal, polished
+		else
+		{
+			// The older patterns: their middle colour, as paint.
+			const FLinearColor M = (C->A + C->B + C->C) / 3.f;
+			const float Top = FMath::Max3(M.R, M.G, M.B);
+			Paint = { 0.3f, 1.f, 1.25f, C->Metal > 0.f ? 2.f : 0.5f, Top > 0.f ? M * (1.35f / Top) : FLinearColor::White };
+		}
+	}
+	for (UStaticMeshComponent* P : PartComponents)
+	{
+		if (!P || NoCamoParts.Contains(P) || !P->GetStaticMesh() || !P->GetStaticMesh()->IsNaniteEnabled()) { continue; }
+		FPaintedPart* Was = PaintedParts.FindByPredicate([P](const FPaintedPart& X) { return X.Comp.Get() == P; });
+		if (!Was)
+		{
+			if (bFactory) { continue; }   // never painted: nothing to put back
+			UMaterialInterface* Own = P->GetMaterial(0);
+			float Probe = 0.f;
+			if (!Own || !Own->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Saturation")), Probe)) { continue; }   // not the Meshy material
+			UMaterialInstanceDynamic* MID = P->CreateDynamicMaterialInstance(0);
+			if (!MID) { continue; }
+			FPaintedPart N;
+			N.Comp = P;
+			const UMaterialInterface* Mi = MID;   // (the interface's getters: the instance's own overloads hide them)
+			Mi->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Saturation")), N.Sat);
+			Mi->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Contrast")), N.Con);
+			Mi->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("RoughnessScale")), N.Rough);
+			Mi->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("MetalScale")), N.Metal);
+			Mi->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Tint")), N.Tint);
+			Was = &PaintedParts.Add_GetRef(N);
+		}
+		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(P->GetMaterial(0));
+		if (!MID) { continue; }
+		MID->SetScalarParameterValue(TEXT("Saturation"), bFactory ? Was->Sat : Was->Sat * Paint.Sat);
+		MID->SetScalarParameterValue(TEXT("Contrast"), bFactory ? Was->Con : Was->Con * Paint.Con);
+		MID->SetScalarParameterValue(TEXT("RoughnessScale"), bFactory ? Was->Rough : Was->Rough * Paint.Rough);
+		MID->SetScalarParameterValue(TEXT("MetalScale"), bFactory ? Was->Metal : Was->Metal * Paint.Metal);
+		MID->SetVectorParameterValue(TEXT("Tint"), bFactory ? Was->Tint : Was->Tint * Paint.Tint);
+	}
 }
 
 void AZSWeaponBase::Forge()
@@ -488,6 +559,10 @@ void AZSWeaponBase::Forge()
 		for (UStaticMeshComponent* P : PartComponents)
 		{
 			if (P && !NoCamoParts.Contains(P)) { P->SetOverlayMaterial(ForgeMID); }
+		}
+		for (UStaticMeshComponent* P : RigFittedMags)
+		{
+			if (P) { P->SetOverlayMaterial(ForgeMID); }
 		}
 	}
 }
@@ -535,9 +610,12 @@ void AZSWeaponBase::TickLaser()
 		LaserDot->SetMaterial(0, MID);
 		LaserDot->RegisterComponent();
 	}
-	FVector Eye;
-	FRotator ViewRot;
-	Holder->GetController()->GetPlayerViewPoint(Eye, ViewRot);
+	FVector Eye = Holder->GetActorLocation();
+	FRotator ViewRot = Holder->GetActorRotation();
+	if (AController* HolderController = Holder->GetController())
+	{
+		HolderController->GetPlayerViewPoint(Eye, ViewRot);
+	}
 	if (const AZSPlayerCharacter* RaidHolder = Cast<AZSPlayerCharacter>(Holder); RaidHolder && RaidHolder->IsRaid())
 	{
 		// The SEAL mission's body cam moves the view, not the aim: the dot goes where the shots go.
@@ -761,7 +839,8 @@ void AZSWeaponBase::Tick(float DeltaSeconds)
 	{
 		const AActor* Holder = GetOwner();
 		const UZSWeaponComponent* WC = Holder ? Holder->FindComponentByClass<UZSWeaponComponent>() : nullptr;
-		const bool bScoped = WC && WC->GetCurrentWeapon() == this && WC->GetADSAlpha() > 0.93f;
+		// (Over the shoulder in the mission, only the sight view puts the eye to the scope: holding aim stays behind him.)
+		const bool bScoped = WC && WC->GetCurrentWeapon() == this && WC->GetScopeAlpha() > 0.93f;
 		if (bScoped != bScopedView)
 		{
 			bScopedView = bScoped;
@@ -797,7 +876,7 @@ void AZSWeaponBase::Tick(float DeltaSeconds)
 	{
 		MuzzleFlashTime = FMath::Max(0.f, MuzzleFlashTime - DeltaSeconds);
 		const float Alpha = MuzzleFlashTime / 0.05f;
-		MuzzleLight->SetIntensity(Alpha * MuzzleLightPeak * MuzzleFlashScale * ZSMapLightScale(GetWorld()));
+		MuzzleLight->SetIntensity(Alpha * MuzzleLightPeak * MuzzleFlashScale * OwnLightScale * ZSMapLightScale(GetWorld()));
 	}
 	// A hot barrel smokes when the firing stops: a thin wisp curling up off the muzzle, longer the more it was worked.
 	if (BarrelHeat > 0.f)
@@ -904,7 +983,66 @@ void AZSWeaponBase::PlayMuzzleFlash()
 	// Heat: one per shot (a shotgun blast or a heavy round counts for more), capped; it bleeds off once you stop.
 	BarrelHeat = FMath::Min(BarrelHeat + (Stats.PelletCount > 1 ? 2.5f : FMath::Clamp(Stats.Damage / 40.f, 0.8f, 2.5f)), 14.f);
 	TimeSinceFlash = 0.f;
-	MuzzleLight->SetIntensity(MuzzleLightPeak * MuzzleFlashScale * ZSMapLightScale(GetWorld()));
+	// The mission: your own light a little less (zs.Raid.OwnFlash), and a mate's muzzle light half a metre from the
+	// camera lit One's hood and the wall beside him white (it falls off with the square of the distance): dimmer the
+	// nearer it fires to the lens, a tenth at 60 cm. Elsewhere, as it was.
+	const bool bMine = Cast<APawn>(GetOwner()) && Cast<APawn>(GetOwner())->IsPlayerControlled();
+	const bool bInRaid = ZSRaidGunFX::InRaid(this);
+	const float Own = (bMine && bInRaid) ? FMath::Clamp(CVarRaidOwnFlash.GetValueOnGameThread(), 0.f, 2.f) : 1.f;
+	float NearLens = 1.f;
+	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0); Cam && bInRaid && !bMine)
+	{
+		NearLens = FMath::Square(FMath::GetMappedRangeValueClamped(FVector2D(60.f, 400.f), FVector2D(0.32f, 1.f),
+			FVector::Dist(Cam->GetCameraLocation(), GetMuzzleWorldLocation())));
+	}
+	// (Your own light at half again: from a hand's breadth it lit the rifle's own parts white-hot in every shot.)
+	// (0.3 still glowed the receiver gold-white, 7-9% of the rifle clipped, in a review: 0.22.)
+	OwnLightScale = Own * NearLens * ((bMine && bInRaid) ? 0.22f : 1.f);
+	if (bInRaid)
+	{
+		// (No glint and a shorter reach: from half a metre the flash burnt the edge of the wall beside One into a white
+		// bar a third of the screen long.)
+		MuzzleLight->SetSpecularScale(0.f);
+		MuzzleLight->SetAttenuationRadius(250.f);
+		// (One's own: out past the hand on the handguard - at 70 cm past the muzzle it burnt a white blot into the glove
+		// with every shot - but never into the wall he is firing at: right on the plaster, it lit the wall white-hot.)
+		if (bMine)
+		{
+			float Ahead = 130.f;
+			FHitResult Wall;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSMuzzleLight), false, this);
+			Q.AddIgnoredActor(GetOwner());
+			const FVector From = GetMuzzleWorldLocation();
+			if (GetWorld()->LineTraceSingleByChannel(Wall, From, From + GetActorForwardVector() * 200.f, ECC_Visibility, Q))
+			{
+				Ahead = FMath::Clamp(Wall.Distance - 70.f, 0.f, 130.f);
+			}
+			// (Pulled back to the muzzle by a wall in front, it lit the rifle itself: dimmer the closer it has to sit.)
+			OwnLightScale *= FMath::GetMappedRangeValueClamped(FVector2D(0.f, 130.f), FVector2D(0.3f, 1.f), Ahead);
+			// (In world space along the barrel: on a gun whose light hangs off its mesh or a socket, the relative offset
+			// was in the mesh's own axes - out to the side of a pistol, through the wall beside One.)
+			MuzzleLight->SetWorldLocation(From + GetActorForwardVector() * Ahead);
+		}
+	}
+	// 1947: the flash a powder flash, with a touch of the gun's own colour. (Was the bolt's colour lightened: the US blue
+	// thrown on the reddish street at every shot came out as a lilac patch round whoever fired - a review's "purple patch".)
+	const FLinearColor Tint = bInRaid ? GetWarTint(FLinearColor::Transparent) : FLinearColor::Transparent;
+	MuzzleLight->SetLightColor(Tint.A > 0.f ? FMath::Lerp(FLinearColor(Tint.R, Tint.G, Tint.B, 1.f), FLinearColor(1.f, 0.62f, 0.25f), 0.7f)
+		: FLinearColor(1.f, 0.62f, 0.25f));
+	MuzzleLight->SetIntensity(MuzzleLightPeak * MuzzleFlashScale * ZSMapLightScale(GetWorld()) * OwnLightScale);
+	// The mission: the Realistic Gun VFX flash for this class of gun, riding on the barrel.
+	if (ZSRaidGunFX::FXOn(this))
+	{
+		FVector Aim = GetActorForwardVector();
+		if (const APawn* P = Cast<APawn>(GetOwner()); P && P->GetController())
+		{
+			Aim = P->GetController()->GetControlRotation().Vector();
+		}
+		if (ZSRaidGunFX::Muzzle(this, Stats.WeaponClass, GetMuzzleWorldLocation(), Aim, WeaponMesh, (Stats.PelletCount > 1 ? 1.1f : 1.f) * Own, Tint))
+		{
+			return;
+		}
+	}
 	if (CVarZSMuzzleFX.GetValueOnGameThread() == 0)
 	{
 		if (UZSBloodSubsystem* FX = GetWorld()->GetSubsystem<UZSBloodSubsystem>())
@@ -926,6 +1064,105 @@ void AZSWeaponBase::PlayMuzzleFlash()
 			FX->SpawnMuzzleFlash(Muzzle, Fwd, Size, FMath::Pow(ZSMapLightScale(GetWorld()), 0.8f));
 		}
 	}
+}
+
+FLinearColor AZSWeaponBase::GetWarTint(const FLinearColor& Fallback) const
+{
+	const UWorld* World = GetWorld();
+	const AZSGameMode_Raid* Raid = World ? World->GetAuthGameMode<AZSGameMode_Raid>() : nullptr;
+	if (!Raid || !Raid->IsWar())
+	{
+		return FLinearColor::Transparent;
+	}
+	const EZSWarSide Make = ZSWar::GunSide(ItemId);
+	if (Make != EZSWarSide::None)
+	{
+		return ZSWar::BoltColor(Make);
+	}
+	// (A gun of neither make: the colour its holder's side fires - the player's side for the player.)
+	if (Fallback.A > 0.f)
+	{
+		return Fallback;
+	}
+	const APawn* P = Cast<APawn>(GetOwner());
+	return (P && P->IsPlayerControlled()) ? ZSWar::BoltColor(ZSWar::PlayerSide(this)) : FLinearColor::Transparent;
+}
+
+static TAutoConsoleVariable<float> CVarZSGunGlow(TEXT("zs.Gun.Glow"), 0.1f,
+	TEXT("A gun in hand: how strongly its lit (blue or red) parts glow, of the strength the model was made with (two reviews saw the Garand's lights bloom over the frame; 1 = as made; 0.55 still looked the same, the glow far past white; at 0.2 the Thompson's magazine strip still clipped to white)."));
+
+void AZSWeaponBase::SetSightGlow(float Dim)
+{
+	Dim = FMath::Clamp(Dim, 0.f, 1.f);
+	const float Scale = FMath::Clamp(CVarZSGunGlow.GetValueOnGameThread(), 0.f, 2.f);
+	if (FMath::Abs(Dim - SightGlowShown) < 0.03f && !(Dim <= 0.f && SightGlowShown > 0.f) && FMath::IsNearlyEqual(Scale, SightGlowScale))
+	{
+		return;
+	}
+	SightGlowScale = Scale;
+	if (!bSightGlowFound)
+	{
+		if (Dim <= 0.f && FMath::IsNearlyEqual(Scale, 1.f))
+		{
+			return;   // (nothing made until the first look down the sights, unless the glow is scaled anyway)
+		}
+		bSightGlowFound = true;
+		TInlineComponentArray<UMeshComponent*> Meshes(this);
+		for (UMeshComponent* C : Meshes)
+		{
+			for (int32 i = 0; i < C->GetNumMaterials(); ++i)
+			{
+				UMaterialInterface* M = C->GetMaterial(i);
+				float Was = 0.f;
+				if (!M || !M->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("GlowStrength")), Was) || Was <= 0.f)
+				{
+					continue;
+				}
+				UMaterialInstanceDynamic* D = Cast<UMaterialInstanceDynamic>(M);
+				if (!D)
+				{
+					D = C->CreateDynamicMaterialInstance(i, M);
+				}
+				if (D)
+				{
+					SightGlowMIDs.Add(D);
+					SightGlowBase.Add(Was);
+				}
+			}
+		}
+	}
+	SightGlowShown = Dim;
+	for (int32 i = 0; i < SightGlowMIDs.Num(); ++i)
+	{
+		if (UMaterialInstanceDynamic* D = SightGlowMIDs[i].Get())
+		{
+			D->SetScalarParameterValue(TEXT("GlowStrength"), SightGlowBase[i] * Scale * (1.f - 0.82f * Dim));
+		}
+	}
+}
+
+void AZSWeaponBase::KillMuzzleLight()
+{
+	MuzzleFlashTime = 0.f;
+	if (MuzzleLight)
+	{
+		MuzzleLight->SetIntensity(0.f);
+	}
+}
+
+void AZSWeaponBase::PulseMuzzleLight(const FLinearColor& Colour, float Scale)
+{
+	if (!MuzzleLight || !IsActorTickEnabled())
+	{
+		return;
+	}
+	MuzzleFlashTime = 0.05f;
+	MuzzleFlashScale = 1.f;
+	OwnLightScale = FMath::Max(Scale, 0.f);
+	MuzzleLight->SetSpecularScale(0.f);
+	MuzzleLight->SetAttenuationRadius(260.f);
+	MuzzleLight->SetLightColor(FMath::Lerp(FLinearColor(Colour.R, Colour.G, Colour.B, 1.f), FLinearColor(1.f, 0.62f, 0.25f), 0.7f));   // (as the gun's own flash: a powder flash, not a blue lamp on the street)
+	MuzzleLight->SetIntensity(MuzzleLightPeak * ZSMapLightScale(GetWorld()) * OwnLightScale);
 }
 
 void AZSWeaponBase::SetMagazineHidden(bool bHide)
@@ -1099,6 +1336,8 @@ void AZSWeaponBase::SetupRigMags(const TArray<UStaticMeshComponent*>& MainMags)
 	// The pack's rifle skeleton has a bone for the magazine in the gun and one for the spare the hand brings.
 	for (UStaticMeshComponent* Old : RigReserveMags) { if (Old) { Old->DestroyComponent(); } }
 	RigReserveMags.Reset();
+	for (UStaticMeshComponent* Old : RigFittedMags) { if (Old) { Old->DestroyComponent(); } }
+	RigFittedMags.Reset();
 	RigMainMagBone = RigReserveMagBone = NAME_None;
 	const FReferenceSkeleton& RS = WeaponMesh->GetSkinnedAsset()->GetRefSkeleton();
 	if (RS.FindBoneIndex(TEXT("Magazine")) != INDEX_NONE && RS.FindBoneIndex(TEXT("Magazine_Reserve")) != INDEX_NONE)
@@ -1147,7 +1386,24 @@ void AZSWeaponBase::SetupRigMags(const TArray<UStaticMeshComponent*>& MainMags)
 	};
 	if (bRigMagInMesh)
 	{
-		if (UStaticMesh* Spare = LoadKept(AnimSet.ReserveMagMesh, KeepAlive)) { MakeSpare(Spare, FTransform::Identity, nullptr); }
+		if (UStaticMesh* Spare = LoadKept(AnimSet.ReserveMagMesh, KeepAlive))
+		{
+			MakeSpare(Spare, FTransform::Identity, nullptr);
+			// The gun's own magazine: the pack's gun mesh has none (its magazine is a separate piece on the magazine bone),
+			// so a rifle with no magazine in it. The full one, on that bone, hidden and dropped by the reload as the
+			// bone would be.
+			UStaticMeshComponent* Main = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+			Main->SetStaticMesh(Spare);
+			Main->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Main->SetupAttachment(WeaponMesh, RigMainMagBone);
+			Main->SetRelativeTransform(FTransform::Identity);
+			Main->SetFirstPersonPrimitiveType(WeaponMesh->FirstPersonPrimitiveType);
+			Main->SetLightingChannels(WeaponMesh->LightingChannels.bChannel0, WeaponMesh->LightingChannels.bChannel1, WeaponMesh->LightingChannels.bChannel2);
+			Main->SetOverlayMaterial(WeaponMesh->GetOverlayMaterial());
+			Main->RegisterComponent();
+			RigFittedMags.Add(Main);
+			RigMainMags.Add(Main);
+		}
 		RigDropMesh = LoadKept(AnimSet.DropMagMesh, KeepAlive);
 	}
 	else
@@ -1158,6 +1414,41 @@ void AZSWeaponBase::SetupRigMags(const TArray<UStaticMeshComponent*>& MainMags)
 		}
 	}
 	UE_LOG(LogZS, Log, TEXT("%s: rig magazines %s, %d spare part(s)"), *GetName(), *DescribeRigMags(), RigReserveMags.Num());
+}
+
+void AZSWeaponBase::SeatMagazinesForStill()
+{
+	for (const FMagHome& H : RigMagHomes)
+	{
+		if (UStaticMeshComponent* M = H.Mag.Get())
+		{
+			if (USceneComponent* P = H.Parent.Get())
+			{
+				M->AttachToComponent(P, FAttachmentTransformRules::KeepRelativeTransform, H.Socket);
+				M->SetRelativeTransform(H.Rel);
+			}
+		}
+	}
+	for (UStaticMeshComponent* Spare : RigReserveMags)
+	{
+		if (Spare) { Spare->SetVisibility(false); }
+	}
+	// A gun whose magazine is part of its own skinned mesh: its resting pose seats it (unposed, the bone may sit
+	// inside the receiver).
+	if (bRigMagInMesh && WeaponMesh && WeaponMesh->GetSkinnedAsset())
+	{
+		if (UAnimSequence* Rest = LoadKept(AnimSet.WeaponIdle, KeepAlive))
+		{
+			WeaponMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+			WeaponMesh->PlayAnimation(Rest, true);
+			WeaponMesh->TickAnimation(0.f, false);
+			WeaponMesh->RefreshBoneTransforms();
+		}
+		if (!RigMainMagBone.IsNone())
+		{
+			WeaponMesh->UnHideBoneByName(RigMainMagBone);
+		}
+	}
 }
 
 FString AZSWeaponBase::DescribeRigMags() const
@@ -1289,6 +1580,12 @@ void AZSWeaponBase::PrepareThirdPerson()
 			TPRightCurl = FVector(62.f, 28.f, 22.f);
 			TPLeftCurl = FVector(62.f, 58.f, 22.f);
 		}
+		if (bGripBarsInMeshSpace)
+		{
+			// (Those were for the animated gun's own mesh, which is not on this PC.)
+			GripBar = GuardBar = ForeGripBar = FZSGripBar();
+		}
+		FillMissingGripBars();
 		return;
 	}
 	// Animated guns: pose the first-person rig fully aimed, where the sight line is the camera's axis, and keep the gun
@@ -1338,6 +1635,16 @@ void AZSWeaponBase::PrepareThirdPerson()
 	Frame(TEXT("l"), false, TPLeftFingers, TPLeftPalm);
 	TPRightCurl = FVector(62.f, 28.f, 22.f);
 	TPLeftCurl = FVector(62.f, 58.f, 22.f);
+	if (bGripBarsInMeshSpace)
+	{
+		// The gun mesh's grip and handguard, carried to where the mesh now sits in weapon space.
+		const FTransform MeshToWeapon = GunRel;
+		GripBar = GripBar.Moved(MeshToWeapon);
+		GuardBar = GuardBar.Moved(MeshToWeapon);
+		ForeGripBar = ForeGripBar.Moved(MeshToWeapon);
+		bGripBarsInMeshSpace = false;
+	}
+	FillMissingGripBars();
 	TPEyeAnchor = FVector::ZeroVector;
 	WeaponMesh->AttachToComponent(WeaponRoot, FAttachmentTransformRules::KeepRelativeTransform);
 	WeaponMesh->SetRelativeTransform(GunRel);
@@ -1350,6 +1657,428 @@ void AZSWeaponBase::PrepareThirdPerson()
 	UE_LOG(LogZS, Log, TEXT("%s third person: grips R %s L %s, gun at %s, R fingers %s palm %s, L fingers %s palm %s"), *GetName(),
 		*TPRightGrip.ToCompactString(), *TPLeftGrip.ToCompactString(), *GunRel.GetLocation().ToCompactString(),
 		*TPRightFingers.ToCompactString(), *TPRightPalm.ToCompactString(), *TPLeftFingers.ToCompactString(), *TPLeftPalm.ToCompactString());
+}
+
+// ---- Third-person hands: the bars each hand closes round ----
+
+static TAutoConsoleVariable<float> CVarZSGripRightDown(TEXT("zs.Grip.RightDown"), 3.6f,   // (4.2 to 2.7, 06:15: a review saw the Thompson and MP 40 hand 3 cm low, the finger under the guard; compared at 4.2/2.7/1.5. 2.7 to 3.6, 14:40: with the finger hooked on the trigger the fist sat over the guard; at 3.6 the finger goes into it - compared on the Thompson, MP 40 and BAR)
+	TEXT("Third-person right hand: the palm's centre this far (cm) down the pistol grip from its top."));
+static TAutoConsoleVariable<float> CVarZSGripRightBehind(TEXT("zs.Grip.RightBehind"), 0.f,
+	TEXT("Third-person right hand: how far round the back of the grip the palm sits (0 = flat on its right side, 1 = 45 degrees round)."));
+static TAutoConsoleVariable<float> CVarZSGripStockWrist(TEXT("zs.Grip.StockWrist"), 1.f,   // (1.5 to 1, with RightDown 2.7 the Garand hand 3 cm forward: a review saw it jammed back under the chin)
+	TEXT("Third-person right hand on a rifle's raked stock wrist (the Garand, the Gewehr 41s): how far the hand goes back from the trigger guard and round under the wrist (0 = held like a pistol grip, as it was; 1 still read as a fist on top of the wrist)."));
+static TAutoConsoleVariable<float> CVarZSGripRightTilt(TEXT("zs.Grip.RightTilt"), 8.f,
+	TEXT("Third-person right hand: the knuckles this many degrees up the grip from square across it."));
+static TAutoConsoleVariable<float> CVarZSGripRightAlong(TEXT("zs.Grip.RightAlong"), 0.72f,
+	TEXT("Third-person right hand: where the grip meets the palm, as a share of the hand's length from the wrist (near the knuckles: the hand wraps it)."));
+static TAutoConsoleVariable<float> CVarZSGripGuardAt(TEXT("zs.Grip.GuardAt"), 0.38f,
+	TEXT("Third-person left hand: how far along the handguard it holds (0 = its rear end, 1 = its front)."));
+static TAutoConsoleVariable<float> CVarZSGripGuardReach(TEXT("zs.Grip.GuardReach"), 40.f,
+	TEXT("Third-person left hand: never more than this (cm) ahead of the top of the pistol grip."));
+static TAutoConsoleVariable<float> CVarZSGripGuardAngle(TEXT("zs.Grip.GuardAngle"), 45.f,   // (60 to 45, 06:45: a review saw the Garand support hand as an open claw under the stock; compared at 40, 60 and 80)
+	TEXT("Third-person left hand: how far under the handguard the palm is (90 = straight under it, 0 = flat on its left side)."));
+static TAutoConsoleVariable<float> CVarZSGripGuardTilt(TEXT("zs.Grip.GuardTilt"), 12.f,   // (25 to 12: at 25 and more the fingers pointed up the barrel; compared at 5, 25 and 45)
+	TEXT("Third-person left hand: the fingers point this many degrees forward of square across the handguard."));
+static TAutoConsoleVariable<float> CVarZSGripLeftAlong(TEXT("zs.Grip.LeftAlong"), 0.72f,
+	TEXT("Third-person left hand: where the handguard meets the palm, as a share of the hand's length from the wrist (near the knuckles)."));
+static TAutoConsoleVariable<float> CVarZSGripLeftBack(TEXT("zs.Grip.LeftBack"), 10.f,
+	TEXT("Third-person left hand on a handguard: cm drawn back toward the receiver from where it would be (0-20; never behind the handguard's start; the MG 42's bipod hold is left alone). A Fable review, 20 Dec: aimed, the left arm locked straight out."));
+static TAutoConsoleVariable<float> CVarZSGripPalmGap(TEXT("zs.Grip.PalmGap"), 0.14f,
+	TEXT("Third-person hands: the palm's surface this far out from the hand's bones, as a share of the hand's length."));
+static TAutoConsoleVariable<float> CVarZSGripCup(TEXT("zs.Grip.Cup"), 1.8f,
+	TEXT("Third-person pistol: the support hand wraps this much (cm) outside the grip, round the shooting hand's fingers."));
+static TAutoConsoleVariable<int32> CVarZSGripDebug(TEXT("zs.Grip.Debug"), 0,
+	TEXT("Draws the bars the third-person hands close round (green rings) and the wrist targets (red)."));
+
+FZSGripBar FZSGripBar::Grip(const FVector& Min, const FVector& Max)
+{
+	// The box holds the rake: the top sits forward of the bottom by the box's depth less the grip's own.
+	FZSGripBar G;
+	const float Depth = FMath::Min(4.6f, (Max.X - Min.X) * 0.62f);
+	const float Y = (Min.Y + Max.Y) * 0.5f;
+	G.To = FVector(Max.X - Depth * 0.5f, Y, Max.Z);
+	G.From = FVector(Min.X + Depth * 0.5f, Y, Min.Z);
+	G.HalfWidth = FMath::Max((Max.Y - Min.Y) * 0.5f, 0.8f);
+	G.HalfDepth = FMath::Max(Depth * 0.5f, 0.8f);
+	return G;
+}
+
+FZSGripBar FZSGripBar::Guard(const FVector& Min, const FVector& Max)
+{
+	FZSGripBar G;
+	const FVector C = (Min + Max) * 0.5f;
+	G.From = FVector(Min.X, C.Y, C.Z);
+	G.To = FVector(Max.X, C.Y, C.Z);
+	G.HalfWidth = FMath::Max((Max.Y - Min.Y) * 0.5f, 0.8f);
+	G.HalfDepth = FMath::Max((Max.Z - Min.Z) * 0.5f, 0.8f);
+	return G;
+}
+
+FZSGripBar FZSGripBar::Upright(const FVector& Min, const FVector& Max)
+{
+	FZSGripBar G;
+	const FVector C = (Min + Max) * 0.5f;
+	G.From = FVector(C.X, C.Y, Min.Z);
+	G.To = FVector(C.X, C.Y, Max.Z);
+	G.HalfWidth = FMath::Max((Max.Y - Min.Y) * 0.5f, 0.8f);
+	G.HalfDepth = FMath::Clamp((Max.X - Min.X) * 0.5f, 0.8f, 2.2f);
+	return G;
+}
+
+FZSGripBar FZSGripBar::Moved(const FTransform& X) const
+{
+	if (!IsSet())
+	{
+		return *this;
+	}
+	FZSGripBar G = *this;
+	G.From = X.TransformPosition(From);
+	G.To = X.TransformPosition(To);
+	const float Scale = X.GetScale3D().GetAbsMax();
+	G.HalfWidth *= Scale;
+	G.HalfDepth *= Scale;
+	return G;
+}
+
+FVector FZSGripHold::Wrist(float HandLength) const
+{
+	const float Gap = FMath::Clamp(CVarZSGripPalmGap.GetValueOnGameThread(), 0.f, 0.5f) * HandLength;
+	return Point - Palm * (Reach + Gap) - Fingers * (Along * HandLength);
+}
+
+void AZSWeaponBase::FillMissingGripBars()
+{
+	if (!GripBar.IsSet())
+	{
+		// A grip of the usual size (7 deep with its rake, 10 tall, 2.8 wide) whose top front is just ahead of and above
+		// the wrist the gun gives.
+		const FVector R = TPRightGrip;
+		GripBar = FZSGripBar::Grip(FVector(R.X + 2.f, -1.4f, R.Z + 1.5f - 10.f), FVector(R.X + 9.f, 1.4f, R.Z + 1.5f));
+	}
+	if (!GuardBar.IsSet())
+	{
+		// A handguard 4 wide and 4.4 deep, its underside just over the wrist the gun gives.
+		const FVector L = TPLeftGrip;
+		GuardBar = FZSGripBar::Guard(FVector(L.X - 4.f, -2.f, L.Z + 1.5f), FVector(L.X + 14.f, 2.f, L.Z + 5.9f));
+	}
+}
+
+bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
+{
+	if (!GripBar.IsSet() || !GuardBar.IsSet())
+	{
+		return false;
+	}
+	auto Square = [](const FVector& V, const FVector& Axis) { return (V - Axis * FVector::DotProduct(V, Axis)).GetSafeNormal(); };
+	// Across the bar and across the palm, toward the muzzle (the way the fingers go round).
+	auto Ahead = [](const FVector& Axis, const FVector& Palm) { const FVector T = FVector::CrossProduct(Axis, Palm).GetSafeNormal(); return T.X < 0.f ? -T : T; };
+	// How far the bar's surface is from its centre line toward Dir (square to it).
+	auto Radius = [](const FZSGripHold& H, const FVector& Dir)
+	{
+		const FVector E2 = FVector::CrossProduct(H.Axis, H.Across).GetSafeNormal();
+		const float U = FVector::DotProduct(Dir, H.Across) / FMath::Max(H.A, 0.1f);
+		const float V = FVector::DotProduct(Dir, E2) / FMath::Max(H.B, 0.1f);
+		return 1.f / FMath::Max(FMath::Sqrt(U * U + V * V), 0.01f);
+	};
+	auto OnBar = [&Square](FZSGripHold& H, const FZSGripBar& G)
+	{
+		H.Axis = (G.To - G.From).GetSafeNormal();
+		H.Across = Square(FVector::RightVector, H.Axis);
+		H.A = G.HalfWidth;
+		H.B = G.HalfDepth;
+	};
+	const float Tilt = FMath::DegreesToRadians(CVarZSGripRightTilt.GetValueOnGameThread());
+	const float Behind = FMath::Clamp(CVarZSGripRightBehind.GetValueOnGameThread(), -1.f, 1.f);
+
+	// Right hand: round the pistol grip, the palm on its right side and a little behind, the knuckles round the front.
+	{
+		FZSGripHold& H = Right;
+		OnBar(H, GripBar);
+		const float Len = FVector::Dist(GripBar.From, GripBar.To);
+		// A rifle's stock wrist (raked well back, not a pistol grip - the Garand and the two Gewehr 41s): the hand
+		// further back from the trigger guard, the palm round under the wrist and the fingers square across it. (A
+		// Fable review, 20 Dec: the hand came at the wrist over the top, the fingers reaching forward through the guard.)
+		const float Wrist = H.Axis.Z < 0.65f ? FMath::Clamp(CVarZSGripStockWrist.GetValueOnGameThread(), 0.f, 2.f) : 0.f;
+		H.Point = GripBar.To - H.Axis * FMath::Min(CVarZSGripRightDown.GetValueOnGameThread() + 3.f * Wrist, Len * 0.6f);
+		H.Palm = Square(FVector(Behind, -1.f, 0.55f * Wrist), H.Axis);
+		const float FingerTilt = Tilt - FMath::DegreesToRadians(26.f) * Wrist;
+		H.Fingers = (Ahead(H.Axis, H.Palm) * FMath::Cos(FingerTilt) + H.Axis * FMath::Sin(FingerTilt)).GetSafeNormal();
+		H.Reach = Radius(H, -H.Palm);
+		H.Along = CVarZSGripRightAlong.GetValueOnGameThread();
+	}
+
+	FZSGripHold& H = Left;
+	if (Stats.WeaponClass == EZSWeaponClass::Pistol)
+	{
+		// Pistol: the support hand cups the shooting hand - palm on the grip's left, fingers over the right hand's.
+		const float Cup = FMath::Clamp(CVarZSGripCup.GetValueOnGameThread(), 0.f, 5.f);
+		H.Axis = Right.Axis;
+		H.Across = Right.Across;
+		H.A = Right.A + Cup;
+		H.B = Right.B + Cup;
+		H.Point = Right.Point - H.Axis * 1.2f;
+		H.Palm = Square(FVector(0.15f, 1.f, 0.f), H.Axis);
+		H.Fingers = (Ahead(H.Axis, H.Palm) * FMath::Cos(-0.35f) + H.Axis * FMath::Sin(-0.35f)).GetSafeNormal();
+		H.Reach = Radius(H, -H.Palm) - Cup * 0.6f;
+		H.Along = CVarZSGripLeftAlong.GetValueOnGameThread();
+	}
+	else if (ForeGripBar.IsSet() && (bForeGripFixed || Attachments.Contains(TEXT("UB_VGRIP"))))
+	{
+		// A vertical grip: held like the pistol grip, mirrored.
+		OnBar(H, ForeGripBar);
+		const float Len = FVector::Dist(ForeGripBar.From, ForeGripBar.To);
+		// (The MP40's magazine housing: up under the receiver, the web of the hand at its top. 3.6 cm down, as a vertical
+		// grip is held, a Fable review saw the magazine coming straight out of the fist.)
+		H.Point = ForeGripBar.To - H.Axis * FMath::Min(bForeGripFixed ? 1.f : 3.6f, Len * 0.5f);
+		H.Palm = Square(FVector(Behind, 1.f, 0.f), H.Axis);
+		H.Fingers = (Ahead(H.Axis, H.Palm) * FMath::Cos(Tilt) + H.Axis * FMath::Sin(Tilt)).GetSafeNormal();
+		H.Reach = Radius(H, -H.Palm);
+		H.Along = CVarZSGripRightAlong.GetValueOnGameThread();
+	}
+	else
+	{
+		// The handguard: palm under it on the left, fingers round under and up the right side, thumb along the left.
+		OnBar(H, GuardBar);
+		float T = FMath::Clamp(CVarZSGripGuardAt.GetValueOnGameThread(), 0.f, 1.f);
+		const float Run = GuardBar.To.X - GuardBar.From.X;
+		const float MaxX = GripBar.To.X + CVarZSGripGuardReach.GetValueOnGameThread();
+		if (bLeftHoldFromSpec && Run > 1.f)
+		{
+			T = FMath::Clamp((Stats.LeftHand.Location.X - GuardBar.From.X) / Run, 0.f, 1.f);   // (where that gun is really held)
+		}
+		else if (Run > 1.f && GuardBar.From.X + Run * T > MaxX)
+		{
+			T = FMath::Clamp((MaxX - GuardBar.From.X) / Run, 0.f, 1.f);
+		}
+		H.Point = FMath::Lerp(GuardBar.From, GuardBar.To, T);
+		// (zs.Grip.LeftBack: slid back ALONG the handguard, never past its rear end - straight back in X took the hand off
+		// the bar's centre line on a handguard that is not level. A review, 20 Dec.)
+		H.Point -= (GuardBar.To - GuardBar.From).GetSafeNormal()
+			* FMath::Min(FMath::Clamp(CVarZSGripLeftBack.GetValueOnGameThread(), 0.f, 20.f), float(FVector::Dist(GuardBar.From, H.Point)));
+		// (A support hold set below the handguard - the MG 42's bipod legs, folded back under the barrel jacket: the hand
+		// closes on the legs, a bundle about 5 by 3 cm, not on the jacket. A Fable review saw it round the jacket, which
+		// is scalding after a belt.)
+		if (bLeftHoldFromSpec && Stats.LeftHand.Location.Z < FMath::Min(GuardBar.From.Z, GuardBar.To.Z) - GuardBar.HalfDepth)
+		{
+			H.Point = FVector(Stats.LeftHand.Location.X, 0.f, Stats.LeftHand.Location.Z);
+			H.A = 2.4f;
+			H.B = 1.6f;
+		}
+		const float Up = FMath::DegreesToRadians(CVarZSGripGuardAngle.GetValueOnGameThread());
+		H.Palm = Square(FVector(0.f, FMath::Cos(Up), FMath::Sin(Up)), H.Axis);
+		FVector Round = FVector::CrossProduct(H.Axis, H.Palm).GetSafeNormal();
+		if (Round.Z > 0.f)
+		{
+			Round = -Round;   // under the bar, not over it
+		}
+		const float Fwd = FMath::DegreesToRadians(CVarZSGripGuardTilt.GetValueOnGameThread());
+		H.Fingers = (Round * FMath::Cos(Fwd) + H.Axis * FMath::Sin(Fwd)).GetSafeNormal();
+		H.Reach = Radius(H, -H.Palm);
+		H.Along = CVarZSGripLeftAlong.GetValueOnGameThread();
+	}
+	return true;
+}
+
+static TAutoConsoleVariable<int32> CVarZSGripTriggerAlways(TEXT("zs.Grip.TriggerAlways"), 1,
+	TEXT("Third-person hands: 1 = the shooting hand's index finger on the trigger always - at the ready, walking, running, aiming, the player, his squad, the enemy and the front end's soldiers (the owner, 20 Dec: \"his fingers are on the trigger always\"); 0 = laid along the receiver until the gun comes up."));
+
+// ---- The period carry and hands, from the Blender reference (round 4, 20 Dec evening) ----
+// Tools/Blender/hold_reference.py posed the soldier with each 1947 gun the way the period manuals and photographs show
+// (gun-holds-research-2): the right upper arm hanging by the ribs, the forearm about level toward the buckle, the grip
+// in that hand at navel height, the butt by the right hip. Measured off it: where the grip sits from the pelvis and how
+// the gun is turned, per kind of gun; and how far each hand turns about its palm to keep the wrist straight (the game's
+// square-across hold bent the rifle wrist 66 degrees at the carry). zs.Hold.Period 1 puts all of it on (B); 0 is carry F (A).
+static TAutoConsoleVariable<int32> CVarZSHoldPeriod(TEXT("zs.Hold.Period"), 0,
+	TEXT("1 = the period carry from the Blender reference (B): the long gun's grip placed from the pelvis by kind of gun (zs.Hold.PeriodRifle / SMG / AR / MG), the hands turned about their palms to keep the wrists straight (zs.Grip.PeriodTurn) and the left hand nearer the balance at the carry (zs.Grip.PeriodLeftBack). 0 = carry F, zs.Hold.LowReady (A). Everyone: the player, the squad, the Reich."));
+static TAutoConsoleVariable<FString> CVarZSHoldPeriodRifle(TEXT("zs.Hold.PeriodRifle"), TEXT("17.5 1.9 -41.3 2 -28 -8"),
+	TEXT("zs.Hold.Period, rifles with a stock wrist (Garand, Gewehr 41s) at the low port: the grip (the right palm's point on it) from the right collarbone's root - forward, right, up cm in the facing, at the reference's arm length (58.3 cm shoulder to wrist; scaled to the body's own) - then the gun's pitch, yaw, roll (Blender reference: Garand 15 1.9 -41.2 / 5 -30 -8, G41 20 1.8 -41.4 / -6 -26 -8)."));
+static TAutoConsoleVariable<FString> CVarZSHoldPeriodSMG(TEXT("zs.Hold.PeriodSMG"), TEXT("17.7 6.8 -44.8 -5 -15 -4"),
+	TEXT("zs.Hold.Period, submachine guns at the hip (Blender: Thompson 19 7 -43.4 / 2 -12 -4, MP 40 16.4 6.6 -46.3 / -12 -18 -4): grip from the right collarbone, pitch, yaw, roll."));
+static TAutoConsoleVariable<FString> CVarZSHoldPeriodAR(TEXT("zs.Hold.PeriodAR"), TEXT("17.1 5.2 -49 -3 -20 -6"),
+	TEXT("zs.Hold.Period, the BAR (automatic rifles) at the low port, lower and heavier: grip from the right collarbone, pitch, yaw, roll."));
+static TAutoConsoleVariable<FString> CVarZSHoldPeriodMG(TEXT("zs.Hold.PeriodMG"), TEXT("20.4 -5.2 -40.2 0 -34 -4"),
+	TEXT("zs.Hold.Period, the MG 42 at the hip, the butt by the right hip and trailing, the muzzle across so the left hand reaches the folded bipod (Blender: lower and further right, as the photographs show it, the arm fell 23 cm short of the bipod): grip from the right collarbone, pitch, yaw, roll."));
+static TAutoConsoleVariable<FString> CVarZSHoldPeriodSprint(TEXT("zs.Hold.PeriodSprint"), TEXT("-1.1 0 6.7 0"),
+	TEXT("zs.Hold.Period, running: added to the grip (forward, right, up cm) and the pitch - drawn up tighter under the chest (Blender, from the collarbone: -1 to -2 forward, +6.5 to +7 up on every gun)."));
+static TAutoConsoleVariable<FString> CVarZSHoldPeriodCrouch(TEXT("zs.Hold.PeriodCrouch"), TEXT("-6.1 0 4.8"),
+	TEXT("zs.Hold.Period, crouched: added to the grip (forward, right, up cm) - drawn in under the leaning chest, over the raised knee (Blender, from the collarbone: -6 forward, +4.5 to +5 up)."));
+static TAutoConsoleVariable<FString> CVarZSGripPeriodTurn(TEXT("zs.Grip.PeriodTurn"), TEXT("40 55 -10 35 35 55 -30 20"),
+	TEXT("zs.Hold.Period: degrees each hand turns about its palm toward the run of what it holds, to keep the wrist straight - right on a stock wrist carry / aimed, right on a pistol grip carry / aimed, left under a handguard carry / aimed, left round a magazine housing carry / aimed (the Blender search for the least wrist bend: rifle wrist 66 -> 27 degrees at the carry)."));
+static TAutoConsoleVariable<FString> CVarZSGripPeriodLeftBack(TEXT("zs.Grip.PeriodLeftBack"), TEXT("6 11"),
+	TEXT("zs.Hold.Period, at the carry: cm the left hand sits further back along the handguard, near the balance (period: 22-30 cm ahead of the trigger) - long guns, then automatic rifles and machine guns."));
+
+// (Parsed again only when a setting changes: every soldier reads these every frame.)
+static void ZSPeriodFloats(const TAutoConsoleVariable<FString>& Var, float* Out, int32 Num)
+{
+	struct FCache { FString Last; TArray<float> V; bool bSet = false; };
+	static TMap<const void*, FCache> Caches;
+	FCache& C = Caches.FindOrAdd(&Var);
+	const FString S = Var.GetValueOnAnyThread();
+	if (!C.bSet || S != C.Last)
+	{
+		TArray<FString> Parts;
+		S.Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+		C.V.Reset();
+		for (const FString& P : Parts) { C.V.Add(FCString::Atof(*P)); }
+		C.Last = S;
+		C.bSet = true;
+	}
+	for (int32 i = 0; i < Num && i < C.V.Num(); ++i) { Out[i] = C.V[i]; }
+}
+
+bool ZSPeriodCarry(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, float BodyYawDeg, float Crouch, float (&LR)[6], float (&SP)[6])
+{
+	if (!W || !Body || CVarZSHoldPeriod.GetValueOnGameThread() == 0 || W->Stats.WeaponClass == EZSWeaponClass::Pistol
+		|| !Body->DoesSocketExist(TEXT("clavicle_r")) || !Body->DoesSocketExist(TEXT("head"))
+		|| !Body->DoesSocketExist(TEXT("upperarm_r")) || !Body->DoesSocketExist(TEXT("lowerarm_r")) || !Body->DoesSocketExist(TEXT("hand_r")))
+	{
+		return false;
+	}
+	FZSGripHold R, L;
+	if (!W->MakeHolds(R, L))
+	{
+		return false;
+	}
+	const EZSWeaponClass C = W->Stats.WeaponClass;
+	float G[6] = { 17.5f, 1.9f, -41.3f, 2.f, -28.f, -8.f };
+	ZSPeriodFloats(C == EZSWeaponClass::LMG ? CVarZSHoldPeriodMG : C == EZSWeaponClass::AssaultRifle ? CVarZSHoldPeriodAR
+		: C == EZSWeaponClass::SMG ? CVarZSHoldPeriodSMG : CVarZSHoldPeriodRifle, G, 6);
+	float Spr[4] = { -1.1f, 0.f, 6.7f, 0.f };
+	ZSPeriodFloats(CVarZSHoldPeriodSprint, Spr, 4);
+	float Cr[3] = { -6.1f, 0.f, 4.8f };
+	ZSPeriodFloats(CVarZSHoldPeriodCrouch, Cr, 3);
+	const FRotator Yaw(0.f, BodyYawDeg, 0.f);
+	// (From the right collarbone's root, not the pelvis: the arm hangs from the shoulder girdle, so placed from it the elbow
+	// and the forearm keep the reference's angles whatever the stance's lean - from the pelvis the game's forward-leaning
+	// idle had the forearm level and the gun held out in front. Scaled by the body's arm against the reference's 58.3 cm.)
+	const FVector Head = Body->GetSocketLocation(TEXT("head"));
+	const FVector BaseFromHead = Yaw.UnrotateVector(Body->GetSocketLocation(TEXT("clavicle_r")) - Head);
+	const float Arm = FVector::Dist(Body->GetSocketLocation(TEXT("upperarm_r")), Body->GetSocketLocation(TEXT("lowerarm_r")))
+		+ FVector::Dist(Body->GetSocketLocation(TEXT("lowerarm_r")), Body->GetSocketLocation(TEXT("hand_r")));
+	const float K = FMath::Clamp(Arm / 58.3f, 0.8f, 1.5f);
+	{
+		static const IConsoleVariable* ReachLog = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Grip.ReachLog"));
+		static double LastBodyLog = 0.0;
+		const double NowS = FPlatformTime::Seconds();
+		if (ReachLog && ReachLog->GetInt() >= 2 && NowS - LastBodyLog > 1.0)
+		{
+			LastBodyLog = NowS;
+			UE_LOG(LogZS, Log, TEXT("Period carry: %s arm %.1f cm (x%.2f); collarbone from head %s, pelvis from head %s, shoulder from head %s."),
+				*GetNameSafe(Body->GetOwner()), Arm, K, *BaseFromHead.ToCompactString(),
+				*Yaw.UnrotateVector(Body->GetSocketLocation(TEXT("pelvis")) - Head).ToCompactString(),
+				*Yaw.UnrotateVector(Body->GetSocketLocation(TEXT("upperarm_r")) - Head).ToCompactString());
+		}
+	}
+	// The callers place the gun's cheek point (TPEyeAnchor) from the head: from the grip's place, through the gun.
+	const FVector EyeFromGrip = W->TPEyeAnchor - R.Point;
+	const FVector Grip = (FVector(G[0], G[1], G[2]) + FVector(Cr[0], Cr[1], Cr[2]) * FMath::Clamp(Crouch, 0.f, 1.f)) * K;
+	auto Fill = [&](float (&Out)[6], const FVector& At, float Pitch)
+	{
+		const FVector S = BaseFromHead + At + FRotator(Pitch, G[4], G[5]).RotateVector(EyeFromGrip);
+		Out[0] = S.X; Out[1] = S.Y; Out[2] = S.Z; Out[3] = Pitch; Out[4] = G[4]; Out[5] = G[5];
+	};
+	Fill(LR, Grip, G[3]);
+	Fill(SP, Grip + FVector(Spr[0], Spr[1], Spr[2]) * K, G[3] + Spr[3]);
+	return true;
+}
+
+void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponToWorld, const FTransform& BodyXf, float HandLength, float Trigger) const
+{
+	const FQuat GunQ = WeaponToWorld.GetRotation();
+	auto Dir = [&](const FVector& V) { return BodyXf.InverseTransformVectorNoScale(GunQ.RotateVector(V)); };
+	auto At = [&](const FVector& P) { return BodyXf.InverseTransformPosition(WeaponToWorld.TransformPosition(P)); };
+	IK.Gun = BodyXf.InverseTransformRotation(GunQ);
+	IK.bHasGun = true;
+	IK.Right = At(TPRightGrip);
+	IK.Left = At(TPLeftGrip);
+	IK.RightFingers = Dir(TPRightFingers);
+	IK.RightPalm = Dir(TPRightPalm);
+	IK.LeftFingers = Dir(TPLeftFingers);
+	IK.LeftPalm = Dir(TPLeftPalm);
+	IK.RightCurl = TPRightCurl;
+	IK.LeftCurl = TPLeftCurl;
+	IK.Trigger = CVarZSGripTriggerAlways.GetValueOnAnyThread() != 0 ? 1.f : FMath::Clamp(Trigger, 0.f, 1.f);
+
+	static const IConsoleVariable* WrapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Grip.Wrap"));
+	FZSGripHold R, L;
+	if ((WrapVar && WrapVar->GetInt() == 0) || !MakeHolds(R, L))
+	{
+		return;
+	}
+	// (zs.Hold.Period: each hand turned about its palm toward the run of the bar - the grip lies across the palm on a
+	// slant, as real hands hold it - so the wrist stays in line with the forearm; at the carry the left hand nearer the
+	// balance. Blended from the carry to the aim by Trigger, the gun coming up.)
+	if (CVarZSHoldPeriod.GetValueOnAnyThread() != 0 && Stats.WeaponClass != EZSWeaponClass::Pistol)
+	{
+		const float Up = FMath::Clamp(Trigger, 0.f, 1.f);
+		float T[8] = { 40.f, 55.f, -10.f, 35.f, 35.f, 55.f, -30.f, 20.f };
+		ZSPeriodFloats(CVarZSGripPeriodTurn, T, 8);
+		float Back[2] = { 6.f, 11.f };
+		ZSPeriodFloats(CVarZSGripPeriodLeftBack, Back, 2);
+		auto Turn = [](FZSGripHold& H, float Deg, bool bRight)
+		{
+			FVector UpBar = (H.Axis - H.Palm * FVector::DotProduct(H.Axis, H.Palm)).GetSafeNormal();
+			if (UpBar.IsNearlyZero())
+			{
+				return;
+			}
+			if (bRight ? UpBar.Z < 0.f : UpBar.X < 0.f)
+			{
+				UpBar = -UpBar;   // (right: up the grip; left: toward the muzzle)
+			}
+			const float A = FMath::DegreesToRadians(FMath::Clamp(Deg, -80.f, 80.f));
+			H.Fingers = (H.Fingers * FMath::Cos(A) + UpBar * FMath::Sin(A)).GetSafeNormal();
+		};
+		const bool bStock = R.Axis.Z < 0.65f;   // (a rifle's raked stock wrist, as MakeHolds tells it)
+		Turn(R, FMath::Lerp(bStock ? T[0] : T[2], bStock ? T[1] : T[3], Up), true);
+		const bool bHousing = ForeGripBar.IsSet() && (bForeGripFixed || Attachments.Contains(TEXT("UB_VGRIP")));
+		Turn(L, FMath::Lerp(bHousing ? T[6] : T[4], bHousing ? T[7] : T[5], Up), false);
+		if (!bHousing && GuardBar.IsSet())   // (the MG 42's bipod hold too: back along the legs)
+		{
+			const bool bHeavy = Stats.WeaponClass == EZSWeaponClass::AssaultRifle || Stats.WeaponClass == EZSWeaponClass::LMG;
+			const float Cm = FMath::Clamp(bHeavy ? Back[1] : Back[0], 0.f, 20.f) * (1.f - Up);
+			L.Point -= L.Axis * FMath::Min(Cm, float(FVector::Dist(GuardBar.From, L.Point)));   // (never behind the handguard's start)
+		}
+	}
+	auto Put = [&](const FZSGripHold& H, FVector& OutWrist, FVector& OutFingers, FVector& OutPalm, FZSHandWrap& OutWrap)
+	{
+		OutWrist = At(H.Wrist(HandLength));
+		OutFingers = Dir(H.Fingers);
+		OutPalm = Dir(H.Palm);
+		OutWrap.Point = At(H.Point);
+		OutWrap.Axis = Dir(H.Axis);
+		OutWrap.Across = Dir(H.Across);
+		OutWrap.A = H.A;
+		OutWrap.B = H.B;
+		OutWrap.Alpha = 1.f;
+	};
+	Put(R, IK.Right, IK.RightFingers, IK.RightPalm, IK.RightWrap);
+	Put(L, IK.Left, IK.LeftFingers, IK.LeftPalm, IK.LeftWrap);
+
+#if ENABLE_DRAW_DEBUG
+	if (CVarZSGripDebug.GetValueOnGameThread() != 0 && GetWorld())
+	{
+		for (const FZSGripHold* H : { &R, &L })
+		{
+			const FVector E2 = FVector::CrossProduct(H->Axis, H->Across).GetSafeNormal();
+			for (const float Along : { -2.f, 0.f, 2.f })
+			{
+				FVector Prev;
+				for (int32 k = 0; k <= 16; ++k)
+				{
+					const float A = 2.f * PI * k / 16.f;
+					const FVector P = WeaponToWorld.TransformPosition(H->Point + H->Axis * Along + H->Across * (H->A * FMath::Cos(A)) + E2 * (H->B * FMath::Sin(A)));
+					if (k > 0) { DrawDebugLine(GetWorld(), Prev, P, FColor::Green, false, -1.f, SDPG_Foreground, 0.f); }
+					Prev = P;
+				}
+			}
+			const FVector W = WeaponToWorld.TransformPosition(H->Wrist(HandLength));
+			DrawDebugPoint(GetWorld(), W, 6.f, FColor::Red, false, -1.f, SDPG_Foreground);
+			DrawDebugLine(GetWorld(), W, WeaponToWorld.TransformPosition(H->Wrist(HandLength) + H->Fingers * HandLength), FColor::Red, false, -1.f, SDPG_Foreground, 0.f);
+			DrawDebugLine(GetWorld(), WeaponToWorld.TransformPosition(H->Point), WeaponToWorld.TransformPosition(H->Point - H->Palm * 4.f), FColor::Blue, false, -1.f, SDPG_Foreground, 0.f);
+		}
+	}
+#endif
 }
 
 void AZSWeaponBase::UpdateDriverPlacement()
@@ -1375,9 +2104,14 @@ void AZSWeaponBase::PlayShotEffects(bool bAimed, float Loudness)
 	{
 		return;
 	}
-	if (Loaded.FireSounds.Num() > 0)
+	if (Loaded.FireSounds.Num() > 0 && Loudness > 0.f)   // (0: the mission played the shot itself)
 	{
 		USoundBase* Sound = Loaded.FireSounds[FMath::RandRange(0, Loaded.FireSounds.Num() - 1)];
+		// (The mission: the Gun Sounds pack's recording for this class of gun.)
+		if (ZSRaidGunFX::SoundsOn(this))
+		{
+			if (USoundBase* Pack = ZSRaidGunFX::Shot(Stats.WeaponClass)) { Sound = Pack; }
+		}
 		UGameplayStatics::SpawnSoundAttached(Sound, WeaponMesh, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, true,
 			Loudness, FMath::FRandRange(0.97f, 1.03f));
 	}

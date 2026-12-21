@@ -5,6 +5,7 @@
 #include "Camera/CameraTypes.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Weapons/ZSWeaponComponent.h"
+#include "Weapons/ZSWeaponBase.h"
 #include "HAL/IConsoleManager.h"
 
 // Round 4 (20 Dec): the roll and the peek, calmer (the Division 2 camera: no FOV pop on a roll, almost no tilt on a peek).
@@ -16,6 +17,14 @@ static TAutoConsoleVariable<float> CVarRaidCameraMotion(TEXT("zs.Raid.CameraMoti
 	TEXT("Raid: how much the camera moves at all - head bob, sway, tilt, the kick of each shot, the body cam, hits and landings (1 = as it was; 0.72 = the default, 28% steadier). The lens look (grain, fringing, dark corners) is kept."));
 static TAutoConsoleVariable<float> CVarRaidBodyCam(TEXT("zs.Raid.BodyCam"), 0.475f,
 	TEXT("Raid: how much the camera moves like a body-worn camera - the wearer's breathing and weight shifts, each footfall, a roll into turns (0 = steady, 0.475 = the default (was 0.5), 1 = full). Also scaled by the camera-effects setting."));
+
+// Round 6 (sights): the sight view's depth of field.
+static TAutoConsoleVariable<float> CVarZSAimDOF(TEXT("zs.Aim.DOF"), 12.f,
+	TEXT("Round 6: down real iron sights the eye focuses past the rear sight - how soft the rear sight is, as the blur's width in pixels on a 1920-wide screen (the receiver nearer the eye is softer, the front post and the target stay sharp; 0 = off, everything sharp as before). Live."));
+static TAutoConsoleVariable<float> CVarZSAimDOFFocus(TEXT("zs.Aim.DOFFocus"), 40.f,
+	TEXT("Round 6: the distance the eye focuses at down the sights, metres (anything past a few metres looks the same: the post and the target sharp)."));
+static TAutoConsoleVariable<float> CVarZSAimDOFOptic(TEXT("zs.Aim.DOFOptic"), 0.f,
+	TEXT("Round 6: the same soft focus on a mounted 3D scope's eyepiece housing, as a share of zs.Aim.DOF (0 = off: the picture in the glass is drawn over the housing and stays sharp either way)."));
 
 UZSCameraComponent::UZSCameraComponent()
 {
@@ -329,6 +338,32 @@ void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desire
 			// (The bob and the tilt stay, less: a held rifle still moves with the breath, but the sights must stay usable.)
 			DesiredView.Location = FMath::Lerp(DesiredView.Location, Eye + (DesiredView.Location - GetComponentLocation()) * 0.35f, E);
 			DesiredView.Rotation.Roll = FMath::Lerp(DesiredView.Rotation.Roll, DesiredView.Rotation.Roll * 0.3f, E);
+			// Round 6 (zs.Aim.DOF): the eye focuses past the rear sight. A real lens's depth of field, set from how soft the
+			// rear sight should be: the rear sight a hand's width from the eye is a soft ring, the receiver under it softer
+			// still, the front post (four to five times further off) and the target sharp. The blur's width on screen for a
+			// thing D from the eye, focused far, is SensorWidth / (4 tan^2(FOV / 2) x Fstop x D): the sensor width is solved
+			// from the blur wanted at the rear sight, so it holds at any field of view and any screen.
+			const AZSWeaponBase* Gun = WC->GetCurrentWeapon();
+			const float BlurPx = CVarZSAimDOF.GetValueOnGameThread();
+			if (Gun && BlurPx > 0.f && (Gun->Stats.bIronSights || (Gun->Stats.OpticPower > 0.f && !Gun->Stats.bSightScope && CVarZSAimDOFOptic.GetValueOnGameThread() > 0.f)))
+			{
+				const bool bOptic = !Gun->Stats.bIronSights;
+				// (cm from the eye to the rear sight / the scope's eyepiece)
+				const float Near = FMath::Max(bOptic ? FMath::Abs(Gun->Stats.OpticEyepiece.X - Gun->Stats.SightViewEye.X) : FVector::Dist(Gun->Stats.IronRear, Gun->Stats.SightViewEye), 4.f);
+				const float Want = FMath::Clamp(BlurPx * (bOptic ? CVarZSAimDOFOptic.GetValueOnGameThread() : 1.f), 0.f, 60.f) / 1920.f * E;
+				const float Fstop = 4.f;
+				const float TanHalf = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(DesiredView.FOV, 10.f, 150.f) * 0.5f));
+				FPostProcessSettings& PP = DesiredView.PostProcessSettings;
+				DesiredView.PostProcessBlendWeight = 1.f;
+				PP.bOverride_DepthOfFieldFstop = true;
+				PP.DepthOfFieldFstop = Fstop;
+				PP.bOverride_DepthOfFieldMinFstop = true;
+				PP.DepthOfFieldMinFstop = 0.f;   // (a round blur, not the blades' polygon)
+				PP.bOverride_DepthOfFieldSensorWidth = true;
+				PP.DepthOfFieldSensorWidth = FMath::Max(Want * 4.f * TanHalf * TanHalf * Fstop * Near * 10.f, 0.1f);   // (mm)
+				PP.bOverride_DepthOfFieldFocalDistance = true;
+				PP.DepthOfFieldFocalDistance = FMath::Clamp(CVarZSAimDOFFocus.GetValueOnGameThread(), 1.f, 1000.f) * 100.f;
+			}
 		}
 	}
 	if (ShotAlpha > 0.f)

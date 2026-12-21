@@ -38,7 +38,9 @@ static TAutoConsoleVariable<int32> CVarBloodTrails(TEXT("zs.Blood.Trails"), 1,
 	TEXT("Round 4 blood: 1 = a wounded man leaves drops on the ground as he moves (more the harder he bleeds; it ebbs in about 30 s)."));
 static TAutoConsoleVariable<int32> CVarBloodWounds(TEXT("zs.Blood.Wounds"), 1,
 	TEXT("Round 4 blood: 1 = each hit stains the man's body and clothes where the round went in (M_ZS_BloodOverlay, up to 8 wounds a man)."));
-static TAutoConsoleVariable<int32> CVarBloodMaxDecals(TEXT("zs.Blood.MaxDecals"), 280,
+static TAutoConsoleVariable<float> CVarBloodMore(TEXT("zs.Blood.More"), 1.f,
+	TEXT("Round 6: \"a little bit more blood\" on top of round 4's - 1 = about a third more mist and drops out of a hit, one more and slightly bigger splat on the wall and the ground behind, the killing wound spurting two or three more times as he falls, a pool a fifth bigger with a second one spreading from the wound; 0 = round 4's amounts exactly; 2 = twice the extra."));
+static TAutoConsoleVariable<int32> CVarBloodMaxDecals(TEXT("zs.Blood.MaxDecals"), 360,
 	TEXT("Round 4 blood: the most blood decals on the ground and walls at once (the oldest is reused; 40-600)."));
 static TAutoConsoleVariable<int32> CVarBloodSprayRate(TEXT("zs.Blood.SprayRate"), 16,
 	TEXT("Round 4 blood: the most pack sprays started in any one second (performance under heavy fire)."));
@@ -1313,6 +1315,7 @@ void UZSBloodSubsystem::SpawnRichHit(const FVector& Location, const FVector& Dir
 	EnsureRich();
 	const float Amount = FMath::Clamp(CVarBloodAmount.GetValueOnGameThread(), 0.3f, 3.f);
 	const float Gore = UZSGoreSubsystem::DismemberEnabled() ? 1.f : 0.7f;
+	const float More = FMath::Clamp(CVarBloodMore.GetValueOnGameThread(), 0.f, 2.f);   // (round 6: a little more of everything)
 
 	// Who, where and how hard: the player's round says (NoteRound, this frame); else the nearest man to the wound.
 	APawn* Victim = nullptr;
@@ -1405,7 +1408,7 @@ void UZSBloodSubsystem::SpawnRichHit(const FVector& Location, const FVector& Dir
 	{
 		int32 LiveMist = 0;
 		for (const FParticle& Pt : Particles) { LiveMist += (Pt.Kind == EKind::Puff && Pt.Color.G < 0.02f && Pt.Color.R > Pt.Color.G * 5.f); }
-		const int32 Mists = LiveMist > 30 ? 0 : FMath::RoundToInt((2.f + 1.5f * Power) * Gore * FMath::Sqrt(Amount));
+		const int32 Mists = LiveMist > 30 ? 0 : FMath::RoundToInt((2.f + 1.5f * Power) * (1.f + 0.4f * More) * Gore * FMath::Sqrt(Amount));
 		for (int32 i = 0; i < Mists; ++i)
 		{
 			FParticle* P = AddParticle(EKind::Puff);
@@ -1413,14 +1416,14 @@ void UZSBloodSubsystem::SpawnRichHit(const FVector& Location, const FVector& Dir
 			P->Location = Location + FMath::VRand() * 3.f;
 			P->Velocity = FMath::VRandCone(bBack ? -Out : Out, FMath::DegreesToRadians(bBack ? 40.f : 24.f)) * FMath::FRandRange(90.f, 360.f) * (bBack ? 0.5f : 1.f);
 			P->Size = FMath::FRandRange(4.f, 9.f);
-			P->EndSize = P->Size * FMath::FRandRange(3.f, 4.5f) * FMath::Sqrt(Power) * (bBack ? 0.6f : 1.f);
+			P->EndSize = P->Size * FMath::FRandRange(3.f, 4.5f) * FMath::Sqrt(Power) * (bBack ? 0.6f : 1.f) * (1.f + 0.15f * More);
 			P->MaxLife = FMath::FRandRange(0.3f, 0.6f);
 			P->Drag = 6.f;
 			P->Gravity = 0.25f;
 			P->Opacity = FMath::FRandRange(0.4f, 0.6f);
 			P->Color = (bCyborg && i % 3 == 2) ? FLinearColor(0.012f, 0.011f, 0.01f) : MistColor * FMath::FRandRange(0.6f, 1.f);
 		}
-		const int32 Drops = FMath::RoundToInt((14.f + 16.f * Power) * Gore * Amount);
+		const int32 Drops = FMath::RoundToInt((14.f + 16.f * Power) * (1.f + 0.35f * More) * Gore * Amount);
 		for (int32 i = 0; i < Drops; ++i)
 		{
 			FParticle* P = AddParticle(EKind::Drop);
@@ -1463,14 +1466,14 @@ void UZSBloodSubsystem::SpawnRichHit(const FVector& Location, const FVector& Dir
 	{
 		Params.AddIgnoredActor(Victim);
 	}
-	const int32 Splats = FMath::Clamp(FMath::RoundToInt((1.f + (Power > 1.2f ? 1.f : 0.f) + (bHead ? 1.f : 0.f) + (bKill ? 0.6f : 0.f)) * Amount), 1, 4);
+	const int32 Splats = FMath::Clamp(FMath::RoundToInt((1.f + (Power > 1.2f ? 1.f : 0.f) + (bHead ? 1.f : 0.f) + (bKill ? 0.6f : 0.f) + 0.7f * More) * Amount), 1, More > 0.f ? 5 : 4);
 	int32 PlacedWall = 0, PlacedFloor = 0;
 	FHitResult Hit;
 	for (int32 i = 0; i < Splats; ++i)
 	{
 		const FVector Cone = FMath::VRandCone((Out + FVector(0.f, 0.f, -0.12f * i)).GetSafeNormal(), FMath::DegreesToRadians(7.f + 8.f * i));
 		const FVector Start = Location + Out * 15.f;
-		const float Reach = 430.f * FMath::Sqrt(FMath::Min(Power, 2.f));
+		const float Reach = 430.f * (1.f + 0.2f * More) * FMath::Sqrt(FMath::Min(Power, 2.f));
 		// (Nothing behind him within reach - open ground: the spatter falls on the ground a step or two behind him.)
 		bool bStruck = World->LineTraceSingleByChannel(Hit, Start, Start + Cone * Reach, ECC_Visibility, Params) && !(Hit.GetActor() && Hit.GetActor()->IsA<APawn>());
 		if (!bStruck)
@@ -1481,7 +1484,7 @@ void UZSBloodSubsystem::SpawnRichHit(const FVector& Location, const FVector& Dir
 		if (bStruck)
 		{
 			const float Near = 1.f - Hit.Time * 0.55f;
-			const float Size = FMath::FRandRange(60.f, 115.f) * Near * FMath::Sqrt(Power) * FMath::Sqrt(Amount);
+			const float Size = FMath::FRandRange(60.f, 115.f) * (1.f + 0.15f * More) * Near * FMath::Sqrt(Power) * FMath::Sqrt(Amount);
 			const float Cos = FMath::Abs(FVector::DotProduct(Cone, Hit.ImpactNormal));
 			const float Aspect = FMath::Clamp(1.f / FMath::Max(Cos, 0.4f), 1.f, 2.3f);
 			const FVector Along = Cone - Hit.ImpactNormal * FVector::DotProduct(Cone, Hit.ImpactNormal);
@@ -1490,13 +1493,13 @@ void UZSBloodSubsystem::SpawnRichHit(const FVector& Location, const FVector& Dir
 		}
 	}
 	// Drops on the ground under him and a step behind (a head shot, a kill: more).
-	const int32 Floor = FMath::Clamp(FMath::RoundToInt((1.f + (bHead ? 1.f : 0.f) + (bKill ? 1.f : 0.f) + (Power > 1.3f ? 1.f : 0.f)) * Amount), 1, 4);
+	const int32 Floor = FMath::Clamp(FMath::RoundToInt((1.f + (bHead ? 1.f : 0.f) + (bKill ? 1.f : 0.f) + (Power > 1.3f ? 1.f : 0.f) + 0.7f * More) * Amount), 1, More > 0.f ? 5 : 4);
 	for (int32 i = 0; i < Floor; ++i)
 	{
 		const FVector From = Location + Flat * FMath::FRandRange(10.f, 120.f) + FVector(FMath::FRandRange(-25.f, 25.f), FMath::FRandRange(-25.f, 25.f), 0.f);
 		if (World->LineTraceSingleByChannel(Hit, From, From - FVector(0.f, 0.f, 320.f), ECC_Visibility, Params) && !(Hit.GetActor() && Hit.GetActor()->IsA<APawn>()))
 		{
-			PlaceSplat(Hit.ImpactPoint, Hit.ImpactNormal, FMath::FRandRange(18.f, 42.f) * FMath::Sqrt(Amount), Flat, FMath::FRandRange(1.f, 1.6f), SplatterDecal(bCyborg && i == 1), 0.5f, 2.5f);
+			PlaceSplat(Hit.ImpactPoint, Hit.ImpactNormal, FMath::FRandRange(18.f, 42.f) * (1.f + 0.2f * More) * FMath::Sqrt(Amount), Flat, FMath::FRandRange(1.f, 1.6f), SplatterDecal(bCyborg && i == 1), 0.5f, 2.5f);
 			++PlacedFloor;
 		}
 	}
@@ -1508,6 +1511,14 @@ void UZSBloodSubsystem::SpawnRichHit(const FVector& Location, const FVector& Dir
 		V->LastHit = Now;
 		V->Bleed = FMath::Min(1.f, V->Bleed + 0.3f * Power);
 		V->bHeadHit |= bHead;
+		V->LastBone = Bone;
+		V->LastOut = Out;
+		if (bKill && More > 0.f && V->Spurts == 0 && V->DeadSince <= 0.0)
+		{
+			// (Round 6: the wound that killed him spurts on as he falls - TickVictims.)
+			V->Spurts = bHead ? 2 : 3;
+			V->NextSpurt = Now + 0.16;
+		}
 		if (CVarBloodWounds.GetValueOnGameThread() != 0 && Mesh && Bone != NAME_None)
 		{
 			AddWoundMark(*V, Location, Bone, Dir, (bHead ? 5.f : 6.5f) * FMath::Clamp(FMath::Sqrt(Power), 0.8f, 1.4f));
@@ -1589,6 +1600,7 @@ void UZSBloodSubsystem::TickVictims(float DeltaTime)
 	}
 
 	const float PoolTime = FMath::Clamp(CVarBloodPoolTime.GetValueOnGameThread(), 1.f, 60.f);
+	const float More = FMath::Clamp(CVarBloodMore.GetValueOnGameThread(), 0.f, 2.f);
 	for (int32 i = Victims.Num() - 1; i >= 0; --i)
 	{
 		FVictim& V = Victims[i];
@@ -1611,9 +1623,57 @@ void UZSBloodSubsystem::TickVictims(float DeltaTime)
 			{
 				V.DeadSince = Now;
 			}
+			// Round 6: the killing wound spurts on for a second as he falls - weaker each time - and leaves its drops on
+			// the ground under it.
+			if (V.Spurts > 0 && Now >= V.NextSpurt && Mesh && More > 0.f && UZSGoreSubsystem::BloodEnabled())
+			{
+				--V.Spurts;
+				V.NextSpurt = Now + FMath::FRandRange(0.22f, 0.36f);
+				const FVector Wound = V.LastBone != NAME_None && Mesh->GetBoneIndex(V.LastBone) != INDEX_NONE ? Mesh->GetBoneLocation(V.LastBone) : Mesh->Bounds.Origin;
+				const FVector Way = (V.LastOut * 0.5f + FVector(0.f, 0.f, 0.6f)).GetSafeNormal();
+				const int32 Drops = FMath::RoundToInt((6.f + 3.f * V.Spurts) * Amount * More);
+				for (int32 d = 0; d < Drops; ++d)
+				{
+					FParticle* Pt = AddParticle(EKind::Drop);
+					Pt->Location = Wound + FMath::VRand() * 2.f;
+					Pt->Velocity = FMath::VRandCone(Way, FMath::DegreesToRadians(32.f)) * FMath::FRandRange(80.f, 240.f);
+					Pt->Size = FMath::FRandRange(0.8f, 2.2f);
+					Pt->EndSize = Pt->Size * 0.6f;
+					Pt->MaxLife = FMath::FRandRange(0.4f, 0.8f);
+					Pt->Gravity = 1.f;
+					Pt->Drag = 0.6f;
+					Pt->Stretch = 0.012f;
+					Pt->Opacity = 1.f;
+					Pt->Color = (V.bCyborg && d % 4 == 1) ? FLinearColor(0.014f, 0.013f, 0.012f) : DropColor * FMath::FRandRange(0.8f, 1.3f);
+				}
+				if (World->LineTraceSingleByChannel(Hit, Wound, Wound - FVector(0.f, 0.f, 260.f), ECC_Visibility, Params) && !(Hit.GetActor() && Hit.GetActor()->IsA<APawn>()))
+				{
+					PlaceSplat(Hit.ImpactPoint + FVector(FMath::FRandRange(-14.f, 14.f), FMath::FRandRange(-14.f, 14.f), 0.f), Hit.ImpactNormal, FMath::FRandRange(18.f, 34.f) * FMath::Sqrt(Amount), FVector::ZeroVector, FMath::FRandRange(1.f, 1.4f),
+						SplatterDecal(V.bCyborg && V.Spurts == 1), 0.5f, 2.5f);
+				}
+				if (CVarBloodLog.GetValueOnGameThread() != 0)
+				{
+					UE_LOG(LogZS, Log, TEXT("Blood spurt: %s from %s, %d drops, %d to come"), *GetNameSafe(P), *V.LastBone.ToString(), Drops, V.Spurts);
+				}
+			}
+			// Round 6: and once the first pool is out, a second spreads from the wound itself (the pool reads as running out of him, not a disc).
+			if (V.bPooled && !V.bLobe && More > 0.f && Now - V.DeadSince > 4.5 && Mesh && CVarBloodPools.GetValueOnGameThread() != 0 && UZSGoreSubsystem::BloodEnabled())
+			{
+				V.bLobe = true;
+				const FVector Wound = V.LastBone != NAME_None && Mesh->GetBoneIndex(V.LastBone) != INDEX_NONE ? Mesh->GetBoneLocation(V.LastBone) : Mesh->Bounds.Origin;
+				const FVector Side = Wound + FVector(FMath::FRandRange(-30.f, 30.f), FMath::FRandRange(-30.f, 30.f), 0.f);
+				if (World->LineTraceSingleByChannel(Hit, Side + FVector(0.f, 0.f, 40.f), Side - FVector(0.f, 0.f, 220.f), ECC_Visibility, Params) && !(Hit.GetActor() && Hit.GetActor()->IsA<APawn>()))
+				{
+					PlacePool(Hit.ImpactPoint, Hit.ImpactNormal, FMath::Lerp(70.f, 110.f, FMath::Clamp((V.Hits - 1) / 4.f, 0.f, 1.f)) * FMath::Sqrt(More) * FMath::Sqrt(Amount), V.bCyborg && FMath::RandBool(), 0.8f / PoolTime);
+					if (CVarBloodLog.GetValueOnGameThread() != 0)
+					{
+						UE_LOG(LogZS, Log, TEXT("Blood pool: %s, the second pool from %s"), *GetNameSafe(P), *V.LastBone.ToString());
+					}
+				}
+			}
 			// The pool, once he has come to rest: under his middle, spreading out over PoolTime; a converted man's runs
 			// with oil; a head wound pools again by the head.
-			if (!V.bPooled && Now - V.DeadSince > 1.6 && CVarBloodPools.GetValueOnGameThread() != 0 && UZSGoreSubsystem::BloodEnabled())
+			if (!V.bPooled && Now - V.DeadSince > (More > 0.f ? 1.3 : 1.6) && CVarBloodPools.GetValueOnGameThread() != 0 && UZSGoreSubsystem::BloodEnabled())
 			{
 				V.bPooled = true;
 				FVector Centre = P->GetActorLocation();
@@ -1625,7 +1685,7 @@ void UZSBloodSubsystem::TickVictims(float DeltaTime)
 						: Mesh->Bounds.Origin;
 				}
 				const bool bDead = HC && HC->IsDead();
-				const float Size = FMath::Lerp(120.f, 210.f, FMath::Clamp((V.Hits - 1) / 4.f, 0.f, 1.f)) * (V.bBig ? 1.3f : 1.f) * (bDead ? 1.f : 0.6f) * FMath::Sqrt(Amount);
+				const float Size = FMath::Lerp(120.f, 210.f, FMath::Clamp((V.Hits - 1) / 4.f, 0.f, 1.f)) * (V.bBig ? 1.3f : 1.f) * (bDead ? 1.f : 0.6f) * (1.f + 0.2f * More) * FMath::Sqrt(Amount);
 				const bool bGround = World->LineTraceSingleByChannel(Hit, Centre + FVector(0.f, 0.f, 40.f), Centre - FVector(0.f, 0.f, 220.f), ECC_Visibility, Params);
 				if (CVarBloodLog.GetValueOnGameThread() != 0)
 				{

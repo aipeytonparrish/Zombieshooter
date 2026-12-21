@@ -6,6 +6,7 @@
 #include "Engine/StreamableManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/PackageName.h"
+#include "NiagaraSystem.h"
 
 static TAutoConsoleVariable<int32> CVarZSWarPreload(TEXT("zs.War.Preload"), 1,
 	TEXT("1947 (QA round 5): load the mission's loot, blood and bodies in the background as the level opens (1), instead of each on the frame it is first wanted (0: the old way - a 0.5 s freeze at the first blood and at the Commander's rifle case)."));
@@ -99,6 +100,10 @@ namespace ZSWarPreload
 				Add(FString::Printf(TEXT("/Game/MovementAnimsetPro/Animations/InPlace/%s.%s"), N, N));
 			}
 		}
+		for (const TCHAR* N : { TEXT("HeadBack"), TEXT("HeadFwd"), TEXT("ChestBack"), TEXT("GutFold"), TEXT("LegL"), TEXT("LegR"), TEXT("ShoulderL"), TEXT("ShoulderR"), TEXT("BackArch"), TEXT("RunTumble"), TEXT("KneelSlump"), TEXT("SideL"), TEXT("SideR") })
+		{
+			Add(FString::Printf(TEXT("/Game/ZS_Imported/Animations/Deaths_r6/A_ZS_D6_%s.A_ZS_D6_%s"), N, N));   // (deaths-r6: the hit-and-fold death clips)
+		}
 		const int32 BodyCount = Paths.Num() - BodiesFrom;
 
 		// The 1947 guns in the men's hands, their scopes and their hand poses: in Paris no Reich soldier stands at the start,
@@ -113,6 +118,16 @@ namespace ZSWarPreload
 			{
 				Add(Bare + FString::Printf(TEXT(".SM_%s_BodyBare"), G));
 			}
+			// (Round 6 review: the iron sights' own parts and the scope guns' cut body - MountIrons swaps them in on every gun,
+			// the Reich's too, and parts load on the spot, so the first drop with each gun loaded them on its frame.)
+			for (const TCHAR* Part : { TEXT("IronRear"), TEXT("IronFront"), TEXT("BodyBare6") })
+			{
+				const FString P = FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_%s"), G, G, Part);
+				if (FPackageName::DoesPackageExist(P))
+				{
+					Add(P + TEXT(".") + FPackageName::GetShortName(P));
+				}
+			}
 			Add(FString::Printf(TEXT("/Game/ZS_Imported/Animations/Hands/A_ZS_Hand_%s.A_ZS_Hand_%s"), G, G));
 		}
 		for (const TCHAR* O : { TEXT("DE4x"), TEXT("US4x"), TEXT("DE2x"), TEXT("US2x") })
@@ -121,20 +136,71 @@ namespace ZSWarPreload
 		}
 		const int32 Guns = Paths.Num() - GunsFrom;
 
+		// Round 6 (the owner's play log: 156 ms at 6.6 s, 160 ms at 10.3 s): the battle's explosions, fires and impacts.
+		// In the editor's game (-game, uncooked) a Niagara system that is loaded defers its compile until it is first
+		// used - "Compiling System ... took 0.16 s" on that frame. Loaded here, and their compiles started when the
+		// preload is done (below), they are ready before the first shell lands.
+		const int32 FxFrom = Paths.Num();
+		for (int32 i = 1; i <= 3; ++i) { Add(FString::Printf(TEXT("/Game/AllExplosions/Niagara/Big/NS_Explosion_Big_%d.NS_Explosion_Big_%d"), i, i)); }
+		for (int32 i = 1; i <= 4; ++i) { Add(FString::Printf(TEXT("/Game/AllExplosions/Niagara/Medium/NS_Explosion_Medium_%d.NS_Explosion_Medium_%d"), i, i)); }
+		for (int32 i = 1; i <= 5; ++i) { Add(FString::Printf(TEXT("/Game/RealisticFireFX/FX/Floor/NS_FireFloor_%02d.NS_FireFloor_%02d"), i, i)); }
+		for (const TCHAR* P : {
+			TEXT("/Game/PyroVFX/Niagara_FX/Explosions/NS_Debris_FX.NS_Debris_FX"), TEXT("/Game/PyroVFX/Niagara_FX/Explosions/NS_Fire_Trail.NS_Fire_Trail"),
+			TEXT("/Game/PyroVFX/Niagara_FX/Explosions/NS_Grenade_Ex_01.NS_Grenade_Ex_01"), TEXT("/Game/PyroVFX/Niagara_FX/Explosions/NS_Grenade_Ex_02.NS_Grenade_Ex_02"),
+			TEXT("/Game/PyroVFX/Niagara_FX/Explosions/NS_General_S_Ex_01.NS_General_S_Ex_01"), TEXT("/Game/PyroVFX/Niagara_FX/Explosions/NS_General_M_Ex_01.NS_General_M_Ex_01"),
+			TEXT("/Game/PyroVFX/Niagara_FX/Fire/NS_Fire_FX_System_01.NS_Fire_FX_System_01"), TEXT("/Game/PyroVFX/Niagara_FX/Fire/NS_Fire_FX_System_02.NS_Fire_FX_System_02"),
+			TEXT("/Game/RealisticFireFX/FX/FireBallBurst/NS_FireBurst_1.NS_FireBurst_1"), TEXT("/Game/RealisticFireFX/FX/Spark/Burst/NS_Spark_01.NS_Spark_01"),
+			TEXT("/Game/RealisticFireFX/FX/Structure/NS_FireWindow_1.NS_FireWindow_1"), TEXT("/Game/RealisticFireFX/FX/Structure/NS_FireWall_1.NS_FireWall_1"),
+			TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Dirt/NS_Impact_Dirt_High.NS_Impact_Dirt_High"), TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Dirt/NS_Impact_Dirt_Low.NS_Impact_Dirt_Low"),
+			TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Sand/NS_Impact_Sand_Med.NS_Impact_Sand_Med"), TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Brickwall/NS_Impact_Brickwall_High.NS_Impact_Brickwall_High"),
+			TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Plank/NS_Impact_Plank_High.NS_Impact_Plank_High") })
+		{
+			Add(P);
+		}
+		const int32 Fx = Paths.Num() - FxFrom;
+
 		if (Paths.Num() == 0)
 		{
 			return nullptr;
 		}
 		const double Began = FPlatformTime::Seconds();
 		const int32 Count = Paths.Num();
-		TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths,
-			FStreamableDelegate::CreateLambda([Began, Count]()
-			{
-				UE_LOG(LogZS, Log, TEXT("War preload: done in %.2f s (%d assets)."), FPlatformTime::Seconds() - Began, Count);
-			}),
+		TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate(),
 			FStreamableManager::DefaultAsyncLoadPriority, false, false, TEXT("ZSWarPreload"));
-		UE_LOG(LogZS, Log, TEXT("War preload: %d assets in the background (loot %d, blood %d, bodies %d%s, guns %d; %d not on this PC)."), Count, Loot, Blood, BodyCount,
-			bLeader ? TEXT(" with the Commander") : TEXT(""), Guns, Missing);
+		if (Handle.IsValid())
+		{
+			const TWeakPtr<FStreamableHandle> Weak = Handle;
+			auto Done = [Began, Count, Weak]()
+			{
+				// (The effects' deferred compiles started now, in the background - see the Niagara note above.)
+				int32 Compiling = 0;
+#if WITH_EDITORONLY_DATA
+				if (const TSharedPtr<FStreamableHandle> H = Weak.Pin())
+				{
+					TArray<UObject*> Loaded;
+					H->GetLoadedAssets(Loaded);
+					for (UObject* O : Loaded)
+					{
+						if (UNiagaraSystem* Sys = Cast<UNiagaraSystem>(O); Sys && !Sys->PollForCompilationComplete(true))
+						{
+							++Compiling;
+						}
+					}
+				}
+#endif
+				UE_LOG(LogZS, Log, TEXT("War preload: done in %.2f s (%d assets; %d effects still compiling in the background)."), FPlatformTime::Seconds() - Began, Count, Compiling);
+			};
+			if (Handle->HasLoadCompleted())
+			{
+				Done();
+			}
+			else
+			{
+				Handle->BindCompleteDelegate(FStreamableDelegate::CreateLambda(Done));
+			}
+		}
+		UE_LOG(LogZS, Log, TEXT("War preload: %d assets in the background (loot %d, blood %d, bodies %d%s, guns %d, effects %d; %d not on this PC)."), Count, Loot, Blood, BodyCount,
+			bLeader ? TEXT(" with the Commander") : TEXT(""), Guns, Fx, Missing);
 		return Handle;
 	}
 }

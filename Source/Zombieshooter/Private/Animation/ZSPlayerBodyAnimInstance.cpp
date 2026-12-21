@@ -89,6 +89,14 @@ static TAutoConsoleVariable<float> CVarZSGripElbowAngleL(TEXT("zs.Grip.ElbowAngl
 	TEXT("The same for the support elbow (low under the fore-end)."));
 static TAutoConsoleVariable<float> CVarZSGripElbowAngleLow(TEXT("zs.Grip.ElbowAngleLow"), 10.f,
 	TEXT("Gun-holding arms: the elbows' angle out from straight down when the hand is low (the gun at the ready or at the hip, 40 cm or more under the shoulder): near the side. Blends to zs.Grip.ElbowAngle as the gun comes up to the shoulder."));
+static TAutoConsoleVariable<FString> CVarZSGripPoleL(TEXT("zs.Grip.PoleL"), TEXT("0.45 0.55 0.7"),
+	TEXT("Round 6: with the hand low (the gun at rest, at the hip), which way the support elbow folds: back, out to its own side, down (empty = as before: down only, which let it fold across his chest)."));
+static TAutoConsoleVariable<FString> CVarZSGripPoleR(TEXT("zs.Grip.PoleR"), TEXT("0.5 0.3 0.9"),
+	TEXT("Round 6: as zs.Grip.PoleL, the firing elbow."));
+static TAutoConsoleVariable<float> CVarZSGripLeftElbowOut(TEXT("zs.Grip.LeftElbowOut"), 0.8f,
+	TEXT("Round 6: how far the support elbow goes out to its own side while the gun is at the hip or under the arm (times the stance row's elbow number). 0 = it hangs under the arm, the forearm across the top of the gun."));
+static TAutoConsoleVariable<float> CVarZSGripElbowBack(TEXT("zs.Grip.ElbowBack"), 1.f,
+	TEXT("Round 6, gun-holding arms: how hard the firing elbow is drawn back behind the ribs when the gun is at the hip or under the arm (the stance rows of zs.Hold.R6.<Gun> say when; 0 = it hangs as before)."));
 static TAutoConsoleVariable<float> CVarZSGripElbowIn(TEXT("zs.Grip.ElbowIn"), 0.f,
 	TEXT("Gun-holding arms: the hanging elbow's pull in toward the chest, as a share of the upper arm's length."));
 static TAutoConsoleVariable<float> CVarZSGripShoulderDrop(TEXT("zs.Grip.ShoulderDrop"), 20.f,
@@ -597,6 +605,30 @@ float UZSPlayerBodyAnimInstance::PlayDeath(const FVector& ShotDirLocal, bool bHe
 		return Limp < 1.f ? Clip->GetPlayLength() * FMath::Max(Limp - Start, 0.15f) / DeathRate + 0.1f : Clip->GetPlayLength() / DeathRate;
 	}
 	return 0.f;
+}
+
+float UZSPlayerBodyAnimInstance::PlayDeathClip(UAnimSequence* Clip, float BlendIn, float Rate)
+{
+	if (!Clip || Clip->GetPlayLength() <= 0.f)
+	{
+		return 0.f;
+	}
+	// (Each pack ships its own copy of the mannequin skeleton: same bone names, so the clip plays on this body.)
+	USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	USkeleton* Mine = Mesh && Mesh->GetSkeletalMeshAsset() ? Mesh->GetSkeletalMeshAsset()->GetSkeleton() : nullptr;
+	USkeleton* Theirs = Clip->GetSkeleton();
+	if (Mine && Theirs && Theirs != Mine && !Mine->GetCompatibleSkeletons().Contains(TSoftObjectPtr<USkeleton>(Theirs)))
+	{
+		Mine->AddCompatibleSkeleton(Theirs);
+	}
+	DeathClip = Clip;
+	bDeathCollapse = true;
+	DeathTime = 0.f;
+	DeathBlend = FMath::Max(BlendIn, 0.02f);
+	DeathRate = FMath::Clamp(Rate, 0.5f, 2.f);
+	DeathW = 0.f;
+	Action = FActionState();
+	return Clip->GetPlayLength() / DeathRate;
 }
 
 void UZSPlayerBodyAnimInstance::ClearDeath()
@@ -1270,8 +1302,11 @@ float UZSPlayerBodyAnimInstance::GetLeftGripSlide() const
 
 static TAutoConsoleVariable<float> CVarZSProneSpread(TEXT("zs.Prone.Spread"), 38.f,
 	TEXT("Lying prone: each foot is moved out to at least this far (cm) from the hips' centre line - legs apart about 20 degrees each, not together (0 = as the clip lies; 24 changed nothing visible)."));
-static TAutoConsoleVariable<float> CVarZSStanceNarrow(TEXT("zs.Stance.Narrow"), 22.f,
+static TAutoConsoleVariable<float> CVarZSStanceNarrow(TEXT("zs.Stance.Narrow"), 18.f,
 	TEXT("Standing still, each foot is brought in to this far (cm) from the hips' centre line - the low ready's clip stands with the feet wide apart (0 = as the clip has them)."));
+
+static TAutoConsoleVariable<FString> CVarZSStanceRest(TEXT("zs.Stance.Rest"), TEXT("22 16"),
+	TEXT("Round 6: standing still with a gun: the most the hips and feet stay turned off the way he faces (degrees; the clip stands them side-on, 60 or so), and how far the hips come up toward straight legs (cm; the clip stands in a half squat). Empty = as the clip stands."));
 
 void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 {
@@ -1336,6 +1371,8 @@ void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 			IK.Lean *= 1.f - Dying;
 			SprintBack *= 1.f - Dying;
 			IK.ForwardLean *= 1.f - Dying;
+			IK.TorsoTwist *= 1.f - Dying;   // (round 6 review: the hold's chest turn and lean go with him too - a dead MG 42 man kept
+			IK.BackLean *= 1.f - Dying;     // his 30-40 degree turn through the death clip, and every corpse ran the full pass)
 			HitKick *= 1.f - Dying;
 			CheekRoll *= 1.f - Dying;
 			CheekPitch *= 1.f - Dying;
@@ -1343,6 +1380,18 @@ void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 		// Round 5 (motion-r5): the legs' yaw off the body - the warp toward the way he goes, or the feet still planted
 		// while the body turned. 0 for the soldiers.
 		LegYaw = Body->GetLegYaw() * (1.f - Body->GetDeathWeight());
+		// Round 6 (main): the straight back, eased (a crouch, a sprint or the sights change it), none lying down or dead.
+		{
+			float St[2] = { 22.f, 16.f };
+			TArray<FString> Parts;
+			CVarZSStanceRest.GetValueOnAnyThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+			for (int32 i = 0; i < 2 && i < Parts.Num(); ++i) { St[i] = FCString::Atof(*Parts[i]); }
+			HipsMost = Parts.Num() >= 2 ? FMath::Clamp(St[0], 0.f, 180.f) : 180.f;
+			const float Rest = IK.bHasGun && Parts.Num() >= 2 ? Body->GetStandStill() * FMath::Clamp(IK.Rest, 0.f, 1.f) * (1.f - Body->GetProneAlpha()) * (1.f - Body->GetDeathWeight()) : 0.f;
+			RestNow = FMath::FInterpTo(RestNow, Rest, DeltaSeconds, 6.f);
+			StandTall = FMath::Clamp(St[1], 0.f, 25.f) * RestNow;
+		}
+		PostureNow = FMath::FInterpTo(PostureNow, IK.bHasGun ? FMath::Clamp(IK.Posture * IK.RightAlpha, 0.f, 1.f) * (1.f - Body->GetProneAlpha()) : 0.f, DeltaSeconds, 7.f);
 		BounceKeep = Body->GetBounceKeep();
 		BounceDt = DeltaSeconds;
 		Body->GetStrideWarp(StrideK, StrideDir);
@@ -1429,20 +1478,24 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 {
 	RightGap = 0.f;
 	const bool bLean = FMath::Abs(IK.Lean) >= 0.05f;
-	const bool bFeet = FMath::Abs(PelvisDrop) > 0.2f || FMath::Abs(FootL) > 0.2f || FMath::Abs(FootR) > 0.2f || Narrow > 0.01f || Spread > 0.01f || StrideK > 1.001f;
+	const bool bFeet = FMath::Abs(PelvisDrop) > 0.2f || FMath::Abs(FootL) > 0.2f || FMath::Abs(FootR) > 0.2f || Narrow > 0.01f || Spread > 0.01f || StrideK > 1.001f || StandTall > 0.1f;
 	// (Back up while sprinting; forward over the MG 42 at the hip.)
-	const float SpineBack = SprintBack - IK.ForwardLean;
+	// (Round 6: and back a little against a heavy gun carried at the hip, IK.BackLean.)
+	const float SpineBack = SprintBack - IK.ForwardLean + IK.BackLean;
 	const bool bUpright = FMath::Abs(SpineBack) > 0.2f;
+	const bool bTwist = FMath::Abs(IK.TorsoTwist) > 0.1f;
 	const float KickDeg = HitKick.Size();
 	const bool bKick = KickDeg > 0.15f;
 	const bool bCheek = FMath::Abs(CheekRoll) > 0.1f || FMath::Abs(CheekPitch) > 0.1f;
 	const bool bLegYaw = FMath::Abs(LegYaw) >= 0.05f;
 	const bool bBounce = BounceKeep < 0.999f;
+	const bool bPosture = PostureNow > 0.01f;
+	const bool bRest = RestNow > 0.01f;
 	if (!bBounce)
 	{
 		bHaveBounce = false;
 	}
-	if (IK.RightAlpha <= 0.001f && IK.LeftAlpha <= 0.001f && !bLean && !bFeet && !bUpright && !bKick && !bCheek && !bLegYaw && !bBounce)
+	if (IK.RightAlpha <= 0.001f && IK.LeftAlpha <= 0.001f && !bLean && !bFeet && !bUpright && !bKick && !bCheek && !bLegYaw && !bBounce && !bTwist && !bPosture && !bRest)
 	{
 		return;
 	}
@@ -1507,6 +1560,90 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 		}
 	}
 
+	if (bPosture)
+	{
+		// Round 6 (main): the back straightened. The owner, 21 Dec: "why is my model's back broken ... it looks like he has
+		// scoliosis". The body plays an aiming clip whatever he does: the spine bent forward over the rifle, the chest
+		// turned off the hips, the shoulders rolled up and in - and the gun's own chest turn (zs.Hold.R6), about the
+		// vertical, swung that forward bend out to one side: an S from the hips to the neck. So first the spine goes most of
+		// the way back to how the body stands in its own reference pose - upright, the turn between the hips and the chest
+		// shared up the lower back, no bend sideways - with the head kept looking where it looked; the lean, the turn and
+		// the rest below then work on a straight back.
+		auto RefCS = [&Bones](FCompactPoseBoneIndex B)
+		{
+			FQuat Q = FQuat::Identity;
+			for (; B.IsValid(); B = Bones.GetParentBoneIndex(B))
+			{
+				Q = Bones.GetRefPoseTransform(B).GetRotation() * Q;
+			}
+			return Q.GetNormalized();
+		};
+		const FCompactPoseBoneIndex Pelvis = Find(TEXT("pelvis")), Head = Find(TEXT("head"));
+		if (Pelvis.GetInt() != INDEX_NONE && Head.GetInt() != INDEX_NONE)
+		{
+			// (The mesh faces +Y: a turn of t about Z carries +Y to (-sin t, cos t).)
+			const FVector Faces = (CS.GetComponentSpaceTransform(Pelvis).GetRotation() * RefCS(Pelvis).Inverse()).RotateVector(FVector::YAxisVector);
+			float HipsYaw = FMath::Atan2(-float(Faces.X), float(Faces.Y));
+			const FQuat HeadWas = CS.GetComponentSpaceTransform(Head).GetRotation();
+			static int32 GLoggedHips = 0;
+			if (GLoggedHips < 3 && RestNow > 0.9f)
+			{
+				++GLoggedHips;
+				UE_LOG(LogZS, Log, TEXT("Body: at rest the clip's hips are turned %.0f degrees off the way he faces; kept to %.0f."), FMath::RadiansToDegrees(HipsYaw) - LegYaw, HipsMost);
+			}
+			const float ClipYaw = FMath::FindDeltaAngleRadians(FMath::DegreesToRadians(LegYaw), HipsYaw);   // (without the turn of planted feet, put on above)
+			if (const float Most = FMath::DegreesToRadians(HipsMost); bRest && FMath::Abs(ClipYaw) > Most)
+			{
+				// Standing still: the whole lower body turned back toward the way he faces, the feet with it, about the hips -
+				// the clip stands side-on behind a raised rifle. (Only standing: a walking clip's legs step the way he goes.)
+				const float Turn = (FMath::Sign(ClipYaw) * Most - ClipYaw) * FMath::Clamp(RestNow, 0.f, 1.f);
+				const FQuat Q(FVector::ZAxisVector, Turn);
+				FTransform R = CS.GetComponentSpaceTransform(FCompactPoseBoneIndex(0));
+				FVector About = CS.GetComponentSpaceTransform(Pelvis).GetLocation();
+				About.Z = 0.f;
+				R.SetRotation((Q * R.GetRotation()).GetNormalized());
+				R.SetTranslation(About + Q.RotateVector(R.GetTranslation() - About));
+				TArray<FBoneTransform> SetR = { FBoneTransform(FCompactPoseBoneIndex(0), R) };
+				CS.SafeSetCSBoneTransforms(SetR);
+				HipsYaw += Turn;
+			}
+			struct FJoint { const TCHAR* Name; float Hips; float Weight; };
+			static const FJoint Joints[] = { { TEXT("spine_01"), 0.6f, 1.f }, { TEXT("spine_02"), 0.25f, 1.f }, { TEXT("spine_03"), 0.f, 1.f }, { TEXT("neck_01"), 0.f, 0.8f } };
+			for (const FJoint& J : Joints)
+			{
+				const FCompactPoseBoneIndex B = Find(J.Name);
+				if (B.GetInt() == INDEX_NONE)
+				{
+					continue;
+				}
+				FTransform T = CS.GetComponentSpaceTransform(B);
+				const FQuat Straight = FQuat(FVector::ZAxisVector, HipsYaw * J.Hips) * RefCS(B);
+				T.SetRotation(FQuat::Slerp(T.GetRotation(), Straight, PostureNow * J.Weight).GetNormalized());
+				TArray<FBoneTransform> Set = { FBoneTransform(B, T) };
+				CS.SafeSetCSBoneTransforms(Set);
+			}
+			FTransform H = CS.GetComponentSpaceTransform(Head);
+			H.SetRotation(FQuat::Slerp(HeadWas, RefCS(Head), PostureNow * 0.6f).GetNormalized());
+			TArray<FBoneTransform> SetH = { FBoneTransform(Head, H) };
+			CS.SafeSetCSBoneTransforms(SetH);
+			// The shoulders back out of the clip's shrug, to where they sit on the chest in the reference pose.
+			const FCompactPoseBoneIndex Chest = Find(TEXT("spine_03"));
+			for (const TCHAR* Name : { TEXT("clavicle_l"), TEXT("clavicle_r") })
+			{
+				const FCompactPoseBoneIndex B = Find(Name);
+				if (B.GetInt() == INDEX_NONE || Chest.GetInt() == INDEX_NONE)
+				{
+					continue;
+				}
+				FTransform T = CS.GetComponentSpaceTransform(B);
+				const FQuat OnChest = CS.GetComponentSpaceTransform(Chest).GetRotation() * (RefCS(Chest).Inverse() * RefCS(B));
+				T.SetRotation(FQuat::Slerp(T.GetRotation(), OnChest, PostureNow * 0.8f).GetNormalized());
+				TArray<FBoneTransform> Set = { FBoneTransform(B, T) };
+				CS.SafeSetCSBoneTransforms(Set);
+			}
+		}
+	}
+
 	if (bLean)
 	{
 		// Lean: roll the spine about the body's forward axis, a third at each of three joints, so the head, shoulders
@@ -1522,6 +1659,27 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 			}
 			FTransform T = CS.GetComponentSpaceTransform(B);
 			T.SetRotation(Step * T.GetRotation());
+			TArray<FBoneTransform> Set = { FBoneTransform(B, T) };
+			CS.SafeSetCSBoneTransforms(Set);
+		}
+	}
+
+	if (bTwist)
+	{
+		// Round 6 (holds-r6, zs.Hold.R6): the chest bladed - turned about the spine, the left shoulder forward (+), a third
+		// at each joint, as a man stands behind a long gun or carries a heavy one at the hip, so the support arm reaches
+		// the fore-end bent instead of locked out. The neck and head turn back, so he still looks where he aims. (The mesh
+		// faces +Y and its left is +X: a positive turn about Z carries the left shoulder forward.)
+		static const TPair<const TCHAR*, float> Joints[] = { { TEXT("spine_01"), 0.3f }, { TEXT("spine_02"), 0.35f }, { TEXT("spine_03"), 0.35f }, { TEXT("neck_01"), -0.45f }, { TEXT("head"), -0.45f } };
+		for (const TPair<const TCHAR*, float>& J : Joints)
+		{
+			const FCompactPoseBoneIndex B = Find(J.Key);
+			if (B.GetInt() == INDEX_NONE)
+			{
+				continue;
+			}
+			FTransform T = CS.GetComponentSpaceTransform(B);
+			T.SetRotation((FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(IK.TorsoTwist * J.Value)) * T.GetRotation()).GetNormalized());
 			TArray<FBoneTransform> Set = { FBoneTransform(B, T) };
 			CS.SafeSetCSBoneTransforms(Set);
 		}
@@ -1657,7 +1815,24 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 		if (bOk)
 		{
 			FTransform P = CS.GetComponentSpaceTransform(Pelvis);
-			P.AddToTranslation(FVector(0.f, 0.f, PelvisDrop));
+			float Rise = 0.f;
+			if (StandTall > 0.1f)
+			{
+				// Round 6 (main): standing still, up out of the clip's half squat - as far as the shorter-reaching leg allows
+				// with its knee still a little soft.
+				Rise = StandTall;
+				for (int32 i = 0; i < 2; ++i)
+				{
+					const FVector Hip = CS.GetComponentSpaceTransform(Find(Legs[i].Thigh)).GetLocation(), Knee = CS.GetComponentSpaceTransform(Find(Legs[i].Calf)).GetLocation();
+					const FVector Foot = CS.GetComponentSpaceTransform(Find(Legs[i].Foot)).GetLocation();
+					const float Len = float(FVector::Dist(Hip, Knee) + FVector::Dist(Knee, Foot)) * 0.975f;
+					const FVector To = FootAt[i] + FVector(0.f, 0.f, Legs[i].Off);
+					const float Flat = float(FVector::Dist2D(Hip, To));
+					Rise = FMath::Min(Rise, FMath::Sqrt(FMath::Max(Len * Len - Flat * Flat, 0.f)) - float(Hip.Z + PelvisDrop - To.Z));
+				}
+				Rise = FMath::Max(Rise, 0.f);
+			}
+			P.AddToTranslation(FVector(0.f, 0.f, PelvisDrop + Rise));
 			TArray<FBoneTransform> SetP = { FBoneTransform(Pelvis, P) };
 			CS.SafeSetCSBoneTransforms(SetP);
 			for (int32 i = 0; i < 2; ++i)
@@ -1694,7 +1869,8 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 	}
 	// The shoulders down: each collarbone turned so the shoulder joint drops (zs.Grip.ShoulderDrop degrees) before the
 	// arms reach for the gun - the aiming clips carry the shoulders shrugged up round the ears.
-	const float ShoulderDrop = FMath::Clamp(CVarZSGripShoulderDrop.GetValueOnAnyThread(), 0.f, 20.f);
+	// (Round 6, main: less of it as the posture above has already taken the shrug out.)
+	const float ShoulderDrop = FMath::Clamp(CVarZSGripShoulderDrop.GetValueOnAnyThread(), 0.f, 20.f) * (1.f - 0.75f * PostureNow);
 	auto DropShoulder = [&CS, &Find](const TCHAR* Clav, const TCHAR* Upper, float Deg)
 	{
 		const FCompactPoseBoneIndex Cl = Find(Clav), Up = Find(Upper);
@@ -1728,7 +1904,14 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 		DropShoulder(TEXT("clavicle_r"), TEXT("upperarm_r"), RightDrop * FMath::Clamp(IK.RightAlpha, 0.f, 1.f));
 	}
 	if (IK.LeftAlpha > 0.001f) { DropShoulder(TEXT("clavicle_l"), TEXT("upperarm_l"), ShoulderDrop * 0.6f * FMath::Clamp(IK.LeftAlpha, 0.f, 1.f)); }
-	auto Solve = [&CS, &Find, &ChestCS, ElbowIn](const TCHAR* Upper, const TCHAR* Lower, const TCHAR* Hand, const FVector& Target, float Alpha, const FVector& HandAlong, float ElbowFollow, float ElbowDown, float ElbowAngle) -> float
+	// (Which way each elbow folds with the hand low: zs.Grip.PoleL / PoleR, "back out down". The mesh faces +Y, his left +X.)
+	auto PoleOf = [](const TAutoConsoleVariable<FString>& Var, float OutSign)
+	{
+		TArray<FString> Parts;
+		Var.GetValueOnAnyThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+		return Parts.Num() < 3 ? FVector::ZeroVector : FVector(OutSign * FCString::Atof(*Parts[1]), -FCString::Atof(*Parts[0]), -FCString::Atof(*Parts[2])).GetSafeNormal();
+	};
+	auto Solve = [&CS, &Find, &ChestCS, ElbowIn](const TCHAR* Upper, const TCHAR* Lower, const TCHAR* Hand, const FVector& Target, float Alpha, const FVector& HandAlong, float ElbowFollow, float ElbowDown, float ElbowAngle, float ElbowBack, float ElbowOut, const FVector& Pole) -> float
 	{
 		const FCompactPoseBoneIndex A = Find(Upper), B = Find(Lower), C = Find(Hand);
 		if (Alpha <= 0.001f || A.GetInt() == INDEX_NONE || B.GetInt() == INDEX_NONE || C.GetInt() == INDEX_NONE)
@@ -1768,8 +1951,25 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 			const float UseAngle = FMath::Lerp(ElbowAngle, FMath::Min(ElbowAngle, CVarZSGripElbowAngleLow.GetValueOnAnyThread()), Low);
 			const float Ang = FMath::DegreesToRadians(FMath::Clamp(UseAngle, 0.f, 90.f));
 			const FVector Dir = FVector(0.f, 0.f, -FMath::Cos(Ang)) - In * FMath::Sin(Ang);
-			const FVector Hang = (Shoulder + Effector) * 0.5f + Dir * UpperLen + In * (UpperLen * ElbowIn);
+			// (Round 6, IK.ElbowBack: the gun at the hip or under the arm - the elbow goes back behind the ribs, the forearm
+			// along the gun, not out to the side. The mesh faces +Y.)
+			const FVector Hang = (Shoulder + Effector) * 0.5f + Dir * UpperLen + In * (UpperLen * ElbowIn) + FVector(0.f, -UpperLen * 1.5f * FMath::Clamp(ElbowBack, 0.f, 1.f) * FMath::Clamp(CVarZSGripElbowBack.GetValueOnAnyThread(), 0.f, 2.f), 0.f)
+				- In * (UpperLen * 1.2f * FMath::Clamp(ElbowOut, 0.f, 1.5f) * FMath::Clamp((float(FVector::Dist(Shoulder, Effector)) / (UpperLen + float(FVector::Dist(TB.GetLocation(), TC.GetLocation())) + 1.f) - 0.62f) / 0.25f, 0.f, 1.f));   // (round 6: the support elbow out to its own side, so the forearm comes to a gun at the hip from beside and below, not across the top of it)
 			Hint = FMath::Lerp(Hint, Hang, ElbowDown);
+			// Round 6 (main): with the hand low. The owner, 21 Dec: "why is his left arm inverted ... bending all the way to
+			// the right". "Down" says nothing about which way an arm folds when the hand itself hangs down in front: the hint
+			// then lay along the reach and what was left of it - the clip's elbow, the turned chest - put the support elbow
+			// across his chest with the forearm over the top of the gun. So the way the elbow folds is given outright - down,
+			// back and out to its own side - and squared to the line from the shoulder to the hand, so it holds for any reach.
+			if (Pole.SizeSquared() > 0.01f)
+			{
+				const FVector Reach = (Effector - Shoulder).GetSafeNormal();
+				const FVector Fold = Pole - Reach * FVector::DotProduct(Pole, Reach);
+				if (Fold.SizeSquared() > 0.0025f)
+				{
+					Hint = FMath::Lerp(Hint, (Shoulder + Effector) * 0.5f + Fold.GetSafeNormal() * (UpperLen * 2.f), Low);
+				}
+			}
 		}
 		// (A grip just out of the arm's reach: a few per cent of stretch keeps the hand on it instead of short of it -
 		// zs.Grip.Stretch; the owner, 20 Dec: the shooting hand always on the handle, at the trigger.)
@@ -1779,7 +1979,7 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 		CS.SafeSetCSBoneTransforms(Set);
 		return FVector::Dist(TC.GetLocation(), Effector);
 	};
-	RightGap = Solve(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), IK.Right, IK.RightAlpha, IK.RightFingers, ElbowFollow, ElbowDownR, CVarZSGripElbowAngle.GetValueOnAnyThread());
+	RightGap = Solve(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), IK.Right, IK.RightAlpha, IK.RightFingers, ElbowFollow, ElbowDownR, CVarZSGripElbowAngle.GetValueOnAnyThread(), IK.ElbowBack, 0.f, PoleOf(CVarZSGripPoleR, -1.f));
 	// (Round 5, zs.Grip.LeftSlide: where the support arm cannot reach its hold - the gun low at the hip, a long handguard -
 	// the hand comes back along what it holds, toward the receiver, just far enough to reach, and the fingers close there:
 	// on the gun, not short of it in the air. The owner: the hands on the gun, always.)
@@ -1830,7 +2030,7 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 		}
 	}
 	// (The support arm half as far: a review saw the left elbow flare up to the chin at the full setting.)
-	LeftGap = Solve(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), LeftTarget, IK.LeftAlpha, IK.LeftFingers, ElbowFollow * 0.5f, ElbowDownL, CVarZSGripElbowAngleL.GetValueOnAnyThread());
+	LeftGap = Solve(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), LeftTarget, IK.LeftAlpha, IK.LeftFingers, ElbowFollow * 0.5f, ElbowDownL, CVarZSGripElbowAngleL.GetValueOnAnyThread(), 0.f, IK.ElbowBack * FMath::Clamp(CVarZSGripLeftElbowOut.GetValueOnAnyThread(), 0.f, 1.5f), PoleOf(CVarZSGripPoleL, 1.f));
 
 	if (IK.bHasGun && CVarZSBodyGrip.GetValueOnAnyThread() != 0)
 	{

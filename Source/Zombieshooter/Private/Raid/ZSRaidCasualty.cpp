@@ -143,6 +143,9 @@ void AZSRaidSoldier::GetUp(float HealthShare)
 	UCapsuleComponent* Capsule = GetCapsuleComponent();
 	GetWorldTimerManager().ClearTimer(SettleTimer);
 	GunDropT = -1.f;   // (his rifle is back in his hands from the next frame)
+	HitDeathClip = -1;   // (round 6: the hit-and-fold fall is over)
+	HitDeathT = -1.f;
+	bHitDeathHeavy = false;
 	DeathPelvisPrev = DeathPelvisVel = FVector::ZeroVector;
 	if (BodyAnim)
 	{
@@ -807,6 +810,8 @@ void AZSGameMode_Raid::TickResupply(AZSPlayerCharacter* Me, AZSGameState_Raid* G
 		GS->AmmoPoints = GetAmmoPoints();
 	}
 	GS->bAmmoWanted = bLive && Weapons && (!Weapons->AreReservesFull() || Me->Grenades < 2);
+	// (Round 6: with unlimited spare ammunition, zs.Ammo.Unlimited, the points are where the grenades come back.)
+	GS->bAmmoGrenadesOnly = Weapons && Weapons->AreReservesFull();
 	if (!GS->bAmmoWanted)
 	{
 		ResupplyHeld = 0.f;
@@ -825,7 +830,7 @@ void AZSGameMode_Raid::TickResupply(AZSPlayerCharacter* Me, AZSGameState_Raid* G
 	}
 	ResupplyHeld += DeltaSeconds;
 	GS->HelpProgress = FMath::Clamp(ResupplyHeld / 2.f, 0.f, 1.f);
-	GS->HelpLabel = TEXT("TAKING AMMUNITION");
+	GS->HelpLabel = GS->bAmmoGrenadesOnly ? TEXT("TAKING GRENADES") : TEXT("TAKING AMMUNITION");
 	if (ResupplyHeld >= 2.f)
 	{
 		Weapons->RefillAllReserves();
@@ -834,7 +839,7 @@ void AZSGameMode_Raid::TickResupply(AZSPlayerCharacter* Me, AZSGameState_Raid* G
 		ResupplyHeld = 0.f;
 		GS->HelpProgress = 0.f;
 		GS->bAmmoWanted = false;
-		AZSHUD::Toast(Me, Back > 0 ? NSLOCTEXT("ZS", "RaidAmmoBoth", "Magazines and grenades topped up") : NSLOCTEXT("ZS", "RaidAmmo", "Magazines topped up"));
+		AZSHUD::Toast(Me, GS->bAmmoGrenadesOnly ? NSLOCTEXT("ZS", "RaidNades", "Grenades topped up") : Back > 0 ? NSLOCTEXT("ZS", "RaidAmmoBoth", "Magazines and grenades topped up") : NSLOCTEXT("ZS", "RaidAmmo", "Magazines topped up"));
 		UE_LOG(LogZS, Log, TEXT("Raid: the leader filled up at the garrison's ammunition (%d grenades back)."), Back);
 	}
 }

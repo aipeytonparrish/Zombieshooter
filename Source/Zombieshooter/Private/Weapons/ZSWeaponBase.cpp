@@ -59,6 +59,11 @@ float ZSMapLightScale(UWorld* World)
 static TAutoConsoleVariable<float> CVarRaidOwnFlash(TEXT("zs.Raid.OwnFlash"), 0.45f,
 	TEXT("Your own gun's muzzle flash in the mission, against everyone else's (1 = the same). A flash a metre from the camera, through the anamorphic bloom, washed out a quarter of the screen on every burst."));
 static TAutoConsoleVariable<int32> CVarZSMuzzleFX(TEXT("zs.MuzzleFX"), 0, TEXT("Pack muzzle flash Niagara: 0 off (our own spark flash), 1 pack flame, 2 pack flame + smoke. The pack's flame reads as a pink smudge 70 cm in front of the camera in daylight."));
+// Round 6 (main): the iron sights' own parts (SM_<Gun>_IronRear / IronFront) can be painted with the game's own paint
+// instead of their imported steel. (They drew pale grey; the cause was the hero's fill light, which rides on the shoulder
+// camera behind the eye - see AZSPlayerCharacter::UpdateHeroFill - not the material. Kept as a switch.)
+static TAutoConsoleVariable<FString> CVarZSAimIronPaint(TEXT("zs.Aim.IronPaint"), TEXT(""),
+	TEXT("Round 6: empty = the iron sights' own rear and front parts wear their imported steel (M_ZS_IronSight); three numbers (linear R G B, e.g. 0.028 0.028 0.031) = painted that colour with the game's paint material instead. Read when a gun is built."));
 #include "Sound/SoundBase.h"
 #include "Weapons/ZSWeaponCatalog.h"
 #include "Weapons/ZSWeaponComponent.h"
@@ -282,6 +287,19 @@ void AZSWeaponBase::BuildVisuals()
 			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ShapeMaterial, Comp);
 			MID->SetVectorParameterValue(TEXT("Color"), Part.PlaceholderColor);
 			Comp->SetMaterial(0, MID);
+		}
+		else if (ShapeMaterial && (Part.Name == FName(TEXT("IronRear")) || Part.Name == FName(TEXT("IronFront"))))
+		{
+			// (Round 6, main: the iron sights' own parts painted, when zs.Aim.IronPaint gives a colour.)
+			TArray<FString> RGB;
+			CVarZSAimIronPaint.GetValueOnGameThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(RGB);
+			if (RGB.Num() >= 3)
+			{
+				UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ShapeMaterial, Comp);
+				MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(FCString::Atof(*RGB[0]), FCString::Atof(*RGB[1]), FCString::Atof(*RGB[2])));
+				MID->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+				for (int32 Slot = 0; Slot < Comp->GetNumMaterials(); ++Slot) { Comp->SetMaterial(Slot, MID); }
+			}
 		}
 
 		PartComponents.Add(Comp);
@@ -915,6 +933,14 @@ void AZSWeaponBase::Tick(float DeltaSeconds)
 }
 
 // ---- Ammo -----------------------------------------------------------------------------------
+
+static TAutoConsoleVariable<int32> CVarZSAmmoUnlimited(TEXT("zs.Ammo.Unlimited"), 1,
+	TEXT("Round 6 (the owner: \"we should have unlimited ammo\"): 1 = every gun's spare ammunition is unlimited (shown as an infinity sign; magazines and reloads stay, for the feel); 0 = only sidearms, as before (ammunition points and the bot's dry spells come back)."));
+
+bool AZSWeaponBase::HasInfiniteReserve() const
+{
+	return Stats.WeaponClass == EZSWeaponClass::Pistol || CVarZSAmmoUnlimited.GetValueOnAnyThread() != 0;
+}
 
 void AZSWeaponBase::RefillAmmo()
 {
@@ -2087,6 +2113,170 @@ static void ZSPeriodFloats(const TAutoConsoleVariable<FString>& Var, float* Out,
 	for (int32 i = 0; i < Num && i < C.V.Num(); ++i) { Out[i] = C.V[i]; }
 }
 
+// ---- Round 6 (21 Dec): the stance of each gun - where it hangs, the chest, the lean, the elbow ----
+// The owner: "they're not holding the guns correctly ... It's still not correct with the big machine guns ... Even if the
+// butt of the gun has to go through their arm or their shoulder, at least they're holding it correctly ... look at the
+// hands, joints, elbows, shoulders, chest, torso". Round 5 fixed fingers; the gun itself still sat in front of the belly
+// like a tray on every gun, and the MG 42 was held up at the chest. Research (holds-r6-research.md): a heavy gun hangs at
+// the right hip, the grip by the hip bone, the butt trailing under the forearm; fired from there the upper arm clamps the
+// butt to the ribs (FM 23-15's assault fire for the BAR, the MG 42 the same with the left hand on the folded bipod legs);
+// the chest is bladed, left shoulder forward, so the support arm reaches; the body leans back a little against the
+// weight at the carry and into the gun when it fires. One row per gun, each a setting (zs.Hold.R6.<Gun>):
+//   0-5  the carry: the grip (right palm's point) forward, right, up cm, then the gun's pitch, yaw, roll
+//   6    what the carry is measured from: 0 = the round-5 table's carry is kept (this row's first six unused),
+//        1 = the pelvis, 2 = the right collarbone's root (scaled by the arm, as round 4's)
+//   7-9  up and pointed without its sights: the grip forward, right, up cm from the pelvis (10 = 1) or from the right shoulder joint (10 = 2)
+//   10   not down its sights: 1 = fired from the hip / under the arm, 2 = the butt in the shoulder with the head up, 0 = as round 5 (held out in front of the chest)
+//   11 12  at the carry: the chest's turn (degrees, + = left shoulder forward), the lean back (degrees)
+//   13 14  fired from the hip: the chest's turn, the lean forward into the gun
+//   15 16  shouldered: the chest's turn (the blade), added lean forward
+//   17 18  the firing elbow drawn back behind the ribs, 0..1: at the carry, fired from the hip
+//   19 20  degrees the right hand turns about its palm (the wrist kept straight): at this carry (6 not 0), fired from the hip (10 not 0)
+static TAutoConsoleVariable<int32> CVarZSHoldR6(TEXT("zs.Hold.R6"), 1,
+	TEXT("Round 6: 1 = each 1947 gun takes its own stance (zs.Hold.R6.<Gun>): heavy guns hang at the right hip and are fired from under the arm, the chest is bladed left shoulder forward, the body leans back against the weight, the firing elbow is drawn back behind the ribs. 0 = the holds as round 5 left them (A). Everyone: the player, the squad, the Reich."));
+static TAutoConsoleVariable<FString> CVarZSHoldR6MG42(TEXT("zs.Hold.R6.MG42"), TEXT("3 18 12 -3 -40 -4 1 4 15 16 1 16 3 40 8 0 6 1 1 -10 -10"),
+	TEXT("Round 6, the MG 42's stance: carry grip fwd right up, pitch yaw roll, base (0 table, 1 pelvis, 2 collarbone), hip grip fwd right up from the pelvis, hip on, carry twist, carry lean back, hip twist, hip lean forward, aim twist, aim lean, elbow back carry, elbow back hip."));
+static TAutoConsoleVariable<FString> CVarZSHoldR6BAR(TEXT("zs.Hold.R6.BAR"), TEXT("9 15 12 2 -36 -6 1 6 16 19 1 8 1 24 4 12 6 0.6 1 -8 0"),
+	TEXT("Round 6, the BAR's stance (as zs.Hold.R6.MG42): low port at the belt, the butt by the right hip; fired under the arm (FM 23-15 assault fire) when not down its sights."));
+static TAutoConsoleVariable<FString> CVarZSHoldR6Garand(TEXT("zs.Hold.R6.Garand"), TEXT("9 14 12 7 -42 -8 1 28 -4 -2 2 8 0 10 2 12 6 0.6 0 35 55"),
+	TEXT("Round 6, the M1 Garand's stance (as zs.Hold.R6.MG42)."));
+static TAutoConsoleVariable<FString> CVarZSHoldR6G41(TEXT("zs.Hold.R6.G41"), TEXT("9 14 12 4 -42 -8 1 28 -4 -2 2 8 0 10 2 12 6 0.6 0 60 60"),
+	TEXT("Round 6, the Gewehr 41's stance (as zs.Hold.R6.MG42)."));
+static TAutoConsoleVariable<FString> CVarZSHoldR6G41B(TEXT("zs.Hold.R6.G41B"), TEXT("9 14 12 4 -42 -8 1 28 -4 -2 2 8 0 10 2 12 6 0.6 0 60 60"),
+	TEXT("Round 6, the Gewehr 41 B's stance (as zs.Hold.R6.MG42)."));
+static TAutoConsoleVariable<FString> CVarZSHoldR6Thompson(TEXT("zs.Hold.R6.Thompson"), TEXT("10 13 13 2 -32 -4 1 6 18 15 1 6 0 16 4 10 6 0.6 1 -8 -8"),
+	TEXT("Round 6, the Thompson's stance (as zs.Hold.R6.MG42)."));
+static TAutoConsoleVariable<FString> CVarZSHoldR6MP40(TEXT("zs.Hold.R6.MP40"), TEXT("12 11 13 0 -34 -4 1 6 18 15 1 8 0 16 4 10 6 0.6 1 -5 -8"),
+	TEXT("Round 6, the MP 40's stance (as zs.Hold.R6.MG42)."));
+static TAutoConsoleVariable<FString> CVarZSHoldR6Sprint(TEXT("zs.Hold.R6Sprint"), TEXT("5 0 3 0"),
+	TEXT("Round 6: running, a gun carried from the hips comes this far forward, right and up (cm) and pitches this much (degrees) - out in front of the ribs, so the firing elbow does not kick up behind the back."));
+static TAutoConsoleVariable<float> CVarZSHoldR6LeftBack(TEXT("zs.Hold.R6LeftBack"), 11.f,
+	TEXT("Round 6: at the carry, cm the support hand sits further back along the handguard than aimed, near the balance, so that arm hangs bent (about 90 to 100 degrees at the elbow) instead of locked out. Not on a magazine housing or the MG 42's bipod legs."));
+static TAutoConsoleVariable<FString> CVarZSHoldR6Crouch(TEXT("zs.Hold.R6Crouch"), TEXT("8 -3 16"),
+	TEXT("Round 6: crouched, a gun carried from the hips (zs.Hold.R6.<Gun>, number 6 = 1) comes this far forward, right and up (cm), over the raised knee instead of into the thigh."));
+static TAutoConsoleVariable<FString> CVarZSHoldPosture(TEXT("zs.Hold.Posture"), TEXT("0.85 0.4 0.5 0.5 0.5"),
+	TEXT("Round 6: how far the back, neck and shoulders are straightened from the aiming clip's hunch to how he stands, 0..1: at rest and walking, sprinting, crouched, shouldered, fired from under the arm (0 0 0 0 0 = as the clip has them)."));
+static TAutoConsoleVariable<int32> CVarZSHoldR6Log(TEXT("zs.Hold.R6Log"), 0,
+	TEXT("Dev: 1 = log once a second the player's gun stance (the grip from the pelvis and from the right shoulder, the right and left wrists from their shoulders, the chest's turn)."));
+
+static constexpr int32 ZSR6Num = 21;
+/** This gun's round-6 row into Out; false when the gun has none or zs.Hold.R6 is 0. */
+static bool ZSHoldR6Row(const AZSWeaponBase* W, float (&Out)[ZSR6Num])
+{
+	if (!W || !W->GunHold || CVarZSHoldR6.GetValueOnAnyThread() == 0 || W->Stats.WeaponClass == EZSWeaponClass::Pistol)
+	{
+		return false;
+	}
+	const TCHAR* G = W->GunHold->Gun;
+	const TAutoConsoleVariable<FString>* Var = FCString::Stricmp(G, TEXT("MG42")) == 0 ? &CVarZSHoldR6MG42 : FCString::Stricmp(G, TEXT("BAR")) == 0 ? &CVarZSHoldR6BAR
+		: FCString::Stricmp(G, TEXT("Garand")) == 0 ? &CVarZSHoldR6Garand : FCString::Stricmp(G, TEXT("G41")) == 0 ? &CVarZSHoldR6G41
+		: FCString::Stricmp(G, TEXT("G41B")) == 0 ? &CVarZSHoldR6G41B : FCString::Stricmp(G, TEXT("Thompson")) == 0 ? &CVarZSHoldR6Thompson
+		: FCString::Stricmp(G, TEXT("MP40")) == 0 ? &CVarZSHoldR6MP40 : nullptr;
+	if (!Var)
+	{
+		return false;
+	}
+	for (float& V : Out) { V = 0.f; }
+	ZSPeriodFloats(*Var, Out, ZSR6Num);
+	return true;
+}
+
+void ZSHoldR6Stance(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, float BodyYawDeg, const FRotator& AimRot, float Aim, float Hip, float Sprint, FVector& Local, float& ForwardLean)
+{
+	// (Game thread, once a frame for each body holding a gun, after the carry and the shouldered place are blended into
+	// Local - the gun's cheek point from the head, in the body's facing. Hip: how far the gun is up and pointed without
+	// its sights. A gun fired from the hip goes there instead of to the shoulder; the chest, lean and elbow for
+	// FillBodyHandIK are left on the gun.)
+	if (!W)
+	{
+		return;
+	}
+	W->HoldTwist = W->HoldBackLean = W->HoldElbowBack = W->HoldPosture = W->HoldRest = 0.f;
+	W->bHoldRightTurn = false;
+	float V[ZSR6Num];
+	if (!Body || !ZSHoldR6Row(W, V) || !Body->DoesSocketExist(TEXT("pelvis")) || !Body->DoesSocketExist(TEXT("head")))
+	{
+		return;
+	}
+	Aim = FMath::Clamp(Aim, 0.f, 1.f);
+	Sprint = FMath::Clamp(Sprint, 0.f, 1.f);
+	const int32 Mode = FMath::RoundToInt(V[10]);   // (1 = under the arm, the grip from the pelvis; 2 = butt in the shoulder, head up, the grip from the right shoulder joint)
+	const TCHAR* HipBase = (Mode == 2 && Body->DoesSocketExist(TEXT("upperarm_r"))) ? TEXT("upperarm_r") : TEXT("pelvis");
+	const float K = Mode > 0 ? FMath::Clamp(Hip, 0.f, 1.f) : 0.f;
+	if (K > 0.001f)
+	{
+		FZSGripHold R, L;
+		if (W->MakeHolds(R, L))
+		{
+			const FRotator Yaw(0.f, BodyYawDeg, 0.f);
+			const FVector GripFromHead = Yaw.UnrotateVector(Body->GetSocketLocation(HipBase) - Body->GetSocketLocation(TEXT("head"))) + FVector(V[7], V[8], V[9]);
+			const FRotator Rel(FRotator::NormalizeAxis(AimRot.Pitch), FRotator::NormalizeAxis(AimRot.Yaw - BodyYawDeg), 0.f);
+			Local = FMath::Lerp(Local, GripFromHead + Rel.RotateVector(W->TPEyeAnchor - R.Point), K);
+		}
+		ForwardLean = FMath::Lerp(ForwardLean, V[14], K);
+	}
+	const float Up = FMath::Max(Aim - K, 0.f);                       // (at the shoulder)
+	const float Carry = (1.f - Aim) * (1.f - 0.6f * Sprint);
+	W->HoldTwist = V[11] * Carry + V[13] * K + V[15] * Up;
+	W->HoldBackLean = V[12] * Carry * (1.f - Sprint) - V[16] * Up;
+	W->HoldElbowBack = FMath::Clamp(V[17] * (1.f - Aim) + V[18] * K, 0.f, 1.f);
+	{
+		// (Main: the straight back, zs.Hold.Posture - most of it at rest and walking, less bent low, running or over the gun.)
+		float Po[5] = { 0.85f, 0.4f, 0.5f, 0.5f, 0.5f };
+		ZSPeriodFloats(CVarZSHoldPosture, Po, 5);
+		const ACharacter* Man = Cast<ACharacter>(Body->GetOwner());
+		const float Rest = FMath::Lerp(Man && Man->bIsCrouched ? Po[2] : Po[0], Po[1], Sprint);
+		W->HoldPosture = FMath::Clamp(FMath::Lerp(Rest, FMath::Min(Rest, FMath::Lerp(Po[3], Po[4], Mode == 1 ? K : 0.f)), Aim), 0.f, 1.f);
+		W->HoldRest = 1.f - 0.5f * Aim;   // (the hips forward and the legs straight, zs.Stance.Rest: half of it over the sights or fired from under the arm)
+	}
+	// (The right hand's turn about its palm - the wrist kept straight - for where the gun is now: the table's turns were
+	// solved for round 5's carry and for the shoulder only.)
+	if (W->GunHold && (V[6] > 0.5f || Mode > 0))
+	{
+		const float CarryTurn = V[6] > 0.5f ? V[19] : W->GunHold->RightTurn[0];
+		const float UpTurn = (K + Up) > 0.001f ? (V[20] * K + W->GunHold->RightTurn[1] * Up) / (K + Up) : W->GunHold->RightTurn[1];
+		W->HoldRightTurn = FMath::Lerp(CarryTurn, UpTurn, Aim);
+		W->bHoldRightTurn = true;
+	}
+	if (CVarZSHoldR6Log.GetValueOnGameThread() != 0 && Body->GetOwner() && Body->GetOwner()->IsA<APawn>() && static_cast<const APawn*>(Body->GetOwner())->IsPlayerControlled())
+	{
+		static double LastLog = 0.0;
+		const double NowS = FPlatformTime::Seconds();
+		if (NowS - LastLog > 1.0 && Body->DoesSocketExist(TEXT("hand_r")) && Body->DoesSocketExist(TEXT("upperarm_r")))
+		{
+			LastLog = NowS;
+			const FRotator Yaw(0.f, BodyYawDeg, 0.f);
+			auto Rel = [&](const TCHAR* A, const TCHAR* B) { return Yaw.UnrotateVector(Body->GetSocketLocation(A) - Body->GetSocketLocation(B)); };
+			auto Bend = [&](const TCHAR* Fore, const TCHAR* Hand, const TCHAR* Knuckle)   // (degrees between the forearm's line and the hand's)
+			{
+				if (!Body->DoesSocketExist(Fore) || !Body->DoesSocketExist(Knuckle)) { return -1.f; }
+				const FVector A = (Body->GetSocketLocation(Hand) - Body->GetSocketLocation(Fore)).GetSafeNormal();
+				const FVector B = (Body->GetSocketLocation(Knuckle) - Body->GetSocketLocation(Hand)).GetSafeNormal();
+				return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(float(FVector::DotProduct(A, B)), -1.f, 1.f)));
+			};
+			UE_LOG(LogZS, Log, TEXT("Hold R6 %s: aim %.2f hip %.2f; wrists bent R %.0f L %.0f, turn %.0f; chest %.0f, lean back %.0f fwd %.0f; right wrist from pelvis %s, from its shoulder %s (%.1f cm); left wrist from its shoulder %s (%.1f cm); elbow back %.2f, sprint %.2f."),
+				W->GunHold ? W->GunHold->Gun : TEXT("?"), Aim, K, Bend(TEXT("lowerarm_r"), TEXT("hand_r"), TEXT("middle_01_r")),
+				Bend(TEXT("lowerarm_l"), TEXT("hand_l"), TEXT("middle_01_l")), W->bHoldRightTurn ? W->HoldRightTurn : 0.f, W->HoldTwist, W->HoldBackLean, ForwardLean,
+				*Rel(TEXT("hand_r"), TEXT("pelvis")).ToCompactString(),
+				*Rel(TEXT("hand_r"), TEXT("upperarm_r")).ToCompactString(), Rel(TEXT("hand_r"), TEXT("upperarm_r")).Size(),
+				*Rel(TEXT("hand_l"), TEXT("upperarm_l")).ToCompactString(), Rel(TEXT("hand_l"), TEXT("upperarm_l")).Size(),
+				W->HoldElbowBack, Sprint);
+			// (Round 6, main: the spine and the elbows as numbers - each joint forward, right and up from the pelvis - so a
+			// crooked back or an arm folded the wrong way shows in the log, not only in a picture somebody has to look at.)
+			FString Spine;
+			for (const TCHAR* J : { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03"), TEXT("neck_01"), TEXT("head") })
+			{
+				if (Body->DoesSocketExist(J)) { const FVector P = Rel(J, TEXT("pelvis")); Spine += FString::Printf(TEXT(" %s (%.1f %.1f %.1f)"), J, P.X, P.Y, P.Z); }
+			}
+			auto At = [&Rel](const TCHAR* A, const TCHAR* B) { const FVector P = Rel(A, B); return FString::Printf(TEXT("(%.0f %.0f %.0f)"), P.X, P.Y, P.Z); };
+			const FRotator Pel = (Yaw.Quaternion().Inverse() * Body->GetSocketQuaternion(TEXT("pelvis"))).Rotator();
+			UE_LOG(LogZS, Log, TEXT("Hold body %s: forward, right, up from the pelvis:%s; shoulders L %s R %s; from its shoulder: elbow L %s hand L %s, elbow R %s hand R %s; pelvis turned %s."),
+				W->GunHold ? W->GunHold->Gun : TEXT("?"), *Spine, *At(TEXT("upperarm_l"), TEXT("pelvis")), *At(TEXT("upperarm_r"), TEXT("pelvis")),
+				*At(TEXT("lowerarm_l"), TEXT("upperarm_l")), *At(TEXT("hand_l"), TEXT("upperarm_l")), *At(TEXT("lowerarm_r"), TEXT("upperarm_r")), *At(TEXT("hand_r"), TEXT("upperarm_r")), *Pel.ToCompactString());
+		}
+	}
+}
+
 bool ZSPeriodCarry(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, float BodyYawDeg, float Crouch, float (&LR)[6], float (&SP)[6])
 {
 	// (Round 5: with zs.Hold.PerGun the gun's own row of the table gives the carry; the guns in zs.Hold.PerGunCarry take it
@@ -2101,6 +2291,10 @@ bool ZSPeriodCarry(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, f
 		if (List != LastList) { LastList = List; Names.Reset(); List.Replace(TEXT(","), TEXT(" ")).ParseIntoArrayWS(Names); }
 		for (const FString& N : Names) { bOwnCarry |= N.Equals(GH->Gun, ESearchCase::IgnoreCase); }
 	}
+	// (Round 6, zs.Hold.R6: a gun whose stance row gives its own carry - from the pelvis: the heavy guns at the hip - takes it.)
+	float R6[ZSR6Num];
+	const int32 R6Base = ZSHoldR6Row(W, R6) ? FMath::RoundToInt(R6[6]) : 0;
+	bOwnCarry |= R6Base != 0;
 	if (!W || !Body || (CVarZSHoldPeriod.GetValueOnGameThread() == 0 && !bOwnCarry) || W->Stats.WeaponClass == EZSWeaponClass::Pistol
 		|| !Body->DoesSocketExist(TEXT("clavicle_r")) || !Body->DoesSocketExist(TEXT("head"))
 		|| !Body->DoesSocketExist(TEXT("upperarm_r")) || !Body->DoesSocketExist(TEXT("lowerarm_r")) || !Body->DoesSocketExist(TEXT("hand_r")))
@@ -2120,6 +2314,10 @@ bool ZSPeriodCarry(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, f
 	{
 		for (int32 i = 0; i < 6; ++i) { G[i] = GH->Carry[i]; }
 	}
+	if (R6Base != 0)
+	{
+		for (int32 i = 0; i < 6; ++i) { G[i] = R6[i]; }
+	}
 	float Spr[4] = { -1.1f, 0.f, 6.7f, 0.f };
 	ZSPeriodFloats(CVarZSHoldPeriodSprint, Spr, 4);
 	float Cr[3] = { -6.1f, 0.f, 4.8f };
@@ -2129,10 +2327,18 @@ bool ZSPeriodCarry(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, f
 	// and the forearm keep the reference's angles whatever the stance's lean - from the pelvis the game's forward-leaning
 	// idle had the forearm level and the gun held out in front. Scaled by the body's arm against the reference's 58.3 cm.)
 	const FVector Head = Body->GetSocketLocation(TEXT("head"));
-	const FVector BaseFromHead = Yaw.UnrotateVector(Body->GetSocketLocation(TEXT("clavicle_r")) - Head);
+	const bool bFromPelvis = R6Base == 1 && Body->DoesSocketExist(TEXT("pelvis"));   // (round 6: the gun hangs at the hip, wherever the chest leans)
+	const FVector BaseFromHead = Yaw.UnrotateVector(Body->GetSocketLocation(bFromPelvis ? TEXT("pelvis") : TEXT("clavicle_r")) - Head);
 	const float Arm = FVector::Dist(Body->GetSocketLocation(TEXT("upperarm_r")), Body->GetSocketLocation(TEXT("lowerarm_r")))
 		+ FVector::Dist(Body->GetSocketLocation(TEXT("lowerarm_r")), Body->GetSocketLocation(TEXT("hand_r")));
-	const float K = FMath::Clamp(Arm / 58.3f, 0.8f, 1.5f);
+	const float K = bFromPelvis ? 1.f : FMath::Clamp(Arm / 58.3f, 0.8f, 1.5f);
+	if (bFromPelvis)
+	{
+		Cr[0] = 8.f; Cr[1] = -3.f; Cr[2] = 16.f;
+		ZSPeriodFloats(CVarZSHoldR6Crouch, Cr, 3);
+		Spr[0] = 5.f; Spr[1] = 0.f; Spr[2] = 3.f; Spr[3] = 0.f;
+		ZSPeriodFloats(CVarZSHoldR6Sprint, Spr, 4);
+	}
 	{
 		static const IConsoleVariable* ReachLog = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Grip.ReachLog"));
 		static double LastBodyLog = 0.0;
@@ -2175,6 +2381,12 @@ void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponTo
 	IK.RightCurl = TPRightCurl;
 	IK.LeftCurl = TPLeftCurl;
 	IK.Trigger = CVarZSGripTriggerAlways.GetValueOnAnyThread() != 0 ? 1.f : FMath::Clamp(Trigger, 0.f, 1.f);
+	// (Round 6: the chest's turn, the lean back and the elbow drawn back that ZSHoldR6Stance left on the gun this frame.)
+	IK.TorsoTwist = HoldTwist;
+	IK.BackLean = HoldBackLean;
+	IK.ElbowBack = HoldElbowBack;
+	IK.Posture = HoldPosture;
+	IK.Rest = HoldRest;
 
 	static const IConsoleVariable* WrapVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Grip.Wrap"));
 	FZSGripHold R, L;
@@ -2211,7 +2423,7 @@ void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponTo
 		};
 		const bool bStock = R.Axis.Z < 0.65f;   // (a rifle's raked stock wrist, as MakeHolds tells it)
 		const bool bHousing = bHousingHold;
-		Turn(R, GH ? FMath::Lerp(GH->RightTurn[0], GH->RightTurn[1], Up) : FMath::Lerp(bStock ? T[0] : T[2], bStock ? T[1] : T[3], Up), true);
+		Turn(R, (GH && bHoldRightTurn) ? HoldRightTurn : GH ? FMath::Lerp(GH->RightTurn[0], GH->RightTurn[1], Up) : FMath::Lerp(bStock ? T[0] : T[2], bStock ? T[1] : T[3], Up), true);
 		const bool bPeriodOn = CVarZSHoldPeriod.GetValueOnAnyThread() != 0;
 		const bool bLeftRow = GH && CVarZSHoldPerGunLeft.GetValueOnAnyThread() != 0;
 		if (bLeftRow || bPeriodOn)
@@ -2223,6 +2435,11 @@ void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponTo
 			const bool bHeavy = Stats.WeaponClass == EZSWeaponClass::AssaultRifle || Stats.WeaponClass == EZSWeaponClass::LMG;
 			const float Cm = FMath::Clamp(bLeftRow ? GH->LeftBack : (bHeavy ? Back[1] : Back[0]), 0.f, 20.f) * (1.f - Up);
 			L.Point -= L.Axis * FMath::Min(Cm, float(FVector::Dist(GuardBar.From, L.Point)));   // (never behind the handguard's start)
+		}
+		else if (!bHousing && GuardBar.IsSet() && bHoldRightTurn && !(GH && GH->LeftHold[2] > 0.f))
+		{
+			const float Cm = FMath::Clamp(CVarZSHoldR6LeftBack.GetValueOnAnyThread(), 0.f, 25.f) * (1.f - Up);
+			L.Point -= L.Axis * FMath::Min(Cm, float(FVector::Dist(GuardBar.From, L.Point)));
 		}
 	}
 	auto Put = [&](const FZSGripHold& H, FVector& OutWrist, FVector& OutFingers, FVector& OutPalm, FZSHandWrap& OutWrap)

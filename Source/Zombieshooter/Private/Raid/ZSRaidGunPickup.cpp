@@ -6,6 +6,7 @@
 #include "Weapons/ZSWeaponCatalog.h"
 #include "Components/BoxComponent.h"
 #include "Zombieshooter.h"
+#include "HAL/IConsoleManager.h"
 
 AZSRaidGunPickup::AZSRaidGunPickup()
 {
@@ -47,6 +48,13 @@ FText AZSRaidGunPickup::GetInteractPrompt() const
 
 bool AZSRaidGunPickup::CanInteract(const AZSPlayerCharacter* Player) const
 {
+	// (Round 6: no guns from the battlefield unless zs.Raid.Pickups is turned back on - a pickup made before it was
+	// turned off refuses too.)
+	static const IConsoleVariable* Pickups = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.Pickups"));
+	if (Pickups && Pickups->GetInt() == 0)
+	{
+		return false;
+	}
 	const UZSWeaponComponent* Weapons = Player ? Player->GetWeaponComponent() : nullptr;
 	return Gun.IsValid() && !Gun->IsHidden() && Weapons && !GunId.IsNone() && !bEmptied && !Weapons->IsReserveFullFor(GunId)
 		&& !(Player->GetHealthComponent() && Player->GetHealthComponent()->IsDead());

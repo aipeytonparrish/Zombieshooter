@@ -36,6 +36,9 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
+#include "MaterialShared.h"
+#include "RHIShaderPlatform.h"
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
 #include "Zombieshooter.h"
@@ -1023,10 +1026,10 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		{
 			if (S)
 			{
-				UE_LOG(LogZS, Log, TEXT("Raid soldier: %s [%s] %s%s%s hp %.0f alerted %d sees %d notice %.2f fired %d, %.0f cm from you, feet %.0f above ground, speed %.0f"),
+				UE_LOG(LogZS, Log, TEXT("Raid soldier: %s [%s] %s%s%s hp %.0f alerted %d sees %d notice %.2f fired %d, %.0f cm from you, feet %.0f above ground, speed %.0f, at %s"),
 					*S->CallSign.ToString(), S->Team == EZSRaidTeam::Seal ? TEXT("SEAL") : TEXT("hostile"), Names[int32(S->GetState())], S->IsInCover() ? TEXT(" in-cover") : TEXT(""), S->IsDucked() ? TEXT(" ducked") : TEXT(""), S->GetHealth()->GetHealth(),
 					S->IsAlerted() ? 1 : 0, S->SeesTarget() ? 1 : 0, S->GetNotice(), S->GetShotsFired(), FVector::Dist(S->GetActorLocation(), Char->GetActorLocation()),
-					S->GetFeetLocation().Z - AZSRaidTerrain::HeightAt(S->GetActorLocation().X, S->GetActorLocation().Y), S->GetVelocity().Size2D());
+					S->GetFeetLocation().Z - AZSRaidTerrain::HeightAt(S->GetActorLocation().X, S->GetActorLocation().Y), S->GetVelocity().Size2D(), *S->GetActorLocation().ToCompactString());
 			}
 		}
 		const UZSHealthComponent* Mine = Char->GetHealthComponent();
@@ -1166,6 +1169,36 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 				Cam ? *Cam->GetCameraLocation().ToCompactString() : TEXT("-"), *Char->GetMesh()->GetSocketLocation(TEXT("head")).ToCompactString(),
 				W ? *W->GetActorLocation().ToCompactString() : TEXT("-"), W ? int32(W->IsHidden()) : -1, W ? *W->GetMuzzleWorldLocation().ToCompactString() : TEXT("-"),
 				Char->GetCover() && Char->GetCover()->IsInCover() ? 1 : 0);
+			// (Round 6, main: what each of the held gun's meshes is drawn with - a material still compiling, or one that
+			// failed, is drawn as the engine's default grey.)
+			if (W)
+			{
+				TInlineComponentArray<UStaticMeshComponent*> Meshes(const_cast<AZSWeaponBase*>(W));
+				for (const UStaticMeshComponent* C : Meshes)
+				{
+					UMaterialInterface* M = C ? C->GetMaterial(0) : nullptr;
+					UMaterial* Base = M ? M->GetMaterial() : nullptr;
+					const FMaterialResource* R = Base ? Base->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
+					UE_LOG(LogZS, Log, TEXT("Raid sightinfo part: %s visible %d mesh %s material %s (base %s) default %d compiling-or-failed %d shader map %d errors %d %s"),
+						*C->GetName(), C->IsVisible() ? 1 : 0, C->GetStaticMesh() ? *C->GetStaticMesh()->GetName() : TEXT("-"),
+						M ? *M->GetPathName() : TEXT("-"), Base ? *Base->GetName() : TEXT("-"),
+						Base && Base->IsDefaultMaterial() ? 1 : 0, Base && Base->IsCompilingOrHadCompileError(GMaxRHIShaderPlatform) ? 1 : 0,
+						R && R->IsGameThreadShaderMapComplete() ? 1 : 0, R ? R->GetCompileErrors().Num() : -1,
+						R && R->GetCompileErrors().Num() > 0 ? *R->GetCompileErrors()[0] : TEXT(""));
+				}
+			}
+			// (And every light near the eye: a lamp a hand's width away outshines the sun on what is that close.)
+			for (TObjectIterator<ULightComponent> It; It; ++It)
+			{
+				const ULightComponent* Lt = *It;
+				if (!Lt || Lt->GetWorld() != GetWorld() || Lt->IsA<UDirectionalLightComponent>() || FVector::Dist(Lt->GetComponentLocation(), Eye) > 300.f)
+				{
+					continue;
+				}
+				UE_LOG(LogZS, Log, TEXT("Raid sightinfo light: %s of %s, %.0f cm from the eye, visible %d, intensity %.3f, channels %d%d%d"),
+					*Lt->GetName(), Lt->GetOwner() ? *Lt->GetOwner()->GetName() : TEXT("-"), FVector::Dist(Lt->GetComponentLocation(), Eye),
+					Lt->IsVisible() ? 1 : 0, Lt->Intensity, Lt->LightingChannels.bChannel0 ? 1 : 0, Lt->LightingChannels.bChannel1 ? 1 : 0, Lt->LightingChannels.bChannel2 ? 1 : 0);
+			}
 		}
 	}
 	else if (What == TEXT("aim"))

@@ -2161,7 +2161,8 @@ the camera's overall movement is now `zs.Raid.CameraMotion` 0.72 on top of `zs.R
 | `zs.Raid.HitVolume` | 1 | Raid: loudness of the pack's bullet strikes (1 = as tuned, 0 = off). |
 | `zs.Raid.BrassVolume` | 1 | Raid: loudness of your brass landing (1 = as tuned, 0 = off). |
 | `zs.Raid.PackBlood` | 1 | Raid: 1 = blood pools and splatter use the owner's RealisticBlood pack (wet, glossy) when it is installed; 0 = the game's own. |
-| `zs.Raid.Pickups` | 1 | Raid: 1 = a dead fighter's rifle can be taken (Interact over it swaps it for the gun in your hands, for this mission only). |
+| `zs.Raid.Pickups` | 0 | Raid: 1 = a dead fighter's rifle can be taken (Interact over it swaps it for the gun in your hands, for this mission only). Round 6: 0 by default - no guns from the battlefield (the owner); a pickup already lying there refuses too. |
+| `zs.Ammo.Unlimited` | 1 | Round 6: 1 = every gun's spare ammunition is unlimited (the HUD shows an infinity sign; magazines and reloads stay, for the feel; the ammunition points then only give grenades back, marked GRENADES); 0 = only sidearms, as before. Live. |
 
 **Deaths**
 
@@ -3253,7 +3254,8 @@ that read every test log; each finding checked in the code before it was fixed.
   | Setting | Default | Does |
   |---|---|---|
   | `zs.War.OpenMap` | 1 | 0 = the map as before round 4 |
-  | `zs.War.SmoothHeaps` | 1 | 0 = heaps block with their own collision |
+  | `zs.War.LetOut` | 1 | 1 = a player boxed in on every side is put back where he last walked freely, 0 = never (test: `zs.War.BoxMe`) |
+  | `zs.War.SmoothHeaps` | 2 | what blocks men at a heap of brick: 2 = a smooth shape read from its bricks (round 6), 1 = a smooth cone, 0 = the bricks themselves |
 - **Dev commands** (`ZSWarTown.cpp`, not in shipping):
 
   | Command | Does |
@@ -3372,3 +3374,151 @@ Dev (pictures):
   (`Stats.OpticEyepiece.Z`), not the old `SightPoint`'s - G41 + Reich 4x 14.2 against 10.5, Garand + US 2x 12.1 against
   10.0, G41B + US 4x no change. The sight view is computed from the cheek point, so it does not move. The whole gun
   sits that much lower against the body with a high scope, at the carry too.
+
+### Round 6: blood and deaths (21 December)
+How it works: see War1947.md, "21 Dec, round 6: blood and deaths". The death code is in ZSRaidSoldier.cpp
+(`StartHitDeath`, `SettleBody`, `TickHitDeath`), the blood in ZSBloodSubsystem.cpp. The clips come from
+`Tools/Blender/make_deaths_r6.py` (Blender 5.3, writes `Saved/Blender/Deaths_r6/`; add `-- sheet` for the contact
+sheet's tiles) and `Tools/Import/import_deaths_r6.py` (into `/Game/ZS_Imported/Animations/Deaths_r6`, git-ignored).
+
+| Setting | Default | Does |
+|---|---|---|
+| `zs.Death.R6` | 1 | Master switch: the hit-and-fold deaths. 0 = round 5's deaths exactly |
+| `zs.Death.Push` | 1 | The round's push on the one part it struck as the ragdoll takes over (1 = about 1 m/s on the chest, 1.5 on the head, 1.9 on a limb). 0 = none |
+| `zs.Death.MaxSpeed` | 260 | No part of a dying man starts the ragdoll faster across the ground than this (cm/s); his hips are held under 1.25 x this while he falls (1.5 x for a running man); never more than 0.4 m/s upward at the start, 0.6 after |
+| `zs.Death.Limp` | 1 | Scales the moment the ragdoll takes over from the clip (each clip's own: 0.24-0.46 s after the hit). Higher = more of the clip shown |
+| `zs.Death.Blend` | 0.12 | Seconds over which the body goes from the clip to the ragdoll. 0 = at once |
+| `zs.Death.BoneVel` | 1 | 1 = at the hand-over every part of the body keeps the speed the clip gave it (capped); 0 = the whole body at the hips' speed |
+| `zs.Death.Depen` | 40 | The fastest (cm/s) a part of the new ragdoll is pushed out of the ground or another part it starts inside. It did not cure the test guards' 18 cm hop (see War1947.md) |
+| `zs.Blood.More` | 1 | "A little bit more blood" on top of round 4's: more mist and drops, one more splat behind, the killing wound spurting on as he falls, a bigger pool and a second one from the wound. 0 = round 4's amounts exactly; 2 = twice the extra |
+| `zs.Blood.MaxDecals` | 360 | Was 280: blood marks stay until this many are down, then the oldest is reused |
+
+Dev / tests:
+
+| Setting | Does |
+|---|---|
+| `zs.Death.Test <bone> <degrees> [hurt]` | Shoots the nearest standing enemy within 40 m in that bone (`head`, `spine_03`, `spine_01`, `thigh_l`, `calf_r`, `upperarm_r` ...) from that many degrees round him (0 = from his front, 90 = from his right, 180 = from behind). Kills him; with `hurt` takes a third of his health. Blood as from a real round |
+| `zs.Death.Clip N` | Every death takes clip N (0 HeadBack, 1 HeadFwd, 2 ChestBack, 3 GutFold, 4 LegL, 5 LegR, 6 ShoulderL, 7 ShoulderR, 8 BackArch, 9 RunTumble, 10 KneelSlump, 11 SideL, 12 SideR). -1 = picked by the hit |
+| `zs.Death.Log 1` | Logs the hips' height and speed for the first 0.6 s of every new ragdoll ("Death trace: ...") |
+| `zs.Death.Slomo <0.05-1>` | The world's speed, for looking at a death by eye. Not with a picture every frame: the ragdoll breaks (test artefact) |
+| Log lines | "Death r6: X takes clip ..." at the hit; "Death r6: X at rest N s after the hit, his hips N cm along the ground from where he stood ... (peak speed, rose, held back N times)" when the body sleeps; with `zs.Blood.Log 1` "Blood spurt: ..." and "Blood pool: ..., the second pool from ..." |
+
+### Round 6: the UI (21 December)
+How it works: see War1947.md, "21 Dec, round 6: the UI". The code is in ZSHUD.cpp (`DrawPauseMenu`: the bench, the
+grid, the war map, the page headings and the pause panel; plus `DrawToasts`, `DrawHealth` and `DrawWorldMarker`),
+ZSHUD_Raid.cpp (`DrawRaid`, `DrawWarDebriefB47`, `DrawKillFeed`), ZSHUD_RaidBriefing.cpp (`DrawWarBriefingB47`) and
+ZSStation.cpp (`SetStudio`). It draws only with the Bionic 47 pack's textures already imported under
+`/Game/ZS_Imported/Bionic47`; there are no new assets. The menu changes follow `zs.Menu.B47`, and the HUD changes
+follow the 1947 HUD's Bionic 47 look.
+
+| Setting | Default | Does |
+|---|---|---|
+| `zs.Hud.DebriefB47` | 1 | The 1947 debrief on the pack's plates: loot / pay / experience as lit plates that count up, the mission and the squad on riveted panels with lamps, HQ's word on a band, the pack's buttons. 0 = round 5's two columns |
+| `zs.Hud.KillFeed` | 1 | The kill feed under the war panel, top right (your kills, the squad's, the squad's own men down or killed). 0 = none |
+| `zs.Hud.KillFeedHold` | 5 | Seconds a kill-feed line stays |
+| `zs.Hud.HealthB47` | 1 | The health bar in the riveted track with the heart gauge. 0 = round 5's slim bar |
+| `zs.Hud.LootNoteB47` | 1 | Pick-up notes on the riveted tooltip plate. 0 = the dark strip |
+| `zs.Hud.BossBarB47` | 1 | The Commander's and the President's bars in the riveted track. 0 = the flat bar |
+| `zs.Hud.MarkerB47` | 1 | The objective marker pinned to the screen edge as the compass's framed diamond. 0 = the flat diamond |
+| `zs.Hud.ObjCardB47` | 1 | The NEW OBJECTIVE card on the pack's riveted plate. 0 = the grey glass card |
+| `zs.Hud.ToastB47` | 1 | Banners (FITTED, SOLD, unlocks) on the pack's lamp plate. 0 = the brush-stroke plate |
+| `zs.Hud.TitleShade` | 1 | Strength (0..1) of the shade behind the drop's place and clock title |
+| `zs.Hud.BriefFit` | 1.5 | The largest briefing text size, as a multiple of the screen scale; the words grow up to it while they fit (1.2 = round 5) |
+| `zs.Menu.PauseMission` | 1 | Paused in a 1947 mission: the mission panel under the rows. 0 = the rows alone |
+| `zs.Menu.MapLabels` | 1 | War map names placed clear of each other after the marks and arrows. 0 = round 5's fixed sides |
+| `zs.Gunsmith.Warm` | 1 | The gunsmith studio in warm umber with a lamp-warm rim light. 0 = round 5's cool grey with a blue rim |
+
+### Round 6: the map (21 December)
+How it works: see War1947.md, "21 Dec, round 6: the map". The code is in ZSWarTown.cpp (`KnockedOutTank`, `Wreck`,
+`FixGhosts`, `GroundScars`, `ShellHD`, `ExplainStuck`) and ZSRaidTerrain.cpp (`WarWaterLevel`). The wreck's pieces come
+from `Tools/Blender/tank_wreck.py` (Blender 5.3; reads `Saved/Blender/Meshy/Tanks/SM_ZS_Tiger_Hull.fbx` and `_Turret.fbx`,
+writes `Saved/Blender/TankWreck/` with two check pictures). `Tools/Import/import_map_r6.py` runs
+`import_tank_wreck.py` (into `/Game/ZS_Imported/Meshy/Tanks`) and `create_shell_hd.py` (into
+`/Game/ZS_Imported/Materials/Shell`); both outputs are git-ignored. Without them the game falls back to the cut hull and
+turret and the pack's own shell materials.
+
+| Setting | Default | Does |
+|---|---|---|
+| `zs.War.KnockedOut` | 1 | The Tiger 45 m ahead of the drop zone is a knocked-out, burning wreck, the clutter under it is cleared, and no wreck's strips glow. 0 = round 5's intact Tiger with its red strips lit. Read when the map is built |
+| `zs.War.WreckNavCut` | 45 | The knocked-out Tiger is cut out of the navigation mesh: a hidden box (no collision) round its hull, this many cm wider each way, so the test bot and the guards path round it instead of into its side. 0 = not cut (its triangles still stop men). Read when the map is built |
+| `zs.War.GhostFix` | 1 | Half a second after the town is built, sweep the player's capsule over it (two looks, 0.4-0.6 s each, during the load; the second only if the first changed something). It fixes every invisible wall found: the mesh collides with its own triangles; a small piece lets men through; every kit wall card (`.._Decal..`) lets men through, before the first look; a heap's hidden cone is drawn in by three quarters of how far short it stopped him (10-40% a look, never below 55%). 2 = also measure again after the fix and log it (tests). 0 = off. Read once, when the map is built |
+| `zs.War.GhostGap` | 30 | How far short (cm) of the first thing a man can see a sweep must stop to count as an invisible wall |
+| `zs.War.GhostCell` | 150 | The sweep's grid (cm) |
+| `zs.War.GroundScars` | 90 | Blast scorches on the main street, the square and the open ground before the gate (some with a flat spread of brick, no collision). 0 = none |
+| `zs.War.ShellHD` | 1 | The gutted shells wear their sharper material (fine concrete grain and bumps within a few metres). 0 = the pack's own |
+| `zs.War.Puddles` | 0.2 | Standing water in the dry streets (1 = round 5's small white sky-glints all over the cobbles; 0 = only the deepest hollows). Live. The rain's is `zs.War.RainWet` |
+
+Dev / tests:
+
+| Command | Does |
+|---|---|
+| `zs.War.Ghosts [cell cm = 150] [draw s] [X0 X1 Y0 Y1 m]` | The invisible-wall sweep, logged: "Map ghosts (probe): N points ... INVISIBLE WALLS n" with the pieces (name, where, how far short of anything seen, size, pawn response) and the worst 10 m squares. With draw: cyan marks (magenta for hidden pieces) and a line to where he would have expected to be stopped |
+| Log lines | "War town: N heaps of brick give men a smooth shape instead of their bricks, M of them read from the bricks in .. s (K squares left open under or between them)"; "War town: invisible walls (zs.War.GhostFix ...) - N sweeps stopped short ..., M meshes now collide with their own triangles (...); K small pieces and wall cards let men through (...); C heap cones drawn in; after: ..."; also "Map ghosts (found when the town was built / second look / after the fix): ..."; "War town: N things taken from under the knocked-out Tiger (...)" and "War town: the knocked-out Tiger cut out of the navigation - W x L m round (X, Y) m" at the start; "War town: N of the kit's wall cards (.._Decal..) let men through"; "War town: the Tiger knocked out at ..."; "War town: N blast scorches ..."; the test bot's "Raid bot:   stuck against X - A MAN / A TANK / THE GROUND / a thing he can see / AN INVISIBLE WALL ..." after each "stuck at" |
+
+### Round 6: the holds - each gun's stance (21 December)
+
+Full account: `Docs/War1947.md`, "21 Dec, round 6: the holds". Code: `ZSHoldR6Stance` / `ZSHoldR6Row` / `ZSPeriodCarry`
+(`ZSWeaponBase.cpp`), `FZSBodyAnimProxy::PostBlendHands` (`ZSPlayerBodyAnimInstance.cpp`: the chest's turn, the lean
+back, both elbows), one call each in `UZSWeaponComponent::UpdateViewModel` and `AZSRaidSoldier::UpdateGunAndAnim`.
+Blender check: `Tools/Blender/hold_reference.py --r6 "MG42:<row>;BAR:<row>"` with the new row `hip`.
+
+- `zs.Hold.R6` (1): 1 = each 1947 gun takes its stance row; 0 = round 5's holds (the A of the sheets).
+- `zs.Hold.R6.MG42` ("3 18 12 -3 -40 -4 1 4 15 16 1 16 3 40 8 0 6 1 1 -10 -10"), `zs.Hold.R6.BAR` ("9 15 12 2 -36 -6 1 6 16 19 1 8 1 24 4 12 6 0.6 1 -8 0"), `zs.Hold.R6.Garand` ("9 14 12 7 -42 -8 1 28 -4 -2 2 8 0 10 2 12 6 0.6 0 35 55"),
+  `zs.Hold.R6.G41` and `zs.Hold.R6.G41B` ("9 14 12 4 -42 -8 1 28 -4 -2 2 8 0 10 2 12 6 0.6 0 60 60"), `zs.Hold.R6.Thompson` ("10 13 13 2 -32 -4 1 6 18 15 1 6 0 16 4 10 6 0.6 1 -8 -8"),
+  `zs.Hold.R6.MP40` ("12 11 13 0 -34 -4 1 6 18 15 1 8 0 16 4 10 6 0.6 1 -5 -8"): 21 numbers a gun.
+  - 0-5: the carry - the right palm's place on the grip forward, right, up (cm), then the gun's pitch, yaw, roll.
+  - 6: what the carry is measured from: 0 = round 5's table carry is kept, 1 = the pelvis (the gun hangs at the hip
+    whatever the chest does), 2 = the right collarbone.
+  - 7-9 and 10: fired without the sights - the grip's place, and how: 1 = from the hip or under the arm (measured from
+    the pelvis), 2 = the butt in the shoulder with the head up (measured from the right shoulder joint), 0 = round 5's
+    place in front of the chest.
+  - 11 12: at the carry, the chest's turn (degrees, + = the left shoulder forward) and the lean back.
+  - 13 14: fired unsighted, the chest's turn and the lean forward. 15 16: shouldered, the turn and the added lean.
+  - 17 18: the firing elbow drawn back behind the ribs (0-1) at the carry / fired unsighted; the support elbow goes
+    out to its own side by the same number.
+  - 19 20: degrees the right hand turns about its palm at the carry / fired unsighted (shouldered, the table's).
+- `zs.Hold.R6Crouch` ("8 -3 16"): crouched, a gun carried from the hips comes this far forward, right and up (cm), over
+  the raised knee.
+- `zs.Hold.R6Sprint` ("5 0 3 0"): running, the same: forward, right, up (cm), and the pitch (degrees).
+- `zs.Hold.R6LeftBack` (11): at the carry, how far (cm) back along the handguard the left hand sits.
+- `zs.Hold.Posture` ("0.85 0.4 0.5 0.5 0.5"): how far the back, neck and head come up straight (0-1): at rest and walking, sprinting,
+  crouched, shouldered, fired from under the arm. 0 0 0 0 0 = the clip's own back.
+- `zs.Stance.Rest` ("22 16"): standing still with the gun down, the most the hips turn off the way he faces (degrees)
+  and how far they rise toward straight legs (cm). "180 0" = the clip's own hips.
+- `zs.Grip.PoleL` ("0.45 0.55 0.7"), `zs.Grip.PoleR` ("0.5 0.3 0.9"): which way each elbow points with the hand low (back, out, down).
+- `zs.Grip.ElbowBack` (1): scales the firing elbow's draw back (0 = it hangs as in round 5).
+- `zs.Grip.LeftElbowOut` (0.8): how far the support elbow goes out to its own side at those stances, only as the arm is stretched (a folded arm, as on the MP 40, is left alone) (0 = it hangs
+  under the arm and the forearm lies across the top of a gun held at the hip).
+- `zs.Hold.R6Log` (0): 1 = once a second, "Hold R6 <gun>: aim, hip; wrists bent R L, turn; chest, lean; where the
+  wrists are from the pelvis and the shoulders".
+- `zs.Soldier.CamGun` (""): dev pictures - with `zs.Soldier.Cam`, only a man holding this gun (MG42, BAR, MP40,
+  GARAND, THOMPSON, G41). Set it before `zs.Soldier.Cam`.
+- A / B: `zs.Hold.R6 0` is round 5. Steps for the sheets: eight states (idle, walk, sprint, aimed, hip fire, crouch,
+  cover, reload at 45 %) from `zs.CamInspect` 0, 1, 4, 2 at `zs.CamInspectDist 135`.
+- **Always look at the whole body too**: `zs.CamInspect` 20-27 go round him every 45 degrees from the front by his left,
+  28 is above, 29 the back close, at `zs.CamInspectDist 215`. The hand cameras cut off the head and the back, and a
+  twisted spine at rest went unseen for a round.
+
+### Round 6: the iron sights (21 December)
+
+Real sights on every 1947 gun, the eye on the sight line (War1947, "21 Dec, round 6: the iron sights"). Assets:
+`Tools/Blender/iron_sight_prep.py -- build` (cuts the moulded sight lumps off, makes the sight parts; `-- measure` and
+`-- preview` to look first), then `Tools/Import/import_iron_sights.py` (into `/Game/ZS_Imported/Weapons/Collection/<Gun>/`).
+A gun whose assets are not there keeps round 5 sights. Console settings:
+
+| Setting | Default | What |
+|---|---|---|
+| `zs.Aim.Irons` | 1 | round 6: real iron sights on the 1947 guns - the moulded sight lumps cut off, our own rear and front sights as parts, the eye on the sight line (0 = round 5's sights and sight view; read when the gun is taken) |
+| `zs.Aim.IronTune` | "" | round 6: move a gun's eye, "Gun:relief,up,zero" (cm behind the rear sight; cm up; degrees of zero added; `*` = every gun; `/` for the comma in test steps; read when the gun is taken) |
+| `zs.Aim.IronZoom` | "1.15 1.3 1.25 1.3" | round 6: the iron sights' magnification - submachine guns, rifles, automatic rifles, machine guns |
+| `zs.Aim.IronIn` | "0.2 0.28 0.32 0.42" | round 6: seconds to come onto the iron sights, same four classes |
+| `zs.Aim.IronReturn` | 0.75 | round 6: the share of a burst's climb that comes back down in a sight view (0 = the gun's own share) |
+| `zs.Aim.DOF` | 12 | round 6: the eye's focus down the irons - the blur of the rear sight in pixels of a 1920 screen (the post and target stay sharp; 0 = off) |
+| `zs.Aim.DOFFocus` | 40 | round 6: the distance the eye focuses at, metres |
+| `zs.Aim.DOFOptic` | 0 | round 6: the same blur around a mounted scope's eyepiece, as a share of `zs.Aim.DOF` (0 = scopes sharp) |
+| `zs.Aim.GunLift` | 0 | round 6: a soft light of the eye's own on the held gun down the sights, candelas (off by default: the sights read without it; 0.04 is a slight lift, 0.15 strong) |
+| `zs.Aim.IronPaint` | "" | round 6 (main): empty = the iron sights' own rear and front parts wear their imported steel; three numbers (linear R G B) = painted that colour with the game's paint material instead. Read when a gun is built |
+| `zs.Hud.IronPin` | 0.55 | round 6: the faint centre pin left on the iron sights (0 = none); the hip crosshair is hidden as the sights come up |
+
+- A / B: `zs.Aim.Irons 0` before the gun is taken is round 5. Scope off for the three scope guns: `zs.Optic.Mount none`.
+- Trial eye moves without rebuilding: `zs.Aim.IronTune "Thompson:14,0.1,0"` (in test steps `Thompson:14/0.1/0`).

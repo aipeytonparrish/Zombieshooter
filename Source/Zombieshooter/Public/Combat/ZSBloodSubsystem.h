@@ -129,6 +129,12 @@ private:
 		bool bCyborg = false;         // a converted Reich soldier: oil in the blood, sparks off the machine in him
 		bool bBig = false;
 		bool bHeadHit = false;
+		// Round 6: the wound that killed him goes on spurting for a second as he falls, and a second pool spreads from it.
+		FName LastBone;
+		FVector LastOut = FVector::ForwardVector;
+		int32 Spurts = 0;
+		double NextSpurt = 0.0;
+		bool bLobe = false;
 	};
 	TArray<FVictim> Victims;
 	FVictim* VictimFor(APawn* Who, bool bAdd);

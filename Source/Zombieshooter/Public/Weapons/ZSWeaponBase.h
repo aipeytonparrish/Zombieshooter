@@ -198,6 +198,11 @@ public:
 	const FZSGunHold* GunHold = nullptr;
 	FZSGripBar WristBar5;
 	const FZSHandPoseData* HandPose = nullptr;
+	/** Round 6 (zs.Hold.R6, set each frame by ZSHoldR6Stance for the body holding the gun, read by FillBodyHandIK): the
+	 *  chest's turn (degrees, + = left shoulder forward), the lean back (degrees) and the firing elbow drawn back (0..1). */
+	mutable float HoldTwist = 0.f, HoldBackLean = 0.f, HoldElbowBack = 0.f, HoldPosture = 0.f, HoldRest = 0.f;
+	mutable float HoldRightTurn = 0.f;
+	mutable bool bHoldRightTurn = false;
 	static const FZSGunHold* FindGunHold(const TCHAR* Gun);
 	static const FZSHandPoseData* LoadHandPose(const TCHAR* Gun);
 	/** The gun's table gives its support hand's place (Stats.LeftHand): the hand holds the handguard there, not at zs.Grip.GuardAt. */
@@ -238,8 +243,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "ZS|Weapon")
 	int32 GetReserveAmmo() const { return ReserveAmmo; }
-	/** Sidearms never run dry: the reserve is unlimited (shown as an infinity sign), so you can always fight back. */
-	bool HasInfiniteReserve() const { return Stats.WeaponClass == EZSWeaponClass::Pistol; }
+	/** Sidearms never run dry: the reserve is unlimited (shown as an infinity sign), so you can always fight back. Round 6
+	 * (the owner: "we should have unlimited ammo"): every gun, while zs.Ammo.Unlimited is 1 - magazines and reloads stay. */
+	bool HasInfiniteReserve() const;
 	bool IsReserveFull() const { return HasInfiniteReserve() || ReserveAmmo >= Stats.MaxReserve; }
 	void RefillReserve() { ReserveAmmo = Stats.MaxReserve; }
 	void AddReserveMags(int32 Mags) { ReserveAmmo = FMath::Min(Stats.MaxReserve, ReserveAmmo + FMath::Max(1, Stats.MagSize) * Mags); }
@@ -416,3 +422,10 @@ private:
 	float TimeSinceFlash = 0.f;
 	float SmokeTimer = 0.f;
 };
+
+/** Round 6 (holds-r6, zs.Hold.R6; ZSWeaponBase.cpp): the stance of the gun W for the body holding it, once a frame after
+ *  the carry and the shouldered place are blended into Local (the gun's cheek point from the head, cm, in the body's
+ *  facing). Aim: 0 carried .. 1 up; Hip: how far it is up and pointed without its sights; Sprint 0..1. A gun fired from
+ *  the hip or under the arm (the MG 42, the BAR) goes there; ForwardLean takes that stance's lean; the chest's turn, the
+ *  lean back and the elbow are left on the gun for FillBodyHandIK. */
+void ZSHoldR6Stance(const class AZSWeaponBase* W, const class USkeletalMeshComponent* Body, float BodyYawDeg, const FRotator& AimRot, float Aim, float Hip, float Sprint, FVector& Local, float& ForwardLean);

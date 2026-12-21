@@ -11,6 +11,7 @@
 #include "Weapons/ZSWeaponBase.h"
 #include "Weapons/ZSWeaponComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/DecalComponent.h"
@@ -490,6 +491,11 @@ void AZSWarTank::Tick(float DeltaSeconds)
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	TickShells();
+	if (Now >= NextFree)
+	{
+		NextFree = Now + 0.75;
+		FreeWedged(Now);
+	}
 	if (!IsAlive())
 	{
 		TickWreck(Now, DeltaSeconds);
@@ -513,6 +519,76 @@ void AZSWarTank::Tick(float DeltaSeconds)
 	const float Since = static_cast<float>(Now - LastShot);
 	MuzzleLight->SetIntensity(Since < 0.18f ? 2400.f * FMath::Square(1.f - Since / 0.18f) : 0.f);
 	Recoil = FMath::Max(0.f, Recoil - DeltaSeconds * 1.6f);
+}
+
+void AZSWarTank::FreeWedged(double Now)
+{
+	// (Round 6: in Paris a man ran on the spot against our parked tank for 23 seconds, caught between its
+	// hull and what stood behind him.)
+	if (!HullBox)
+	{
+		return;
+	}
+	LetThrough.RemoveAll([this](const TWeakObjectPtr<AZSRaidSoldier>& Man)
+	{
+		AZSRaidSoldier* S = Man.Get();
+		UCapsuleComponent* Cap = S ? S->GetCapsuleComponent() : nullptr;
+		if (!Cap)
+		{
+			return true;
+		}
+		if (S->IsFit() && HullBox->OverlapComponent(Cap->GetComponentLocation(), FQuat::Identity, Cap->GetCollisionShape(5.f)))
+		{
+			return false;   // (still on his way out)
+		}
+		Cap->IgnoreActorWhenMoving(this, false);
+		return true;
+	});
+	TMap<TWeakObjectPtr<AZSRaidSoldier>, FVector> Seen;
+	for (TActorIterator<AZSRaidSoldier> It(GetWorld()); It; ++It)
+	{
+		AZSRaidSoldier* S = *It;
+		UCapsuleComponent* Cap = S->GetCapsuleComponent();
+		if (!S->IsFit() || !Cap || LetThrough.Contains(S) || FVector::DistSquared(S->GetActorLocation(), GetCentre()) > FMath::Square(900.f)
+			|| !HullBox->OverlapComponent(Cap->GetComponentLocation(), FQuat::Identity, Cap->GetCollisionShape(-0.2f)))
+		{
+			continue;
+		}
+		const FVector P = S->GetActorLocation();
+		const FVector* Was = WedgedAt.Find(S);
+		if (!Was || FVector::DistSquared(*Was, P) > FMath::Square(5.f))
+		{
+			Seen.Add(S, P);
+			continue;
+		}
+		// Clear ground beside the hull, the nearest first: straight out from the side he is on, then along to either end.
+		const FTransform X = HullBox->GetComponentTransform();
+		const FVector E = HullBox->GetScaledBoxExtent(), L = X.InverseTransformPositionNoScale(P);
+		const float Off = Cap->GetScaledCapsuleRadius() + 45.f, SX = L.X < 0.f ? -1.f : 1.f, SY = L.Y < 0.f ? -1.f : 1.f;
+		TArray<FVector, TInlineAllocator<6>> Spots = { FVector(L.X, SY * (E.Y + Off), L.Z), FVector(SX * (E.X + Off), L.Y, L.Z), FVector(SX * (E.X + Off), SY * (E.Y + Off), L.Z),
+			FVector(-SX * (E.X + Off), SY * (E.Y + Off), L.Z), FVector(SX * (E.X + Off), -SY * (E.Y + Off), L.Z), FVector(L.X, -SY * (E.Y + Off), L.Z) };
+		Spots.Sort([&L](const FVector& A, const FVector& B) { return FVector::DistSquared2D(A, L) < FVector::DistSquared2D(B, L); });
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSTankWedged), false, S);
+		Q.AddIgnoredActor(this);
+		for (const FVector& Spot : Spots)
+		{
+			FVector To = X.TransformPositionNoScale(Spot);
+			To.Z = P.Z;
+			const FVector Up(0.f, 0.f, 20.f);   // (over what lies about on the ground)
+			FHitResult H;
+			if (GetWorld()->OverlapBlockingTestByChannel(To + Up, FQuat::Identity, ECC_Pawn, Cap->GetCollisionShape(), Q)
+				|| GetWorld()->SweepSingleByChannel(H, P + Up, To + Up, FQuat::Identity, ECC_Pawn, Cap->GetCollisionShape(-6.f), Q))
+			{
+				continue;
+			}
+			Cap->IgnoreActorWhenMoving(this, true);
+			LetThrough.Add(S);
+			S->ClearRoadFor(To, Now + 2.0);
+			UE_LOG(LogZS, Log, TEXT("Tank: a man wedged against %s at (%.1f, %.1f) m let past its edge to clear ground %.1f m off."), *TankName.ToString(), P.X / 100.f, P.Y / 100.f, FVector::Dist2D(P, To) / 100.f);
+			break;
+		}
+	}
+	WedgedAt = MoveTemp(Seen);
 }
 
 void AZSWarTank::Drive(float DeltaSeconds)

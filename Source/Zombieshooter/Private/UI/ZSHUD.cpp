@@ -36,6 +36,7 @@
 #include "War/ZSWar.h"
 #include "War/ZSWarProgress.h"
 #include "War/ZSWarMarket.h"
+#include "War/ZSGameMode_War.h"
 #include "Profile/ZSProfileTypes.h"
 #include "UI/ZSFonts.h"
 #include "World/ZSLootItem.h"
@@ -1738,6 +1739,9 @@ bool AZSHUD::DrawOpticPIP(const AZSWeaponBase* Gun, float Alpha, float Scale)
 	return true;
 }
 
+static TAutoConsoleVariable<float> CVarHudIronPin(TEXT("zs.Hud.IronPin"), 0.55f,
+	TEXT("Round 6: down real iron sights, how strong the pin-prick at the point of aim is (0 = none: the front post alone; 1 = as on the old sights)."));
+
 void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 {
 	const float ADS = Weapons->GetADSAlpha();
@@ -1774,13 +1778,17 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 		}
 		return;
 	}
-	if (Weapons->GetSightAlpha() > 0.6f)
+	// (Round 6: on real iron sights the hip crosshair goes as soon as the eye starts down onto them - it crossed the
+	// rising sights for most of the aim-in - and the pin-prick is fainter still, zs.Hud.IronPin: the post is the reticle.)
+	const bool bIrons = Cur && Cur->Stats.bIronSights;
+	const float PinFrom = bIrons ? 0.12f : 0.6f;
+	if (Weapons->GetSightAlpha() > PinFrom)
 	{
 		// Down the iron sights the sights are the reticle: only a pin-prick where the round goes, faint, for a gun whose
 		// sights sit a hair off.
 		const FVector2D At = GetAimScreenPoint();
 		const float Dot = FMath::Max(2.f, 2.5f * Scale);
-		FCanvasTileItem Pin(At - FVector2D(Dot * 0.5f), FVector2D(Dot), FLinearColor(1.f, 1.f, 1.f, 0.45f * (Weapons->GetSightAlpha() - 0.6f) / 0.4f));
+		FCanvasTileItem Pin(At - FVector2D(Dot * 0.5f), FVector2D(Dot), FLinearColor(1.f, 1.f, 1.f, 0.45f * (bIrons ? FMath::Clamp(CVarHudIronPin.GetValueOnGameThread(), 0.f, 1.f) : 1.f) * FMath::Max(0.f, Weapons->GetSightAlpha() - 0.6f) / 0.4f));
 		Pin.BlendMode = SE_BLEND_Translucent;
 		Canvas->DrawItem(Pin);
 		CrossBottom = (At.Y - Canvas->ClipY * 0.5f) + 10.f * Scale;
@@ -2626,6 +2634,9 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 	}
 }
 
+static TAutoConsoleVariable<int32> CVarHudHealthB47(TEXT("zs.Hud.HealthB47"), 1,
+	TEXT("1947 (round 6): 1 = the health bar in the Bionic 47 riveted track with the pack's heart gauge beside it (same fade, trail and colours); 0 = the round-5 slim bar."));
+
 void AZSHUD::DrawHealth(const AZSPlayerCharacter* Char, float Scale)
 {
 	const UZSHealthComponent* Health = Char->GetHealthComponent();
@@ -2681,6 +2692,36 @@ void AZSHUD::DrawHealth(const AZSPlayerCharacter* Char, float Scale)
 		const float A = Frac >= 0.9f ? FMath::Clamp(5.f - (Now - Char->GetLastDamageTime()), 0.f, 1.f) : 1.f;
 		// (Amber from half, red under 30%: at 40% - "you're hit bad" - the bar was still white.)
 		const FLinearColor HC = Frac > 0.5f ? HealthColor(1.f) : (Frac > 0.3f ? FLinearColor(FColor(255, 160, 60)) : FLinearColor(FColor(216, 50, 42)));
+		// (Round 6, zs.Hud.HealthB47: in the 1947 HUD the bar sits in the Bionic 47 riveted track with the pack's heart
+		// gauge beside it, as the ammunition's plate on the other side; the same fade, trail and colours.)
+		UTexture2D* const TrackTex = CVarHudHealthB47.GetValueOnGameThread() != 0 && IsB47Hud() ? B47(TEXT("T_B47_Slider_Track")) : nullptr;
+		if (TrackTex)
+		{
+			const float PH = 34.f * Scale, PK = PH / 165.f, PW = 330.f * Scale, IS = 46.f * Scale;
+			const float IX = 40.f * Scale, PX = IX + IS + 6.f * Scale, PY = Canvas->ClipY - 50.f * Scale - PH;
+			if (UTexture2D* Heart = B47(TEXT("T_B47_Stat_Health")))
+			{
+				DrawTexture(Heart, IX, PY + (PH - IS) * 0.5f, IS, IS, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, A), BLEND_Translucent);
+			}
+			DrawNine(TrackTex, PX, PY, PW, PH, 160.f, 82.5f, 160.f, 82.5f, PK, FLinearColor(1.f, 1.f, 1.f, A));
+			// The slot in the plate (62..1538 x 46..121 of 1600 x 165), a pixel in from its edges.
+			const float SX = PX + 62.f * PK + 2.f * Scale, SW = PW - 124.f * PK - 4.f * Scale, SY = PY + 47.f * PK, SH = 73.f * PK;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * A), SX, SY, SW, SH);
+			DrawRect(FLinearColor(0.93f, 0.88f, 0.78f, 0.7f * A), SX, SY, SW * TrailFrac, SH);
+			DrawRect(FLinearColor(HC.R * 0.9f, HC.G * 0.9f, HC.B * 0.9f, A), SX, SY, SW * Frac, SH);
+			DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.16f * A), SX, SY, SW * Frac, SH * 0.35f);   // (a sheen along its top)
+			for (int32 i = 1; i < 4; ++i)
+			{
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f * A), SX + SW * i / 4.f, SY, 1.5f * Scale, SH);
+			}
+			if (Frac <= 0.24f)
+			{
+				const float Pulse = 0.65f + 0.35f * FMath::Sin(Now * 7.f);
+				DrawText(TEXT("CRITICAL - GET TO COVER"), FLinearColor(0.f, 0.f, 0.f, 0.7f * Pulse), PX + 2.f, PY - 28.f * Scale + 2.f, ZSFonts::Condensed(), 1.05f * Scale);
+				DrawText(TEXT("CRITICAL - GET TO COVER"), FLinearColor(0.95f, 0.2f, 0.12f, Pulse), PX, PY - 28.f * Scale, ZSFonts::Condensed(), 1.05f * Scale);
+			}
+			return;
+		}
 		const float BW = 280.f * Scale, BH = 7.f * Scale;
 		const float BX = 48.f * Scale, BY = Canvas->ClipY - 58.f * Scale;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f * A), BX - 2.f, BY - 2.f, BW + 4.f, BH + 4.f);
@@ -2831,6 +2872,9 @@ void AZSHUD::DrawCentered(const FString& Text, float Y, UFont* Font, float TextS
 	DrawText(Text, Color, X, Y, Font, TextScale);
 }
 
+static TAutoConsoleVariable<int32> CVarHudToastB47(TEXT("zs.Hud.ToastB47"), 1,
+	TEXT("1947 (round 6): 1 = the banners (FITTED, SOLD, TIER 2, unlocks) on the Bionic 47 lamp plate, in the menus and in the field; 0 = the dark brush-stroke plate."));
+
 void AZSHUD::DrawToasts(float Scale)
 {
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -2882,6 +2926,28 @@ void AZSHUD::DrawToasts(float Scale)
 	const float TH = HH + (Sub.IsEmpty() ? 0.f : SH + 2.f * Scale);
 	const float X = Canvas->ClipX * 0.5f - TW * 0.5f + (1.f - In) * -40.f * Scale;
 	const float Y = Canvas->ClipY * (Big > 1.f ? 0.8f : 0.66f);
+	// (Round 6, zs.Hud.ToastB47: in the 1947 game the banner is the Bionic 47 lamp plate - its lamp lit at the left, the
+	// words on its olive face - in the menus and in the field alike.)
+	UTexture2D* const ToastTex = CVarHudToastB47.GetValueOnGameThread() != 0 && (IsB47Menu() || IsB47Hud()) ? B47(TEXT("T_B47_Info_Toast")) : nullptr;
+	if (ToastTex)
+	{
+		// The plate is 1600 x 274: the lamp's box and the plate's brass end on the left (345 px, kept whole), pipes along the top, the olive face from 85 to 250.
+		const float PH = (TH + 20.f * Scale) / 0.6f, PK = PH / 274.f;
+		const float PW = 345.f * PK + 12.f * Scale + TW + 34.f * Scale + 110.f * PK;
+		const float PX = Canvas->ClipX * 0.5f - PW * 0.5f + (1.f - In) * -40.f * Scale;
+		const float PY = Y + TH * 0.5f - PH * (162.f / 274.f);
+		DrawNine(ToastTex, PX, PY, PW, PH, 345.f, 137.f, 110.f, 137.f, PK, FLinearColor(1.f, 1.f, 1.f, A));
+		const float TX = PX + 345.f * PK + 12.f * Scale;
+		const FLinearColor Hi(FColor(255, 243, 212)), Brass(FColor(255, 186, 74));
+		DrawText(Head, FLinearColor(0.f, 0.f, 0.f, 0.8f * A), TX + 2.f, Y + 2.f, Font, TS);
+		DrawText(Head, FLinearColor(Hi.R, Hi.G, Hi.B, A), TX, Y, Font, TS);
+		if (!Sub.IsEmpty())
+		{
+			DrawText(Sub, FLinearColor(0.f, 0.f, 0.f, 0.8f * A), TX + 2.f, Y + HH + 2.f * Scale + 2.f, Font, SS);
+			DrawText(Sub, FLinearColor(Brass.R, Brass.G, Brass.B, A), TX, Y + HH + 2.f * Scale, Font, SS);
+		}
+		return;
+	}
 	// A solid dark plate under a brush stroke with a gold notch: the menus' look, in the match.
 	DrawRect(FLinearColor(0.02f, 0.012f, 0.012f, 0.6f * A), X - 30.f * Scale, Y - 8.f * Scale, TW + 60.f * Scale, TH + 16.f * Scale);
 	DrawStroke(X - 46.f * Scale, Y - 10.f * Scale, TW + 92.f * Scale, TH + 20.f * Scale, FLinearColor(0.04f, 0.02f, 0.02f, 0.85f * A));
@@ -3252,6 +3318,9 @@ bool AZSHUD::IsUnderRoof(const AActor* Who) const
 	return GetWorld()->LineTraceSingleByChannel(Hit, From, From + FVector(0.f, 0.f, 600.f), ECC_Visibility, Q);
 }
 
+static TAutoConsoleVariable<int32> CVarHudMarkerB47(TEXT("zs.Hud.MarkerB47"), 1,
+	TEXT("1947 (round 6): 1 = the objective's marker in the world is the Bionic 47 compass's framed diamond, its label on a plate with a brass rule; 0 = the flat diamond."));
+
 void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const FLinearColor& Color, float Scale, bool bPinToEdge)
 {
 	const APlayerController* PC = GetOwningPlayerController();
@@ -3321,7 +3390,18 @@ void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const F
 	const FLinearColor Shade(HudShadow.R, HudShadow.G, HudShadow.B, HudShadow.A * Fade);
 	// A diamond with a pulse ring; on the edge, a chevron pointing out.
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 4.f);
-	DrawQuad(FVector2D(P.X, P.Y - D), FVector2D(P.X + D, P.Y), FVector2D(P.X, P.Y + D), FVector2D(P.X - D, P.Y), FLinearColor(Color.R, Color.G, Color.B, 0.85f * Fade));
+	// (Round 6, zs.Hud.MarkerB47: the objective - the one pinned to the edge - is the Bionic 47 compass's framed diamond,
+	// the same mark as on the tape above, so the two read as one thing.)
+	UTexture2D* const MarkTex = bPinToEdge && CVarHudMarkerB47.GetValueOnGameThread() != 0 && IsB47Hud() ? B47(TEXT("T_B47_Compass_Marker_Objective")) : nullptr;
+	if (MarkTex)
+	{
+		const float MS = D * 2.5f;
+		DrawTexture(MarkTex, P.X - MS * 0.5f, P.Y - MS * 0.5f, MS, MS, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, 0.95f * Fade), BLEND_Translucent);
+	}
+	else
+	{
+		DrawQuad(FVector2D(P.X, P.Y - D), FVector2D(P.X + D, P.Y), FVector2D(P.X, P.Y + D), FVector2D(P.X - D, P.Y), FLinearColor(Color.R, Color.G, Color.B, 0.85f * Fade));
+	}
 	const float R = D * (1.6f + 0.5f * Pulse);
 	const FLinearColor Ring(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse) * Fade);
 	DrawLine(P.X, P.Y - R, P.X + R, P.Y, Ring, 2.f);
@@ -3349,7 +3429,13 @@ void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const F
 	// (A dark plate under it: thin amber letters on a hazy sky or a smoke column read as nothing - a review of the
 	// 1947 frames could not make out "LANDING ZONE 95 m".)
 	const float Pad = 5.f * Scale;
-	DrawRect(FLinearColor(0.02f, 0.02f, 0.02f, 0.5f * Fade), TX - Pad, TY - Pad * 0.4f, TW + Pad * 2.f, TH + Pad * 0.8f);
+	// (Round 6, with the Bionic 47 mark: a darker plate - "GATE 44 m" over the drop's flak was still pale on 0.5.)
+	DrawRect(FLinearColor(0.02f, 0.02f, 0.02f, (MarkTex ? 0.72f : 0.5f) * Fade), TX - Pad, TY - Pad * 0.4f, TW + Pad * 2.f, TH + Pad * 0.8f);
+	if (MarkTex)
+	{
+		// (A brass rule along the plate's foot: the 1947 HUD's label plates.)
+		DrawRect(FLinearColor(Color.R, Color.G, Color.B, 0.7f * Fade), TX - Pad, TY + TH + Pad * 0.4f - 2.f * Scale, TW + Pad * 2.f, 2.f * Scale);
+	}
 	DrawText(Text, Shade, TX + 2.f, TY + 2.f, Font, 1.05f * Scale);
 	DrawText(Text, FLinearColor(Color.R, Color.G, Color.B, Color.A * Fade), TX, TY, Font, 1.05f * Scale);
 }
@@ -4578,6 +4664,10 @@ float AZSHUD::DrawWrapped(const FString& Text, float X, float Y, float MaxW, UFo
 
 static TAutoConsoleVariable<int32> CVarZSMenuSquad(TEXT("zs.MenuSquad"), 1,
 	TEXT("SEAL main menu: the squad list over the status line (1 = on)."));
+static TAutoConsoleVariable<int32> CVarMenuPauseMission(TEXT("zs.Menu.PauseMission"), 1,
+	TEXT("1947 (round 6): 1 = paused in a mission, a Bionic 47 panel under the rows says where it stands - the objective, the list with a lamp each, the time on the ground, the loot carried; 0 = the rows alone."));
+static TAutoConsoleVariable<int32> CVarMenuMapLabels(TEXT("zs.Menu.MapLabels"), 1,
+	TEXT("1947 war map (round 6): 1 = the territory names are placed after the marks and arrows, each on the first side of its mark clear of the other names and marks; 0 = the fixed sides of round 5 (names could overlap in the middle)."));
 static TAutoConsoleVariable<int32> CVarZSMenuExtras(TEXT("zs.MenuExtras"), 0,
 	TEXT("Main menu: 1 = also show the NEXT UP goals and the field report panels."));
 
@@ -4831,9 +4921,12 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			const float SS = TS(Cond, bRoot ? 12.f : 13.f);
 			const TArray<FString> Lines = Wrap(Sub, 520.f * K, Cond, SS);
 			const float LH = Measure(TEXT("A"), Cond, SS).Y;
+			// (Round 6: in the Bionic 47 look the second line hangs under the first, from the rule's end and in its colour -
+			// it went back to the margin in grey, under the rule, and read as a different thing: THE MARKET's credits line.)
+			const bool bHang = bB47 && !bRoot && !LogoTex;
 			for (int32 i = 0; i < Lines.Num() && i < 3; ++i)
 			{
-				DrawText(Lines[i], WithA(LogoTex ? Amber : (i == 0 && !bRoot ? (bB47 ? Cream : Bone) : Grey), In), X0 + (i == 0 && !LogoTex ? 52.f * K : 0.f), Y + (i == 0 ? -1.f * K : 2.f * K + i * LH), Cond, SS);
+				DrawText(Lines[i], WithA(LogoTex ? Amber : ((i == 0 || bHang) && !bRoot ? (bB47 ? Cream : Bone) : Grey), In), X0 + ((i == 0 || bHang) && !LogoTex ? 52.f * K : 0.f), Y + (i == 0 ? -1.f * K : 2.f * K + i * LH), Cond, SS);
 			}
 			Y += FMath::Min(3, Lines.Num()) * LH + 6.f * K;
 		}
@@ -4881,9 +4974,12 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			}
 			CallRows[It.Callout - 1].Add(C);
 		}
-		const float BoxW = 190.f * K, BoxH = 44.f * K;   // (K: pixels per 1280 x 720 mockup pixel)
-		const float CallY[2] = { 168.f * K, H * 0.605f };   // (the lower row ends above the panels in the corners)
-		const float SpanL[2] = { W * 0.5f - 390.f * K, W * 0.5f - 310.f * K }, SpanR[2] = { W * 0.5f + 390.f * K, W * 0.5f + 310.f * K };
+		// (K: pixels per 1280 x 720 mockup pixel. Round 6: the Bionic 47 tag plates are a little bigger - their octagon
+		// takes the icon's room - and the lower row spreads to fit them.)
+		const float BoxW = (bB47 ? 214.f : 190.f) * K, BoxH = (bB47 ? 50.f : 44.f) * K;
+		const float CallY[2] = { 168.f * K, H * (bB47 ? 0.595f : 0.605f) };   // (the lower row ends above the panels in the corners)
+		const float LowSpan = (bB47 ? 350.f : 310.f) * K;
+		const float SpanL[2] = { W * 0.5f - 390.f * K, W * 0.5f - LowSpan }, SpanR[2] = { W * 0.5f + 390.f * K, W * 0.5f + LowSpan };
 		const float SlotS = TS(Cond, 11.f), SlotH = Measure(TEXT("A"), Cond, SlotS).Y;
 		for (int32 r = 0; r < 2; ++r)
 		{
@@ -4912,15 +5008,36 @@ void AZSHUD::DrawPauseMenu(float Scale)
 					DrawRect(LC, C.At.X - 2.5f * K, C.At.Y - 2.5f * K, 5.f * K, 5.f * K);
 					Frame(C.At.X - 7.f * K, C.At.Y - 7.f * K, 14.f * K, 14.f * K, LC, 1.f * K);
 				}
+				// (Round 6: in the Bionic 47 look each callout is the pack's tag plate - the icon in its brass octagon, the words on
+				// its olive plate - lit when highlighted, a shade down when not; the flat box stays for the other looks.)
+				UTexture2D* const CallTag = bB47 ? B47(TEXT("T_B47_Info_Tag")) : nullptr;
+				const float TagK = BoxH / 277.f;
+				if (CallTag)
+				{
+					if (bSel)
+					{
+						DrawRect(WithA(Amber, 0.2f * CIn), BX - 5.f * K, BY - 4.f * K, BoxW + 10.f * K, BoxH + 8.f * K);
+					}
+					const float TL = (bSel ? 1.f : 0.66f) * (bLocked ? 0.8f : 1.f);
+					DrawNine(CallTag, BX, BY, BoxW, BoxH, 300.f, 138.5f, 130.f, 138.5f, TagK, FLinearColor(TL, TL, TL, CIn));
+				}
+				else
+				{
 				DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, (bSel ? 0.9f : 0.72f) * CIn), BX, BY, BoxW, BoxH);
 				Frame(BX, BY, BoxW, BoxH, WithA(bSel ? Amber : FLinearColor(Cream.R, Cream.G, Cream.B, 0.26f), CIn), (bSel ? 2.f : 1.f) * K);
 				if (bSel)
 				{
 					DrawRect(WithA(Amber, CIn), BX, BY, 4.f * K, BoxH);
 				}
+				}
 				// The icon in a dark well: the reticle, the finish, the perk (a padlock while the gun's level is short of it).
-				const float IS = BoxH - 12.f * K, IX = BX + 8.f * K, IY = BY + 6.f * K;
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f * CIn), IX - 2.f * K, IY - 2.f * K, IS + 4.f * K, IS + 4.f * K);
+				// (On the tag plate: in its octagon.)
+				const float IS = CallTag ? BoxH * 0.5f : BoxH - 12.f * K;
+				const float IX = CallTag ? BX + 143.f * TagK - IS * 0.5f : BX + 8.f * K, IY = CallTag ? BY + (BoxH - IS) * 0.5f : BY + 6.f * K;
+				if (!CallTag)
+				{
+					DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f * CIn), IX - 2.f * K, IY - 2.f * K, IS + 4.f * K, IS + 4.f * K);
+				}
 				if (UTexture2D* Ico = GetMenuImage(It.Icon))
 				{
 					const float IA = static_cast<float>(Ico->GetSizeX()) / FMath::Max(1, Ico->GetSizeY());
@@ -4930,25 +5047,29 @@ void AZSHUD::DrawPauseMenu(float Scale)
 					DrawTexture(Ico, IX + (IS - DW) * 0.5f, IY + (IS - DH) * 0.5f, DW, DH, 0.f, 0.f, 1.f, 1.f, FLinearColor(IL, IL, IL, CIn), BLEND_Translucent);
 				}
 				// The words: which part (small, spaced), and what is on it (big).
-				const float TX = IX + IS + 9.f * K, TW = BX + BoxW - TX - 16.f * K;
-				DrawText(Spaced(It.Label.ToString().ToUpper()), WithA(bSel ? Amber : Grey, CIn), TX, BY + 5.f * K, Cond, SlotS);
+				const float TX = CallTag ? BX + 300.f * TagK + 5.f * K : IX + IS + 9.f * K;
+				const float TW = CallTag ? BX + BoxW - 130.f * TagK - TX - 12.f * K : BX + BoxW - TX - 16.f * K;
+				const float TY0 = BY + (CallTag ? 7.f : 5.f) * K;   // (on the plate: below its brass top edge)
+				DrawText(Spaced(It.Label.ToString().ToUpper()), WithA(bSel ? Amber : (CallTag ? FLinearColor(Amber.R, Amber.G, Amber.B, 0.75f) : Grey), CIn), TX, TY0, Cond, SlotS);
 				FString V = It.Value.ToString().ToUpper();
 				float VS = TS(Cond, 17.f);
 				const float VW0 = Measure(V, Cond, VS).X;
 				if (VW0 > TW && TW > 20.f * K) { VS *= FMath::Max(0.72f, TW / VW0); }
 				while (V.Len() > 3 && Measure(V, Cond, VS).X > TW) { V = V.LeftChop(2) + TEXT("."); }
-				DrawText(V, FLinearColor(0.f, 0.f, 0.f, 0.8f * CIn), TX + 1.f * K, BY + 7.f * K + SlotH + 1.f * K, Cond, VS);
-				DrawText(V, WithA(bLocked ? DimGrey : (bSel ? CreamHi : Cream), CIn), TX, BY + 6.f * K + SlotH, Cond, VS);
+				DrawText(V, FLinearColor(0.f, 0.f, 0.f, 0.8f * CIn), TX + 1.f * K, TY0 + 2.f * K + SlotH + 1.f * K, Cond, VS);
+				DrawText(V, WithA(bLocked ? (CallTag ? FLinearColor(0.5f, 0.48f, 0.42f, 1.f) : DimGrey) : (bSel ? CreamHi : Cream), CIn), TX, TY0 + 1.f * K + SlotH, Cond, VS);
 				// Top right: a + where there is a choice to make; a lamp where a perk is fitted.
+				// (On the tag plate: inside its olive plate, clear of the riveted end.)
+				const float MarkX = CallTag ? BX + BoxW - 130.f * TagK - 9.f * K : BX + BoxW - 12.f * K;
 				if (It.bEnabled)
 				{
 					const float PS = TS(Cond, 15.f);
-					DrawText(TEXT("+"), WithA(Amber, CIn), BX + BoxW - 12.f * K, BY + 1.f * K, Cond, PS);
+					DrawText(TEXT("+"), WithA(Amber, CIn), MarkX, BY + (CallTag ? 4.f : 1.f) * K, Cond, PS);
 				}
 				else if (It.Accent.A > 0.f)
 				{
-					DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f * CIn), BX + BoxW - 12.f * K, BY + 5.f * K, 7.f * K, 7.f * K);
-					DrawRect(WithA(It.Accent, CIn), BX + BoxW - 11.f * K, BY + 6.f * K, 5.f * K, 5.f * K);
+					DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f * CIn), MarkX, BY + (CallTag ? 8.f : 5.f) * K, 7.f * K, 7.f * K);
+					DrawRect(WithA(It.Accent, CIn), MarkX + 1.f * K, BY + (CallTag ? 9.f : 6.f) * K, 5.f * K, 5.f * K);
 				}
 			}
 		}
@@ -4958,9 +5079,16 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		const float PanY = H - 46.f * K - PanH;
 		{
 			const float PX = X0, PY = PanY + (1.f - In) * 30.f * K;
+			if (bB47)
+			{
+				B47Panel(PX, PY, PanW, PanH, In);   // (round 6: the pack's riveted panel, as the menus' cards)
+			}
+			else
+			{
 			DrawRect(WithA(PanelC, In), PX, PY, PanW, PanH);
 			Frame(PX, PY, PanW, PanH, WithA(Line, In), 1.f * K);
 			DrawRect(WithA(Amber, In), PX - 1.f * K, PY - 1.f * K, 28.f * K, 2.f * K);
+			}
 			float IY = PY + PanPad;
 			const FName Gun = BGun ? BGun->ItemId : NAME_None;
 			int32 Into = 0, Need = 0, GLv = 1;
@@ -5027,25 +5155,45 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			if (Button)
 			{
 				const bool bSelB = SelIt == Button;
-				const float BH2 = 30.f * K;
+				const float BH2 = (bB47 ? 34.f : 30.f) * K;
+				// (Round 6, Bionic 47: the pack's button, brass-lit when highlighted, as the list's rows.)
+				UTexture2D* const BtnTex = bB47 ? B47(bSelB ? TEXT("T_B47_Button_Hovered") : (Button->bEnabled ? TEXT("T_B47_Button_Normal") : TEXT("T_B47_Button_Disabled"))) : nullptr;
+				if (BtnTex)
+				{
+					const float BL2 = bSelB ? 0.95f + 0.05f * FMath::Sin(static_cast<float>(FMath::Fmod(RealNow, 3600.0)) * 3.f) : 0.74f;
+					DrawNine(BtnTex, PX, IY, PanW, BH2, 150.f, 0.f, 150.f, 0.f, BH2 / FMath::Max(1, BtnTex->GetSizeY()), FLinearColor(BL2, BL2, BL2, In));
+				}
+				else
+				{
 				DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, 0.85f * In), PX, IY, PanW, BH2);
 				if (bSelB) { DrawRect(WithA(Amber, In), PX, IY, PanW, BH2); }
 				Frame(PX, IY, PanW, BH2, WithA(bSelB ? Amber : FLinearColor(Cream.R, Cream.G, Cream.B, 0.35f), In), (bSelB ? 2.f : 1.f) * K);
+				}
 				const FString BL = Button->Label.ToString().ToUpper();
 				const float BS = TS(Cond, 16.f);
 				const FVector2D BM = Measure(BL, Cond, BS);
-				DrawText(BL, WithA(bSelB ? Ink : (Button->bEnabled ? Cream : DimGrey), In), PX + 12.f * K, IY + (BH2 - BM.Y) * 0.5f, Cond, BS);
+				const FLinearColor BtnC = BtnTex ? (Button->bEnabled ? (bSelB ? CreamHi : Cream) : FLinearColor(0.42f, 0.4f, 0.35f, 1.f)) : (bSelB ? Ink : (Button->bEnabled ? Cream : DimGrey));
+				const float BTX = PX + (BtnTex ? 22.f : 12.f) * K;
+				if (BtnTex) { DrawText(BL, FLinearColor(0.f, 0.f, 0.f, 0.8f * In), BTX + 1.5f * K, IY + (BH2 - BM.Y) * 0.5f + 1.5f * K, Cond, BS); }
+				DrawText(BL, WithA(BtnC, In), BTX, IY + (BH2 - BM.Y) * 0.5f, Cond, BS);
 				const FString BV = Button->Value.ToString().ToUpper();
 				if (!BV.IsEmpty())
 				{
 					const float VS2 = TS(Cond, 12.f);
-					DrawText(BV, WithA(bSelB ? Ink : Amber, In), PX + PanW - 12.f * K - Measure(BV, Cond, VS2).X, IY + (BH2 - Measure(BV, Cond, VS2).Y) * 0.5f, Cond, VS2);
+					DrawText(BV, WithA(BtnTex ? (bSelB ? CreamHi : Amber) : (bSelB ? Ink : Amber), In), PX + PanW - (BtnTex ? 24.f : 12.f) * K - Measure(BV, Cond, VS2).X, IY + (BH2 - Measure(BV, Cond, VS2).Y) * 0.5f, Cond, VS2);
 				}
-				IY += BH2 + 7.f * K;
+				IY += BH2 + (bB47 ? 12.f : 7.f) * K;
 			}
 			const float DH = PY + PanH - IY;
+			if (bB47)
+			{
+				B47Panel(PX, IY, PanW, DH, In);
+			}
+			else
+			{
 			DrawRect(WithA(PanelC, In), PX, IY, PanW, DH);
 			Frame(PX, IY, PanW, DH, WithA(Line, In), 1.f * K);
+			}
 			if (SelIt)
 			{
 				FString Head, Text = SelIt->Detail.ToString();
@@ -5058,7 +5206,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				for (const FString& Ln : Wrap(Text.TrimStart(), PanW - PanPad * 2.f, Body, BS))
 				{
 					if (TY + BLH > IY + DH - 8.f * K) { break; }
-					DrawText(Ln, WithA(Ln.IsEmpty() ? Grey : Bone, In), PX + PanPad, TY, Body, BS);
+					DrawText(Ln, WithA(Ln.IsEmpty() ? Grey : (bB47 ? Cream : Bone), In), PX + PanPad, TY, Body, BS);
 					TY += BLH;
 				}
 			}
@@ -5683,6 +5831,12 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				const int32* S = Side.Find(Id);
 				return S ? *S : 0;   // 0 below, 2 above, -1 left, 1 right
 			};
+			// (Round 6, zs.Menu.MapLabels: in the Bionic 47 look the names are kept until the marks and arrows are down, then
+			// placed clear of each other - in the crowded middle they sat on each other and under the attack arrow.)
+			struct FMapLabel { FString Lb; FVector2D P; float R; int32 Side; bool bSel; bool bTarget; FLinearColor SideC; float Str; };
+			TArray<FMapLabel> MapLabels;
+			TArray<FVector4> MapMarks;
+			const bool bPlaceLabels = bB47 && CVarMenuMapLabels.GetValueOnGameThread() != 0;
 			int32 HeldUs = 0, HeldThem = 0;
 			for (const ZSWar::FTerritory& T : Terr)
 			{
@@ -5741,6 +5895,12 @@ void AZSHUD::DrawPauseMenu(float Scale)
 					Ring(P, R + 5.f * K, WithA(Orange, 0.5f * A), 1.f * K);
 				}
 				const FString Lb = FString(T.Name).ToUpper();
+				MapMarks.Add(FVector4(P.X - R - 4.f * K, P.Y - R - 4.f * K, P.X + R + 4.f * K, P.Y + R + 4.f * K));
+				if (bPlaceLabels)
+				{
+					MapLabels.Add({ Lb, P, R, LabelSide(T.Id), bSel, bTarget, SideC, Str });   // (placed and drawn after the arrows)
+					continue;
+				}
 				const FVector2D LSz = Measure(Lb, Cond, LS);
 				const int32 LSide = LabelSide(T.Id);
 				const float Gap = R + 5.f * K;
@@ -5819,9 +5979,58 @@ void AZSHUD::DrawPauseMenu(float Scale)
 						FLinearColor(1.f, 1.f, 1.f, A), BLEND_Translucent);
 				}
 			}
+			// (Round 6, zs.Menu.MapLabels) The names, now every mark and arrow is down: each takes the first side of its mark
+			// that is clear of the other names and marks and on the paper - the picked one first, then those that can be
+			// attacked. Its strength, where knocked down, under the name.
+			if (bPlaceLabels && MapLabels.Num() > 0)
+			{
+				MapLabels.StableSort([](const FMapLabel& La, const FMapLabel& Lc) { return (La.bSel ? 2 : (La.bTarget ? 1 : 0)) > (Lc.bSel ? 2 : (Lc.bTarget ? 1 : 0)); });
+				auto OverArea = [](const FVector4& Ra, const FVector4& Rb)
+				{
+					const double Ox = FMath::Min(Ra.Z, Rb.Z) - FMath::Max(Ra.X, Rb.X), Oy = FMath::Min(Ra.W, Rb.W) - FMath::Max(Ra.Y, Rb.Y);
+					return Ox > 0.0 && Oy > 0.0 ? Ox * Oy : 0.0;
+				};
+				const FVector4 MapBox(MX + 6.f * K, MY + HeadH + 4.f * K, MX + MW - 6.f * K, MY + MH - 6.f * K);
+				TArray<FVector4> Placed;
+				for (const FMapLabel& Lab : MapLabels)
+				{
+					const FVector2D NameSz = Measure(Lab.Lb, Cond, LS);
+					const FString PctTxt = Lab.Str < 99.5f ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(Lab.Str)) : FString();
+					const FVector2D PctSz = PctTxt.IsEmpty() ? FVector2D::ZeroVector : Measure(PctTxt, Cond, PS);
+					const double BlockW = FMath::Max(NameSz.X, PctSz.X) + 6.f * K, BlockH = NameSz.Y + (PctTxt.IsEmpty() ? 0.0 : PctSz.Y - 3.f * K);
+					const double Gp = Lab.R + 6.f * K;
+					const int32 Tries[5] = { Lab.Side, 0, 1, -1, 2 };
+					FVector4 BestBox(0.0, 0.0, 0.0, 0.0);
+					int32 BestSide = Lab.Side;
+					double BestCost = 1.e18;
+					for (const int32 Sd : Tries)
+					{
+						const double BX0 = Sd == -1 ? Lab.P.X - Gp - BlockW : (Sd == 1 ? Lab.P.X + Gp : Lab.P.X - BlockW * 0.5);
+						const double BY0 = Sd == 2 ? Lab.P.Y - Gp - BlockH : (Sd == 0 ? Lab.P.Y + Gp - 2.f * K : Lab.P.Y - NameSz.Y * 0.5);
+						const FVector4 Box(BX0, BY0, BX0 + BlockW, BY0 + BlockH);
+						double Cost = 0.0;
+						for (const FVector4& Other : Placed) { Cost += OverArea(Box, Other) * 4.0; }
+						for (const FVector4& Mark : MapMarks) { Cost += OverArea(Box, Mark); }
+						Cost += (BlockW * BlockH - OverArea(Box, MapBox)) * 4.0;   // (off the paper: as bad as on another name)
+						if (Cost < BestCost - 0.5) { BestCost = Cost; BestBox = Box; BestSide = Sd; }
+						if (BestCost <= 0.5) { break; }
+					}
+					Placed.Add(BestBox);
+					const double LabX = BestSide == -1 ? BestBox.Z - 3.f * K - NameSz.X : (BestSide == 1 ? BestBox.X + 3.f * K : (BestBox.X + BestBox.Z - NameSz.X) * 0.5);
+					DrawRect(WithA(Ink, (Lab.bSel ? 0.85f : 0.55f) * A), BestBox.X, BestBox.Y, BlockW, BlockH);
+					DrawText(Lab.Lb, WithA(Lab.bSel ? Orange : (Lab.bTarget ? Bone : Grey), A), LabX, BestBox.Y, Cond, LS);
+					if (!PctTxt.IsEmpty())
+					{
+						const double PctX = BestSide == -1 ? BestBox.Z - 3.f * K - PctSz.X : (BestSide == 1 ? BestBox.X + 3.f * K : (BestBox.X + BestBox.Z - PctSz.X) * 0.5);
+						DrawText(PctTxt, WithA(Lab.SideC, A), PctX, BestBox.Y + NameSz.Y - 3.f * K, Cond, PS);
+					}
+				}
+			}
 			// Header: the theatre, and the count for each side.
 			const float HS2 = TS(Cond, 11.f);
-			DrawText(Spaced(TEXT("WAR MAP  /  WESTERN EUROPE  /  OCTOBER 1947")), WithA(Orange, A), MX + 12.f * K, MY + 8.f * K, Cond, HS2);
+			// (Round 6: in the Bionic 47 frame the date ran under the frame's lamp and into the count; the date is on the status
+			// line below, so the frame's heading is the theatre alone.)
+			DrawText(Spaced(bB47 ? TEXT("WAR MAP  /  WESTERN EUROPE") : TEXT("WAR MAP  /  WESTERN EUROPE  /  OCTOBER 1947")), WithA(bB47 ? Amber : Orange, A), MX + 12.f * K, MY + 8.f * K, Cond, HS2);
 			{
 				const EZSWarSide Them = ZSWar::Enemy(WarSide);
 				const FString L1 = FString::Printf(TEXT("%s  %d"), *ZSWar::SideName(WarSide), HeldUs), L2 = FString::Printf(TEXT("%s  %d"), *ZSWar::SideName(Them), HeldThem);
@@ -5841,7 +6050,9 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				TArray<FString> Lines = Wrap(Item.Detail.ToString(), CW - 24.f * K, Body, BS);
 				const float BLH = Measure(TEXT("A"), Body, BS).Y;
 				const float CH = 16.f * K + Measure(TEXT("A"), Cond, TSz).Y + 8.f * K + FMath::Min(Lines.Num(), 9) * BLH + 14.f * K;
-				const float ListEnd = ListTop + FMath::Min(Page->Items.Num(), MaxRows) * RowH + 14.f * K;
+				// (Round 6: from the last row's real foot - the gap before BACK included - and clear of the riveted frame, which
+				// stands out past the card's edge: the card sat on BACK.)
+				const float ListEnd = (RowY.Num() > 0 ? RowY.Last() + RowH : ListTop + FMath::Min(Page->Items.Num(), MaxRows) * RowH) + (bB47 ? 26.f : 14.f) * K;
 				const float CX = ListX, CY = FMath::Min(ListEnd, H - 70.f * K - CH);
 				if (bB47)
 				{
@@ -6018,6 +6229,63 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				}
 			}
 		}
+		// ---- (Round 6, zs.Menu.PauseMission) Paused in a 1947 mission: where it stands, under the rows - the objective,
+		// the list with a lamp each, the time on the ground and the loot carried (his only if he gets out).
+		const AZSGameState_Raid* PauseGS = (Page->bPausesGame && !bFront && bWarGame && bB47 && CVarMenuPauseMission.GetValueOnGameThread() != 0 && GetWorld())
+			? GetWorld()->GetGameState<AZSGameState_Raid>() : nullptr;
+		if (PauseGS && PauseGS->bWar && RowY.Num() > 0)
+		{
+			const float MX = ListX, MW = ListW, Pad = 18.f * K;
+			const float MY = RowY.Last() + RowH + 30.f * K;
+			const float HS = TS(Cond, 12.f), OS = TS(Cond, 17.f), RS = TS(Cond, 14.f);
+			const float HH = Measure(TEXT("A"), Cond, HS).Y, OH = Measure(TEXT("A"), Cond, OS).Y, RHt = Measure(TEXT("A"), Cond, RS).Y;
+			const float LineH = RHt + 9.f * K;
+			const int32 NList = FMath::Min(PauseGS->WarChecklist.Num(), 6);
+			const AZSGameMode_War* PauseGM = GetWorld()->GetAuthGameMode<AZSGameMode_War>();
+			const float MH = Pad + HH + 8.f * K + OH + 14.f * K + NList * LineH + 12.f * K + RHt + Pad;
+			const float PA = EaseOut((Age - 0.15f) / 0.3f);
+			if (PA > 0.f && MY + MH < H - 40.f * K)
+			{
+				B47Panel(MX, MY, MW, MH, PA);
+				float Y2 = MY + Pad;
+				DrawText(Spaced(FString::Printf(TEXT("THE MISSION  /  %s"), *PauseGS->WarTerritoryName.ToUpper())), WithA(Amber, PA), MX + Pad, Y2, Cond, HS);
+				const FString Clock = FString::Printf(TEXT("%d:%02d ON THE GROUND"), FMath::FloorToInt32(PauseGS->MissionTime / 60.f), FMath::FloorToInt32(PauseGS->MissionTime) % 60);
+				DrawText(Clock, WithA(Grey, PA), MX + MW - Pad - Measure(Clock, Cond, HS).X, Y2, Cond, HS);
+				Y2 += HH + 8.f * K;
+				FString Obj = PauseGS->Objective.ToString().ToUpper();
+				float ObjS = OS;
+				const float ObjW = Measure(Obj, Cond, ObjS).X;
+				if (ObjW > MW - Pad * 2.f && ObjW > 1.f) { ObjS *= FMath::Max(0.7f, (MW - Pad * 2.f) / ObjW); }
+				while (Obj.Len() > 4 && Measure(Obj, Cond, ObjS).X > MW - Pad * 2.f) { Obj = Obj.LeftChop(2).TrimEnd() + TEXT("."); }
+				DrawText(Obj, WithA(CreamHi, PA), MX + Pad, Y2, Cond, ObjS);
+				Y2 += OH + 6.f * K;
+				DrawRect(WithA(Amber, 0.45f * PA), MX + Pad, Y2, MW - Pad * 2.f, 1.f * K);
+				Y2 += 8.f * K;
+				for (int32 i = 0; i < NList; ++i)
+				{
+					const TPair<FString, bool>& Ln = PauseGS->WarChecklist[i];
+					const float LH = RHt * 0.95f, LW = LH * 152.f / 239.f;
+					if (UTexture2D* Lamp = B47(Ln.Value ? TEXT("T_B47_Lamp_Green") : TEXT("T_B47_Lamp_Red")))
+					{
+						DrawTexture(Lamp, MX + Pad, Y2 + (LineH - LH) * 0.5f, LW, LH, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, (Ln.Value ? 1.f : 0.45f) * PA), BLEND_Translucent);
+					}
+					FString Key = Ln.Key.ToUpper();
+					while (Key.Len() > 4 && Measure(Key, Cond, RS).X > MW - Pad * 2.f - LW - 12.f * K) { Key = Key.LeftChop(2).TrimEnd() + TEXT("."); }
+					DrawText(Key, WithA(Ln.Value ? Cream : Grey, PA), MX + Pad + LW + 12.f * K, Y2 + (LineH - RHt) * 0.5f, Cond, RS);
+					Y2 += LineH;
+				}
+				Y2 += 12.f * K;
+				if (PauseGM)
+				{
+					const int32 NLoot = PauseGM->GetCarriedLoot().Num();
+					const FString LootL = FString::Printf(TEXT("LOOT CARRIED  %d"), NLoot);
+					const FString LootV = ZSWarMarket::Money(PauseGM->GetCarriedValue());
+					const FLinearColor LootC = NLoot > 0 ? FLinearColor(1.f, 0.78f, 0.3f, 1.f) : Grey;
+					DrawText(LootL, WithA(LootC, PA), MX + Pad, Y2, Cond, RS);
+					DrawText(LootV, WithA(LootC, PA), MX + MW - Pad - Measure(LootV, Cond, RS).X, Y2, Cond, RS);
+				}
+			}
+		}
 	}
 	else
 	{
@@ -6039,7 +6307,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		const float GX1 = W - 56.f * K;
 		const float GX0 = bSide ? GX1 - 380.f * K : InfoX + InfoW + 40.f * K;
 		const float GY0 = FMath::Max(Top, CardBottom + 16.f * K);
-		const float Gap = 10.f * K;
+		const float Gap = (bB47 ? 16.f : 10.f) * K;   // (round 6: room for the Bionic 47 slots' frames)
 		const float TileW = (GX1 - GX0 - Gap * (Cols - 1)) / Cols;
 		const float ImgH = TileW / FMath::Max(0.5f, Page->TileAspect);
 		// Narrow tiles (beside a gun or the survivor): the name and the price on two lines, so neither is cut short.
@@ -6056,15 +6324,20 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		const float NameS = TS(Cond, bTwoLine ? 14.f : 15.f), ValS = TS(Cond, bTwoLine ? 12.f : 13.f), TagS = TS(Cond, 11.f);
 		const float NameH = Measure(TEXT("A"), Cond, NameS).Y, ValH = Measure(TEXT("A"), Cond, ValS).Y, TagH = Measure(TEXT("A"), Cond, TagS).Y;
 		// A lighter plate under the picture, brightest at its foot (a floor light), so dark guns read against it.
-		auto Pool = [this, &WithA](float PX, float PY, float PW, float PH, float A)
+		// (Round 6, Bionic 47: lamp-warm, as the pack's canvas, not the cool grey.)
+		const FLinearColor PoolC = bB47 ? FLinearColor(0.95f, 0.72f, 0.42f) : FLinearColor(0.6f, 0.62f, 0.66f);
+		auto Pool = [this, &WithA, PoolC](float PX, float PY, float PW, float PH, float A)
 		{
 			constexpr int32 Bands = 24;
 			for (int32 b = 0; b < Bands; ++b)
 			{
 				const float T = static_cast<float>(b) / (Bands - 1);
-				DrawRect(FLinearColor(0.6f, 0.62f, 0.66f, A * (0.35f + 0.65f * T * T)), PX, PY + PH * b / Bands, PW, PH / Bands + 0.5f);
+				DrawRect(FLinearColor(PoolC.R, PoolC.G, PoolC.B, A * (0.35f + 0.65f * T * T)), PX, PY + PH * b / Bands, PW, PH / Bands + 0.5f);
 			}
 		};
+		// (Round 6) The Bionic 47 tile: the pack's riveted slot round it (its dark canvas behind the picture), the name on
+		// the pack's button plate - brass-lit when highlighted - as the list's rows.
+		UTexture2D* const SlotTex = bB47 ? B47(TEXT("T_B47_Inventory_Slot")) : nullptr;
 		for (int32 i = GridFirstRow * Cols; i < N && i < (GridFirstRow + VisRows) * Cols; ++i)
 		{
 			const FZSMenuItem& It = Page->Items[i];
@@ -6073,8 +6346,21 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			const float TileIn = EaseOut((Age - 0.03f - (R * Cols + Cc) * 0.02f) / 0.22f);
 			const float TX = GX0 + Cc * (TileW + Gap) + (1.f - TileIn) * 30.f * K;
 			const float TY = GY0 + R * (TileH + Gap);
+			if (SlotTex)
+			{
+				if (bSel)
+				{
+					// A brass glow round the highlighted one.
+					DrawRect(WithA(Amber, 0.16f * TileIn), TX - 9.f * K, TY - 9.f * K, TileW + 18.f * K, TileH + 18.f * K);
+				}
+				const float SL = bSel ? 1.f : 0.7f;
+				DrawNine(SlotTex, TX - 5.f * K, TY - 5.f * K, TileW + 10.f * K, TileH + 10.f * K, 120.f, 120.f, 120.f, 120.f, 0.08f * K, FLinearColor(SL, SL, SL, TileIn));
+			}
+			else
+			{
 			DrawRect(WithA(FLinearColor(0.012f, 0.013f, 0.015f, bSel ? 0.97f : 0.9f), TileIn), TX, TY, TileW, TileH);
-			Pool(TX, TY, TileW, ImgH, (bSel ? 0.075f : 0.045f) * TileIn);
+			}
+			Pool(TX + (SlotTex ? 6.f * K : 0.f), TY + (SlotTex ? 6.f * K : 0.f), TileW - (SlotTex ? 12.f * K : 0.f), ImgH - (SlotTex ? 6.f * K : 0.f), (bSel ? 0.075f : 0.045f) * TileIn);
 			UTexture2D* Img = GetMenuImage(It.Image);
 			const float Lum = It.bEnabled ? 1.f : 0.3f;
 			if (Img)
@@ -6116,15 +6402,27 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			}
 			if (It.Accent.A > 0.f)
 			{
-				DrawRect(WithA(It.Accent, TileIn), TX, TY + ImgH - 3.f * K, TileW, 3.f * K);   // rarity along the picture's foot
+				DrawRect(WithA(It.Accent, TileIn), TX + (SlotTex ? 6.f * K : 0.f), TY + ImgH - 3.f * K, TileW - (SlotTex ? 12.f * K : 0.f), 3.f * K);   // rarity along the picture's foot
 			}
 			// Name strip: the name on the left, the price or state on the right (no picture: the name is already big above).
+			if (SlotTex)
+			{
+				if (UTexture2D* StripTex = B47(bSel ? TEXT("T_B47_Button_Hovered") : (It.bEnabled ? TEXT("T_B47_Button_Normal") : TEXT("T_B47_Button_Disabled"))))
+				{
+					const float SL = bSel ? 0.95f + 0.05f * FMath::Sin(static_cast<float>(FMath::Fmod(RealNow, 3600.0)) * 3.f) : 0.74f;
+					DrawNine(StripTex, TX + 2.f * K, TY + ImgH, TileW - 4.f * K, StripH - 2.f * K, 150.f, 0.f, 150.f, 0.f, (StripH - 2.f * K) / FMath::Max(1, StripTex->GetSizeY()), FLinearColor(SL, SL, SL, TileIn));
+				}
+			}
+			else
+			{
 			DrawRect(WithA(bSel ? Orange : FLinearColor(0.03f, 0.032f, 0.036f, 0.96f), TileIn), TX, TY + ImgH, TileW, StripH);
+			}
 			const FString V = It.Value.ToString().ToUpper();
 			const float VW = V.IsEmpty() ? 0.f : Measure(V, Cond, ValS).X;
 			FString L = (Img || It.Swatch.A > 0.f) ? It.Label.ToString().ToUpper() : FString();
 			const bool bStack = bTwoLine && !L.IsEmpty();   // one line each; a tile without a picture has its name above
-			const float Avail = TileW - 16.f * K - (VW > 0.f && !bStack ? VW + 10.f * K : 0.f);
+			const float StripPad = (SlotTex ? 16.f : 8.f) * K;   // (the plate's riveted ends)
+			const float Avail = TileW - StripPad * 2.f - (VW > 0.f && !bStack ? VW + 10.f * K : 0.f);
 			// A long name shrinks to fit first (down to 4/5 size), and only then is cut short with "...".
 			float LabelS = NameS;
 			const float FullW = L.IsEmpty() ? 0.f : Measure(L, Cond, NameS).X;
@@ -6139,29 +6437,46 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			}
 			const float LabelH = NameH * LabelS / NameS;
 			const float NameY = bStack ? TY + ImgH + 4.f * K + (NameH - LabelH) * 0.5f : TY + ImgH + (StripH - LabelH) * 0.5f;
-			DrawText(L, WithA(bSel ? Ink : (It.bEnabled ? Bone : DimGrey), TileIn), TX + 8.f * K, NameY, Cond, LabelS);
+			const FLinearColor NameC = SlotTex ? (It.bEnabled ? (bSel ? CreamHi : Cream) : FLinearColor(0.42f, 0.4f, 0.35f, 1.f)) : (bSel ? Ink : (It.bEnabled ? Bone : DimGrey));
+			if (SlotTex) { DrawText(L, FLinearColor(0.f, 0.f, 0.f, 0.8f * TileIn), TX + StripPad + 1.5f * K, NameY + 1.5f * K, Cond, LabelS); }
+			DrawText(L, WithA(NameC, TileIn), TX + StripPad, NameY, Cond, LabelS);
 			if (!V.IsEmpty())
 			{
-				const FLinearColor VC = bSel ? Ink : (!It.bEnabled ? DimGrey : (It.Accent.A > 0.f ? It.Accent : Gold));
+				const FLinearColor VC = SlotTex ? (!It.bEnabled ? FLinearColor(0.42f, 0.4f, 0.35f, 1.f) : (It.Accent.A > 0.f ? It.Accent : (bSel ? CreamHi : Amber)))
+					: (bSel ? Ink : (!It.bEnabled ? DimGrey : (It.Accent.A > 0.f ? It.Accent : Gold)));
 				const float ValY = bStack ? TY + ImgH + 4.f * K + NameH - 1.f * K : TY + ImgH + (StripH - ValH) * 0.5f;
-				DrawText(V, WithA(VC, TileIn), bStack ? TX + 8.f * K : TX + TileW - 8.f * K - VW, ValY, Cond, ValS);
+				DrawText(V, WithA(VC, TileIn), bStack ? TX + StripPad : TX + TileW - StripPad - VW, ValY, Cond, ValS);
 			}
 			const FString Tg = It.Tag.ToString().ToUpper();
 			if (!Tg.IsEmpty())
 			{
 				const bool bHot = Tg.Contains(TEXT("EQUIP")) || Tg.Contains(TEXT("WORN")) || Tg.Contains(TEXT("ACTIVE")) || Tg.Contains(TEXT("FITTED"));
 				const float TW2 = Measure(Tg, Cond, TagS).X + 10.f * K;
+				const float TgX = TX + (SlotTex ? 10.f : 6.f) * K, TgY = TY + (SlotTex ? 10.f : 6.f) * K;
+				if (SlotTex)
+				{
+					// (Bionic 47: EQUIPPED on a lit amber chip, LOCKED on a dark one with a brass edge.)
+					DrawRect(WithA(bHot ? Amber : FLinearColor(0.07f, 0.065f, 0.05f, 0.92f), TileIn), TgX, TgY, TW2, TagH + 4.f * K);
+					if (!bHot) { Frame(TgX, TgY, TW2, TagH + 4.f * K, WithA(FLinearColor(Amber.R, Amber.G, Amber.B, 0.6f), TileIn), 1.f * K); }
+					DrawText(Tg, WithA(bHot ? Ink : Cream, TileIn), TgX + 5.f * K, TgY + 2.f * K, Cond, TagS);
+				}
+				else
+				{
 				DrawRect(WithA(bHot ? Orange : FLinearColor(0.86f, 0.84f, 0.8f, 1.f), TileIn), TX + 6.f * K, TY + 6.f * K, TW2, TagH + 4.f * K);
 				DrawText(Tg, WithA(Ink, TileIn), TX + 11.f * K, TY + 8.f * K, Cond, TagS);
+				}
 			}
-			Frame(TX, TY, TileW, TileH, WithA(bSel ? Orange : Line, TileIn), (bSel ? 2.f : 1.f) * K);
+			if (!SlotTex)
+			{
+				Frame(TX, TY, TileW, TileH, WithA(bSel ? Orange : Line, TileIn), (bSel ? 2.f : 1.f) * K);
+			}
 		}
 		if (Rows > VisRows)
 		{
 			// More rows: a scroll bar beside the tiles and a count.
 			const float TrackX = GX1 + 12.f * K, TrackH = VisRows * (TileH + Gap) - Gap;
 			DrawRect(Line, TrackX, GY0, 3.f * K, TrackH);
-			DrawRect(Orange, TrackX, GY0 + TrackH * GridFirstRow / Rows, 3.f * K, TrackH * VisRows / Rows);
+			DrawRect((bB47 ? Amber : Orange), TrackX, GY0 + TrackH * GridFirstRow / Rows, 3.f * K, TrackH * VisRows / Rows);
 			const FString More = FString::Printf(TEXT("%d / %d"), Page->Index + 1, N);
 			DrawText(More, Grey, GX1 - Measure(More, Cond, TS(Cond, 12.f)).X, GY0 + TrackH + 6.f * K, Cond, TS(Cond, 12.f));
 		}
@@ -6173,10 +6488,20 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			const float Pad = 16.f * K;
 			const float CW2 = InfoW - Pad * 2.f;
 			// Beside the survivor (no picture, no bars): a card the height of its words, not an empty column.
-			const float PanelH = (Page->bTurnSurvivor && It.Stats.Num() == 0) ? FMath::Min(Bottom - Top, 340.f * K) : Bottom - Top;
+			// (Round 6: the same beside the gun on the bench's part pages - OPTIC, FINISH - where a tall empty column stood.)
+			const float PanelH = ((Page->bTurnSurvivor || (bB47 && Page->bShowcase)) && It.Stats.Num() == 0) ? FMath::Min(Bottom - Top, 340.f * K) : Bottom - Top;
+			// (Round 6: the Bionic 47 card - the riveted panel, cream words, amber for the price - as the list pages' cards.)
+			const FLinearColor InfoText = bB47 ? Cream : Bone, InfoHot = bB47 ? Amber : Orange;
+			if (bB47)
+			{
+				B47Panel(InfoX, Top, InfoW, PanelH, In);
+			}
+			else
+			{
 			DrawRect(WithA(PanelC, In), InfoX, Top, InfoW, PanelH);
 			Frame(InfoX, Top, InfoW, PanelH, WithA(Line, In), 1.f * K);
 			DrawRect(Orange, InfoX - 1.f * K, Top - 1.f * K, 28.f * K, 2.f * K);
+			}
 			float IY = Top + Pad;
 			if (UTexture2D* Img = !bSide ? GetMenuImage(It.Image) : nullptr)
 			{
@@ -6194,7 +6519,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			const float NLH = Measure(TEXT("A"), Cond, HS2).Y;
 			for (int32 l = 0; l < NL.Num() && l < 2; ++l)
 			{
-				DrawText(NL[l], WithA(Bone, In), InfoX + Pad, IY, Cond, HS2);
+				DrawText(NL[l], WithA(InfoText, In), InfoX + Pad, IY, Cond, HS2);
 				IY += NLH;
 			}
 			const FString V = It.Value.ToString().ToUpper(), Tg = It.Tag.ToString().ToUpper();
@@ -6202,7 +6527,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			{
 				const float VS2 = TS(Cond, 17.f);
 				const FString VL = Tg.IsEmpty() ? V : (V.IsEmpty() ? Tg : Tg + TEXT("     ") + V);
-				DrawText(VL, WithA(It.bEnabled ? (It.Accent.A > 0.f ? It.Accent : Orange) : DimGrey, In), InfoX + Pad, IY + 2.f * K, Cond, VS2);
+				DrawText(VL, WithA(It.bEnabled ? (It.Accent.A > 0.f ? It.Accent : InfoHot) : DimGrey, In), InfoX + Pad, IY + 2.f * K, Cond, VS2);
 				IY += Measure(TEXT("A"), Cond, VS2).Y + 6.f * K;
 			}
 			DrawRect(WithA(Line, In), InfoX + Pad, IY + 4.f * K, CW2, 1.f * K);
@@ -6224,12 +6549,12 @@ void AZSHUD::DrawPauseMenu(float Scale)
 					{
 						const float B = FMath::Clamp(St.Base, 0.f, 1.f) * Grow;
 						const float Lo = FMath::Min(Vv, B), Hi = FMath::Max(Vv, B);
-						DrawRect(WithA(Bone, In), TrackX, BY, TrackW * Lo, TrackH);
+						DrawRect(WithA(InfoText, In), TrackX, BY, TrackW * Lo, TrackH);
 						DrawRect(WithA(St.Value > St.Base ? Gain : Loss, In), TrackX + TrackW * Lo, BY, TrackW * (Hi - Lo), TrackH);
 					}
 					else
 					{
-						DrawRect(WithA(Bone, In), TrackX, BY, TrackW * Vv, TrackH);
+						DrawRect(WithA(InfoText, In), TrackX, BY, TrackW * Vv, TrackH);
 					}
 					for (int32 t = 1; t < 5; ++t)
 					{
@@ -6256,7 +6581,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				const TArray<FString> Lines = Wrap(Text, CW2, Body, BS);
 				for (int32 l = 0; l < Lines.Num() && IY + BL < Top + PanelH - Pad; ++l)
 				{
-					DrawText(Lines[l], WithA(Lines[l].IsEmpty() ? Grey : Bone, In), InfoX + Pad, IY, Body, BS);
+					DrawText(Lines[l], WithA(Lines[l].IsEmpty() ? Grey : InfoText, In), InfoX + Pad, IY, Body, BS);
 					IY += BL;
 				}
 			}
@@ -6587,7 +6912,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				DrawRect(Orange, RX, RY, 3.f * K, RH);
 			}
 			float RYc = RY + 10.f * K;
-			DrawText(Spaced(TEXT("SQUAD")), Orange, RX + 16.f * K, RYc, Cond, HeadS);
+			DrawText(Spaced(TEXT("SQUAD")), bB47 ? Amber : Orange, RX + 16.f * K, RYc, Cond, HeadS);
 			const FString Count = FString::Printf(TEXT("%d / %d  READY"), Team.Num(), Team.Num());
 			DrawText(Count, Grey, RX + RW - 14.f * K - Measure(Count, Cond, HeadS).X, RYc, Cond, HeadS);
 			RYc += HeadH + 8.f * K;
@@ -6595,7 +6920,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 			{
 				const float RowText = Measure(TEXT("A"), Cond, RowS).Y;
 				DrawRect(Ready, RX + 16.f * K, RYc + RowText * 0.5f - 2.5f * K, 5.f * K, 5.f * K);
-				DrawText(M.Name, Bone, RX + 28.f * K, RYc, Cond, RowS);
+				DrawText(M.Name, bB47 ? Cream : Bone, RX + 28.f * K, RYc, Cond, RowS);
 				DrawText(M.Role, Grey, RX + (bWarGame ? 168.f : 150.f) * K, RYc + (RowText - HeadH) * 0.5f, Cond, HeadS);
 				DrawText(TEXT("READY"), Ready, RX + RW - 14.f * K - Measure(TEXT("READY"), Cond, HeadS).X, RYc + (RowText - HeadH) * 0.5f, Cond, HeadS);
 				RYc += RowH;

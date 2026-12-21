@@ -7,6 +7,9 @@
 #include "Raid/ZSRaidSoldier.h"
 #include "Raid/ZSRaidCompound.h"
 #include "Raid/ZSRaidTruck.h"
+#include "War/ZSWarTown.h"
+#include "War/ZSWarLeader.h"
+#include "EngineUtils.h"
 #include "Core/ZSLevelCatalog.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Weapons/ZSWeaponComponent.h"
@@ -1081,6 +1084,35 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		BestD = D;
 		BestAt = At;
 	}
+	// (Round 6, main: the Dread Commander is not one of the soldiers, so the bot never aimed at him - he fell to the
+	// squad's rounds and the bot's strays, 3 minutes in one Berlin test and 15 in the next, with the bot pressed against
+	// him the whole time. Now he is a target like any man, and first when he is about as near as the nearest guard.)
+	const AZSWarLeader* BossBest = nullptr;
+	FVector BossAt = FVector::ZeroVector;
+	float BossD = 1.e9f;
+	if (bMission && GS->Phase < EZSRaidPhase::Exfil)
+	{
+		for (TActorIterator<AZSWarLeader> It(GetWorld()); It; ++It)
+		{
+			const AZSWarLeader* L = *It;
+			const float D = L && L->IsAlive() ? FVector::Dist(L->GetActorLocation(), Char->GetActorLocation()) : 1.e9f;
+			if (D > Reach || D >= BossD)
+			{
+				continue;
+			}
+			FHitResult Hit;
+			FCollisionQueryParams Q = SquadQ;
+			Q.AddIgnoredActor(L);
+			const FVector At = L->GetActorLocation() + FVector(0.f, 0.f, 40.f);
+			if (GetWorld()->LineTraceSingleByChannel(Hit, From, At, ECC_Visibility, Q))
+			{
+				continue;
+			}
+			BossBest = L;
+			BossAt = At;
+			BossD = D;
+		}
+	}
 	// Playing the mission: a fight that is going nowhere (nobody dropped for a while) is not a reason to stand in the
 	// open for ever: move on for a few seconds, then look again.
 	if (bMission && GS->GuardsDown != BotLastDown)
@@ -1158,6 +1190,27 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); bMission && bBotDryGaveUp && W && !W->HasInfiniteReserve() && W->GetReserveAmmo() <= 0 && W->GetAmmoInMag() <= 0)
 	{
 		Best = nullptr;
+	}
+	// (The Commander, when he shows: he stands and shoots, as anyone would at the big one walking at him.)
+	if (BossBest && (!Best || BossD <= BestD + 800.f))
+	{
+		const FRotator Want = (BossAt - From).Rotation();
+		PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, DeltaSeconds, 14.f));
+		const float Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, Want.Vector()), -1.0, 1.0)));
+		Weapons->SetADSHeld(BossD > 1200.f);
+		const FVector Beyond = BossAt + (BossAt - From).GetSafeNormal() * 1500.f;
+		Weapons->SetTriggerHeld(Off < 1.5f && FMath::Fmod(Now, 0.5) < 0.3 && !IsCivilianInLine(From, Beyond, 110.f));
+		if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); W && W->GetAmmoInMag() <= 0)
+		{
+			Weapons->RequestReload();
+		}
+		if (Move) { Move->SetSprintInput(false); }
+		if (Now - BotBossLogAt > 10.0)
+		{
+			BotBossLogAt = Now;
+			UE_LOG(LogZS, Log, TEXT("Raid bot: on the Dread Commander, %.0f m off, %.0f%% of him left."), BossD / 100.f, 100.f * BossBest->GetHealthFraction());
+		}
+		return;
 	}
 	if (Best)
 	{
@@ -1341,6 +1394,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 			BotSidestepUntil = Now + 2.5;
 			BotStuckSince = Now;
 			UE_LOG(LogZS, Log, TEXT("Raid bot: stuck at %s; stepping round."), *Feet.ToCompactString());
+			AZSWarTown::ExplainStuck(Char, Step);   // (round 6, map: what stopped him - a man, a tank, the ground, an invisible wall)
 			// (Up on a heap of debris between two props, a whole-mission test stepped round for minutes, two short of the
 			// quota: the second time in the same place he jumps as well, and the fifth he is put on his path.)
 			if (FVector::Dist2D(Feet, BotStuckFirst) > 200.f)

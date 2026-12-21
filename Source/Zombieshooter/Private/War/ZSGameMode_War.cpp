@@ -112,12 +112,35 @@ static bool ZSWarDropClear(const UWorld* World, const FVector2D& At, FString* Wh
 	}
 	return true;
 }
+/** Round 6 (main): a man landing here can walk to where he is sent - the spot is on the walkable ground and the way is not
+ *  cut off. (Open sky and room to stand are not enough: the yards between the ruins are islands on foot.) */
+static bool ZSWarDropReaches(UWorld* World, const FVector2D& At, const FVector2D& To)
+{
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!Nav)
+	{
+		return true;
+	}
+	FNavLocation A, B;
+	if (!Nav->ProjectPointToNavigation(FVector(At, AZSRaidTerrain::HeightAt(At.X, At.Y)), A, FVector(70.f, 70.f, 160.f)))
+	{
+		return false;
+	}
+	if (!Nav->ProjectPointToNavigation(FVector(To, AZSRaidTerrain::HeightAt(To.X, To.Y)), B, FVector(400.f, 400.f, 300.f)))
+	{
+		return true;   // (he is off the walkable ground himself: nothing to measure against)
+	}
+	const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World, A.Location, B.Location);
+	return Path && Path->IsValid() && !Path->IsPartial();
+}
 static TAutoConsoleVariable<float> CVarWarHold(TEXT("zs.War.HoldTime"), 60.f,
 	TEXT("1947: seconds the squad holds the landing zone before the ship is overhead."));
 static TAutoConsoleVariable<float> CVarWarFlakCharge(TEXT("zs.War.FlakCharge"), 4.f,
 	TEXT("1947: seconds standing at a flak gun to set the charge (it goes off 5 seconds later)."));
 static TAutoConsoleVariable<int32> CVarWarDefendWaves(TEXT("zs.War.DefendWaves"), 5,
 	TEXT("1947: defending the President, how many drops the Reich sends at him before it breaks."));
+static TAutoConsoleVariable<float> CVarWarDefendBreakAfter(TEXT("zs.War.DefendBreakAfter"), 120.f,
+	TEXT("1947, round 6: defending the President, with every drop down and only the last one to three of them left, seconds without another of them falling before those break and run and the mission is won (0 = never: every last one has to go down). A quarter of that in, the squad says where the nearest is and the marker goes on him."));
 static TAutoConsoleVariable<float> CVarWarPresidentHealth(TEXT("zs.War.PresidentHealth"), 8.f,
 	TEXT("1947: how many times a soldier's health the President has (his staff's plate and the car's armour)."));
 // Round 4 (the owner: "we should have more allies on our side"): US infantry fighting in the town beside you.
@@ -647,14 +670,16 @@ void AZSGameMode_War::SendWave(bool bToLandingZone)
 		FVector2D At = Centre + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Rng.FRandRange(250.f, 520.f);
 		// (Not under a roof or into a wall: no collision on the way down, so he stood where he landed, stuck. QA round 5.)
 		FString Why;
-		if (bClear && !ZSWarDropClear(GetWorld(), At, &Why))
+		const bool bOpen = !bClear || ZSWarDropClear(GetWorld(), At, &Why);
+		if (bClear && (!bOpen || !ZSWarDropReaches(GetWorld(), At, Target)))
 		{
+			if (bOpen) { Why = TEXT("no way on foot from it"); }
 			UE_LOG(LogZS, Log, TEXT("War drop: the spot at (%.0f, %.0f) is not clear - %s."), At.X, At.Y, *Why);
 			for (int32 Try = 1; Try <= 5; ++Try)
 			{
 				const float A2 = Ang + Try * 1.3f;
 				const FVector2D Alt = Centre + FVector2D(FMath::Cos(A2), FMath::Sin(A2)) * (250.f + 220.f * Try);
-				if (ZSWarDropClear(GetWorld(), Alt))
+				if (ZSWarDropClear(GetWorld(), Alt) && ZSWarDropReaches(GetWorld(), Alt, Target))
 				{
 					At = Alt;
 					++Moved;
@@ -1875,7 +1900,46 @@ void AZSGameMode_War::TickMission(float DeltaSeconds)
 				}
 			}
 		}
-		if (DefendWavesSent >= Waves && CountFit(EZSRaidTeam::Hostile) == 0 && !Drops.ContainsByPredicate([](const FDrop& D) { return !D.bLanded; }))
+		// (Round 6, main: in one whole Paris test the last man of 25 stood out of everyone's sight for eighteen minutes, and
+		// "every last one of them down" never came. With only the last few left and nobody falling: the squad says where the
+		// nearest is and the marker goes on him; and if they still hang back, they have broken.)
+		const bool bAllSent = DefendWavesSent >= Waves && !Drops.ContainsByPredicate([](const FDrop& D) { return !D.bLanded; });
+		const int32 Left = CountFit(EZSRaidTeam::Hostile);
+		bool bBroke = false;
+		GS->ObjectiveLabel = LOCTEXT("LblPresident", "THE PRESIDENT");
+		if (bAllSent && Left > 0 && Left <= 3)
+		{
+			if (DefendStragglersSince < 0.0 || Left != DefendStragglersLeft)
+			{
+				DefendStragglersSince = Now;
+				DefendStragglersLeft = Left;
+			}
+			const float BreakAfter = CVarWarDefendBreakAfter.GetValueOnGameThread();
+			const double Hanging = Now - DefendStragglersSince;
+			FVector At;
+			if (Hanging > (BreakAfter > 0.f ? BreakAfter * 0.25f : 30.f) && President->IsFit() && NearestEnemy(P, At))
+			{
+				GS->ObjectivePoint = At + FVector(0.f, 0.f, 150.f);
+				GS->ObjectiveLabel = LOCTEXT("LblLastOfThem", "THE LAST OF THEM");
+				GS->bObjectivePoint = true;
+				if (Now - LastStragglerCall > 30.0)
+				{
+					LastStragglerCall = Now;
+					Callout(NearestOfSquad(P), Left == 1 ? FString::Printf(TEXT("One more of them out there - %s."), *DescribeBearing(At))
+						: FString::Printf(TEXT("%d of them still out there. Nearest - %s."), Left, *DescribeBearing(At)), 2);
+				}
+			}
+			bBroke = BreakAfter > 0.f && Hanging > BreakAfter;
+			if (bBroke)
+			{
+				UE_LOG(LogZS, Log, TEXT("War: the last %d of them broke and ran, %.0f s after the last one fell."), Left, Hanging);
+			}
+		}
+		else
+		{
+			DefendStragglersSince = -1.0;
+		}
+		if (bAllSent && (Left == 0 || bBroke))
 		{
 			Finish(true, FText::Format(LOCTEXT("WonDefend", "The Reich broke at Paris. {0} is alive."), FText::FromString(ZSWarCampaign::PresidentName())));
 		}
@@ -2321,7 +2385,9 @@ FVector AZSGameMode_War::BotGoal() const
 	if (Stage == 6 && President)
 	{
 		FVector Near;
-		return NearestEnemy(President->GetActorLocation(), Near) && FVector::Dist(Near, President->GetActorLocation()) < 4500.f ? Near : President->GetActorLocation() + FVector(300.f, 0.f, 0.f);
+		// (Round 6: and after the last of them once the marker is on him, as a player would.)
+		const float Leash = GS->ObjectiveLabel.EqualTo(LOCTEXT("LblLastOfThem", "THE LAST OF THEM")) ? 1.e9f : 4500.f;
+		return NearestEnemy(President->GetActorLocation(), Near) && FVector::Dist(Near, President->GetActorLocation()) < Leash ? Near : President->GetActorLocation() + FVector(300.f, 0.f, 0.f);
 	}
 	// (And with the marker on one of theirs far off: not back to one it has given up on.)
 	if (Stage == 2 && (!GS->bObjectivePoint || GS->ObjectiveLabel.EqualTo(LOCTEXT("LblGarrison", "GARRISON"))))

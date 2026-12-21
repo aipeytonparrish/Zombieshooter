@@ -202,6 +202,8 @@ public:
 	/** The garrison's ammunition (where the leader can fill up), and whether he has any use for it just now. */
 	TArray<FVector> AmmoPoints;
 	bool bAmmoWanted = false;
+	/** Round 6: the spare ammunition is unlimited (zs.Ammo.Unlimited), so the ammunition points only give grenades back. */
+	bool bAmmoGrenadesOnly = false;
 	/** The debrief: the count, and the commander's last word. */
 	FZSRaidTally Tally;
 	FString Verdict;
@@ -693,6 +695,8 @@ protected:
 	double BotDrySince = -1.0;
 	bool bBotDryGaveUp = false;
 	double BotLastKill = 0.0;
+	/** Round 6: when the bot last logged its fight with the Dread Commander. */
+	double BotBossLogAt = -100.0;
 	double BotAdvanceUntil = 0.0;
 	int32 BotLastDown = 0;
 	TArray<FVector> BotPath;

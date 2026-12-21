@@ -12,6 +12,7 @@ class UNiagaraSystem;
 class USoundBase;
 class UMaterialInstanceDynamic;
 class AZSWarSmoke;
+class ACharacter;
 
 /** What the town put where, seen from above (for the briefing map). Kind: 0 a house, 1 a gutted shell, 2 a heap. */
 struct FZSTownPrint
@@ -52,6 +53,9 @@ public:
 	int32 GetBuiltCount() const { return Built; }
 	/** The plan of the last town built (empty before one is). */
 	static const TArray<FZSTownPrint>& GetPrints();
+	/** Round 6 (the test bot's "stuck at" lines): what stops a man walking along Dir - a man, a tank, the ground, something
+	 *  he can see or something he cannot (an invisible wall) - logged as "Raid bot:   stuck against ...". */
+	static void ExplainStuck(ACharacter* Who, const FVector& Dir);
 
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -77,12 +81,37 @@ private:
 	 *  its bricks (they caught boots on every one); rounds, sight and the camera still meet the bricks. */
 	void SmoothHeap(UStaticMeshComponent* HeapMesh);
 	int32 SmoothedHeaps = 0;
+	/** Round 6 (zs.War.SmoothHeaps 2): the same, a smooth shape read from the heap's own bricks instead of a cone fitted to its
+	 *  box. False if the heap has no triangles to read. */
+	bool FitHeap(UStaticMeshComponent* HeapMesh);
+	int32 FittedHeaps = 0, FitPassed = 0;
+	double FitSeconds = 0.0;
 	/** Round 4 (zs.War.OpenMap): the gate's road cleared of the kit's dragon's teeth, barricades, guns and crates. */
 	void OpenGateRoad(AActor* Gate);
 	/** Round 4 (zs.War.OpenMap): the two ways through the gate's line either side of it (ZSWarLayout::WestCrossing,
 	 *  EastCrossing) - whatever solid stands in them taken away, flat rubble and a few broken walls along their edges. */
 	void OpenWays();
 	void QuietClutter();
+	/** Round 6 (zs.War.GhostFix, the owner: "I still keep getting hit by invisible barriers"): a moment after the town
+	 *  is built, sweeps the player's capsule over it and finds every piece whose collision stops a man short of anything
+	 *  he can see (a box or hull bigger than the mesh, a hidden blocker); those meshes collide with their own triangles
+	 *  from then on (in memory; the assets are not touched), small ones let men through. Logged. */
+	void FixGhosts();
+	/** Round 6 (zs.War.LetOut): a player boxed in on every side - pushing for four seconds, no way out of 1.3 m round him,
+	 *  not by a step nor a jump - is put back where he last walked freely (else on the nearest clear ground). Logged. */
+	void TickBoxedIn(float DeltaSeconds);
+	TArray<FVector> Trail;   // (where he walked, a point a metre, the last twelve)
+	FVector BoxedAt = FVector::ZeroVector;
+	float BoxedPush = 0.f;
+	float GhostsIn = -1.f;
+	/** Round 6: the Tiger knocked out in front of the drop zone (it never fought: a wreck since before you came) -
+	 *  burnt black, its turret knocked askew, a track thrown, the hatch open, burning and smoking, a scorch under it. */
+	void KnockedOutTank(const FVector2D& At, float Yaw, float Scale);
+	/** Once the town is built: the sandbags, crates and scraps laid where the knocked-out Tiger stands taken away (they
+	 *  showed through its hull). */
+	void ClearUnderWreck();
+	FTransform WreckXf;
+	FBox WreckBox = FBox(ForceInit);
 	void BuildSquareAndPlaza();
 	void BuildCrossStreets();
 	/** The blocks behind the street's front rows: a second row, and a ring further out, so the town goes on. */
@@ -114,6 +143,9 @@ private:
 	/** The open ground between the drop zone and the gate: flat rubble spreads, wire, a wagon, barrels and crates (a
 	 *  review: 60% of the view was bare ground with evenly strewn blocks). zs.War.PlazaClutter. */
 	void PlazaClutter();
+	/** Round 6 (zs.War.GroundScars): blast scorches burnt into the main street, the square and the open ground before the gate
+	 *  (decals; a flat spread of brick by some of the big ones - nothing to trip on or be stopped by). */
+	void GroundScars();
 	/** A fire: flames (Niagara), a flickering light, and (bSmoke) a column of smoke. Size 0.5 .. 3. */
 	void Fire(const FVector& At, float Size, bool bSmoke, float SmokeHeight = 6000.f, const TCHAR* Effect = nullptr);
 	/** Ash and embers in the air along the street, and sparks over the big fires (EasyAtmos). */

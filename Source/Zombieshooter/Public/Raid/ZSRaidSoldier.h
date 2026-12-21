@@ -397,6 +397,20 @@ protected:
 	FVector DeathPelvisPrev = FVector::ZeroVector;
 	FVector DeathPelvisVel = FVector::ZeroVector;
 	void TrackFallSpeed(float Dt);
+	// Round 6 (deaths-r6, zs.Death.R6): the hit-and-fold deaths. A short clip made in Blender, picked by where the round
+	// struck, which way it was going and what he was doing; the ragdoll takes over part-way with each bone's own speed
+	// and a small capped push. Nobody flies (TickHitDeath holds the hips' speed down and logs how far he went).
+	bool StartHitDeath(bool bHead);
+	void TickHitDeath(float Dt);
+	int32 HitDeathClip = -1;
+	float HitDeathT = -1.f;          // (>= 0: seconds since the ragdoll took over)
+	bool bHitDeathHeavy = false;
+	int32 HitDeathCapped = 0;
+	TArray<FVector> DeathBonePrev;
+	TArray<FVector> DeathBoneVel;
+	FVector DeathFrom = FVector::ZeroVector;
+	float DeathPeakSpeed = 0.f;
+	float DeathRise = 0.f;
 	// The rifle falling out of his hands when he is hit (it was put straight on the ground: it looked teleported).
 	void DropGun(bool bPickup);
 	void TickGunDrop(float Dt);

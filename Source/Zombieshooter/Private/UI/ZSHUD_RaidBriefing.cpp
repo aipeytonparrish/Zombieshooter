@@ -10,6 +10,10 @@
 #include "War/ZSWar.h"
 #include "War/ZSWarLayout.h"
 #include "War/ZSWarTown.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<float> CVarHudBriefFit(TEXT("zs.Hud.BriefFit"), 1.5f,
+	TEXT("1947 brief (round 6): the read-out's words grow to fill the panel, from 1.2 up to this times the screen's scale (a short page reads big, a long one stays at 1.2). 1.2 = always the round-5 size."));
 
 namespace
 {
@@ -318,9 +322,6 @@ void AZSHUD::DrawWarBriefingB47(const AZSGameState_Raid* GS, int32 PageIndex, co
 	Y += 70.f * K;
 	const float Since = Now - GS->BriefingPageTime;
 	int32 Budget = FMath::FloorToInt32(FMath::Max(Since, 0.f) * 75.f);
-	const float Size = 1.2f * K;   // (1.06 left half the panel empty and the words small - 20 Dec)
-	const float SpaceW = TextW(TEXT("a a"), Body, Size).X - TextW(TEXT("aa"), Body, Size).X;
-	const float LineH = TextW(TEXT("Ag"), Body, Size).Y * 1.34f;
 	float YMax = PY + PH - 24.f * K;
 
 	// ---- The page in a few lines, at the foot of the panel: what is at stake, what to do (numbered as on the map),
@@ -388,6 +389,39 @@ void AZSHUD::DrawWarBriefingB47(const AZSGameState_Raid* GS, int32 PageIndex, co
 			YMax = KY - 16.f * K;
 		}
 	}
+	// (Round 6, zs.Hud.BriefFit: the words as big as the room under the heading allows, 1.2 up to zs.Hud.BriefFit times the
+	// screen's scale - the second and third pages are short, and read small in a tall empty panel at 1440p.)
+	float Size = 1.2f * K;   // (1.06 left half the panel empty and the words small - 20 Dec)
+	{
+		const float MaxSize = FMath::Max(1.2f, CVarHudBriefFit.GetValueOnGameThread()) * K;
+		auto HeightAt = [&](float Sz)
+		{
+			const float Sp = TextW(TEXT("a a"), Body, Sz).X - TextW(TEXT("aa"), Body, Sz).X;
+			const float LH = TextW(TEXT("Ag"), Body, Sz).Y * 1.34f;
+			float HTot = 0.f;
+			for (const FString& Para : PageParas)
+			{
+				TArray<FString> Words;
+				Para.ParseIntoArray(Words, TEXT(" "), true);
+				float X = 0.f;
+				int32 Lines = Words.Num() > 0 ? 1 : 0;
+				for (const FString& Word : Words)
+				{
+					const float WW = TextW(Word, Body, Sz).X;
+					if (X + WW > IW && X > 0.f) { ++Lines; X = 0.f; }
+					X += WW + Sp;
+				}
+				HTot += Lines * LH + LH * 0.5f;
+			}
+			return HTot;
+		};
+		for (float Sz = MaxSize; Sz > Size + 0.01f * K; Sz -= 0.1f * K)
+		{
+			if (Y + HeightAt(Sz) <= YMax) { Size = Sz; break; }
+		}
+	}
+	const float SpaceW = TextW(TEXT("a a"), Body, Size).X - TextW(TEXT("aa"), Body, Size).X;
+	const float LineH = TextW(TEXT("Ag"), Body, Size).Y * 1.34f;
 	for (const FString& Para : PageParas)
 	{
 		if (Budget <= 0 || Y > YMax)

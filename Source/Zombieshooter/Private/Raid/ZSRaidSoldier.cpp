@@ -38,9 +38,10 @@
 #include "Weapons/ZSWeaponComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "EngineUtils.h"
 
-static TAutoConsoleVariable<int32> CVarRaidPickups(TEXT("zs.Raid.Pickups"), 1,
-	TEXT("Raid: 1 = a dead fighter's rifle can be taken (Interact over it swaps it for the gun in your hands, for this mission only)."));
+static TAutoConsoleVariable<int32> CVarRaidPickups(TEXT("zs.Raid.Pickups"), 0,
+	TEXT("Raid: 1 = a dead fighter's rifle can be taken (Interact over it swaps it for the gun in your hands, for this mission only). Round 6: 0 by default (the owner: \"we shouldn't be able to pick up any guns on the battlefield\" - you fight with the gun you brought; ammunition is unlimited, zs.Ammo.Unlimited)."));
 static TAutoConsoleVariable<float> CVarWarHitSparks(TEXT("zs.War.HitSparks"), 1.f,
 	TEXT("1947: sparks and ricochets off a soldier hit by a round, in the round's colour (size; 0 = blood only)."));
 
@@ -66,6 +67,105 @@ static TAutoConsoleVariable<int32> CVarRaidDeathAnims(TEXT("zs.Raid.DeathAnims")
 	TEXT("Raid: 1 = a man shot dead (or down) falls through a death clip picked by where the round came from, then settles; 0 = straight to physics (with a light push)."));
 static TAutoConsoleVariable<int32> CVarRaidDeathSettle(TEXT("zs.Raid.DeathSettle"), 1,
 	TEXT("Raid: after the death clip, 1 = the body goes limp (physics, no push) to settle on the ground; 0 = it holds the clip's last frame."));
+// ---- Round 6 (deaths-r6): the hit-and-fold deaths ----
+static TAutoConsoleVariable<int32> CVarDeathR6(TEXT("zs.Death.R6"), 1,
+	TEXT("Round 6: 1 = a man shot dead (or down) takes the hit: a short clip made in Blender, picked by where the round struck (head, chest, gut, leg, shoulder), which way it was going and what he was doing (running, kneeling); the ragdoll takes over part-way with the speed each bone had and a small capped push, so he folds onto whatever is there and never flies. 0 = round 5's deaths."));
+static TAutoConsoleVariable<float> CVarDeathPush(TEXT("zs.Death.Push"), 1.f,
+	TEXT("Round 6: the round's push on the part it struck as the ragdoll takes over (1 = about 1 m/s on the chest, 1.5 on the head, 1.9 on a limb - that one part only; 0 = none)."));
+static TAutoConsoleVariable<float> CVarDeathMaxSpeed(TEXT("zs.Death.MaxSpeed"), 260.f,
+	TEXT("Round 6: no part of a dying man starts the ragdoll faster across the ground than this (cm/s), and his hips are held under 1.25 x this while he falls; never more than 0.4 m/s upward. Nobody flies."));
+static TAutoConsoleVariable<float> CVarDeathLimp(TEXT("zs.Death.Limp"), 1.f,
+	TEXT("Round 6: scales the moment the ragdoll takes over from the death clip (1 = each clip's own, 0.24-0.46 s after the hit; higher = more of the clip shown)."));
+static TAutoConsoleVariable<float> CVarDeathBlend(TEXT("zs.Death.Blend"), 0.12f,
+	TEXT("Round 6: seconds over which the body goes from the death clip to the ragdoll (0 = at once)."));
+static TAutoConsoleVariable<int32> CVarDeathBoneVel(TEXT("zs.Death.BoneVel"), 1,
+	TEXT("Round 6: 1 = as the ragdoll takes over every part goes on at the speed the clip had it moving (capped); 0 = the whole body at the hips' speed."));
+static TAutoConsoleVariable<float> CVarDeathDepen(TEXT("zs.Death.Depen"), 40.f,
+	TEXT("Round 6: the fastest a part of the new ragdoll is pushed out of the ground or another part it starts inside (cm/s; low = no hop as he goes limp)."));
+static TAutoConsoleVariable<int32> CVarDeathLog(TEXT("zs.Death.Log"), 0,
+	TEXT("Tests: 1 = logs the hips' height and speed for the first frames of every round-6 ragdoll."));
+static TAutoConsoleVariable<int32> CVarDeathClip(TEXT("zs.Death.Clip"), -1,
+	TEXT("Tests: every death takes this round-6 clip (0 HeadBack, 1 HeadFwd, 2 ChestBack, 3 GutFold, 4 LegL, 5 LegR, 6 ShoulderL, 7 ShoulderR, 8 BackArch, 9 RunTumble, 10 KneelSlump, 11 SideL, 12 SideR); -1 = picked by the hit."));
+namespace ZSDeath6
+{
+	// (Tools/Blender/make_deaths_r6.py writes these numbers to Saved/Blender/Deaths_r6/deaths_r6_table.txt: the moment the
+	// ragdoll takes over, and how fast the clip blends in.)
+	struct FClip { const TCHAR* Name; float Limp; float BlendIn; };
+	enum { HeadBack, HeadFwd, ChestBack, GutFold, LegL, LegR, ShoulderL, ShoulderR, BackArch, RunTumble, KneelSlump, SideL, SideR, Num };
+	const FClip Clips[Num] = {
+		{ TEXT("HeadBack"), 0.27f, 0.06f }, { TEXT("HeadFwd"), 0.28f, 0.06f }, { TEXT("ChestBack"), 0.40f, 0.06f }, { TEXT("GutFold"), 0.46f, 0.06f },
+		{ TEXT("LegL"), 0.36f, 0.06f }, { TEXT("LegR"), 0.36f, 0.06f }, { TEXT("ShoulderL"), 0.40f, 0.06f }, { TEXT("ShoulderR"), 0.40f, 0.06f },
+		{ TEXT("BackArch"), 0.42f, 0.06f }, { TEXT("RunTumble"), 0.24f, 0.10f }, { TEXT("KneelSlump"), 0.30f, 0.14f }, { TEXT("SideL"), 0.40f, 0.06f },
+		{ TEXT("SideR"), 0.40f, 0.06f },
+	};
+	int32 LastClip = -1;
+	UAnimSequence* Load(int32 K)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/ZS_Imported/Animations/Deaths_r6/A_ZS_D6_%s.A_ZS_D6_%s"), Clips[K].Name, Clips[K].Name);
+		return LoadObject<UAnimSequence>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+}
+#if !UE_BUILD_SHIPPING
+// Tests: "zs.Death.Test <bone> <degrees> [hurt]" - the nearest standing enemy within 40 m takes a round in that bone
+// (head, spine_03, spine_01, thigh_l, calf_r, upperarm_r ...) coming from that many degrees round him (0 = from his
+// front, 90 = from his right, 180 = from behind). It kills him, or with "hurt" takes a third of his health.
+static FAutoConsoleCommandWithWorldAndArgs CmdDeathTest(TEXT("zs.Death.Test"),
+	TEXT("Tests: zs.Death.Test <bone> <degrees round him the round comes from: 0 front, 90 his right, 180 behind> [hurt] - shoots the nearest standing enemy within 40 m there."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		const APawn* Me = PC ? PC->GetPawn() : nullptr;
+		if (!Me)
+		{
+			return;
+		}
+		AZSRaidSoldier* Best = nullptr;
+		float BestD = FMath::Square(4000.f);
+		for (TActorIterator<AZSRaidSoldier> It(World); It; ++It)
+		{
+			const float D = FVector::DistSquared(It->GetActorLocation(), Me->GetActorLocation());
+			if (It->Team == EZSRaidTeam::Hostile && It->IsFit() && D < BestD)
+			{
+				Best = *It;
+				BestD = D;
+			}
+		}
+		if (!Best || !Best->GetMesh())
+		{
+			UE_LOG(LogZS, Log, TEXT("Death test: no standing enemy within 40 m."));
+			return;
+		}
+		const FName Bone(Args.Num() > 0 ? *Args[0] : TEXT("spine_03"));
+		const float From = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.f;
+		const bool bHurt = Args.Num() > 2 && Args[2].Equals(TEXT("hurt"), ESearchCase::IgnoreCase);
+		// (Where the round comes from, round him; it travels the other way.)
+		const FVector Dir = -FRotator(0.f, Best->GetActorRotation().Yaw + From, 0.f).Vector();
+		const FVector At = Best->GetMesh()->GetBoneIndex(Bone) != INDEX_NONE ? Best->GetMesh()->GetBoneLocation(Bone) : Best->GetActorLocation() + FVector(0.f, 0.f, 30.f);
+		UZSHealthComponent* H = Best->FindComponentByClass<UZSHealthComponent>();
+		const float Dmg = bHurt ? (H ? H->MaxHealth * 0.34f : 40.f) : (H ? H->GetHealth() + 500.f : 9999.f);
+		FHitResult Hit;
+		Hit.Location = Hit.ImpactPoint = At - Dir * 6.f;
+		Hit.ImpactNormal = Hit.Normal = -Dir;
+		Hit.BoneName = Bone;
+		if (UZSBloodSubsystem* Blood = World->GetSubsystem<UZSBloodSubsystem>())
+		{
+			Blood->NoteRound(Best, Bone, Hit.ImpactPoint, Dir, Dmg, Bone == TEXT("head"));
+		}
+		UE_LOG(LogZS, Log, TEXT("Death test: %s, a round in %s from %.0f deg round him%s, %.0f m from you."), *Best->GetName(), *Bone.ToString(), From, bHurt ? TEXT(" (hurt only)") : TEXT(""), FMath::Sqrt(BestD) / 100.f);
+		FPointDamageEvent Ev(Dmg, Hit, Dir, UDamageType::StaticClass());
+		Best->TakeDamage(Dmg, Ev, nullptr, Best);
+	}));
+// Tests: "zs.Death.Slomo 0.25" runs the world at a quarter speed (pictures of a death every 0.05 s of game time); 1 = back.
+static FAutoConsoleCommandWithWorldAndArgs CmdDeathSlomo(TEXT("zs.Death.Slomo"),
+	TEXT("Tests: zs.Death.Slomo <0.05-1> - the world's speed (pictures of a death frame by frame); 1 = normal."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (World)
+		{
+			UGameplayStatics::SetGlobalTimeDilation(World, FMath::Clamp(Args.Num() > 0 ? FCString::Atof(*Args[0]) : 1.f, 0.05f, 1.f));
+		}
+	}));
+#endif
 static TAutoConsoleVariable<int32> CVarRaidAIFire(TEXT("zs.Raid.AIFire"), 1, TEXT("Raid (tests): 0 = nobody but the player shoots."));
 static TAutoConsoleVariable<int32> CVarRaidAISight(TEXT("zs.Raid.AISight"), 1, TEXT("Raid (tests): 0 = the guards see nothing."));
 
@@ -96,6 +196,8 @@ static TAutoConsoleVariable<int32> CVarSoldierSignals(TEXT("zs.Soldier.Signals")
 	TEXT("Round 5: 1 = when you give an order your squad's lead man signals it: a point where you sent them (move up, breach), ahead (follow), a raised fist (hold)."));
 static TAutoConsoleVariable<int32> CVarSoldierCam(TEXT("zs.Soldier.Cam"), 0,
 	TEXT("Dev (pictures): a camera on one soldier, the nearest to you of: 1 theirs (a man in a fight first), 2 our infantry sections, 3 your squad, 4 their tier 4, 5 theirs in cover, 6 your squad's lead (who signals your orders). It stays on him till 7 s after he falls. 0 = off."));
+static TAutoConsoleVariable<FString> CVarSoldierCamGun(TEXT("zs.Soldier.CamGun"), TEXT(""),
+	TEXT("Dev (pictures, holds-r6): with zs.Soldier.Cam, only a man holding this gun (the end of its id: MG42, BAR, MP40, GARAND, THOMPSON, G41). Empty = any. Set it before zs.Soldier.Cam."));
 static TAutoConsoleVariable<FString> CVarSoldierCamView(TEXT("zs.Soldier.CamView"), TEXT("380 120 70"),
 	TEXT("Dev: the soldier camera's distance (cm), height over his feet (cm) and angle round from his facing (degrees, + = to his right)."));
 static TAutoConsoleVariable<int32> CVarSoldierDemo(TEXT("zs.Soldier.Demo"), 0,
@@ -1037,6 +1139,10 @@ bool AZSRaidSoldier::FallThroughClip(bool bHead)
 	USkeletalMeshComponent* Body = GetMesh();
 	Body->SetCollisionResponseToChannel(ZS_TRACE_WEAPON, ECR_Ignore);   // (no more hits on a falling body)
 	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	if (StartHitDeath(bHead))
+	{
+		return true;   // (round 6: the hit, the fold, then the ragdoll - SettleBody on the timer)
+	}
 	const float Fall = BodyAnim && CVarRaidDeathAnims.GetValueOnGameThread() > 0
 		? BodyAnim->PlayDeath(GetActorTransform().InverseTransformVectorNoScale(LastHitDirection), bHead) : 0.f;
 	if (Fall <= 0.f)
@@ -1082,6 +1188,51 @@ void AZSRaidSoldier::SettleBody()
 	// (The speed the clip had him falling at - capped, so nobody is thrown: at most 2.2 m/s down and 1.2 m/s across.
 	// Only from a collapse, which hands over part-way down: a clip that lays him down itself ends at rest, and its last
 	// frame's speed made the body slide and bounce on landing.)
+	if (HitDeathClip >= 0 && HitDeathT < 0.f)
+	{
+		// Round 6: every part goes on at the speed the clip had it moving - the head still snapping, the arms still
+		// flung, the hips still dropping - capped across the ground and never upward; then the round's own push on the
+		// one part it struck. Small numbers: he folds where he stood.
+		const float MaxAcross = FMath::Clamp(CVarDeathMaxSpeed.GetValueOnGameThread(), 50.f, 600.f) * (HitDeathClip == ZSDeath6::RunTumble ? 1.25f : 1.f);
+		for (int32 i = 0; i < Body->Bodies.Num(); ++i)
+		{
+			if (FBodyInstance* BI = Body->Bodies[i]; BI && BI->IsValidBodyInstance())
+			{
+				const FVector BV = CVarDeathBoneVel.GetValueOnGameThread() == 0 ? DeathPelvisVel : (DeathBoneVel.IsValidIndex(i) ? DeathBoneVel[i] : FVector::ZeroVector);
+				const FVector BAcross = FVector(BV.X, BV.Y, 0.f).GetClampedToMaxSize(MaxAcross);
+				BI->SetLinearVelocity(FVector(BAcross.X, BAcross.Y, FMath::Clamp(BV.Z, -350.f, 40.f)), false);
+				// (A part the clip left a little inside the ground or another part eases out of it: at the engine's speed the
+				// trooper in the long coat hopped 18 cm as he went limp.)
+				BI->SetMaxDepenetrationVelocity(FMath::Max(CVarDeathDepen.GetValueOnGameThread(), 1.f));
+			}
+		}
+		const float Push = FMath::Clamp(CVarDeathPush.GetValueOnGameThread(), 0.f, 3.f);
+		FVector Dir = FVector(LastHitDirection.X, LastHitDirection.Y, 0.f).GetSafeNormal();
+		if (Push > 0.f && !Dir.IsNearlyZero())
+		{
+			// (The part struck, or the nearest part above it that has a body; else the chest.)
+			FName PushBone = LastHitBone;
+			while (!PushBone.IsNone() && Body->GetBoneIndex(PushBone) != INDEX_NONE && !Body->GetBodyInstance(PushBone, false))
+			{
+				PushBone = Body->GetParentBone(PushBone);
+			}
+			if (PushBone.IsNone() || Body->GetBoneIndex(PushBone) == INDEX_NONE || !Body->GetBodyInstance(PushBone, false))
+			{
+				PushBone = TEXT("spine_02");
+			}
+			const FString PB = PushBone.ToString();
+			const float Speed = PB.Contains(TEXT("head")) || PB.Contains(TEXT("neck")) ? 150.f : (PB.Contains(TEXT("spine")) || PB.Contains(TEXT("pelvis")) ? 100.f : 190.f);
+			Dir.Z = -0.12f;
+			Body->AddImpulse(Dir * Speed * Push, PushBone, true);
+		}
+		HitDeathT = 0.f;
+		if (CVarDeathBlend.GetValueOnGameThread() > 0.f)
+		{
+			Body->SetAllBodiesPhysicsBlendWeight(0.f);   // (TickHitDeath brings the ragdoll in over the next moment)
+		}
+		Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		return;
+	}
 	FVector V = BodyAnim && BodyAnim->IsDeathCollapse() ? DeathPelvisVel : FVector::ZeroVector;
 	const FVector Across = FVector(V.X, V.Y, 0.f).GetClampedToMaxSize(120.f);
 	V = FVector(Across.X, Across.Y, FMath::Clamp(V.Z, -220.f, 30.f));
@@ -1089,8 +1240,176 @@ void AZSRaidSoldier::SettleBody()
 	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 }
 
+bool AZSRaidSoldier::StartHitDeath(bool bHead)
+{
+	using namespace ZSDeath6;
+	if (CVarDeathR6.GetValueOnGameThread() <= 0 || CVarRaidDeathAnims.GetValueOnGameThread() <= 0 || CVarRaidDeathSettle.GetValueOnGameThread() <= 0 || !BodyAnim)
+	{
+		return false;
+	}
+	USkeletalMeshComponent* Body = GetMesh();
+	// Where the round struck and which way it was going, in his own frame (X forward, Y to his right).
+	const FVector L = GetActorTransform().InverseTransformVectorNoScale(LastHitDirection).GetSafeNormal2D();
+	const FVector At = GetActorTransform().InverseTransformPositionNoScale(LastHitLocation);
+	const FString Bone = LastHitBone.ToString().ToLower();
+	const float Half = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float Up = (At.Z + Half) / FMath::Max(2.f * Half, 1.f);
+	enum { ZHead, ZChest, ZGut, ZLeg, ZArm };
+	int32 Zone;
+	if (bHead || Bone.Contains(TEXT("head")) || Bone.Contains(TEXT("neck"))) { Zone = ZHead; }
+	else if (Bone.Contains(TEXT("thigh")) || Bone.Contains(TEXT("calf")) || Bone.Contains(TEXT("foot")) || Bone.Contains(TEXT("ball"))) { Zone = ZLeg; }
+	else if (Bone.Contains(TEXT("arm")) || Bone.Contains(TEXT("hand")) || Bone.Contains(TEXT("clavicle"))) { Zone = ZArm; }
+	else if (Bone.Contains(TEXT("pelvis")) || Bone == TEXT("spine_01")) { Zone = ZGut; }
+	else if (Bone.Contains(TEXT("spine"))) { Zone = ZChest; }
+	else { Zone = Up > 0.86f ? ZHead : (Up > 0.62f ? ZChest : (Up > 0.47f ? ZGut : ZLeg)); }
+	const bool bRightSide = Bone.EndsWith(TEXT("_r")) || (!Bone.EndsWith(TEXT("_l")) && At.Y > 0.f);
+	// (What he was doing: the movement was stopped a line ago, its last update still says how fast he ran.)
+	const FVector Vel = GetCharacterMovement()->GetLastUpdateVelocity();
+	const bool bWasRunning = Vel.Size2D() > 260.f && FVector::DotProduct(Vel.GetSafeNormal2D(), GetActorForwardVector()) > 0.5f;
+	const bool bLow = BodyAnim->GetCrouchAlpha() > 0.5f;
+	const bool bFromBehind = L.X > 0.5f;
+	const bool bFromSide = FMath::Abs(L.Y) > FMath::Abs(L.X);
+	int32 K;
+	if (bLow) { K = KneelSlump; }
+	else if (bWasRunning) { K = RunTumble; }
+	else if (Zone == ZHead) { K = bFromBehind ? HeadFwd : HeadBack; }
+	else if (Zone == ZLeg) { K = bRightSide ? LegR : LegL; }
+	else if (bFromBehind) { K = BackArch; }
+	else if (bFromSide) { K = L.Y > 0.f ? SideR : SideL; }   // (he goes the way the round was going)
+	else if (Zone == ZArm) { K = bRightSide ? ShoulderR : ShoulderL; }
+	else if (Zone == ZGut) { K = GutFold; }
+	else
+	{
+		// The chest, from the front: punched back - or, struck well off the middle, turned by that shoulder. Not the same
+		// fall twice running.
+		const int32 Turn = At.Y > 0.f ? ShoulderR : ShoulderL;
+		K = FMath::Abs(At.Y) > 11.f ? Turn : ChestBack;
+		if (K == LastClip)
+		{
+			K = K == ChestBack ? (FMath::RandBool() ? GutFold : Turn) : ChestBack;
+		}
+	}
+	if (const int32 Forced = CVarDeathClip.GetValueOnGameThread(); Forced >= 0 && Forced < Num)
+	{
+		K = Forced;
+	}
+	UAnimSequence* Clip = Load(K);
+	const float Rate = FMath::FRandRange(0.94f, 1.06f);
+	const float Len = Clip ? BodyAnim->PlayDeathClip(Clip, Clips[K].BlendIn, Rate) : 0.f;
+	if (Len <= 0.f)
+	{
+		return false;   // (the clips are not on this PC: round 5's deaths)
+	}
+	LastClip = K;
+	HitDeathClip = K;
+	HitDeathT = -1.f;
+	bHitDeathHeavy = false;
+	HitDeathCapped = 0;
+	DeathBonePrev.Reset();
+	DeathBoneVel.Reset();
+	DeathPeakSpeed = DeathRise = 0.f;
+	DeathFrom = Body->GetBoneLocation(Body->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE ? FName(TEXT("pelvis")) : FName(TEXT("spine_01")));
+	const float LimpAt = FMath::Clamp(Clips[K].Limp * FMath::Clamp(CVarDeathLimp.GetValueOnGameThread(), 0.3f, 3.f) / Rate, 0.1f, FMath::Max(Len - 0.03f, 0.1f));
+	static const TCHAR* ZoneNames[] = { TEXT("head"), TEXT("chest"), TEXT("gut"), TEXT("leg"), TEXT("arm") };
+	UE_LOG(LogZS, Log, TEXT("Death r6: %s takes clip %d %s (hit in the %s, bone %s, the round going %s%s%s), limp at %.2f s"), *GetName(), K, Clips[K].Name, ZoneNames[Zone], *LastHitBone.ToString(),
+		bFromBehind ? TEXT("forward: from behind") : (bFromSide ? (L.Y > 0.f ? TEXT("to his right") : TEXT("to his left")) : TEXT("back: from the front")),
+		bWasRunning ? TEXT(", running") : TEXT(""), bLow ? TEXT(", low") : TEXT(""), LimpAt);
+	GetWorldTimerManager().SetTimer(SettleTimer, this, &AZSRaidSoldier::SettleBody, LimpAt, false);
+	return true;
+}
+
+void AZSRaidSoldier::TickHitDeath(float Dt)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Body || Dt <= 0.f)
+	{
+		return;
+	}
+	Dt = FMath::Max(Dt, 1.f / 240.f);
+	if (HitDeathT < 0.f)
+	{
+		// The clip still has him: the speed of every part that has a body, for the hand-over.
+		const int32 N = Body->Bodies.Num();
+		const bool bFirst = DeathBonePrev.Num() != N;
+		if (bFirst)
+		{
+			DeathBonePrev.SetNumZeroed(N);
+			DeathBoneVel.SetNumZeroed(N);
+		}
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FBodyInstance* BI = Body->Bodies[i];
+			if (!BI || BI->InstanceBoneIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			const FVector P = Body->GetBoneTransform(BI->InstanceBoneIndex).GetLocation();
+			if (!bFirst)
+			{
+				DeathBoneVel[i] = FMath::Lerp(DeathBoneVel[i], (P - DeathBonePrev[i]) / Dt, 0.65f);
+			}
+			DeathBonePrev[i] = P;
+		}
+		return;
+	}
+	const float Before = HitDeathT;
+	HitDeathT += Dt;
+	// The ragdoll comes in over a moment (no pop from the clip's pose to the bodies').
+	if (const float Blend = CVarDeathBlend.GetValueOnGameThread(); Blend > 0.f && Before < Blend)
+	{
+		Body->SetAllBodiesPhysicsBlendWeight(FMath::Clamp(HitDeathT / Blend, 0.f, 1.f));
+	}
+	if (bSettled || HitDeathT > 6.f)
+	{
+		return;
+	}
+	// Nobody flies: the hips held under a walking pace across the ground and never rising - whatever the ragdoll, a
+	// wall, a stair or another body does to him.
+	const FName PelvisBone = Body->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE ? FName(TEXT("pelvis")) : FName(TEXT("spine_01"));
+	const FVector P = Body->GetBoneLocation(PelvisBone);
+	const FVector V = Body->GetPhysicsLinearVelocity(PelvisBone);
+	const float Cap = FMath::Clamp(CVarDeathMaxSpeed.GetValueOnGameThread(), 50.f, 600.f) * (HitDeathClip == ZSDeath6::RunTumble ? 1.5f : 1.25f);
+	if (V.Size2D() > Cap || V.Z > 60.f)
+	{
+		const float K = FMath::Min(1.f, Cap / FMath::Max(V.Size2D(), 1.f));
+		for (FBodyInstance* BI : Body->Bodies)
+		{
+			if (BI && BI->IsValidBodyInstance())
+			{
+				const FVector B = BI->GetUnrealWorldVelocity();
+				BI->SetLinearVelocity(FVector(B.X * K, B.Y * K, FMath::Min(B.Z, 60.f)), false);
+			}
+		}
+		++HitDeathCapped;
+	}
+	DeathPeakSpeed = FMath::Max(DeathPeakSpeed, static_cast<float>(FMath::Min(V.Size(), 5000.0)));
+	if (CVarDeathLog.GetValueOnGameThread() != 0 && HitDeathT < 0.6f)
+	{
+		UE_LOG(LogZS, Log, TEXT("Death trace: %s %.3f s, dt %.4f, hips %.0f above where they were, moving %.0f across %.0f up"), *GetName(), HitDeathT, Dt, P.Z - DeathFrom.Z, V.Size2D(), V.Z);
+	}
+	DeathRise = FMath::Max(DeathRise, static_cast<float>(P.Z - DeathFrom.Z));
+	// Down: a dead weight from here - it settles, and does not slide on down a slope or a stair.
+	if (!bHitDeathHeavy && HitDeathT > 0.9f)
+	{
+		bHitDeathHeavy = true;
+		for (FBodyInstance* BI : Body->Bodies)
+		{
+			if (BI)
+			{
+				BI->LinearDamping = 1.4f;
+				BI->AngularDamping = 5.f;
+				BI->UpdateDampingProperties();
+			}
+		}
+	}
+}
+
 void AZSRaidSoldier::TrackFallSpeed(float Dt)
 {
+	if (HitDeathClip >= 0)
+	{
+		TickHitDeath(Dt);
+	}
 	if (GetMesh()->IsAnySimulatingPhysics() || Dt <= 0.f)
 	{
 		return;
@@ -1263,6 +1582,12 @@ void AZSRaidSoldier::Tick(float DeltaSeconds)
 		const double Since = GetWorld()->GetTimeSeconds() - DeathTime;
 		if (!bSettled && GunDropT < 0.f && ((StillFor > 1.f && Since > 2.0) || Since > 15.0))
 		{
+			if (HitDeathClip >= 0)
+			{
+				const FName PelvisNow = GetMesh()->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE ? FName(TEXT("pelvis")) : FName(TEXT("spine_01"));
+				UE_LOG(LogZS, Log, TEXT("Death r6: %s at rest %.1f s after the hit, his hips %.0f cm along the ground from where he stood and %.0f cm lower (peak speed %.0f cm/s, rose %.0f cm, held back %d times)."),
+					*GetName(), Since, FVector::Dist2D(GetMesh()->GetBoneLocation(PelvisNow), DeathFrom), DeathFrom.Z - GetMesh()->GetBoneLocation(PelvisNow).Z, DeathPeakSpeed, FMath::Max(DeathRise, 0.f), HitDeathCapped);
+			}
 			bSettled = true;
 			GetMesh()->PutAllRigidBodiesToSleep();
 			GetMesh()->bPauseAnims = true;
@@ -2927,6 +3252,9 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 	const FVector Relaxed = bPistol ? FVector(2.f, 5.f, -13.f) : FVector(LR[0], LR[1], LR[2]);
 	const FVector Shouldered(10.f, 8.f, -9.f);
 	FVector Local = FMath::Lerp(Relaxed, Shouldered, AimAlpha);
+	// (Round 6, holds-r6: the gun's stance - an MG 42 is fired from the hip, the chest bladed, the lean; as the player's.)
+	float StanceLean = 0.f;
+	ZSHoldR6Stance(Gun, Body, Yaw, AimRot, AimAlpha, Gun->Stats.WeaponClass == EZSWeaponClass::LMG ? AimAlpha : 0.f, Sprint, Local, StanceLean);
 	Local = FMath::Lerp(Local, FVector(SP[0], SP[1], SP[2]), Sprint * (1.f - AimAlpha));
 	FVector Anchor = HeadLoc + BodyYaw.RotateVector(Local);
 
@@ -2957,6 +3285,7 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 		FZSBodyHandIK IK;
 		// Finger off the trigger until the gun comes up, as the player's.
 		Gun->FillBodyHandIK(IK, WeaponToWorld, BodyXf, BodyAnim->GetHandLength(), FMath::Clamp((AimAlpha - 0.4f) / 0.4f, 0.f, 1.f));
+		IK.ForwardLean = StanceLean;
 		IK.RightAlpha = 1.f;
 		IK.LeftAlpha = 1.f - BodyAnim->GetLeftHandFree();
 		if (bMotionOn)
@@ -3445,6 +3774,11 @@ void AZSRaidSoldier::TickSoldierCam(float Dt)
 		for (AZSRaidSoldier* C : Raid->GetSoldiers())
 		{
 			if (!C || !C->IsFit() || C->bRiding || C->MenuPose > 0)
+			{
+				continue;
+			}
+			// (Dev, holds-r6: zs.Soldier.CamGun MG42 - only a man holding that gun, for pictures of each gun's hold.)
+			if (const FString WantGun = CVarSoldierCamGun.GetValueOnGameThread(); !WantGun.IsEmpty() && (!C->Gun || !C->Gun->ItemId.ToString().EndsWith(WantGun, ESearchCase::IgnoreCase)))
 			{
 				continue;
 			}

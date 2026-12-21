@@ -453,6 +453,11 @@ struct FZSWeaponStats
 	/** Round 5: iron sights zeroed - down the sights the gun turns this many degrees nose-up about the eye, so the line from
 	 *  the eye over the rear sight to the front post's tip is the line of aim (zs.Aim.IronEye). */
 	float SightZeroPitch = 0.f;
+	/** Round 6: real iron sights of our own on a 1947 gun (zs.Aim.Irons): the rear sight (the aperture's centre / the notch's
+	 *  shoulders) and the front post's tip, weapon space. The sight view focuses past the rear sight (zs.Aim.DOF). */
+	bool bIronSights = false;
+	FVector IronRear = FVector::ZeroVector;
+	FVector IronFront = FVector::ZeroVector;
 
 	/** Barrel end (weapon space). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ViewModel")

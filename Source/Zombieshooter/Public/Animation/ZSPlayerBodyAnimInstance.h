@@ -122,6 +122,18 @@ struct FZSBodyHandIK
 	float Lean = 0.f;
 	/** Degrees the upper body bends forward over the gun (the MG 42 fired from the hip). */
 	float ForwardLean = 0.f;
+	/** Round 6 (zs.Hold.R6): the chest turned about the spine (degrees, + = the left shoulder forward: bladed to the
+	 *  target, the support arm reaching the fore-end), the head kept on the aim; and degrees the upper body leans back
+	 *  against a heavy gun carried at the hip. */
+	float TorsoTwist = 0.f;
+	float BackLean = 0.f;
+	/** Round 6: 0..1, the firing elbow drawn back behind the ribs (the gun held at the hip or under the arm). */
+	float ElbowBack = 0.f;
+	/** Round 6 (main, zs.Hold.Posture): 0..1, how far the back, neck and shoulders are straightened from the aiming clip's
+	 *  hunch to how he stands. */
+	float Posture = 0.f;
+	/** Round 6 (main, zs.Stance.Rest): 0..1, the gun down at rest: the hips forward and the legs straight when he stands still. */
+	float Rest = 0.f;
 };
 
 /** Worker-thread side: blends the layers, then pins both hands onto the gun. */
@@ -142,6 +154,8 @@ struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 	/** Lying prone: the half-width the feet are spread out to at the least (cm), and how far (0 .. 1). */
 	float SpreadTo = 24.f, Spread = 0.f;
 	float SprintBack = 0.f;   // (degrees the spine comes back up while sprinting)
+	float PostureNow = 0.f;   // (round 6: how much of the straight back is on, eased - zs.Hold.Posture)
+	float RestNow = 0.f, HipsMost = 180.f, StandTall = 0.f;   // (standing still with a gun: zs.Stance.Rest)
 	FVector HitKick = FVector::ZeroVector;   // (the hit flinch: axis times degrees, component space)
 	float CheekRoll = 0.f, CheekPitch = 0.f;   // (aiming: the head over onto the stock, degrees)
 	/** 0 right-handed .. 1 left-handed: the finished pose (hands already on the right-handed gun) mirrored left for
@@ -246,6 +260,9 @@ public:
 	 *  should go limp (s): the end of a clip that lies him down, or part-way through one that only buckles him (the
 	 *  collapses made in Blender), so physics finishes the fall onto whatever is there. 0 when no clip could be loaded. */
 	float PlayDeath(const FVector& ShotDirLocal, bool bHead);
+	/** Round 6 (deaths-r6): plays this very clip as the death - the soldier picks it by where he was hit (ZSRaidSoldier.cpp,
+	 *  StartHitDeath) and hands the body to the ragdoll part-way. Returns the clip's length at that rate (s), 0 if it cannot play. */
+	float PlayDeathClip(UAnimSequence* Clip, float BlendIn, float Rate);
 	/** Back to the living poses (a downed man helped up). */
 	void ClearDeath();
 	bool IsDying() const { return DeathClip != nullptr; }

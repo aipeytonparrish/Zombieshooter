@@ -134,6 +134,12 @@ private:
 	void ScorchFrom(const FVector& B, float Size);
 	/** Where the blast that is hurting it now went off (its flash's light, spawned this frame), if it can be found. */
 	bool FindBlast(float Distance, FVector& Out) const;
+	/** A man wedged against it (its hull a hair into him, something solid at his back: the engine moves him no further) goes
+	 *  through its edge to clear ground beside it, instead of running on the spot. */
+	void FreeWedged(double Now);
+	double NextFree = 0.0;
+	TMap<TWeakObjectPtr<AZSRaidSoldier>, FVector> WedgedAt;
+	TArray<TWeakObjectPtr<AZSRaidSoldier>> LetThrough;
 	/** Alive and hurt: the smoke, sparks and fire of its stage. */
 	void TickWear(double Now);
 	/** Dead: the turret's flight, the hull settling, the smoke. */

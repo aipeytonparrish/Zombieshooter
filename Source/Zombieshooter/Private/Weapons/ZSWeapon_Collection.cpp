@@ -34,6 +34,10 @@ static TAutoConsoleVariable<float> CVarZSOpticEyeRelief(TEXT("zs.Optic.EyeRelief
 	TEXT("Round 5: the eye this far (cm) behind a mounted scope's eyepiece in the sight view (5-15: closer, the glass fills more of the picture; the near clip is 5 cm). 0 = each scope's own (US 4x 8, Reich 4x 9.5, US 2x 10, Reich 2x 6.5: the glass about 640 px across at 1080p on all of them). Read when the gun is made."));
 static TAutoConsoleVariable<FString> CVarZSOpticPlace(TEXT("zs.Optic.Place"), TEXT(""),
 	TEXT("Round 5: a mounted scope moved on its gun, \"Gun:forward,up\" (cm, or forward/up). Read when the gun is made."));
+static TAutoConsoleVariable<int32> CVarZSAimIrons(TEXT("zs.Aim.Irons"), 1,
+	TEXT("Round 6: real iron sights on the 1947 guns - the moulded sight lumps cut off the bodies and plain sights of our own (an aperture or a notch leaf, a blade or a hooded post) in their place, the eye on the line from the post's tip through the rear sight (0 = the round-5 sights: the HUD's drawn window on the MP 40 and MG 42, zs.Aim.IronEye on the Thompson and BAR). A gun wearing a scope (zs.Optic.Mount) keeps the scope. Read when the gun is made."));
+static TAutoConsoleVariable<FString> CVarZSAimIronTune(TEXT("zs.Aim.IronTune"), TEXT(""),
+	TEXT("Round 6: an iron-sighted gun's eye moved, \"Gun:relief,up,zero\" (or relief/up/zero; * = every gun): cm behind the rear sight (each gun's own is 12-14), cm up along the rear sight, degrees added to the zero. Read when the gun is made."));
 
 namespace
 {
@@ -312,6 +316,107 @@ namespace
 		UE_LOG(LogZS, Log, TEXT("Optic: %s wears %s (x%.0f) at %s, eyepiece %s, glass %.2f cm, %s."), Gun, Model->Id, Model->Power, *Origin.ToCompactString(),
 			*S.OpticEyepiece.ToCompactString(), Model->Glass, S.bSightScope ? TEXT("full-screen scope") : TEXT("picture in the glass"));
 	}
+
+	/** Round 6 (the owner: "improvements to the iron sights, all the guns on the iron sights ... it still just doesn't
+	 *  look good enough"): real iron sights on the 1947 guns. The moulded lumps that stood for sights on the one-mesh
+	 *  bodies (solid blocks with no notch, the MP 40's and MG 42's solid reflex boxes the HUD drew a window over, the
+	 *  BAR's carry handle across the line of sight) are cut off (Tools/Blender/iron_sight_prep.py: SM_<Gun>_BodyBare, the
+	 *  three scope guns' SM_<Gun>_BodyBare6), and plain sights of our own stand in their place as parts (SM_<Gun>_IronRear:
+	 *  a US aperture between two ears or a German notch leaf; SM_<Gun>_IronFront: a blade between ears or a hooded post).
+	 *  The sight line is known exactly: the eye sits on the line from the front post's tip back through the rear sight,
+	 *  Relief cm behind it, and the gun's zero is that line's slope - the post's tip is on the point of aim by construction.
+	 *  Weapon space, cm: Rear = (x, z) of the aperture's centre / the notch's shoulders, Front = (x, z) of the post's tip
+	 *  (the MP 40 keeps its own hooded post, the MG 42 its own notch and ring). The hold is not touched. */
+	struct FIronSpec { const TCHAR* Gun; const TCHAR* Body; bool bRear; bool bFront; float RearX, RearZ, FrontX, FrontZ, Relief; };
+	const FIronSpec IronSpecs[] = {
+		{ TEXT("Thompson"), TEXT("BodyBare"),  true,  true,  -15.4f, 16.75f, 32.5f, 16.3f,  13.f },
+		{ TEXT("BAR"),      TEXT("BodyBare"),  true,  true,  -3.6f,  17.2f,  49.8f, 16.9f,  13.f },
+		{ TEXT("MP40"),     TEXT("BodyBare"),  true,  false, -2.5f,  17.05f, 38.f,  16.95f, 13.f },
+		{ TEXT("MG42"),     TEXT("BodyBare"),  false, false, 6.f,    19.1f,  44.3f, 19.45f, 14.f },
+		{ TEXT("Garand"),   TEXT("BodyBare6"), true,  true,  -18.3f, 10.f,   48.6f, 9.65f,  12.f },
+		{ TEXT("G41"),      TEXT("BodyBare6"), true,  true,  -15.f,  10.3f,  48.2f, 10.f,   15.f },
+		{ TEXT("G41B"),     TEXT("BodyBare6"), true,  true,  -14.f,  9.8f,   48.2f, 9.5f,   15.f },
+	};
+
+	bool MountIrons(FZSWeaponStats& S, const TCHAR* Gun)
+	{
+		if (CVarZSAimIrons.GetValueOnGameThread() == 0)
+		{
+			return false;
+		}
+		const FIronSpec* Spec = nullptr;
+		for (const FIronSpec& I : IronSpecs) { if (FCString::Stricmp(I.Gun, Gun) == 0) { Spec = &I; } }
+		if (!Spec)
+		{
+			return false;
+		}
+		const FString Dir = FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_"), Gun, Gun);
+		const FString Body = Dir + Spec->Body, Rear = Dir + TEXT("IronRear"), Front = Dir + TEXT("IronFront");
+		if (!FPackageName::DoesPackageExist(Body) || (Spec->bRear && !FPackageName::DoesPackageExist(Rear)) || (Spec->bFront && !FPackageName::DoesPackageExist(Front)))
+		{
+			return false;   // (not imported here: the gun keeps its old sights and its old sight view)
+		}
+		auto MeshPath = [](const FString& Pkg) { return FSoftObjectPath(Pkg + TEXT(".") + FPackageName::GetShortName(Pkg)); };
+		FTransform BodyOffset = FTransform::Identity;
+		for (FZSWeaponPart& P : S.Parts)
+		{
+			if (P.Name == FName(TEXT("Body")))
+			{
+				P.Mesh = TSoftObjectPtr<UStaticMesh>(MeshPath(Body));
+				BodyOffset = P.Offset;
+			}
+		}
+		// (Modelled in the gun's own space, so they sit exactly where the body does.)
+		auto AddPart = [&S, &BodyOffset, &MeshPath](const TCHAR* Name, const FString& Pkg)
+		{
+			FZSWeaponPart Part;
+			Part.Name = FName(Name);
+			Part.Mesh = TSoftObjectPtr<UStaticMesh>(MeshPath(Pkg));
+			Part.Offset = BodyOffset;
+			Part.bNoCamo = true;
+			S.Parts.Add(Part);
+		};
+		if (Spec->bRear) { AddPart(TEXT("IronRear"), Rear); }
+		if (Spec->bFront) { AddPart(TEXT("IronFront"), Front); }
+		// The eye on the sight line, behind the rear sight; "Gun:relief,up,zero" in zs.Aim.IronTune moves it (cm behind the
+		// rear sight; cm up along the rear sight - the post then sits lower in the aperture; degrees of zero added).
+		float Relief = Spec->Relief, Up = 0.f, Zero = 0.f;
+		{
+			TArray<FString> Each;
+			CVarZSAimIronTune.GetValueOnGameThread().ParseIntoArrayWS(Each);
+			for (const FString& E : Each)
+			{
+				FString Name, Vals;
+				if (E.Split(TEXT(":"), &Name, &Vals) && (Name.Equals(Gun, ESearchCase::IgnoreCase) || Name == TEXT("*")))
+				{
+					TArray<FString> V;
+					Vals.Replace(TEXT("/"), TEXT(",")).ParseIntoArray(V, TEXT(","), false);
+					if (V.Num() > 0 && !V[0].IsEmpty()) { Relief = FMath::Clamp(FCString::Atof(*V[0]), 6.f, 30.f); }
+					if (V.Num() > 1 && !V[1].IsEmpty()) { Up = FMath::Clamp(FCString::Atof(*V[1]), -2.f, 2.f); }
+					if (V.Num() > 2 && !V[2].IsEmpty()) { Zero = FMath::Clamp(FCString::Atof(*V[2]), -3.f, 3.f); }
+				}
+			}
+		}
+		const FVector RearP(Spec->RearX, 0.f, Spec->RearZ + Up), FrontP(Spec->FrontX, 0.f, Spec->FrontZ);
+		const FVector Line = (FrontP - RearP).GetSafeNormal();
+		S.SightViewEye = RearP - Line * Relief;
+		S.SightZeroPitch = -FMath::RadiansToDegrees(FMath::Atan2(Line.Z, Line.X)) + Zero;
+		S.IronRear = RearP;
+		S.IronFront = FrontP;
+		S.bIronSights = true;
+		S.bSightWindow = false;
+		S.bSightOver = false;
+		S.bSightScope = false;
+		static TSet<FString> Told;
+		bool bTold = false;
+		Told.Add(FString(Gun), &bTold);
+		if (!bTold)
+		{
+			UE_LOG(LogZS, Log, TEXT("Irons: %s - rear %s, post %s, eye %s (%.1f cm behind the rear sight), zero %.2f deg."), Gun,
+				*RearP.ToCompactString(), *FrontP.ToCompactString(), *S.SightViewEye.ToCompactString(), Relief, S.SightZeroPitch);
+		}
+		return true;
+	}
 }
 
 bool AZSWeapon_Collection::PartPoint(const FString& GunIn, EZSGunPartRole Role, FVector& Out)
@@ -419,6 +524,12 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	S.Damage = Spec->Damage;
 	S.FireRateRPM = Spec->RPM;
 	S.MagSize = Spec->Mag;
+	// (Round 6: a round kept in the chamber over a fresh magazine only where the real gun could - the Gewehr 41, closed bolt.
+	// The Garand's clip goes in only at eight, and the Thompson, MP 40, BAR and MG 42 fire from an open bolt: 9 of 8 was shown.)
+	for (const TCHAR* NoRound : { TEXT("Garand"), TEXT("Thompson"), TEXT("MP40"), TEXT("BAR"), TEXT("MG42") })
+	{
+		S.bChamberRound &= FCString::Strcmp(Gun, NoRound) != 0;
+	}
 	S.MaxReserve = Spec->Mag * (bDMR ? 5 : 6);
 	S.HeadshotMultiplier = bDMR ? 2.5f : 2.f;
 	S.LimbMultiplier = 0.8f;
@@ -511,6 +622,7 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	const FGunPart* Front = nullptr;
 	S.Parts.Reset();
 	S.OpticPower = 0.f;
+	S.bIronSights = false;
 	// The gun's own parts, plus any borrowed from another gun of the pack (moved into place by Shift).
 	struct FUsePart { FGunPart P; const TCHAR* MeshGun; FVector Shift; };
 	TArray<FUsePart> Use;
@@ -810,6 +922,8 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 			}
 		}
 		MountOptic(S, Gun);
+		// (Round 6: real iron sights on a gun that wears no scope.)
+		if (S.OpticPower <= 0.f) { MountIrons(S, Gun); }
 	}
 	// Muzzle: the bore line where the suppressor mounts (exact), else the front of the barrel / receiver.
 	if (Supp)

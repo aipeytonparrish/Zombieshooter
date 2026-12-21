@@ -240,6 +240,8 @@ static TAutoConsoleVariable<float> CVarGunsmithWall(TEXT("zs.Gunsmith.Wall"), 0.
 	TEXT("1947 gunsmith: the studio wall's grey (0..1, linear) behind the gun; the table is twice it."));
 static TAutoConsoleVariable<float> CVarGunsmithTall(TEXT("zs.Gunsmith.Tall"), 0.28f,
 	TEXT("1947 gunsmith: the most of the screen's height the gun may take (it stands further back if it is taller: the MP 40's magazine); the callout rows leave about a third."));
+static TAutoConsoleVariable<int32> CVarGunsmithWarm(TEXT("zs.Gunsmith.Warm"), 1,
+	TEXT("1947 gunsmith (round 6): 1 = the studio in the Bionic 47 colours - a warm umber wall and bench and a lamp-warm rim light, so the gun sits in the menus' brass-and-olive world (the guns' blue glow stands out against it); 0 = the round-5 cool grey studio with a blue rim."));
 
 void AZSStation::SetStudio(bool bOn)
 {
@@ -277,8 +279,10 @@ void AZSStation::SetStudio(bool bOn)
 		C->RegisterComponent();
 		return C;
 	};
-	StudioWall = Slab(TEXT("StudioWall"), FLinearColor(Grey, Grey * 1.06f, Grey * 1.2f));
-	StudioTable = Slab(TEXT("StudioTable"), FLinearColor(Grey * 2.f, Grey * 2.f, Grey * 2.1f));
+	// (Round 6, zs.Gunsmith.Warm: umber and lamp light, the menus' colours; 0 = the cool grey of round 5.)
+	const bool bWarm = CVarGunsmithWarm.GetValueOnGameThread() != 0;
+	StudioWall = Slab(TEXT("StudioWall"), bWarm ? FLinearColor(Grey * 1.25f, Grey, Grey * 0.7f) : FLinearColor(Grey, Grey * 1.06f, Grey * 1.2f));
+	StudioTable = Slab(TEXT("StudioTable"), bWarm ? FLinearColor(Grey * 2.3f, Grey * 1.95f, Grey * 1.45f) : FLinearColor(Grey * 2.f, Grey * 2.f, Grey * 2.1f));
 	auto Lamp2 = [this](const TCHAR* Name, const FLinearColor& Color)
 	{
 		UPointLightComponent* L = NewObject<UPointLightComponent>(this, Name);
@@ -291,7 +295,7 @@ void AZSStation::SetStudio(bool bOn)
 		return L;
 	};
 	StudioKey = Lamp2(TEXT("StudioKey"), FLinearColor(1.f, 0.94f, 0.86f));
-	StudioRim = Lamp2(TEXT("StudioRim"), FLinearColor(0.7f, 0.82f, 1.f));
+	StudioRim = Lamp2(TEXT("StudioRim"), bWarm ? FLinearColor(1.f, 0.8f, 0.56f) : FLinearColor(0.7f, 0.82f, 1.f));
 }
 
 void AZSStation::PlaceStudio(const FVector& Spot)

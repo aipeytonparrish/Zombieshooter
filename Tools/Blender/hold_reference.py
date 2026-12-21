@@ -275,6 +275,14 @@ for e in [x for x in A.get("carry", "").split(";") if ":" in x]:
     n, v = e.split(":"); v = [float(t) for t in v.split(",")]
     CARRY[n] = dict(arm=tuple(v[:4]), gun=tuple(v[4:7]))
 
+# Round 6 (holds-r6): --r6 "MG42:<the 19 numbers of zs.Hold.R6.MG42>;BAR:..." poses the game's round-6 stance rows here, so a
+# row can be checked on the real meshes (does the left hand reach, where is the elbow) before it goes into the game.
+# Rows: the carries (idle, walk, sprint, crouch) take numbers 0-6, 11, 12, 17; the new row "hip" (the gun up and
+# pointed without its sights: under the arm, or the butt in the shoulder with the head up) takes 7-10, 13, 14, 18.
+R6 = {}
+for e in [x for x in A.get("r6", "").split(";") if ":" in x]:
+    n, v = e.split(":"); R6[n] = [float(t) for t in v.replace(",", " ").replace("_", " ").split()]
+
 def stance(row):
     rest()
     # shoulders down and relaxed (zs.Grip.ShoulderDrop): each collarbone turned down
@@ -299,6 +307,8 @@ def stance(row):
         leg("l", 14, 10); leg("r", -8, 6)
         lean(10, turn=10)
         rot_about("neck_01", Quaternion(RGT, math.radians(-10)))
+    elif row == "hip":
+        leg("l", 12, 12); leg("r", -8, 10); lean(2)
     elif row == "crouch":
         leg("l", 56, 80); leg("r", 24, 84); lean(24)
     # face the head ahead (the spine's turn and lean undone at the neck, a little looking-down kept)
@@ -336,7 +346,28 @@ def place_row(gname, row):
     hd = holds(g, LEFT_BACK + (g.get("carry_back", 6.0) if carry else 0.0))
     if FIT_REACH: FIT_REACH(gname, hd)   # (hand_poses.py: each palm onto the gun's real surface)
     info = {}
-    if row != "aimed" or gname == "MG42":
+    v6 = R6.get(gname)
+    r6hip = bool(v6) and row == "hip" and v6[10] > 0.5
+    r6carry = bool(v6) and row in ("idle", "walk", "sprint", "crouch") and v6[6] > 0.5
+    if r6hip or r6carry:
+        twist, back, eb = (v6[13], -v6[14], v6[18]) if r6hip else (v6[11], v6[12], v6[17])
+        # the chest turned (+ = the left shoulder forward) and leaned (+ = back) over the hips; the head kept to the front
+        for bn, k in (("spine_01", 0.3), ("spine_02", 0.35), ("spine_03", 0.35)):
+            rot_about(bn, Quaternion(UP, math.radians(-twist * k)))
+            rot_about(bn, Quaternion(RGT, math.radians(back / 3.0)))
+        for bn in ("neck_01", "head"):
+            rot_about(bn, Quaternion(UP, math.radians(twist * 0.45)))
+        if r6hip:
+            base = H("upperarm_r") if v6[10] > 1.5 else H("pelvis")
+            P = GunPlace(0, 0, 0); at = base + B(v6[7], v6[8], v6[9])
+        else:
+            base = H("clavicle_r") if v6[6] > 1.5 else H("pelvis")
+            P = GunPlace(v6[3], v6[4], v6[5]); at = base + B(v6[0], v6[1], v6[2])
+        P.put(hd["R"]["point"], at)
+        pole_r = (-UP - FWD * 1.5 * eb + RGT * 0.25).normalized()   # (the game's hanging elbow, pushed back by zs.Grip.ElbowBack)
+        pole_l = (-RGT * 0.45 - FWD * 0.1 - UP * 1.0)
+        info["r6"] = "hip" if r6hip else "carry"
+    elif row != "aimed" or gname == "MG42":
         if row == "aimed":     # the MG 42 aimed is the assault fire from the hip: butt clamped under the right forearm
             P = GunPlace(-2, -14, 0)
             wrist, E = None, None

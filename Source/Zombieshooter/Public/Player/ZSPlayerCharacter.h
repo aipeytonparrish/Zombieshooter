@@ -450,6 +450,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<class UPointLightComponent> HeroFill;
 	float HeroFillCheckIn = 0.f;
+	/** Round 6 (main): the fill's eased strength before the sight view takes it out (candelas). */
+	float HeroFillBase = 0.f;
 	/** Third person: dust and grit thrown up from under the knees through a slide (zs.Slide.Dust). */
 	void UpdateSlideDust(float DeltaSeconds);
 	float SlideDustIn = 0.f;

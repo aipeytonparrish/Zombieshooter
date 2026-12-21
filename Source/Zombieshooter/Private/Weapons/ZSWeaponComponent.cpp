@@ -42,6 +42,7 @@
 #include "Zombies/ZSZombieBase.h"
 #include "HAL/IConsoleManager.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Raid/ZSRaidGunFX.h"
 #include "War/ZSWar.h"
@@ -69,6 +70,14 @@ static TAutoConsoleVariable<float> CVarZSOpticViewZoom(TEXT("zs.Optic.ViewZoom")
 	TEXT("Round 5: looking into a mounted 3D scope (zs.Optic.PIP 1), the view's own zoom - its field of view times this (0.4-1); the magnified picture is in the glass."));
 static TAutoConsoleVariable<float> CVarZSOpticLook(TEXT("zs.Optic.Look"), 1.6f,
 	TEXT("Round 5: looking into a mounted 3D scope, the aim turns this much divided by the scope's power as fast as over the shoulder (1.6: a 4x scope 0.4, a 2x 0.8; never under 0.2 or over 1)."));
+static TAutoConsoleVariable<FString> CVarZSAimIronZoom(TEXT("zs.Aim.IronZoom"), TEXT("1.15 1.3 1.25 1.3"),
+	TEXT("Round 6: how much the view magnifies down real iron sights (zs.Aim.Irons), by kind of gun: submachine gun, rifle, automatic rifle, machine gun (spaces, commas or underscores; 1 = no zoom; the hip view's field of view over this). Live."));
+static TAutoConsoleVariable<FString> CVarZSAimIronIn(TEXT("zs.Aim.IronIn"), TEXT("0.2 0.28 0.32 0.42"),
+	TEXT("Round 6: seconds the eye takes to come onto real iron sights, by kind of gun: submachine gun, rifle, automatic rifle, machine gun (it was zs.Raid.SightTime, 0.24, on every gun). Live."));
+static TAutoConsoleVariable<float> CVarZSAimIronReturn(TEXT("zs.Aim.IronReturn"), 0.75f,
+	TEXT("Round 6: down the sights, how much of the climb the gun left standing after a burst comes back as well (0 = each gun's own share, as from the shoulder; 1 = all of it: the post returns to the mark it left). Live."));
+static TAutoConsoleVariable<float> CVarZSAimGunLift(TEXT("zs.Aim.GunLift"), 0.f,
+	TEXT("Round 6: down the sights a small soft light of the eye's own lifts the gun and its sights out of the dark (candelas; it lights only the held gun, casts no shadow, and comes up with the eye - in sun it does not show, in shade the sights still read; 0 = none). Live."));
 static TAutoConsoleVariable<float> CVarZSRaidShotWeight(TEXT("zs.Raid.ShotWeight"), 1.3f,
 	TEXT("SEAL mission: how heavy each of your shots feels - the echo's loudness and depth, the dust it kicks up and the camera's jolt (1 = as in the other modes)."));
 static TAutoConsoleVariable<FString> CVarZSReloadPose(TEXT("zs.ReloadPose"), TEXT("-4 -6 7 -32 10 -8"),
@@ -1283,6 +1292,19 @@ void UZSWeaponComponent::CancelReload()
 
 // ---- ADS ------------------------------------------------------------------------------------
 
+namespace
+{
+	/** Round 6: the Nth number of a per-kind list ("submachine gun, rifle, automatic rifle, machine gun") for this gun. */
+	float ZSIronKindValue(const FString& List, const FZSWeaponStats& S, float Default)
+	{
+		TArray<FString> Parts;
+		List.Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+		const int32 Kind = S.WeaponClass == EZSWeaponClass::SMG || S.WeaponClass == EZSWeaponClass::Pistol ? 0
+			: (S.WeaponClass == EZSWeaponClass::Marksman ? 1 : (S.WeaponClass == EZSWeaponClass::LMG ? 3 : 2));
+		return Parts.IsValidIndex(Kind) ? FCString::Atof(*Parts[Kind]) : Default;
+	}
+}
+
 void UZSWeaponComponent::UpdateADS(float DeltaTime)
 {
 	ScopeLookScale = 1.f;   // (set again below when a scope is up; an early return leaves no stale slow look)
@@ -1304,8 +1326,11 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 	// The eye goes to the sights a little behind the gun coming up, and comes off them quicker.
 	// (Round 5: a mounted scope takes a moment longer to find - the eye has to come onto its small eyepiece.)
 	const float ScopeIn = W->Stats.OpticPower > 0.f ? 1.f + FMath::Clamp(CVarZSOpticInTime.GetValueOnGameThread(), 0.f, 0.3f) * W->Stats.OpticPower : 1.f;
+	// (Round 6: real iron sights come to the eye in their kind's own time - a submachine gun quick, a machine gun slow.)
+	const float SightIn = W->Stats.bIronSights ? FMath::Clamp(ZSIronKindValue(CVarZSAimIronIn.GetValueOnGameThread(), W->Stats, 0.24f), 0.08f, 1.f) * RaidHandling()
+		: CVarZSRaidSightTime.GetValueOnGameThread() * ScopeIn;
 	SightAlpha = FMath::FInterpConstantTo(SightAlpha, bSightView && bCanADS ? 1.f : 0.f, DeltaTime,
-		bSightView && bCanADS ? 1.f / FMath::Max(CVarZSRaidSightTime.GetValueOnGameThread() * ScopeIn, 0.03f) : 9.f);
+		bSightView && bCanADS ? 1.f / FMath::Max(SightIn, 0.03f) : 9.f);
 	// (The gun's own glowing strips fade with the eye down the sights; a gun put away is lit again.)
 	W->SetSightGlow(SightAlpha);
 	if (SightGlowGun.IsValid() && SightGlowGun.Get() != W)
@@ -1385,6 +1410,14 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 		else
 		{
 			ScopeLookScale = 1.f;
+			if (W->Stats.bIronSights)
+			{
+				// Round 6, real iron sights: a small magnification by kind of gun (zs.Aim.IronZoom) - the hip view's field of
+				// view over it, worked out on the tangent so 1.25 is 1.25 at any field of view.
+				const float Mag = FMath::Clamp(ZSIronKindValue(CVarZSAimIronZoom.GetValueOnGameThread(), W->Stats, 1.2f), 1.f, 2.f);
+				const float BaseFOV = FMath::Clamp(UZSGameUserSettings::Get()->FieldOfView, 40.f, 120.f);
+				Sight = 2.f * FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(BaseFOV * 0.5f)) / Mag)) / BaseFOV;
+			}
 		}
 		Zoomed = FMath::Lerp(Hold, Sight, EaseInOut(SightAlpha));
 	}
@@ -2482,7 +2515,9 @@ void UZSWeaponComponent::UpdateRecoil(float DeltaTime, const FRotator& PlayerLoo
 	{
 		return;
 	}
-	const float Floor = RecoilPeak.Y * (1.f - S.RecoilRecoveryFraction);
+	// (Round 6, down the sights: more of the climb comes back - the post returns to the mark it left, zs.Aim.IronReturn.)
+	const float ReturnShare = FMath::Lerp(S.RecoilRecoveryFraction, 1.f, FMath::Clamp(CVarZSAimIronReturn.GetValueOnGameThread(), 0.f, 1.f) * EaseInOut(SightAlpha));
+	const float Floor = RecoilPeak.Y * (1.f - ReturnShare);
 	float StepPitch = FMath::Min(S.RecoilRecoveryRate * DeltaTime, FMath::Max(0.f, RecoilOffset.Y - Floor));
 	float StepYaw = FMath::Sign(RecoilOffset.X) * FMath::Min(S.RecoilRecoveryRate * 0.5f * DeltaTime, FMath::Abs(RecoilOffset.X));
 	if (CVarZSGunFeel.GetValueOnGameThread() != 0)
@@ -2713,6 +2748,7 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 		? FMath::Clamp(CVarZSHoldMGHip.GetValueOnGameThread(), 0.f, 1.f) * (1.f - EaseInOut(SightAlpha)) * (1.f - ProneHold) * Aim : 0.f;
 	Local = FMath::Lerp(Local, FVector(18.f, 13.f, -44.f), MGHip);
 	HipLean = 10.f * MGHip;   // (16 hunched him over the gun with his head down: assault fire was near upright)
+	ZSHoldR6Stance(W, Body, BodyYaw.Yaw, GetPC()->GetControlRotation(), Aim, FMath::Max(MGHip, Aim * (1.f - AdsEase) * (1.f - ProneHold)), SprintAlpha, Local, HipLean);   // (holds-r6's one-line hook: the heavy guns at the hip / under the arm, the chest, the lean - ZSWeaponBase.cpp)
 	Local = FMath::Lerp(Local, Shouldered, ProneHold);
 	// (Crouched, the knee comes up under the gun: zs.Hold.Crouch lifts it and draws it in. The period carry has its own.)
 	if (!bPistol && !bPeriod)
@@ -2774,6 +2810,14 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 	{
 		AimRot = (AimPoint - Anchor).Rotation();
 	}
+	// (Round 6, real iron sights: down the sights the gun lies along the look, not from the cheek weld at the point the
+	// shoulder camera's ray struck - the line over the sights is then the line of aim at any range, a wall at two metres
+	// as well as a man at fifty.)
+	if (S.bIronSights && SightAlpha > 0.f && Lefty < 0.001f)
+	{
+		// (The eye looks along the control rotation and sits on the sight line: the gun laid along the look is on aim.)
+		AimRot = FQuat::Slerp(AimRot.Quaternion(), GetPC()->GetControlRotation().Quaternion(), EaseInOut(SightAlpha)).Rotator();
+	}
 	const float LookPitch = FMath::Clamp(FRotator::NormalizeAxis(AimRot.Pitch), -30.f, 30.f) * 0.3f;
 	const FRotator RelaxedRot = bPistol ? FRotator(-40.f + LookPitch, BodyYaw.Yaw + 4.f, 0.f) : FRotator(LR[3] + LookPitch, BodyYaw.Yaw + LR[4], LR[5]);
 	FQuat Q = FQuat::Slerp(RelaxedRot.Quaternion(), AimRot.Quaternion(), FMath::Max(Aim, ProneHold));
@@ -2833,6 +2877,45 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 	}
 	SightEye = FMath::Lerp(EyeAt, MirrorPoint(EyeAt), Lefty);
 	bSightEyeValid = true;
+
+	// Round 6 (zs.Aim.GunLift): the sights read in shade. A small light just behind and over the eye, on a lighting
+	// channel of its own that only the held gun's parts take, so nothing else in the world is lit by it.
+	{
+		static TWeakObjectPtr<UPointLightComponent> Lift;
+		static TWeakObjectPtr<AZSWeaponBase> LiftGun;
+		const float Cd = S.bIronSights ? FMath::Clamp(CVarZSAimGunLift.GetValueOnGameThread(), 0.f, 200.f) * EaseInOut(SightAlpha) : 0.f;
+		if (Cd > 0.01f && !Lift.IsValid())
+		{
+			UPointLightComponent* L = NewObject<UPointLightComponent>(Char, TEXT("ZSSightLift"));
+			L->SetMobility(EComponentMobility::Movable);
+			L->SetIntensityUnits(ELightUnits::Candelas);
+			L->SetCastShadows(false);
+			L->SetAttenuationRadius(160.f);
+			L->SetSourceRadius(6.f);
+			L->SetLightColor(FLinearColor(1.f, 0.96f, 0.9f));
+			L->SetLightingChannels(false, true, false);
+			L->bAffectTranslucentLighting = false;
+			L->SetVolumetricScatteringIntensity(0.f);
+			L->SetupAttachment(Char->GetRootComponent());
+			L->RegisterComponent();
+			Lift = L;
+		}
+		if (UPointLightComponent* L = Lift.Get())
+		{
+			L->SetIntensity(Cd);
+			L->SetVisibility(Cd > 0.01f);
+			if (Cd > 0.01f)
+			{
+				L->SetWorldLocation(SightEye - Rot.Vector() * 14.f + FVector(0.f, 0.f, 7.f));
+				if (LiftGun.Get() != W)
+				{
+					LiftGun = W;
+					TInlineComponentArray<UPrimitiveComponent*> Prims(W);
+					for (UPrimitiveComponent* P : Prims) { P->SetLightingChannels(true, true, false); }
+				}
+			}
+		}
+	}
 
 	// Round 5 (zs.Aim.IronEye): iron sights zeroed. Down the sights the gun turns about the eye by its zero, so the line
 	// from the eye over the rear sight to the front post's tip is the line of aim - the post sits in the rear sight on the

@@ -29,6 +29,15 @@ static TAutoConsoleVariable<float> CVarWarGroundBright(TEXT("zs.War.GroundBright
 
 static TAutoConsoleVariable<float> CVarWarRainWet(TEXT("zs.War.RainWet"), 1.f,
 	TEXT("1947: how wet the street is in the rain - wider standing water and wet glossy stone round it (0 = as dry weather; read when the light is next applied)."));
+static TAutoConsoleVariable<float> CVarWarPuddles(TEXT("zs.War.Puddles"), 0.2f,
+	TEXT("1947, round 6: how much standing water lies in the streets in dry weather (0.2; 1 = round 5's: small hard-edged puddles all over the cobbles that caught the bright sky and read as scraps of white paper or snow; 0 = only the deepest hollows). The rain's own (zs.War.RainWet) is not changed. Live."));
+
+/** The city ground's WaterLevel: the rain's (zs.War.RainWet) when it rains, zs.War.Puddles' when it does not. */
+static float WarWaterLevel(int32 Weather)
+{
+	const float Rain = Weather == 1 ? FMath::Clamp(CVarWarRainWet.GetValueOnGameThread(), 0.f, 2.f) : 0.f;
+	return Rain > 0.f ? 1.12f - 0.24f * Rain : 1.12f + 0.22f * (1.f - FMath::Clamp(CVarWarPuddles.GetValueOnGameThread(), 0.f, 1.f));
+}
 
 bool AZSRaidTerrain::bWarTheatre = false;
 int32 AZSRaidTerrain::WarWeather = 0;
@@ -145,6 +154,9 @@ AZSRaidTerrain::AZSRaidTerrain()
 	Sun->DynamicShadowDistanceMovableLight = 14000.f;
 	Sun->DynamicShadowCascades = 4;
 	Sun->CascadeDistributionExponent = 3.2f;
+	// (Round 6: 0.5 each let a low sun behind a man draw his jacket's own folds on his back as torn black patches.)
+	Sun->ShadowBias = 3.5f;
+	Sun->ShadowSlopeBias = 1.f;
 	Sun->bCastCloudShadows = false;
 
 	Sky = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Sky"));
@@ -511,7 +523,7 @@ void AZSRaidTerrain::ApplyLight()
 			// (In the rain the street is wet through: the water stands wider and the fringe of wet, dark, glossy stone
 			// round it spreads over most of the cobbles, and the puddles ripple. A review: matte cobbles in the rain.)
 			const float Rain = WeatherNow == 1 ? FMath::Clamp(CVarWarRainWet.GetValueOnGameThread(), 0.f, 2.f) : 0.f;
-			GroundMID->SetScalarParameterValue(TEXT("WaterLevel"), 1.12f - 0.24f * Rain);
+			GroundMID->SetScalarParameterValue(TEXT("WaterLevel"), WarWaterLevel(WeatherNow));
 			GroundMID->SetScalarParameterValue(TEXT("Ripple"), 0.18f + 0.22f * FMath::Min(Rain, 1.f));
 		}
 		else
@@ -562,9 +574,9 @@ void AZSRaidTerrain::Tick(float DeltaSeconds)
 		{
 			// (M_ZS_CityGroundHD's broad patches and detail layer; the first material has neither and ignores them.)
 			static TWeakObjectPtr<UMaterialInstanceDynamic> GGroundSet;
-			static float GGroundSent[3] = { -1.f, -1.f, -1.f };
-			const float Want[3] = { FMath::Clamp(CVarWarGroundMacro.GetValueOnGameThread(), 0.f, 0.9f), FMath::Clamp(CVarWarGroundDetail.GetValueOnGameThread(), 0.f, 2.f),
-				FMath::Clamp(CVarWarGroundLayerTone.GetValueOnGameThread(), 0.5f, 1.5f) };
+			static float GGroundSent[4] = { -1.f, -1.f, -1.f, -1.f };
+			const float Want[4] = { FMath::Clamp(CVarWarGroundMacro.GetValueOnGameThread(), 0.f, 0.9f), FMath::Clamp(CVarWarGroundDetail.GetValueOnGameThread(), 0.f, 2.f),
+				FMath::Clamp(CVarWarGroundLayerTone.GetValueOnGameThread(), 0.5f, 1.5f), WarWaterLevel(GetWarWeather()) };
 			if (GGroundSet.Get() != GroundMID || FMemory::Memcmp(Want, GGroundSent, sizeof(Want)) != 0)
 			{
 				GGroundSet = GroundMID;
@@ -572,6 +584,7 @@ void AZSRaidTerrain::Tick(float DeltaSeconds)
 				GroundMID->SetScalarParameterValue(TEXT("MacroAmount"), Want[0]);
 				GroundMID->SetScalarParameterValue(TEXT("DetailAmount"), Want[1]);
 				GroundMID->SetScalarParameterValue(TEXT("LayerBTone"), Want[2]);
+				GroundMID->SetScalarParameterValue(TEXT("WaterLevel"), Want[3]);   // (round 6: zs.War.Puddles, live)
 			}
 		}
 	}

@@ -1,4 +1,5 @@
 #include "War/ZSWarTown.h"
+#include "Bunker/ZSFrontEndGameMode.h"
 #include "War/ZSWarLayout.h"
 #include "War/ZSWarSmoke.h"
 #include "Raid/ZSRaidTerrain.h"
@@ -7,19 +8,24 @@
 #include "Combat/ZSBlast.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "EngineUtils.h"
 #include "Engine/Texture.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/Material.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "ProceduralMeshComponent.h"
+#include "Algo/Sort.h"
 #include "AI/NavigationSystemBase.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -31,10 +37,13 @@
 #include "GameFramework/HUD.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/ShapeComponent.h"
+#include "Components/BoxComponent.h"
+#include "NavAreas/NavArea_Null.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/OverlapResult.h"
+#include "UObject/UObjectIterator.h"
 #include "War/ZSWarTank.h"
 #include "Zombieshooter.h"
 
@@ -60,8 +69,22 @@ static TAutoConsoleVariable<float> CVarWarHouseScale(TEXT("zs.War.HouseScale"), 
 	TEXT("1947: how much larger than the kit's own the street's houses are built (1.24 = four and five storeys of a city street). Read when the map is built."));
 static TAutoConsoleVariable<int32> CVarWarOpenMap(TEXT("zs.War.OpenMap"), 1,
 	TEXT("1947, round 4 (the owner: 'a cutoff in the middle', 'I get caught and stuck'): 1 = the map opened up - the gate's road cleared of its dragon's teeth and barricades, two more ways through the gate's line either side, the cross streets open at their ends, the wrecks, carts and tank traps moved out of the middle of the street (a lane for the tanks), the cover kept 5 m off the middle; 0 = as before. Read when the map is built."));
-static TAutoConsoleVariable<int32> CVarWarSmoothHeaps(TEXT("zs.War.SmoothHeaps"), 1,
-	TEXT("1947: 1 = men (and the navigation) meet a smooth cone under each heap of brick instead of its bricks, so boots do not catch on every brick: they walk up it where it is gentle and slide round it where it is steep (rounds, sight and the camera still meet the bricks); 0 = the bricks themselves, as before. Read when the map is built."));
+static TAutoConsoleVariable<int32> CVarWarGhostFix(TEXT("zs.War.GhostFix"), 1,
+	TEXT("1947, round 6 (the owner: 'I still keep getting hit by invisible barriers'): half a second after the town is built, the player's capsule is swept over it and every piece whose collision stops a man short of anything he can see (a box or hull bigger than its mesh, a hidden blocker) is fixed: its mesh collides with its own triangles from then on (in memory only), a small piece lets men through. Logged as 'War town: invisible walls'. 0 = as before. Read when the town is built."));
+static TAutoConsoleVariable<float> CVarWarGhostGap(TEXT("zs.War.GhostGap"), 30.f,
+	TEXT("1947, round 6: how far short (cm) of the nearest thing a man can see a sweep must be stopped to count as an invisible wall (zs.War.GhostFix and the zs.War.Ghosts probe)."));
+static TAutoConsoleVariable<float> CVarWarGhostCell(TEXT("zs.War.GhostCell"), 150.f,
+	TEXT("1947, round 6: the grid (cm) the invisible-wall sweep stands the player's capsule on when the town is built (zs.War.GhostFix). Smaller finds more and takes longer."));
+static TAutoConsoleVariable<int32> CVarWarKnockedOut(TEXT("zs.War.KnockedOut"), 1,
+	TEXT("1947, round 6 (the owner: 'a red tank in the front of us who doesn't fight ... make it look destroyed and on fire'): 1 = the Tiger 45 m ahead of the drop zone is a knocked-out wreck - burnt black, turret shoved off its ring, a track thrown, the hatch open, burning, black smoke, a scorch under it - and no wreck's strips glow; 0 = round 5's (the Tiger in one piece, not burning, its red strips lit). Read when the map is built."));
+static TAutoConsoleVariable<float> CVarWarWreckNavCut(TEXT("zs.War.WreckNavCut"), 45.f,
+	TEXT("1947, round 6: the knocked-out Tiger is cut out of the navigation mesh - a box of no-navigation round its hull this many cm wider each way (a man's capsule is 34), so the test bot and the guards path round it instead of into its side (main's test, 11:30: stuck against it 5 times in 40 s). 0 = not cut (its triangles stop men but the paths run through it). Read when the map is built."));
+static TAutoConsoleVariable<int32> CVarWarShellHD(TEXT("zs.War.ShellHD"), 1,
+	TEXT("1947, round 6: the gutted shells of the Post-Apocalyptic pack wear their sharper material (a fine concrete grain and bumps within a few metres, over the pack's own soft atlas; made by Tools/Import/create_shell_hd.py). 0 = the pack's own. Read when the map is built."));
+static TAutoConsoleVariable<int32> CVarWarLetOut(TEXT("zs.War.LetOut"), 1,
+	TEXT("1947 (round 6): 1 = a player boxed in on every side (four seconds of pushing, no way out on foot, by a step or by a jump) is put back where he last walked freely; 0 = never."));
+static TAutoConsoleVariable<int32> CVarWarSmoothHeaps(TEXT("zs.War.SmoothHeaps"), 2,
+	TEXT("1947: 2 (round 6) = men (and the navigation) meet a smooth shape read from each heap's own bricks; 1 = a smooth cone under each heap instead of its bricks, so boots do not catch on every brick: they walk up it where it is gentle and slide round it where it is steep (rounds, sight and the camera still meet the bricks); 0 = the bricks themselves, as before. Read when the map is built."));
 
 namespace
 {
@@ -86,6 +109,30 @@ namespace
 		{ TEXT("SM_building2-variant2"), -1684.f, 1288.f, -774.f, 1226.f },
 		{ TEXT("SM_building1-variant2"), -1723.f, 1736.f, -918.f, 642.f },
 	};
+	/** Round 6 (zs.War.ShellHD): a gutted shell of the Post-Apocalyptic pack gets its material with a fine concrete layer
+	 *  up close (Tools/Import/create_shell_hd.py: its own atlas is about 42 texels a metre). As it was if not imported. */
+	void ShellHD(UStaticMeshComponent* C, const TCHAR* Path)
+	{
+		if (!C || !Path || CVarWarShellHD.GetValueOnGameThread() == 0 || !FCString::Strstr(Path, TEXT("/PostApocalypticPack/Models/Buildings/")))
+		{
+			return;
+		}
+		for (int32 i = 0; i < C->GetNumMaterials(); ++i)
+		{
+			UMaterialInterface* Was = C->GetMaterial(i);
+			const UMaterial* Base = Was ? Was->GetMaterial() : nullptr;
+			const FString Name = Base ? Base->GetName() : FString();
+			if (!Name.StartsWith(TEXT("M_building")))
+			{
+				continue;
+			}
+			const FString HD = FString::Printf(TEXT("/Game/ZS_Imported/Materials/Shell/M_ZS_ShellHD_%s.M_ZS_ShellHD_%s"), *Name, *Name);
+			if (UMaterialInterface* Sharper = LoadObject<UMaterialInterface>(nullptr, *HD, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				C->SetMaterial(i, Sharper);
+			}
+		}
+	}
 	FString PAPath(const TCHAR* Folder, const TCHAR* Mesh)
 	{
 		return FString::Printf(TEXT("/Game/PostApocalypticPack/Models/%s/%s.%s"), Folder, Mesh, Mesh);
@@ -217,6 +264,7 @@ UStaticMeshComponent* AZSWarTown::PlaceMesh(const TCHAR* Path, const FVector& At
 	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 	C->SetStaticMesh(SM);
 	ZSBlast::KitRubble(C);
+	ShellHD(C, Path);
 	C->SetMobility(EComponentMobility::Static);
 	FVector Where = At;
 	if (bGroundRelative)
@@ -344,6 +392,11 @@ void AZSWarTown::Wreck(const TCHAR* Path, const FVector2D& At, float Yaw, float 
 			if (UMaterialInstanceDynamic* MID = C->CreateDynamicMaterialInstance(i))
 			{
 				MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.32f, 0.29f, 0.26f, 1.f));
+				// (Round 6: a dead tank's strips are dark - the Tiger's red glow made a wreck read as a live enemy tank.)
+				if (CVarWarKnockedOut.GetValueOnGameThread() != 0)
+				{
+					MID->SetScalarParameterValue(TEXT("GlowStrength"), 0.f);
+				}
 			}
 		}
 		if (bBurning)
@@ -351,6 +404,228 @@ void AZSWarTown::Wreck(const TCHAR* Path, const FVector2D& At, float Yaw, float 
 			Fire(FVector(At.X, At.Y, 220.f * Scale), 1.3f, true, 9000.f);
 		}
 	}
+}
+
+void AZSWarTown::KnockedOutTank(const FVector2D& At, float Yaw, float Scale)
+{
+	// (Round 6, the owner: "there's like a red tank in the front of us who doesn't fight ... make it look destroyed and on
+	// fire." It was this Tiger, a wreck in one piece with its strips still glowing red. Now the cut hull and turret
+	// (split_tanks.py), the Blender wreck pieces when they are imported (tank_wreck.py: a track thrown off its wheels, the
+	// cupola's hatch open), burnt black, the turret knocked off its ring askew, burning out of the engine deck, the ring
+	// and the hatch, black smoke, a scorch under it. Static: it never shoots, moves or counts as theirs.)
+	auto Load = [](const TCHAR* Name)
+	{
+		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/ZS_Imported/Meshy/Tanks/%s.%s"), Name, Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	};
+	UStaticMesh* HullM = Load(TEXT("SM_ZS_Tiger_HullWreck"));
+	UStaticMesh* TurretM = Load(TEXT("SM_ZS_Tiger_TurretOpen"));
+	UStaticMesh* LidM = TurretM ? Load(TEXT("SM_ZS_Tiger_HatchLid")) : nullptr;
+	UStaticMesh* TrackM = HullM ? Load(TEXT("SM_ZS_Tiger_TrackThrown")) : nullptr;
+	const bool bBlender = HullM && TurretM;
+	HullM = HullM ? HullM : Load(TEXT("SM_ZS_Tiger_Hull"));
+	TurretM = TurretM ? TurretM : Load(TEXT("SM_ZS_Tiger_Turret"));
+	if (!HullM || !TurretM)
+	{
+		Wreck(TEXT("/Game/ZS_Imported/Meshy/Props/SM_ZS_Tiger.SM_ZS_Tiger"), At, Yaw, Scale, true);
+		return;
+	}
+	// Lying as round 5's one-piece wreck lay (its gun along +Y, so at Yaw + 90; B1 turned it 90 degrees, across the gap
+	// between it and the checkpoint house, and the test bot was stuck there 38 times): the cut mesh's gun side (+Y as
+	// Meshy made it, or -Y) turned to match. The turret ring where Blender put it (tanks.json).
+	const FBox TB = TurretM->GetBoundingBox(), HB = HullM->GetBoundingBox();
+	const float MeshYaw = TB.Max.Y >= -TB.Min.Y ? -90.f : 90.f;
+	const float GunSign = MeshYaw < 0.f ? 1.f : -1.f;
+	const FVector Pivot(0.f, -26.f, 23.5f);
+	const float G = AZSRaidTerrain::HeightAt(At.X, At.Y);
+	// Settled on its broken running gear: sunk a little, listing toward the side its track came off.
+	const float RotYaw = Yaw + MeshYaw + 90.f;
+	const FTransform HullXf(FRotator(-2.6f, RotYaw, 0.8f), FVector(At.X, At.Y, G - HB.Min.Z * Scale - 7.f), FVector(Scale));
+	// The turret knocked off its ring: swung round, shoved over and tipped.
+	const FTransform TurretRel(FRotator(4.5f, 31.f, -6.f), Pivot + FVector(16.f, -10.f, 7.f));
+	const FTransform TurretXf = TurretRel * HullXf;
+	WreckXf = HullXf;
+	WreckBox = HB;
+	TArray<UStaticMeshComponent*> Parts3;
+	if (UStaticMeshComponent* H = PlaceMesh(*HullM->GetPathName(), HullXf.GetLocation(), HullXf.Rotator(), Scale, true, false))
+	{
+		Parts3.Add(H);
+	}
+	if (UStaticMeshComponent* T = PlaceMesh(*TurretM->GetPathName(), TurretXf.GetLocation(), TurretXf.Rotator(), Scale, true, false))
+	{
+		Parts3.Add(T);
+	}
+	// Paths go round it. The cut hull collides with its own triangles (EnsureSolid), but that never reached the navigation
+	// mesh, and round 5's sandbags under it that did are gone (ClearUnderWreck): main's test bot (11:30) walked into its
+	// side five times in 40 s on a two-point path straight through it. A box of no-navigation round the hull, a capsule
+	// and a little wider than it, standing on the street.
+	if (const float NavPad = CVarWarWreckNavCut.GetValueOnGameThread(); NavPad > 0.f)
+	{
+		const FVector Mid = HullXf.TransformPosition(HB.GetCenter());
+		const FVector Half(HB.GetExtent().X * Scale + NavPad, HB.GetExtent().Y * Scale + NavPad, 260.f);
+		UBoxComponent* Cut = NewObject<UBoxComponent>(this);
+		Cut->SetMobility(EComponentMobility::Static);
+		Cut->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Cut->SetGenerateOverlapEvents(false);
+		Cut->SetHiddenInGame(true);
+		Cut->SetCanEverAffectNavigation(true);
+		Cut->bDynamicObstacle = true;
+		Cut->SetAreaClassOverride(UNavArea_Null::StaticClass());
+		Cut->SetBoxExtent(Half, false);
+		Cut->SetWorldTransform(FTransform(FRotator(0.f, RotYaw, 0.f), FVector(Mid.X, Mid.Y, G + 100.f)));
+		Cut->SetupAttachment(GetRootComponent());
+		Cut->RegisterComponent();
+		UE_LOG(LogZS, Log, TEXT("War town: the knocked-out Tiger cut out of the navigation - %.1f x %.1f m round (%.0f, %.0f) m, yaw %.0f."),
+			Half.X * 0.02f, Half.Y * 0.02f, Mid.X * 0.01f, Mid.Y * 0.01f, RotYaw);
+	}
+	FVector HatchAt = TurretXf.TransformPosition(FVector(0.f, -GunSign * 40.f, 60.f));
+	if (LidM)
+	{
+		// The cupola's lid (made in the turret's own frame) thrown open about its back edge.
+		const FBox LB = LidM->GetBoundingBox();
+		const FVector Hinge(LB.GetCenter().X, GunSign > 0.f ? LB.Min.Y : LB.Max.Y, LB.Min.Z);
+		const FTransform Open = FTransform(-Hinge) * FTransform(FQuat(FVector(1.f, 0.f, 0.f), FMath::DegreesToRadians(GunSign * 115.f)), Hinge);
+		const FTransform LidXf = Open * TurretXf;
+		if (UStaticMeshComponent* L = PlaceMesh(*LidM->GetPathName(), LidXf.GetLocation(), LidXf.Rotator(), Scale, false, false))
+		{
+			Parts3.Add(L);
+		}
+		HatchAt = TurretXf.TransformPosition(FVector(LB.GetCenter().X, LB.GetCenter().Y, LB.Min.Z));
+	}
+	if (TrackM)
+	{
+		// The track lying off its wheels on the side the hull lists to, half unrolled behind it.
+		const FBox KB = TrackM->GetBoundingBox();
+		const FVector Side = HullXf.GetRotation().RotateVector(FVector(1.f, 0.f, 0.f)).GetSafeNormal2D();
+		const FVector Back = -HullXf.GetRotation().RotateVector(FVector(0.f, GunSign, 0.f)).GetSafeNormal2D();
+		const FVector P = FVector(At, 0.f) + Side * (HB.GetExtent().X * Scale + 70.f) + Back * 160.f;
+		if (UStaticMeshComponent* K = PlaceMesh(*TrackM->GetPathName(), FVector(P.X, P.Y, -KB.Min.Z * Scale - 3.f), FRotator(0.f, RotYaw + 9.f, 0.f), Scale, false))
+		{
+			Parts3.Add(K);
+		}
+	}
+	// Burnt black, the paint gone dull and grey-brown, its strips dead.
+	for (UStaticMeshComponent* C : Parts3)
+	{
+		for (int32 i = 0; i < C->GetNumMaterials(); ++i)
+		{
+			if (UMaterialInstanceDynamic* MID = C->CreateDynamicMaterialInstance(i))
+			{
+				FLinearColor Tint = FLinearColor::White;
+				MID->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Tint")), Tint);
+				MID->SetVectorParameterValue(TEXT("Tint"), Tint * FLinearColor(0.085f, 0.075f, 0.068f, 1.f));
+				MID->SetScalarParameterValue(TEXT("GlowStrength"), 0.f);
+				MID->SetScalarParameterValue(TEXT("Saturation"), 0.25f);
+				MID->SetScalarParameterValue(TEXT("RoughnessScale"), 1.5f);
+				MID->SetScalarParameterValue(TEXT("MetalScale"), 0.35f);
+			}
+		}
+	}
+	// The scorch it burnt into the street.
+	if (UMaterialInterface* Scorch = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Scorch.M_ZS_Scorch"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		for (int32 k = 0; k < 2; ++k)
+		{
+			UDecalComponent* D = NewObject<UDecalComponent>(this);
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Scorch, D);
+			MID->SetScalarParameterValue(TEXT("Darkness"), k == 0 ? 0.95f : 0.8f);
+			MID->SetScalarParameterValue(TEXT("Opacity"), k == 0 ? 0.92f : 0.7f);
+			D->SetDecalMaterial(MID);
+			D->SetupAttachment(GetRootComponent());
+			D->SetUsingAbsoluteScale(true);
+			const float R = (k == 0 ? 330.f : 210.f) * Scale;
+			D->DecalSize = FVector(160.f, R, R);
+			const FVector Off = k == 0 ? FVector::ZeroVector : -HullXf.GetRotation().RotateVector(FVector(0.f, GunSign, 0.f)).GetSafeNormal2D() * 260.f * Scale;
+			D->SetWorldLocationAndRotation(FVector(At.X + Off.X, At.Y + Off.Y, G + 20.f), FRotator(-90.f, Yaw + 37.f * k, 0.f));
+			D->SetFadeScreenSize(0.0004f);
+			D->RegisterComponent();
+		}
+	}
+	// Burning: out of the engine deck (the big fire and the smoke), out of the gap round the knocked ring, out of the hatch.
+	auto Rel = [G](const FVector& W) { return FVector(W.X, W.Y, W.Z - G); };
+	const float Rear = -GunSign * HB.GetExtent().Y * 0.62f;
+	// (B1: the Pyro ball at 1.5 and three lights a metre off the black steel blew out to a white lamp up close. The ball
+	// smaller, tongues of flame over the deck, and one light, the deck's.)
+	Fire(Rel(HullXf.TransformPosition(FVector(0.f, Rear, Pivot.Z + 25.f))), 1.15f, true, 12000.f, TEXT("/Game/PyroVFX/Niagara_FX/Fire/NS_Fire_FX_System_01.NS_Fire_FX_System_01"));
+	auto NoLight = [this]()
+	{
+		if (FireLights.Num() > 0)
+		{
+			if (UPointLightComponent* L = FireLights.Pop())
+			{
+				L->DestroyComponent();
+			}
+			FireLightBase.Pop();
+		}
+	};
+	Fire(Rel(HullXf.TransformPosition(FVector(0.f, Rear * 0.55f, Pivot.Z + 15.f))), 1.25f, false, 0.f, TEXT("/Game/RealisticFireFX/FX/Floor/NS_FireFloor_03.NS_FireFloor_03"));
+	NoLight();
+	Fire(Rel(HullXf.TransformPosition(Pivot + FVector(-60.f, 30.f, 8.f))), 0.75f, false, 0.f, TEXT("/Game/RealisticFireFX/FX/Floor/NS_FireFloor_01.NS_FireFloor_01"));
+	NoLight();
+	Fire(Rel(HatchAt), 0.55f, false, 0.f, TEXT("/Game/RealisticFireFX/FX/Campfire/NS_CampFire_02.NS_CampFire_02"));
+	NoLight();
+	if (Smoke)
+	{
+		// (And a second column, black, out of the ring: a tank burns dirtier than a house.)
+		Smoke->AddPlume(HullXf.TransformPosition(Pivot) + FVector(0.f, 0.f, 120.f), 9000.f, 380.f, 0.95f, true, 18);
+	}
+	UE_LOG(LogZS, Log, TEXT("War town: the Tiger knocked out at (%.0f, %.0f) m - burnt black, turret off its ring, %s, burning, scorched."), At.X / 100.f, At.Y / 100.f,
+		bBlender ? (LidM && TrackM ? TEXT("track thrown and the hatch open") : TEXT("Blender hull and turret, some pieces missing")) : TEXT("no Blender wreck pieces (tank_wreck.py not imported)"));
+}
+
+void AZSWarTown::ClearUnderWreck()
+{
+	// (B1: the checkpoint's sandbags were laid where the Tiger stands and showed through its hull and wheels. Anything
+	// small whose middle is inside its footprint goes: hidden, no collision - a loose crate taken away whole, so no box
+	// of it is left behind as an invisible wall.)
+	UWorld* World = GetWorld();
+	if (!World || !WreckBox.IsValid)
+	{
+		return;
+	}
+	const float Pad = 25.f / FMath::Max(float(WreckXf.GetScale3D().X), 0.1f);
+	TArray<FString> Gone;
+	TSet<AActor*> Props;
+	for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+	{
+		UStaticMeshComponent* C = *It;
+		if (!C || C->GetWorld() != World || !C->IsRegistered() || !C->IsVisible() || !C->GetStaticMesh() || C->IsA<UInstancedStaticMeshComponent>())
+		{
+			continue;
+		}
+		AActor* CompOwner = C->GetOwner();
+		if (CompOwner && (CompOwner->IsA<APawn>() || CompOwner->IsA<AZSWarTank>() || CompOwner->IsA<AZSRaidTerrain>()))
+		{
+			continue;
+		}
+		if (C->GetStaticMesh()->GetName().StartsWith(TEXT("SM_ZS_Tiger")))
+		{
+			continue;   // (the wreck itself)
+		}
+		const FBoxSphereBounds& B = C->Bounds;
+		if (B.BoxExtent.X > 400.f || B.BoxExtent.Y > 400.f || B.BoxExtent.Z > 250.f)
+		{
+			continue;   // (houses, the checkpoint's platforms, the ground)
+		}
+		const FVector L = WreckXf.InverseTransformPosition(B.Origin);
+		if (L.X < WreckBox.Min.X - Pad || L.X > WreckBox.Max.X + Pad || L.Y < WreckBox.Min.Y - Pad || L.Y > WreckBox.Max.Y + Pad || L.Z > WreckBox.Max.Z)
+		{
+			continue;
+		}
+		if (CompOwner && CompOwner->IsA<AZSLooseProp>())
+		{
+			Props.Add(CompOwner);
+			continue;
+		}
+		C->SetVisibility(false);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Gone.Add(C->GetStaticMesh()->GetName());
+	}
+	for (AActor* P : Props)
+	{
+		Gone.Add(P->GetName());
+		P->Destroy();
+	}
+	UE_LOG(LogZS, Log, TEXT("War town: %d things taken from under the knocked-out Tiger (%s)."), Gone.Num(), *FString::Join(Gone, TEXT(", ")));
 }
 
 void AZSWarTown::Build()
@@ -398,6 +673,8 @@ void AZSWarTown::Build()
 	Water();
 	ScatterDebris();
 	PlazaClutter();
+	GroundScars();
+	ClearUnderWreck();
 	Air();
 	int32 Scraps = 0;
 	for (const TPair<FString, TObjectPtr<UHierarchicalInstancedStaticMeshComponent>>& S : Scattered)
@@ -406,8 +683,11 @@ void AZSWarTown::Build()
 	}
 	UE_LOG(LogZS, Log, TEXT("War town (the old town): %d pieces - %d houses, %d gutted shells, %d heaps - %d fires, %d scraps of rubble."),
 		Built, Houses, Shells, Heaps, FireLights.Num(), Scraps);
-	UE_LOG(LogZS, Log, TEXT("War town: %d heaps of brick give men a smooth cone under them (zs.War.SmoothHeaps %d); the map %s (zs.War.OpenMap)."), SmoothedHeaps,
+	UE_LOG(LogZS, Log, TEXT("War town: %d heaps of brick give men a smooth shape instead of their bricks, %d of them read from the bricks in %.2f s (%d squares left open under or between them) (zs.War.SmoothHeaps %d); the map %s (zs.War.OpenMap)."), SmoothedHeaps, FittedHeaps, FitSeconds, FitPassed,
 		CVarWarSmoothHeaps.GetValueOnGameThread(), OpenMap() ? TEXT("opened up") : TEXT("as before round 4"));
+	// (Round 6: the invisible walls are found and fixed a moment later - the physics scene has every piece in it by then.
+	// Only where someone walks: the menu's backdrop town spent 1.1 s on it behind the main menu - round 6 review.)
+	GhostsIn = CVarWarGhostFix.GetValueOnGameThread() != 0 && !Cast<AZSFrontEndGameMode>(GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr) ? 0.5f : -1.f;
 }
 
 // ---- The street ---------------------------------------------------------------------------------------------------
@@ -592,6 +872,10 @@ void AZSWarTown::SmoothHeap(UStaticMeshComponent* HeapMesh)
 	{
 		return;   // (low enough to wade through)
 	}
+	if (CVarWarSmoothHeaps.GetValueOnGameThread() >= 2 && FitHeap(HeapMesh))
+	{
+		return;
+	}
 	const FBox CB = Cone->GetBoundingBox();
 	const FVector CS(L.GetExtent().X * S.X * 0.8f / FMath::Max(CB.GetExtent().X, 1.f), L.GetExtent().Y * S.Y * 0.8f / FMath::Max(CB.GetExtent().Y, 1.f),
 		Top * 0.85f / FMath::Max(CB.GetSize().Z, 1.f));
@@ -611,6 +895,219 @@ void AZSWarTown::SmoothHeap(UStaticMeshComponent* HeapMesh)
 	C->RegisterComponent();
 	EnsureSolid(C);
 	Meshes.Add(C);
+}
+
+bool AZSWarTown::FitHeap(UStaticMeshComponent* HeapMesh)
+{
+	// (Round 6, main: the cone was fitted to the heap's box. Under a heap with one tall beam, or bricks only on one side,
+	// it stood up to 2.3 m out in the open: an invisible wall, some twenty a map even drawn in. This follows the bricks:
+	// their height read on a 25-30 cm grid, smoothed so that no single brick catches a boot.)
+	const double T0 = FPlatformTime::Seconds();
+	const FBox B = HeapMesh->Bounds.GetBox();
+	const float Cell = FMath::Clamp(float(FMath::Max(B.GetSize().X, B.GetSize().Y)) / 96.f, 25.f, 30.f);
+	const int32 NX = FMath::CeilToInt32(float(B.GetSize().X) / Cell) + 3, NY = FMath::CeilToInt32(float(B.GetSize().Y) / Cell) + 3;
+	if (NX > 125 || NY > 125)
+	{
+		return false;
+	}
+	const FVector2D O(B.GetCenter().X - (NX - 1) * Cell * 0.5f, B.GetCenter().Y - (NY - 1) * Cell * 0.5f);   // (one clear node all round)
+	const FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSWarHeap), true);
+	auto Meets = [HeapMesh, &Q](const FVector& From, const FVector& To, float& Z)
+	{
+		FHitResult H;
+		if (!HeapMesh->LineTraceComponent(H, From, To, Q))
+		{
+			return false;
+		}
+		Z = float(H.ImpactPoint.Z);
+		return true;
+	};
+	const FCollisionShape Man = FCollisionShape::MakeCapsule(8.f, 58.f);
+	TArray<float> G, H, Cover;   // (the ground; how high he meets it; the top seen from above where that is over open space)
+	G.SetNumZeroed(NX * NY);
+	Cover.SetNumZeroed(NX * NY);
+	H.SetNumZeroed(NX * NY);
+	int32 Met = 0;
+	for (int32 i = 0; i < NX; ++i)
+	{
+		for (int32 j = 0; j < NY; ++j)
+		{
+			const int32 N = i * NY + j;
+			const float X = float(O.X) + i * Cell, Y = float(O.Y) + j * Cell;
+			G[N] = AZSRaidTerrain::HeightAt(X, Y);
+			if (i == 0 || j == 0 || i == NX - 1 || j == NY - 1)
+			{
+				continue;
+			}
+			// The middle one of five looks down: neither a lone brick's edge nor a gap between two decides it.
+			static const float Off[5][2] = { { 0.f, 0.f }, { 0.3f, 0.3f }, { -0.3f, 0.3f }, { 0.3f, -0.3f }, { -0.3f, -0.3f } };
+			float Tops[5];
+			for (int32 k = 0; k < 5; ++k)
+			{
+				const float PX = X + Off[k][0] * Cell, PY = Y + Off[k][1] * Cell;
+				float Z = G[N];
+				Meets(FVector(PX, PY, B.Max.Z + 5.f), FVector(PX, PY, G[N] - 5.f), Z);
+				Tops[k] = FMath::Max(Z - G[N], 0.f);
+			}
+			Algo::Sort(Tops);
+			float Top = Tops[2];
+			if (Top > 45.f)
+			{
+				// Higher than a step: only where a man really meets it - a beam or a slab over his head, or a thin sheet he
+				// passes, is no hill. (A pole from the knee to the chin, put across the square both ways, against the triangles.)
+				const FVector Mid(X, Y, G[N] + 103.f), AX(Cell * 0.5f - 8.f, 0.f, 0.f), AY(0.f, Cell * 0.5f - 8.f, 0.f);
+				FHitResult Hit;
+				if (!HeapMesh->SweepComponent(Hit, Mid - AX, Mid + AX, FQuat::Identity, Man, true) && !HeapMesh->SweepComponent(Hit, Mid - AY, Mid + AY, FQuat::Identity, Man, true))
+				{
+					float Z = 0.f;
+					Cover[N] = Top;
+					Top = Meets(FVector(X, Y, G[N] + 45.f), FVector(X, Y, G[N] - 5.f), Z) ? FMath::Max(Z - G[N], 0.f) : 0.f;
+					++FitPassed;
+				}
+			}
+			H[N] = Top;
+			Met += Top > 10.f ? 1 : 0;
+		}
+	}
+	if (Met < 3)
+	{
+		return false;   // (nothing to read: no triangles of its own)
+	}
+	// How high he must climb to get to each square from outside (the lowest way in).
+	static const int32 Way[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	{
+		TArray<float> In;
+		In.Init(-1.f, NX * NY);
+		TArray<TPair<float, int32>> Open;
+		auto Lower = [](const TPair<float, int32>& A, const TPair<float, int32>& C) { return A.Key < C.Key; };
+		for (int32 N = 0; N < NX * NY; ++N)
+		{
+			if (N / NY == 0 || N % NY == 0 || N / NY == NX - 1 || N % NY == NY - 1)
+			{
+				In[N] = H[N];
+				Open.HeapPush(TPair<float, int32>(H[N], N), Lower);
+			}
+		}
+		while (Open.Num() > 0)
+		{
+			TPair<float, int32> At;
+			Open.HeapPop(At, Lower);
+			for (const auto& W : Way)
+			{
+				const int32 I = At.Value / NY + W[0], J = At.Value % NY + W[1];
+				if (I < 0 || J < 0 || I >= NX || J >= NY || In[I * NY + J] >= 0.f)
+				{
+					continue;
+				}
+				const int32 N = I * NY + J;
+				In[N] = FMath::Max(H[N], At.Key);
+				Open.HeapPush(TPair<float, int32>(In[N], N), Lower);
+			}
+		}
+		for (int32 N = 0; N < NX * NY; ++N)
+		{
+			if (Cover[N] > 0.f && In[N] > 45.f)
+			{
+				H[N] = Cover[N];   // (covered, and no way in on foot: the inside of a lump, or under a slab shut all round - its top)
+			}
+			else
+			{
+				H[N] = FMath::Max(H[N], In[N] - 80.f);   // (an open hollow stays one, but never deeper than he can jump out of)
+			}
+		}
+	}
+	// Smoothed twice, never more than 6 cm over the bricks nor 35 cm into them.
+	const TArray<float> Bricks = H;
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		const TArray<float> Was = H;
+		for (int32 i = 1; i < NX - 1; ++i)
+		{
+			for (int32 j = 1; j < NY - 1; ++j)
+			{
+				const int32 N = i * NY + j;
+				const float Mean = Was[N] * 0.4f + (Was[N - 1] + Was[N + 1] + Was[N - NY] + Was[N + NY]) * 0.15f;
+				H[N] = FMath::Clamp(Mean, FMath::Max(Bricks[N] - 35.f, 0.f), Bricks[N] + 6.f);
+			}
+		}
+	}
+	TArray<FVector> Verts;
+	TArray<int32> Tris;
+	const FVector Base(B.GetCenter().X, B.GetCenter().Y, AZSRaidTerrain::HeightAt(B.GetCenter().X, B.GetCenter().Y));
+	Verts.Reserve(NX * NY);
+	float Highest = 0.f;
+	for (int32 N = 0; N < NX * NY; ++N)
+	{
+		// The foot of a tall part drawn up to it: left on the grid, the slope between the two stood most of a square out in
+		// the open, and a man brushing past was stopped by it well short of the bricks.
+		FVector2D In(0.f, 0.f);
+		const int32 I = N / NY, J = N % NY;
+		if (I > 0 && J > 0 && I < NX - 1 && J < NY - 1 && H[N] <= 45.f)
+		{
+			for (const auto& W : Way)
+			{
+				In += H[(I + W[0]) * NY + J + W[1]] > 45.f ? FVector2D(W[0], W[1]) : FVector2D(0.f, 0.f);
+			}
+			for (int32 K = 0; In.IsNearlyZero() && K < 4; ++K)
+			{
+				const int32 DI = K < 2 ? 1 : -1, DJ = K % 2 ? 1 : -1;
+				In = H[(I + DI) * NY + J + DJ] > 45.f ? FVector2D(DI, DJ) : In;
+			}
+			In = In.GetSafeNormal() * Cell * 0.6f;
+		}
+		Verts.Add(FVector(O.X + I * Cell + In.X, O.Y + J * Cell + In.Y, G[N] + H[N] - 8.f) - Base);
+		Highest = FMath::Max(Highest, H[N]);
+	}
+	if (Highest < 40.f)
+	{
+		return true;   // (low enough to wade through)
+	}
+	auto Quad = [&Tris](int32 A, int32 AY, int32 AX, int32 AXY)
+	{
+		Tris.Append({ A, AY, AX, AX, AY, AXY });   // (facing up)
+	};
+	for (int32 i = 0; i < NX - 1; ++i)
+	{
+		for (int32 j = 0; j < NY - 1; ++j)
+		{
+			const int32 N = i * NY + j;
+			const int32 C[4] = { N, N + 1, N + NY, N + NY + 1 };
+			const float Most = FMath::Max(FMath::Max(H[C[0]], H[C[1]]), FMath::Max(H[C[2]], H[C[3]]));
+			const float Least = FMath::Min(FMath::Min(H[C[0]], H[C[1]]), FMath::Min(H[C[2]], H[C[3]]));
+			if (Most < 9.f)
+			{
+				continue;   // (under the ground)
+			}
+			Quad(C[0], C[1], C[2], C[3]);
+			// It is a shell: shelves inside a tall one, so nothing is ever stood or led into the hollow.
+			for (float Up = 90.f; Up < Least - 40.f; Up += 90.f)
+			{
+				const int32 V = Verts.Num();
+				for (const int32 K : C)
+				{
+					Verts.Add(FVector(Verts[K].X, Verts[K].Y, G[K] + Up - Base.Z));
+				}
+				Quad(V, V + 1, V + 2, V + 3);
+			}
+		}
+	}
+	UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this);
+	C->SetMobility(EComponentMobility::Static);
+	C->bUseComplexAsSimpleCollision = true;
+	C->bUseAsyncCooking = false;
+	C->SetWorldTransform(FTransform(Base));
+	C->SetCollisionProfileName(TEXT("BlockAll"));
+	C->SetCollisionResponseToAllChannels(ECR_Ignore);
+	C->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	C->SetHiddenInGame(true);
+	C->SetCastShadow(false);
+	C->SetCanEverAffectNavigation(true);
+	C->SetupAttachment(GetRootComponent());
+	C->CreateMeshSection(0, Verts, Tris, TArray<FVector>(), TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>(), true);
+	C->RegisterComponent();
+	++FittedHeaps;
+	FitSeconds += FPlatformTime::Seconds() - T0;
+	return true;
 }
 
 void AZSWarTown::OpenGateRoad(AActor* Gate)
@@ -1033,7 +1530,15 @@ void AZSWarTown::BuildOutskirts()
 	}
 	// Burnt-out tanks in the field and one at the gate.
 	Wreck(TEXT("/Game/ZS_Imported/Meshy/Props/SM_ZS_Sherman.SM_ZS_Sherman"), FVector2D(-14600.f, 1500.f), 35.f, 1.25f, true);
-	Wreck(TEXT("/Game/ZS_Imported/Meshy/Props/SM_ZS_Tiger.SM_ZS_Tiger"), FVector2D(-11300.f, 900.f), 160.f, 1.32f, false);
+	// (Round 6: the one in front of the drop - "a red tank ... who doesn't fight" - knocked out and burning, unmistakably.)
+	if (CVarWarKnockedOut.GetValueOnGameThread() != 0)
+	{
+		KnockedOutTank(FVector2D(-11300.f, 900.f), 160.f, 1.32f);
+	}
+	else
+	{
+		Wreck(TEXT("/Game/ZS_Imported/Meshy/Props/SM_ZS_Tiger.SM_ZS_Tiger"), FVector2D(-11300.f, 900.f), 160.f, 1.32f, false);
+	}
 }
 
 void AZSWarTown::BuildSkyline()
@@ -1769,6 +2274,70 @@ void AZSWarTown::PlazaClutter()
 	UE_LOG(LogZS, Log, TEXT("War town: %d pieces on the open ground before the gate."), N);
 }
 
+static TAutoConsoleVariable<int32> CVarWarGroundScars(TEXT("zs.War.GroundScars"), 90,
+	TEXT("1947, round 6: how many blast scorches are burnt into the main street, the square and the open ground before the gate when the town is built (dark decals, a flat spread of brick by some of the big ones; nothing to trip on). 0 = none, as before. Read when the map is built."));
+
+void AZSWarTown::GroundScars()
+{
+	using namespace ZSWarLayout;
+	const int32 Count = FMath::Clamp(CVarWarGroundScars.GetValueOnGameThread(), 0, 400);
+	UMaterialInterface* Scorch = Count > 0 ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Scorch.M_ZS_Scorch"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+	if (!Scorch)
+	{
+		return;
+	}
+	// (The street was swept-looking: a whole war fought over it and not a mark on the cobbles or the open ground. Shell
+	// and grenade scorches, a few overlapping, most of them off the middle where the fighting hugged the kerbs.)
+	FRandomStream Rng(4711 + Seed);
+	static const TCHAR* const Spreads[] = { TEXT("DebrisK"), TEXT("DebrisF"), TEXT("DebrisL"), TEXT("DebrisD") };
+	int32 N = 0, Spread = 0;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		float X, Y;
+		const float Where = Rng.FRand();
+		if (Where < 0.3f)
+		{
+			X = Rng.FRandRange(-17500.f, -10800.f);   // the open ground between the drop zone and the gate
+			Y = Rng.FRandRange(-4500.f, 4500.f);
+		}
+		else if (Where < 0.75f)
+		{
+			X = Rng.FRandRange(RowsSouth + 300.f, RowsNorth);   // the main street, kerb to kerb
+			Y = (Rng.FRand() < 0.5f ? -1.f : 1.f) * (StreetHalfWidth - 150.f) * FMath::Sqrt(Rng.FRand());
+		}
+		else
+		{
+			X = Rng.FRandRange(SquareSouthX, SquareNorthX);   // the market square
+			Y = Rng.FRandRange(-SquareHalfY + 300.f, SquareHalfY - 300.f);
+		}
+		const float R = Rng.FRandRange(110.f, 360.f);
+		const float G = AZSRaidTerrain::HeightAt(X, Y);
+		UDecalComponent* D = NewObject<UDecalComponent>(this);
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Scorch, D);
+		MID->SetScalarParameterValue(TEXT("Darkness"), Rng.FRandRange(0.55f, 0.9f));
+		MID->SetScalarParameterValue(TEXT("Opacity"), Rng.FRandRange(0.45f, 0.8f));
+		D->SetDecalMaterial(MID);
+		D->SetupAttachment(GetRootComponent());
+		D->SetUsingAbsoluteScale(true);
+		D->DecalSize = FVector(90.f, R, R * Rng.FRandRange(0.7f, 1.f));
+		D->SetWorldLocationAndRotation(FVector(X, Y, G + 10.f), FRotator(-90.f, Rng.FRandRange(0.f, 360.f), 0.f));
+		D->SetFadeScreenSize(0.001f);
+		D->RegisterComponent();
+		++N;
+		// Some of the big ones with the brick and plaster it threw out lying flat round its edge (no collision).
+		if (R > 250.f && Rng.FRand() < 0.35f && !IsKeptClear(X, Y))
+		{
+			const FVector2D Off = FVector2D(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f).Vector()) * R * 0.8f;
+			if (PlaceMesh(*KBDebris(Spreads[Rng.RandRange(0, UE_ARRAY_COUNT(Spreads) - 1)]), FVector(X + Off.X, Y + Off.Y, -4.f), FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f),
+				Rng.FRandRange(0.45f, 0.75f), false))
+			{
+				++Spread;
+			}
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("War town: %d blast scorches on the streets, the square and the open ground (zs.War.GroundScars), %d with a spread of brick."), N, Spread);
+}
+
 void AZSWarTown::Air()
 {
 	using namespace ZSWarLayout;
@@ -1818,6 +2387,112 @@ void AZSWarTown::Tick(float DeltaSeconds)
 	{
 		CleanFlags();
 	}
+	if (GhostsIn > 0.f && (GhostsIn -= DeltaSeconds) <= 0.f)
+	{
+		FixGhosts();
+	}
+	TickBoxedIn(DeltaSeconds);
+}
+
+/** No way out of 1.3 m round a man at C (the capsule's middle): not on foot in any of 16 directions, not by a step, not by a
+ *  jump. Men and the ground's own rise do not count. */
+static bool IsBoxedIn(UWorld* World, const FVector& C, float R, float HH, const FCollisionQueryParams& Q, const FCollisionResponseParams& RP)
+{
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(R - 2.f, HH - 2.f);
+	FHitResult H;
+	for (const float Up : { 8.f, 45.f, 95.f })
+	{
+		const FVector A = C + FVector(0.f, 0.f, Up);
+		if (World->SweepSingleByChannel(H, C + FVector(0.f, 0.f, 4.f), A, FQuat::Identity, ECC_Pawn, Shape, Q, RP))
+		{
+			return true;   // (his head against something: no higher step, no jump)
+		}
+		for (int32 i = 0; i < 16; ++i)
+		{
+			if (!World->SweepSingleByChannel(H, A, A + FRotator(0.f, i * 22.5f, 0.f).Vector() * 130.f, FQuat::Identity, ECC_Pawn, Shape, Q, RP))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+/** Tests (zs.War.BoxMe): seconds left of pushing forward for him. */
+static float GBoxMePush = 0.f;
+
+void AZSWarTown::TickBoxedIn(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	ACharacter* Me = World ? Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(World, 0)) : nullptr;
+	const UCharacterMovementComponent* Move = Me ? Me->GetCharacterMovement() : nullptr;
+	UCapsuleComponent* Cap = Me ? Me->GetCapsuleComponent() : nullptr;
+	if (CVarWarLetOut.GetValueOnGameThread() == 0 || !Move || !Cap || !(Move->IsMovingOnGround() || Move->IsFalling()) || Cap->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+	{
+		BoxedPush = 0.f;
+		return;
+	}
+	const FVector P = Me->GetActorLocation();
+	if (Move->IsMovingOnGround() && (Trail.Num() == 0 || FVector::DistSquared(Trail.Last(), P) > FMath::Square(100.f)))
+	{
+		if (Trail.Num() >= 12) { Trail.RemoveAt(0); }
+		Trail.Add(P);
+	}
+	if (FVector::DistSquared2D(P, BoxedAt) > FMath::Square(120.f))
+	{
+		BoxedAt = P;
+		BoxedPush = 0.f;
+		return;
+	}
+	if (GBoxMePush > 0.f)
+	{
+		GBoxMePush -= DeltaSeconds;
+		Me->AddMovementInput(Me->GetActorForwardVector(), 1.f);
+	}
+	BoxedPush += GBoxMePush > 0.f || Me->GetLastMovementInputVector().SizeSquared2D() > 0.1f ? DeltaSeconds : 0.f;
+	if (BoxedPush < 4.f)
+	{
+		return;
+	}
+	BoxedPush = 3.f;   // (looked at again in a second)
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSWarBoxedIn), false, Me);
+	FCollisionResponseParams RP;
+	Cap->InitSweepCollisionParams(Q, RP);
+	RP.CollisionResponse.SetResponse(ECC_Pawn, ECR_Ignore);
+	const float R = Cap->GetScaledCapsuleRadius(), HH = Cap->GetScaledCapsuleHalfHeight();
+	if (!IsBoxedIn(World, P, R, HH, Q, RP))
+	{
+		return;
+	}
+	auto Clear = [&](const FVector& At)
+	{
+		return FVector::DistSquared2D(At, P) > FMath::Square(130.f) && !World->OverlapBlockingTestByChannel(At + FVector(0.f, 0.f, 4.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(R, HH), Q, RP)
+			&& !IsBoxedIn(World, At, R, HH, Q, RP);
+	};
+	FVector To = FVector::ZeroVector;
+	bool bFound = false;
+	for (int32 i = Trail.Num() - 1; i >= 0 && !bFound; --i)
+	{
+		bFound = Clear(Trail[i]);
+		To = Trail[i];
+	}
+	for (float Out = 150.f; Out <= 600.f && !bFound; Out += 75.f)
+	{
+		for (int32 i = 0; i < 16 && !bFound; ++i)
+		{
+			const FVector D = FRotator(0.f, i * 22.5f, 0.f).Vector() * Out;
+			To = FVector(P.X + D.X, P.Y + D.Y, AZSRaidTerrain::HeightAt(P.X + D.X, P.Y + D.Y) + HH + 6.f);
+			bFound = Clear(To);
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("War town: the player boxed in at (%.1f, %.1f) m - %s (zs.War.LetOut)."), P.X / 100.f, P.Y / 100.f,
+		bFound ? *FString::Printf(TEXT("let out to (%.1f, %.1f) m"), To.X / 100.f, To.Y / 100.f) : TEXT("no clear ground within 6 m"));
+	if (bFound)
+	{
+		Me->TeleportTo(To + FVector(0.f, 0.f, 4.f), Me->GetActorRotation(), false, true);
+		Trail.Reset();
+	}
+	BoxedPush = 0.f;
 }
 
 // ---- The flyovers -------------------------------------------------------------------------------------------------
@@ -2493,6 +3168,459 @@ static FAutoConsoleCommandWithWorldAndArgs GZSWarPartsCmd(TEXT("zs.War.Parts"),
 	TEXT("Tests: zs.War.Parts X Y R (m) - log every solid part within R of X, Y."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ZSWarParts));
 
+// ---- Round 6: invisible walls (the owner: "I still keep getting hit by invisible barriers") ---------------------------
+
+namespace
+{
+	/** A piece a man cannot see: a shape (box, capsule), hidden in the game, or not drawn (a loose crate's own box is its body). */
+	bool IsUnseenPart(const UPrimitiveComponent* P)
+	{
+		return P && !(P->GetOwner() && P->GetOwner()->IsA<AZSLooseProp>()) && (P->IsA<UShapeComponent>() || !P->IsVisible() || P->bHiddenInGame);
+	}
+
+	/** What the invisible-wall sweep found against one piece. */
+	struct FGhostTally
+	{
+		int32 Hits = 0;
+		float WorstGap = 0.f;
+		FVector At = FVector::ZeroVector;
+		bool bOwnTriangles = false;   // (its own triangles were met further along the same sweep: it has some to collide with)
+	};
+	struct FGhostSweep
+	{
+		int32 Points = 0, Free = 0, Sweeps = 0, Blocked = 0, Ghosts = 0, Hidden = 0;
+		TMap<TWeakObjectPtr<UPrimitiveComponent>, FGhostTally> ByPart;
+		TMap<FIntPoint, int32> ByCell;
+		double Seconds = 0.0;
+	};
+
+	/** How far along A -> B the capsule gets before it meets something a man can SEE: the triangles of anything a query
+	 *  meets (the houses, the heaps' bricks, camera-only props), looking through hidden blockers and shapes. */
+	float SeenAlong(UWorld* W, const FVector& A, const FVector& B, const FCollisionShape& Shape, FCollisionQueryParams Q, const UPrimitiveComponent*& Seen)
+	{
+		Q.bTraceComplex = true;
+		FCollisionObjectQueryParams Obj;
+		Obj.AddObjectTypesToQuery(ECC_WorldStatic);
+		Obj.AddObjectTypesToQuery(ECC_WorldDynamic);
+		Obj.AddObjectTypesToQuery(ECC_PhysicsBody);
+		Obj.AddObjectTypesToQuery(ECC_Destructible);
+		Seen = nullptr;
+		for (int32 i = 0; i < 6; ++i)
+		{
+			FHitResult H;
+			if (!W->SweepSingleByObjectType(H, A, B, FQuat::Identity, Obj, Shape, Q))
+			{
+				return float(FVector::Dist(A, B));
+			}
+			if (IsUnseenPart(H.GetComponent()))
+			{
+				Q.AddIgnoredComponent(H.GetComponent());
+				continue;
+			}
+			Seen = H.GetComponent();
+			return H.bStartPenetrating ? 0.f : float(H.Distance);
+		}
+		return 0.f;
+	}
+
+	/** The player's capsule swept 1.5 m 8 ways from every point of a grid (on the ground, or a floor a step up): where a
+	 *  sweep is stopped (and a step higher gets no further) at least Gap cm short of anything he can see. */
+	FGhostSweep GhostSweep(UWorld* World, float Cell, const FBox2D& Area, float Gap, float DrawFor)
+	{
+		FGhostSweep S;
+		if (!World)
+		{
+			return S;
+		}
+		const double T0 = FPlatformTime::Seconds();
+		const FProbeBody Body(World);
+		const float Reach = 150.f;
+		FVector Dirs[8];
+		for (int32 k = 0; k < 8; ++k)
+		{
+			Dirs[k] = FRotator(0.f, 45.f * k, 0.f).Vector();
+		}
+		for (float X = Area.Min.X; X <= Area.Max.X; X += Cell)
+		{
+			for (float Y = Area.Min.Y; Y <= Area.Max.Y; Y += Cell)
+			{
+				++S.Points;
+				const FVector C = Body.At(X, Y);
+				if (Body.Inside(World, C))
+				{
+					continue;
+				}
+				++S.Free;
+				// (Nothing within reach of him at all - most of the street: none of the 8 sweeps can be stopped.)
+				if (!World->OverlapBlockingTestByChannel(C, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeBox(FVector(Body.R + Reach, Body.R + Reach, Body.HH)), Body.Q, Body.RP))
+				{
+					S.Sweeps += 8;
+					continue;
+				}
+				for (const FVector& D : Dirs)
+				{
+					++S.Sweeps;
+					FHitResult H;
+					if (!World->SweepSingleByChannel(H, C, C + D * Reach, FQuat::Identity, ECC_Pawn, Body.Shape, Body.Q, Body.RP) || H.bStartPenetrating)
+					{
+						continue;
+					}
+					FHitResult Up;
+					const FVector CU = C + FVector(0.f, 0.f, Body.StepH);
+					if (!World->SweepSingleByChannel(Up, CU, CU + D * Reach, FQuat::Identity, ECC_Pawn, Body.Shape, Body.Q, Body.RP) || (!Up.bStartPenetrating && Up.Distance > H.Distance + 30.f))
+					{
+						continue;   // (a step he takes by himself)
+					}
+					++S.Blocked;
+					UPrimitiveComponent* P = H.GetComponent();
+					if (!P)
+					{
+						continue;
+					}
+					const UPrimitiveComponent* Seen = nullptr;
+					const float SeenAt = SeenAlong(World, C, C + D * (Reach + Gap + 60.f), Body.Shape, Body.Q, Seen);
+					const float Short = SeenAt - float(H.Distance);
+					if (Short < Gap)
+					{
+						continue;
+					}
+					++S.Ghosts;
+					const bool bHidden = IsUnseenPart(P);
+					S.Hidden += bHidden ? 1 : 0;
+					FGhostTally& T = S.ByPart.FindOrAdd(TWeakObjectPtr<UPrimitiveComponent>(P));
+					++T.Hits;
+					T.bOwnTriangles |= Seen == P;
+					if (Short > T.WorstGap)
+					{
+						T.WorstGap = Short;
+						T.At = H.ImpactPoint;
+					}
+					S.ByCell.FindOrAdd(FIntPoint(FMath::FloorToInt32(X / 1000.f), FMath::FloorToInt32(Y / 1000.f)))++;
+					if (DrawFor > 0.f)
+					{
+						DrawDebugPoint(World, H.ImpactPoint + FVector(0.f, 0.f, 30.f), 14.f, bHidden ? FColor::Magenta : FColor::Cyan, false, DrawFor);
+						DrawDebugLine(World, H.ImpactPoint, C + D * FMath::Min(SeenAt, Reach + Gap + 60.f), FColor::Cyan, false, DrawFor, 0, 3.f);
+					}
+				}
+			}
+		}
+		S.Seconds = FPlatformTime::Seconds() - T0;
+		return S;
+	}
+
+	FString GhostLine(const UPrimitiveComponent* P, const FGhostTally& T)
+	{
+		const FBox B = P->Bounds.GetBox();
+		const float G = AZSRaidTerrain::HeightAt(B.GetCenter().X, B.GetCenter().Y);
+		return FString::Printf(TEXT("%4d  %s%s at (%.1f, %.1f) m, up to %.0f cm short of anything seen; the piece %.0f x %.0f m, %.0f cm high, pawn %d%s"), T.Hits,
+			IsUnseenPart(P) ? TEXT("[hidden] ") : TEXT(""), *ProbeName(P), T.At.X / 100.f, T.At.Y / 100.f, T.WorstGap, B.GetSize().X / 100.f, B.GetSize().Y / 100.f,
+			float(B.Max.Z) - G, int32(P->GetCollisionResponseToChannel(ECC_Pawn)), T.bOwnTriangles ? TEXT(", its triangles further on") : TEXT(""));
+	}
+
+	void LogGhosts(const FGhostSweep& S, const TCHAR* What, int32 Rows)
+	{
+		UE_LOG(LogZS, Log, TEXT("Map ghosts (%s): %d points (%d clear to stand on) x 8 ways = %d sweeps of 150 cm: %d stopped, %d of them short of anything a man can see (INVISIBLE WALLS %d, %d by hidden pieces) against %d pieces. %.2f s."),
+			What, S.Points, S.Free, S.Sweeps, S.Blocked, S.Ghosts, S.Ghosts, S.Hidden, S.ByPart.Num(), S.Seconds);
+		TArray<TPair<TWeakObjectPtr<UPrimitiveComponent>, FGhostTally>> Sorted;
+		for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, FGhostTally>& It : S.ByPart)
+		{
+			Sorted.Add(It);
+		}
+		Sorted.Sort([](const auto& A, const auto& B) { return A.Value.Hits > B.Value.Hits; });
+		for (int32 i = 0; i < FMath::Min(Rows, Sorted.Num()); ++i)
+		{
+			if (const UPrimitiveComponent* P = Sorted[i].Key.Get())
+			{
+				UE_LOG(LogZS, Log, TEXT("Map ghosts:   %s"), *GhostLine(P, Sorted[i].Value));
+			}
+		}
+		TArray<TPair<FIntPoint, int32>> Cells = S.ByCell.Array();
+		Cells.Sort([](const TPair<FIntPoint, int32>& A, const TPair<FIntPoint, int32>& B) { return A.Value > B.Value; });
+		FString List;
+		for (int32 i = 0; i < FMath::Min(12, Cells.Num()); ++i)
+		{
+			List += FString::Printf(TEXT("%s(%d..%d, %d..%d) %d"), i ? TEXT("; ") : TEXT(""), Cells[i].Key.X * 10, Cells[i].Key.X * 10 + 10, Cells[i].Key.Y * 10, Cells[i].Key.Y * 10 + 10, Cells[i].Value);
+		}
+		if (!List.IsEmpty())
+		{
+			UE_LOG(LogZS, Log, TEXT("Map ghosts:   worst 10 m squares (X.., Y.. m): %s"), *List);
+		}
+	}
+
+	/** The playable town: the drop zone's rubble field to the cathedral, back street to back street. */
+	const FBox2D GGhostArea(FVector2D(-22000.f, -10500.f), FVector2D(17000.f, 10500.f));
+
+	/** A mesh's collision made of its own triangles (in memory; the asset on disk is not touched). False if it has none. */
+	bool ToOwnTriangles(UStaticMesh* SM)
+	{
+		UBodySetup* Body = SM ? SM->GetBodySetup() : nullptr;
+		if (!Body || Body->CollisionTraceFlag == CTF_UseComplexAsSimple || Body->CollisionTraceFlag == CTF_UseSimpleAsComplex)
+		{
+			return false;
+		}
+		const TEnumAsByte<ECollisionTraceFlag> Was = Body->CollisionTraceFlag;
+		Body->CollisionTraceFlag = CTF_UseComplexAsSimple;
+		// (The rebuild only where the collision can be cooked on the spot - the editor. A packaged game cannot cook it
+		// at run time, and invalidating there would lose the mesh's cooked collision altogether - round 6 review.)
+		if (Body->TriMeshGeometries.Num() == 0)
+		{
+#if WITH_EDITOR
+			Body->InvalidatePhysicsData();
+			Body->CreatePhysicsMeshes();
+#endif
+		}
+		if (Body->TriMeshGeometries.Num() == 0)
+		{
+			Body->CollisionTraceFlag = Was;   // (nothing to stand on: left as it was)
+#if WITH_EDITOR
+			Body->InvalidatePhysicsData();
+			Body->CreatePhysicsMeshes();
+#endif
+			return false;
+		}
+		return true;
+	}
+}
+
+void AZSWarTown::FixGhosts()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const float Gap = FMath::Max(10.f, CVarWarGhostGap.GetValueOnGameThread());
+	const float Cell = FMath::Clamp(CVarWarGhostCell.GetValueOnGameThread(), 75.f, 1000.f);
+	UStaticMesh* const ConeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	TSet<UStaticMesh*> Done;
+	TArray<FString> Through, Left;
+	TMap<FString, int32> TriNames;
+	int32 Remade = 0, Shrunk = 0;
+	FGhostSweep First;
+	double Seconds = 0.0;
+	TMap<UStaticMeshComponent*, float> ConeDrawn;
+	// (The kit's damage and grime cards - meshes named .._Decal.., flat on the walls - let men through everywhere, not
+	// only where a look met one: B2 still found three bullet-hole cards the first two looks had not reached. The wall
+	// behind each still stops him; rounds and the camera still meet the card.)
+	int32 Cards = 0;
+	for (TObjectIterator<UStaticMeshComponent> CardIt; CardIt; ++CardIt)
+	{
+		UStaticMeshComponent* Card = *CardIt;
+		const UStaticMesh* CardMesh = Card ? Card->GetStaticMesh() : nullptr;
+		if (CardMesh && Card->GetWorld() == World && Card->IsRegistered() && Card->GetCollisionEnabled() != ECollisionEnabled::NoCollision
+			&& Card->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block && CardMesh->GetName().Contains(TEXT("_Decal")))
+		{
+			Card->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+			Card->SetCanEverAffectNavigation(false);
+			++Cards;
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("War town: %d of the kit's wall cards (.._Decal..) let men through before the look for invisible walls."), Cards);
+	// (Two looks: a piece fixed in the first can uncover another's box behind it - the checkpoint's platforms hid its
+	// house's. The second look only if the first changed something.)
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		const FGhostSweep Found = GhostSweep(World, Cell, GGhostArea, Gap, 0.f);
+		Seconds += Found.Seconds;
+		if (Pass == 0)
+		{
+			First = Found;
+			LogGhosts(Found, TEXT("found when the town was built"), 30);
+		}
+		else
+		{
+			LogGhosts(Found, TEXT("second look"), 15);
+		}
+		TSet<UStaticMesh*> Tri;
+		int32 Changed = 0;
+		Left.Reset();
+		for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, FGhostTally>& It : Found.ByPart)
+		{
+			UPrimitiveComponent* P = It.Key.Get();
+			if (!P)
+			{
+				continue;
+			}
+			UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(P);
+			UStaticMesh* SM = SMC ? SMC->GetStaticMesh() : nullptr;
+			const FBox B = P->Bounds.GetBox();
+			const float Top = float(B.Max.Z) - AZSRaidTerrain::HeightAt(B.GetCenter().X, B.GetCenter().Y);
+			const float Span = float(FMath::Max(B.GetExtent().X, B.GetExtent().Y));
+			if (IsUnseenPart(P))
+			{
+				if (SMC && SM == ConeMesh && P->GetOwner() == this && It.Value.WorstGap >= Gap)
+				{
+					// A heap's smooth cone standing out past its bricks: drawn in by three quarters of how far short of the
+					// bricks it stopped him, 10 to 40% a look and to no less than 55% in all (its height kept), so a man
+					// meets the bricks, or near enough, before the cone. (B2's flat 15% left cones up to 2 m out.)
+					const float Radius = FMath::Max(Span, 50.f);
+					const float* WasDrawn = ConeDrawn.Find(SMC);
+					const float Was = WasDrawn ? *WasDrawn : 1.f;
+					const float Want = FMath::Max(0.55f, Was * FMath::Clamp(1.f - 0.75f * It.Value.WorstGap / Radius, 0.6f, 0.9f));
+					ConeDrawn.Add(SMC, Want);
+					SMC->SetWorldScale3D(SMC->GetComponentScale() * FVector(Want / Was, Want / Was, 1.f));
+					SMC->RecreatePhysicsState();
+					FNavigationSystem::UpdateComponentData(*SMC);
+					++Shrunk;
+					++Changed;
+				}
+				Left.Add(GhostLine(P, It.Value));   // (the bridge's slab, and the cones even drawn in: logged)
+			}
+			else if (SM && SM->GetName().Contains(TEXT("Decal")))
+			{
+				// The kit's damage and grime cards on the walls (meshes, not decals) had a box out from the wall: men pass
+				// them now (the wall behind still stops them).
+				P->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+				P->SetCanEverAffectNavigation(false);
+				Through.Add(ProbeName(P));
+				++Changed;
+			}
+			else if (SM && (It.Value.bOwnTriangles || (Top > 120.f || Span > 150.f)))
+			{
+				if (!Done.Contains(SM))
+				{
+					Tri.Add(SM);
+				}
+				else
+				{
+					Left.Add(GhostLine(P, It.Value));   // (already its own triangles: a ledge or an overhang he cannot pass)
+				}
+			}
+			else if (Top < 120.f && Span < 150.f)
+			{
+				// A small piece with no triangles of its own where it stopped him: men pass through it now (rounds, sight and
+				// the camera still meet it).
+				P->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+				P->SetCanEverAffectNavigation(false);
+				Through.Add(ProbeName(P));
+				++Changed;
+			}
+			else
+			{
+				Left.Add(GhostLine(P, It.Value));
+			}
+		}
+		TSet<UStaticMesh*> Now;
+		for (UStaticMesh* SM : Tri)
+		{
+			if (ToOwnTriangles(SM))
+			{
+				Now.Add(SM);
+				Done.Add(SM);
+			}
+		}
+		if (Now.Num() > 0)
+		{
+			for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+			{
+				UStaticMeshComponent* C = *It;
+				if (C && C->GetWorld() == World && C->IsRegistered() && C->IsPhysicsStateCreated() && Now.Contains(C->GetStaticMesh()))
+				{
+					C->RecreatePhysicsState();
+					FNavigationSystem::UpdateComponentData(*C);
+					TriNames.FindOrAdd(ProbeName(C))++;
+					++Remade;
+				}
+			}
+		}
+		Changed += Now.Num();
+		if (Changed == 0)
+		{
+			break;
+		}
+	}
+	// (Measured again only for tests - zs.War.GhostFix 2: the sweep costs a moment at the start; zs.War.Ghosts measures any time.)
+	const bool bAgain = CVarWarGhostFix.GetValueOnGameThread() >= 2;
+	const FGhostSweep After = bAgain ? GhostSweep(World, Cell, GGhostArea, Gap, 0.f) : FGhostSweep();
+	FString Names;
+	for (const TPair<FString, int32>& N : TriNames)
+	{
+		Names += FString::Printf(TEXT("%s%s x%d"), Names.IsEmpty() ? TEXT("") : TEXT(", "), *N.Key, N.Value);
+	}
+	UE_LOG(LogZS, Log, TEXT("War town: invisible walls (zs.War.GhostFix, %.0f cm grid, %.0f cm short) - %d sweeps stopped short of anything you can see, by %d pieces; %d meshes now collide with their own triangles (%d pieces in the world: %s); %d small pieces and wall cards let men through (%s); %d heap cones drawn in; after: %s. %.2f + %.2f s."),
+		Cell, Gap, First.Ghosts, First.ByPart.Num(), Done.Num(), Remade, *Names, Through.Num(), *FString::Join(Through, TEXT(", ")), Shrunk,
+		bAgain ? *FString::Printf(TEXT("%d (%d by hidden pieces)"), After.Ghosts, After.Hidden) : TEXT("not measured (zs.War.GhostFix 2)"), Seconds, After.Seconds);
+	for (const FString& L : Left)
+	{
+		UE_LOG(LogZS, Log, TEXT("War town: invisible walls, left as it was: %s"), *L);
+	}
+	if (bAgain)
+	{
+		LogGhosts(After, TEXT("after the fix"), 15);
+	}
+}
+
+/** zs.War.Ghosts [Cell cm = 150] [Draw s = 0] [X0 X1 Y0 Y1 m]: the invisible-wall sweep (as zs.War.GhostFix runs it), logged:
+ *  how many sweeps stop short of anything a man can see, the pieces that do it (name, where, how far short), the worst
+ *  10 m squares; with Draw, cyan marks (magenta for hidden pieces) and a line to what he would have expected to meet. */
+static void ZSWarGhosts(const TArray<FString>& Args, UWorld* World)
+{
+	const float Cell = FMath::Clamp(Args.Num() > 0 ? FCString::Atof(*Args[0]) : 150.f, 50.f, 2000.f);
+	const float DrawFor = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.f;
+	FBox2D Area = GGhostArea;
+	if (Args.Num() > 5)
+	{
+		Area = FBox2D(FVector2D(FCString::Atof(*Args[2]) * 100.f, FCString::Atof(*Args[4]) * 100.f), FVector2D(FCString::Atof(*Args[3]) * 100.f, FCString::Atof(*Args[5]) * 100.f));
+	}
+	LogGhosts(GhostSweep(World, Cell, Area, FMath::Max(10.f, CVarWarGhostGap.GetValueOnGameThread()), DrawFor), TEXT("probe"), 40);
+}
+static FAutoConsoleCommandWithWorldAndArgs GZSWarGhostsCmd(TEXT("zs.War.Ghosts"),
+	TEXT("Tests: zs.War.Ghosts [Cell cm = 150] [Draw s = 0] [X0 X1 Y0 Y1 m] - sweep the player's capsule over the town and log every place he is stopped short of anything he can see (invisible walls): the pieces, where, how far short."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ZSWarGhosts));
+
+void AZSWarTown::ExplainStuck(ACharacter* Who, const FVector& Dir)
+{
+	UWorld* World = Who ? Who->GetWorld() : nullptr;
+	UCapsuleComponent* Cap = Who ? Who->GetCapsuleComponent() : nullptr;
+	const FVector D = Dir.GetSafeNormal2D();
+	if (!World || !Cap || D.IsNearlyZero())
+	{
+		return;
+	}
+	// His own capsule a hand off the floor (a floor he stands on is not what stops him), 80 cm on the way he wants to go.
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSWarStuck), false, Who);
+	FCollisionResponseParams RP;
+	Cap->InitSweepCollisionParams(Q, RP);
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Cap->GetScaledCapsuleRadius(), Cap->GetScaledCapsuleHalfHeight());
+	const FVector A = Who->GetActorLocation() + FVector(0.f, 0.f, 6.f);
+	FHitResult H;
+	if (!World->SweepSingleByChannel(H, A, A + D * 80.f, FQuat::Identity, ECC_Pawn, Shape, Q, RP))
+	{
+		UE_LOG(LogZS, Log, TEXT("Raid bot:   stuck against nothing within 80 cm (held up, or turning)."));
+		return;
+	}
+	const AActor* O = H.GetActor();
+	FString Kind = TEXT("a thing he can see");
+	if (O && O->IsA<APawn>())
+	{
+		Kind = TEXT("A MAN");
+	}
+	else if (O && O->IsA<AZSWarTank>())
+	{
+		Kind = TEXT("A TANK");
+	}
+	else if (O && O->IsA<AZSRaidTerrain>())
+	{
+		Kind = TEXT("THE GROUND (a slope or a lip)");
+	}
+	else
+	{
+		const UPrimitiveComponent* Seen = nullptr;
+		const float SeenAt = SeenAlong(World, A, A + D * 230.f, Shape, Q, Seen);
+		const float Short = SeenAt - float(H.Distance);
+		if (Short >= FMath::Max(10.f, CVarWarGhostGap.GetValueOnGameThread()))
+		{
+			Kind = FString::Printf(TEXT("AN INVISIBLE WALL (nothing seen for %.0f cm more)"), Short);
+		}
+		else if (IsUnseenPart(H.GetComponent()))
+		{
+			Kind = TEXT("a heap of brick he can see (its smooth shape)");
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("Raid bot:   stuck against %s - %s, %.0f cm ahead%s, at (%.1f, %.1f) m."), *ProbeName(H.GetComponent()), *Kind, H.Distance,
+		H.bStartPenetrating ? TEXT(" (already touching)") : TEXT(""), H.ImpactPoint.X / 100.f, H.ImpactPoint.Y / 100.f);
+}
+
 /**
  * zs.War.Probe [Cell cm = 300] [Draw s = 0] [X0 X1 Y0 Y1 m]: sweeps the player's own capsule (his collision, his step
  * height) 1.5 m in each of 8 directions from every point of a grid over the playable town, and counts where he is
@@ -2581,9 +3709,9 @@ static void ZSWarProbe(const TArray<FString>& Args, UWorld* World)
 				const float Top = B.IsValid ? B.Max.Z - AZSRaidTerrain::HeightAt(H.ImpactPoint.X, H.ImpactPoint.Y) : 0.f;
 				const float Wide = B.IsValid ? FMath::Max(B.GetExtent().X, B.GetExtent().Y) : 0.f;
 				const FString Name = ProbeName(P);
-				const bool bUnseen = P && !(P->GetOwner() && P->GetOwner()->IsA<AZSLooseProp>()) && Name != TEXT("Cone") && (P->IsA<UShapeComponent>() || !P->IsVisible() || P->bHiddenInGame);   // (a loose crate's own box is its body)
+				const bool bUnseen = P && !(P->GetOwner() && P->GetOwner()->IsA<AZSLooseProp>()) && Name != TEXT("Cone") && Name != TEXT("ProceduralMeshComponent") && (P->IsA<UShapeComponent>() || !P->IsVisible() || P->bHiddenInGame);   // (a loose crate's own box is its body)
 				const bool bSnag = !bUnseen && (Top < 90.f || (Wide < 60.f && Top < 200.f));
-				const bool bHeap = !bUnseen && !bSnag && (Name == TEXT("Cone") || Name.Contains(TEXT("Debris")) || Name.Contains(TEXT("rubble")) || Name.Contains(TEXT("broken")) || Name.Contains(TEXT("concrete")));
+				const bool bHeap = !bUnseen && !bSnag && (Name == TEXT("Cone") || Name == TEXT("ProceduralMeshComponent") || Name.Contains(TEXT("Debris")) || Name.Contains(TEXT("rubble")) || Name.Contains(TEXT("broken")) || Name.Contains(TEXT("concrete")));
 				Unseen += bUnseen ? 1 : 0;
 				Snags += bSnag ? 1 : 0;
 				HeapHits += bHeap ? 1 : 0;
@@ -2669,6 +3797,33 @@ static void ZSWarLaneCheck(UWorld* World)
 		UE_LOG(LogZS, Log, TEXT("Map lanes: %s, %.0f m: %d things in it%s%s"), L.Name, Len / 100.f, Names.Num(), Names.Num() ? TEXT(": ") : TEXT("."), *FString::Join(Names, TEXT("; ")));
 	}
 }
+
+/** Tests: eight walls round the player, 3 m high (gone after 20 s), and he pushes forward - zs.War.LetOut must let him out. */
+static void ZSWarBoxMe(const TArray<FString>&, UWorld* World)
+{
+	const APawn* Me = World ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Me || !Cube)
+	{
+		return;
+	}
+	for (int32 i = 0; i < 8; ++i)
+	{
+		const FRotator Rot(0.f, i * 45.f, 0.f);
+		if (AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(Me->GetActorLocation() + Rot.Vector() * 95.f + FVector(0.f, 0.f, 60.f), Rot))
+		{
+			A->SetMobility(EComponentMobility::Movable);
+			A->GetStaticMeshComponent()->SetStaticMesh(Cube);
+			A->SetActorScale3D(FVector(0.2f, 0.9f, 3.f));
+			A->SetLifeSpan(20.f);
+		}
+	}
+	GBoxMePush = 8.f;
+	UE_LOG(LogZS, Log, TEXT("War town: the player walled in for a test (zs.War.BoxMe) at (%.1f, %.1f) m."), Me->GetActorLocation().X / 100.f, Me->GetActorLocation().Y / 100.f);
+}
+static FAutoConsoleCommandWithWorldAndArgs GZSWarBoxMeCmd(TEXT("zs.War.BoxMe"),
+	TEXT("Tests: zs.War.BoxMe - eight walls round the player for 20 s; zs.War.LetOut must let him out."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ZSWarBoxMe));
 
 static FAutoConsoleCommandWithWorldAndArgs GZSWarProbeCmd(TEXT("zs.War.Probe"),
 	TEXT("Tests: zs.War.Probe [Cell cm = 300] [Draw s = 0] [X0 X1 Y0 Y1 m] - sweep the player's capsule 8 ways over a grid of the town and log where he is stopped by snags, unseen collision, heaps, and the pockets; then the tank lanes."),

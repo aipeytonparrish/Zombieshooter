@@ -181,6 +181,11 @@ private:
 	/** Defending the President: the drops sent at him so far, when he went down (below zero: on his feet). */
 	int32 DefendWavesSent = 0;
 	double PresidentDownAt = -1.0;
+	/** Round 6 (main): since when only the last few of their drops are left with none of them falling (below zero: not
+	 *  now), how many that is, and when the squad last said where. */
+	double DefendStragglersSince = -1.0;
+	int32 DefendStragglersLeft = 0;
+	double LastStragglerCall = -100.0;
 	bool bCalledLeaderHalf = false;
 	/** 0 the checkpoint, 1 the flak guns, 2 the garrison and the orbs, 3 hold the landing zone, 4 lifting out; 5 the Dread
 	 *  Commander (the last mission, after the flak), 6 holding the drops off the President (defending him). */

@@ -62,7 +62,7 @@
 static TAutoConsoleVariable<int32> CVarCoverAutoShoulder(TEXT("zs.Cover.AutoShoulder"), 1,
 	TEXT("1 = in cover the camera goes over the shoulder on the side you are working: round a left edge, or looking left along the wall, it takes the left shoulder so the left is as clear to aim at as the right (a swap of your own holds until the side changes); 0 = it stays where it was."));
 static TAutoConsoleVariable<int32> CVarZSCamInspect(TEXT("zs.CamInspect"), 0,
-	TEXT("Dev: look at the player's hands up close. 1 = from the right, 2 = from the front-left, 3 = from above-right, 4 = from the left. 5 = the nearest living zombie's face. 6 = overhead. 7 / 8 = the head from the front / side. 10 / 11 / 12 = the nearest squad mate's hands from his right / left / front; 13 / 14 = the nearest guard's from his right / left."));
+	TEXT("Dev: look at the player's hands up close. 1 = from the right, 2 = from the front-left, 3 = from above-right, 4 = from the left. 5 = the nearest living zombie's face. 6 = overhead. 7 / 8 = the head from the front / side. 10 / 11 / 12 = the nearest squad mate's hands from his right / left / front; 13 / 14 = the nearest guard's from his right / left. 20-27 = his whole body from the front and every 45 degrees round by his left (24 = the back), 28 = from above, 29 = the back up close (set zs.CamInspectDist to 230 or so)."));
 static TAutoConsoleVariable<int32> CVarZSThirdPerson(TEXT("zs.ThirdPerson"), 0,
 	TEXT("Dev: 1 = the retired over-the-shoulder camera (read when the player spawns). 0 = first person (the game)."));
 static TAutoConsoleVariable<float> CVarRaidSuppression(TEXT("zs.Raid.Suppression"), 1.f,
@@ -1497,6 +1497,22 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 		FirstPersonCamera->SetRelativeTransform(FTransform((FrozenAt - FrozenPos).Rotation(), FrozenPos).GetRelativeTransform(Socket));
 		bHide = false;
 	}
+	else if (const int32 Round = CVarZSCamInspect.GetValueOnGameThread(); Round >= 20 && Round <= 29)
+	{
+		// Round 6 (main), the whole body: 20 from the front, then every 45 degrees round by his left (22 his left, 24 the
+		// back, 26 his right), 28 from straight above, 29 the back from close. Aimed at the belly, so the head, the spine and
+		// the feet are all in the frame (zs.CamInspectDist 230 or so): the close views of the hands above cut the head and
+		// the back off, and a bent spine went by unseen.
+		const FVector F = GetActorForwardVector(), R = GetActorRightVector(), U = FVector::UpVector;
+		const float Turn = FMath::DegreesToRadians((Round - 20) * 45.f);
+		const FVector Center = GetMesh()->GetSocketLocation(Round >= 28 ? TEXT("spine_03") : TEXT("spine_01"));
+		const FVector Dir = Round == 28 ? (U - F * 0.02f) : Round == 29 ? (-F + U * 0.25f) : (F * FMath::Cos(Turn) - R * FMath::Sin(Turn) + U * 0.08f);
+		const FVector CamPos = Center + Dir.GetSafeNormal() * CVarZSCamInspectDist.GetValueOnGameThread() * (Round == 29 ? 0.5f : 1.f);
+		const FTransform Socket = ShoulderBoom->GetSocketTransform(USpringArmComponent::SocketName);
+		FirstPersonCamera->bUsePawnControlRotation = false;
+		FirstPersonCamera->SetRelativeTransform(FTransform((Center - CamPos).Rotation(), CamPos).GetRelativeTransform(Socket));
+		bHide = false;
+	}
 	else if (const int32 Inspect = CVarZSCamInspect.GetValueOnGameThread(); Inspect > 0 && GetMesh()->DoesSocketExist(TEXT("hand_r")))
 	{
 		const FVector F = GetActorForwardVector(), R = GetActorRightVector(), U = FVector::UpVector;
@@ -2039,6 +2055,15 @@ static TAutoConsoleVariable<float> CVarZSHeroFillNight(TEXT("zs.War.HeroFillNigh
 
 void AZSPlayerCharacter::UpdateHeroFill(float DeltaSeconds)
 {
+	// Round 6 (main): down the sights the fill goes out. It rides on the shoulder camera, which stays a metre and more
+	// behind while the view moves to the eye, and from there it lit the camera's side of the sights - in shade against
+	// the sky, as real sights are - as bright as the sun: the rear ring and the posts drew a pale grey a hand from the
+	// eye. Every frame, so it is out by the time the sights are up (the strength itself is worked out 5 times a second).
+	if (HeroFill && HeroFill->IsVisible())
+	{
+		const float Sight = WeaponComponent ? FMath::Clamp(WeaponComponent->GetSightAlpha(), 0.f, 1.f) : 0.f;
+		HeroFill->SetIntensity(HeroFillBase * (1.f - Sight));
+	}
 	HeroFillCheckIn -= DeltaSeconds;
 	if (HeroFillCheckIn > 0.f)
 	{
@@ -2094,7 +2119,11 @@ void AZSPlayerCharacter::UpdateHeroFill(float DeltaSeconds)
 	// (0.35 at night left him and the ground near black, a silhouette lost against it: a review, 06:05.)
 	const float Target = 5.f * Amount * Near * SunBoost * (AZSRaidTerrain::GetWarWeather() == 3 ? FMath::Clamp(CVarZSHeroFillNight.GetValueOnGameThread(), 0.f, 2.f) : 1.f);
 	// (Eased over about a second, so walking out from under a roof into the sun's line does not pop the light on him.)
-	HeroFill->SetIntensity(HeroFill->IsVisible() ? FMath::FInterpTo(HeroFill->Intensity, Target, 0.2f, 4.f) : Target);
+	HeroFillBase = HeroFill->IsVisible() ? FMath::FInterpTo(HeroFillBase, Target, 0.2f, 4.f) : Target;
+	{
+		const float Sight = WeaponComponent ? FMath::Clamp(WeaponComponent->GetSightAlpha(), 0.f, 1.f) : 0.f;
+		HeroFill->SetIntensity(HeroFillBase * (1.f - Sight));
+	}
 	HeroFill->SetVisibility(true);
 	// Everything he wears and carries on channel 1 too (kept on 0: the sun and the fires still light him).
 	for (AActor* A : Mine)

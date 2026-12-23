@@ -138,11 +138,37 @@ static TAutoConsoleVariable<float> CVarWarHold(TEXT("zs.War.HoldTime"), 60.f,
 	TEXT("1947: seconds the squad holds the landing zone before the ship is overhead."));
 static TAutoConsoleVariable<float> CVarWarFlakCharge(TEXT("zs.War.FlakCharge"), 4.f,
 	TEXT("1947: seconds standing at a flak gun to set the charge (it goes off 5 seconds later)."));
-static TAutoConsoleVariable<int32> CVarWarDefendWaves(TEXT("zs.War.DefendWaves"), 5,
+// 22 Dec, evening (the owner: "make it harder"). It was five drops of five, each in one bunch in the open in front of thirteen of
+// ours and a tank, and shot out of the sky: the player was never hit in four whole runs.
+static TAutoConsoleVariable<FString> CVarWarDefendMen(TEXT("zs.War.DefendMen"), TEXT("8 2 18"),
+	TEXT("1947: defending the President - men in the first drop, how many more in each one after it, and the most in one."));
+static TAutoConsoleVariable<float> CVarWarDefendEvery(TEXT("zs.War.DefendEvery"), 28.f,
+	TEXT("1947: defending the President - seconds from one drop to the next (no drop while zs.War.WaveCap of them are standing)."));
+static TAutoConsoleVariable<float> CVarWarDefendAir(TEXT("zs.War.DefendAir"), 0.35f,
+	TEXT("1947: defending the President - the share of our soldiers' rounds that still hit a man coming down by jump pack (1 = as on foot; yours are your own aim)."));
+static TAutoConsoleVariable<int32> CVarWarDefendBreakLeft(TEXT("zs.War.DefendBreakLeft"), 8,
+	TEXT("1947: defending the President - with this many of the last drop left or fewer, and none falling, the squad calls out the nearest, and they break in the end (zs.War.DefendBreakAfter). It was three, of 25."));
+static TAutoConsoleVariable<float> CVarWarDefendOurs(TEXT("zs.War.DefendOurs"), 0.7f,
+	TEXT("1947: defending the President - the same once they are on their feet. At 1 each of them lived twelve seconds, fell where he had landed, and two in three were shot by ours: nothing hung on the player."));
+static TAutoConsoleVariable<float> CVarWarDefendOut(TEXT("zs.War.DefendOut"), 42.f,
+	TEXT("1947: defending the President - how far off him they come down (m)."));
+static TAutoConsoleVariable<float> CVarWarDefendSkill(TEXT("zs.War.DefendSkill"), 2.5f,
+	TEXT("1947: defending the President - how much better these men hit our soldiers and him from 30 m and more than the Reich's others do (1 = the same). At you they shoot like the rest."));
+static TAutoConsoleVariable<float> CVarWarDefendClear(TEXT("zs.War.DefendClear"), 25.f,
+	TEXT("1947: defending the President - none of them comes down nearer to you than this (m)."));
+static TAutoConsoleVariable<float> CVarWarDefendElite(TEXT("zs.War.DefendElite"), 0.4f,
+	TEXT("1947: defending the President - from the third drop on, the share of the men fresh from the line who come converted (tier 2) instead."));
+static TAutoConsoleVariable<FString> CVarWarDefendAim(TEXT("zs.War.DefendAim"), TEXT("0.25 0.3 25"),
+	TEXT("1947: defending the President - the share of them sent for you, the share sent for him, and how many metres nearer that makes the one they are after when they pick a target."));
+static TAutoConsoleVariable<FString> CVarWarDefendPush(TEXT("zs.War.DefendPush"), TEXT("16 26"),
+	TEXT("1947: defending the President - how near those sent for him push up to him, and those sent for you to you (m; 0 = they fight from where they land)."));
+static TAutoConsoleVariable<int32> CVarWarDefendWaves(TEXT("zs.War.DefendWaves"), 6,
 	TEXT("1947: defending the President, how many drops the Reich sends at him before it breaks."));
-static TAutoConsoleVariable<float> CVarWarDefendBreakAfter(TEXT("zs.War.DefendBreakAfter"), 120.f,
+static TAutoConsoleVariable<float> CVarWarDefendBreakAfter(TEXT("zs.War.DefendBreakAfter"), 60.f,
 	TEXT("1947, round 6: defending the President, with every drop down and only the last one to three of them left, seconds without another of them falling before those break and run and the mission is won (0 = never: every last one has to go down). A quarter of that in, the squad says where the nearest is and the marker goes on him."));
-static TAutoConsoleVariable<float> CVarWarPresidentHealth(TEXT("zs.War.PresidentHealth"), 8.f,
+static TAutoConsoleVariable<float> CVarWarPresidentHeal(TEXT("zs.War.PresidentHeal"), 2.f,
+	TEXT("1947: health a second the President gets back when nothing has hit him for six seconds (a soldier of ours: 20). At a soldier's rate he was whole again before the next drop, and nothing done to him counted."));
+static TAutoConsoleVariable<float> CVarWarPresidentHealth(TEXT("zs.War.PresidentHealth"), 3.f,
 	TEXT("1947: how many times a soldier's health the President has (his staff's plate and the car's armour)."));
 // Round 4 (the owner: "we should have more allies on our side"): US infantry fighting in the town beside you.
 static TAutoConsoleVariable<int32> CVarWarAllies(TEXT("zs.War.Allies"), 2,
@@ -680,22 +706,18 @@ void AZSGameMode_War::SendWave(bool bToLandingZone)
 		NextWave = GetWorld()->GetTimeSeconds() + 15.0;   // (the town is full of them already)
 		return;
 	}
+	if (Stage == 6 && President)
+	{
+		SendAtPresident();
+		return;
+	}
 	bWaveFromEast = !bWaveFromEast;
 	const FVector2D Entry = bWaveFromEast ? ZSWarLayout::ReinforceEast : ZSWarLayout::ReinforceNorth;
 	// They come down short of the fight, between where they come in from and where he is.
-	const bool bAtPresident = Stage == 6 && President;
-	const FVector2D Target = bAtPresident ? FVector2D(President->GetActorLocation()) : bToLandingZone ? ZSWarLayout::LandingZone : FVector2D(Me->GetActorLocation());
-	FVector2D Dir = (Target - Entry).GetSafeNormal();
+	const FVector2D Target = bToLandingZone ? ZSWarLayout::LandingZone : FVector2D(Me->GetActorLocation());
+	const FVector2D Dir = (Target - Entry).GetSafeNormal();
 	const float Out = FMath::Max(0.f, float(FVector2D::Distance(Entry, Target)) - 6500.f);
-	FVector2D Centre = Entry + Dir * FMath::Min(Out, 9000.f);
-	if (bAtPresident)
-	{
-		// At the President: down in the fields round him, fifty-odd metres off, from the north-east, north-west, north...
-		static const float Bearings[] = { 35.f, -35.f, 0.f, 65.f, -65.f };
-		const float B = FMath::DegreesToRadians(Bearings[DefendWavesSent % UE_ARRAY_COUNT(Bearings)]);
-		Centre = Target + FVector2D(FMath::Cos(B), FMath::Sin(B)) * 5500.f;
-		Dir = (Target - Centre).GetSafeNormal();
-	}
+	const FVector2D Centre = Entry + Dir * FMath::Min(Out, 9000.f);
 	const int32 Count = 4 + (GS->WarStrength > 60.f ? 2 : 1);
 	FRandomStream Rng(WavesSent * 7919 + 13);
 	int32 Sent = 0, Moved = 0;
@@ -739,19 +761,150 @@ void AZSGameMode_War::SendWave(bool bToLandingZone)
 		++Sent;
 	}
 	++WavesSent;
-	if (bAtPresident && Sent > 0)
-	{
-		++DefendWavesSent;
-	}
 	UE_LOG(LogZS, Log, TEXT("War: reinforcement drop %d, %d men from the %s (%d of theirs standing; %d landing spots moved off a roof or a wall)."), WavesSent, Sent,
 		bWaveFromEast ? TEXT("east, down the cross street") : TEXT("north, behind the cathedral"), CountFit(EZSRaidTeam::Hostile), Moved);
 	LogUnits(TEXT("a drop"));
 	if (Sent > 0 && !IsMissionOver())
 	{
-		Radio(*GS->HQName, bAtPresident ? FString::Printf(TEXT("%s, %s. Drop coming down on the President - %s. %d of them."), *GS->TeamName, *GS->HQName,
-			*DescribeBearing(FVector(Centre, 0.f)), Sent)
-			: FString::Printf(TEXT("%s, %s. Enemy drop coming in from the %s. %d of them."), *GS->TeamName, *GS->HQName,
+		Radio(*GS->HQName, FString::Printf(TEXT("%s, %s. Enemy drop coming in from the %s. %d of them."), *GS->TeamName, *GS->HQName,
 			bWaveFromEast ? TEXT("east, down the north cross street") : TEXT("north, behind the cathedral"), Sent));
+	}
+}
+
+/** The numbers out of a setting ("8 2 18"; a test's command line has _ for the spaces): those not given stay as they are. */
+static void ZSWarNumbers(const FString& Text, float* Out, int32 Num)
+{
+	TArray<FString> Parts;
+	Text.Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+	for (int32 i = 0; i < Num && i < Parts.Num(); ++i)
+	{
+		Out[i] = FCString::Atof(*Parts[i]);
+	}
+}
+
+void AZSGameMode_War::SendAtPresident()
+{
+	float Men[3] = { 8.f, 2.f, 18.f };
+	ZSWarNumbers(CVarWarDefendMen.GetValueOnGameThread(), Men, UE_ARRAY_COUNT(Men));
+	const int32 Wave = DefendWavesSent++;
+	const int32 Count = FMath::Clamp(FMath::RoundToInt32(Men[0] + Men[1] * Wave), 1, FMath::Clamp(FMath::RoundToInt32(Men[2]), 1, 24));
+	// From the north-east, north-west, north... and from the second drop on, half of them on another side of him.
+	static const float Bearings[] = { 35.f, -35.f, 0.f, 65.f, -65.f };
+	const float Bearing = Bearings[Wave % UE_ARRAY_COUNT(Bearings)];
+	DefendSecondMen = Wave >= 1 ? Count / 2 : 0;
+	DefendSecondAt = GetWorld()->GetTimeSeconds() + 2.0;   // (two seconds on: not fourteen men made in one frame)
+	DefendSecondBearing = FMath::Clamp(Bearing > 0.f ? Bearing - 75.f : Bearing + 75.f, -65.f, 65.f);
+	DropAtPresident(Bearing, Count - DefendSecondMen, false);
+}
+
+void AZSGameMode_War::DropAtPresident(float Bearing, int32 Count, bool bOtherSide)
+{
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	UWorld* World = GetWorld();
+	if (!President || !GS)
+	{
+		return;
+	}
+	const FVector2D Target(President->GetActorLocation());
+	const FVector2D Way(FMath::Cos(FMath::DegreesToRadians(Bearing)), FMath::Sin(FMath::DegreesToRadians(Bearing)));
+	FVector2D Centre = Target + Way * FMath::Clamp(CVarWarDefendOut.GetValueOnGameThread(), 20.f, 90.f) * 100.f;
+	// (Not on top of you: out where you stand, the drop goes further out. One came down ten metres from a player who had gone
+	// thirty from the car, and he was dead in three seconds.)
+	const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector2D You = Me ? FVector2D(Me->GetActorLocation()) : FVector2D(1.e7, 1.e7);
+	const float Clear = FMath::Clamp(CVarWarDefendClear.GetValueOnGameThread(), 0.f, 60.f) * 100.f;
+	for (int32 k = 0; k < 8 && FVector2D::Distance(Centre, You) < Clear + 400.f; ++k)
+	{
+		Centre += Way * 500.f;
+	}
+	const FVector HisEyes = President->GetActorLocation() + FVector(0.f, 0.f, 60.f);
+	float Aim[3] = { 0.25f, 0.3f, 25.f };
+	ZSWarNumbers(CVarWarDefendAim.GetValueOnGameThread(), Aim, UE_ARRAY_COUNT(Aim));
+	float Push[2] = { 16.f, 26.f };
+	ZSWarNumbers(CVarWarDefendPush.GetValueOnGameThread(), Push, UE_ARRAY_COUNT(Push));
+	const bool bClear = CVarWarDropClear.GetValueOnGameThread() != 0;
+	FRandomStream Rng(WavesSent * 7919 + 13);
+	TArray<FVector2D> Taken;
+	int32 Sent = 0, Hidden = 0, ForYou = 0, ForHim = 0;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		// Down behind something if there is anything there: open sky, a way to him on foot, and out of the sight of the men
+		// round him. Failing that, in the open.
+		const float Ang = (i / float(Count)) * UE_TWO_PI + Rng.FRandRange(-0.3f, 0.3f);
+		FVector2D At = Centre + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Rng.FRandRange(250.f, 520.f);
+		bool bFound = false;
+		for (int32 Try = 0; bClear && Try < 12; ++Try)
+		{
+			const float A2 = Ang + Try * 1.3f;
+			const FVector2D Spot = Try == 0 ? At : Centre + FVector2D(FMath::Cos(A2), FMath::Sin(A2)) * (250.f + 110.f * Try);
+			if (Taken.ContainsByPredicate([&Spot](const FVector2D& T) { return FVector2D::DistSquared(T, Spot) < FMath::Square(130.f); }) || FVector2D::Distance(Spot, You) < Clear || !ZSWarDropClear(World, Spot))
+			{
+				continue;
+			}
+			const bool bBehind = World->LineTraceTestByObjectType(HisEyes, FVector(Spot, AZSRaidTerrain::HeightAt(Spot.X, Spot.Y) + 110.f), FCollisionObjectQueryParams(ECC_WorldStatic));
+			if ((bFound && !bBehind) || !ZSWarDropReaches(World, Spot, Target))
+			{
+				continue;
+			}
+			At = Spot;
+			bFound = true;
+			if (bBehind)
+			{
+				++Hidden;
+				break;
+			}
+		}
+		Taken.Add(At);
+		int32 Tier = PickWarTier(true, Rng);
+		if (DefendWavesSent >= 3)
+		{
+			// (From the third drop on: a man in plate at the head of each half, and fewer fresh from the line.)
+			Tier = i == 0 ? FMath::Max(Tier, 3) : (Tier == 1 && Rng.FRand() < CVarWarDefendElite.GetValueOnGameThread() ? 2 : Tier);
+		}
+		const FVector Feet(At.X, At.Y, AZSRaidTerrain::HeightAt(At.X, At.Y));
+		AZSRaidSoldier* S = SpawnWarSoldier(EZSRaidTeam::Hostile, Feet + FVector(0.f, 0.f, 40.f), FMath::RadiansToDegrees(FMath::Atan2(-Way.Y, -Way.X)), Tier,
+			ZSWar::PickRole(ZSWar::Enemy(Side), Tier, Rng), FText::FromString(ZSWar::TierName(ZSWar::Enemy(Side), Tier)));
+		if (!S)
+		{
+			continue;
+		}
+		S->SetGuardPost(FVector(Target, AZSRaidTerrain::HeightAt(Target.X, Target.Y)), S->GetActorRotation().Yaw);
+		S->SetHunter(true);
+		S->SetPressTo(President);
+		S->FarAim = FMath::Clamp(CVarWarDefendSkill.GetValueOnGameThread(), 0.1f, 4.f);
+		S->InAirChance = FMath::Clamp(CVarWarDefendAir.GetValueOnGameThread(), 0.f, 1.f);
+		S->OnFootChance = FMath::Clamp(CVarWarDefendOurs.GetValueOnGameThread(), 0.05f, 1.f);
+		// Whom he is after: you, the President, or whoever is nearest (spread evenly over the drop, not a roll each: one drop had
+		// five of nine after the player and none after the President).
+		const float Roll = FMath::Frac((i + 0.5f) * 0.618034f + 0.3f * WavesSent);
+		if (Roll < Aim[0])
+		{
+			S->SetPrize(UGameplayStatics::GetPlayerPawn(this, 0), Aim[2] * 100.f);
+			S->AssaultTo = Push[1] * 100.f;
+			++ForYou;
+		}
+		else if (Roll < Aim[0] + Aim[1])
+		{
+			S->SetPrize(President, Aim[2] * 100.f);
+			S->AssaultTo = Push[0] * 100.f;
+			++ForHim;
+		}
+		Garrison.Add(S);
+		StartDrop(S, Feet, 0.15f * i, 3200.f + 200.f * i, 4.f);
+		++Sent;
+	}
+	++WavesSent;
+	UE_LOG(LogZS, Log, TEXT("War: drop %d at the President%s, %d men at bearing %.0f (%d behind cover; %d after you, %d after him; %d of theirs standing; the President at %.0f%%)."), DefendWavesSent,
+		bOtherSide ? TEXT(", its other half") : TEXT(""), Sent, Bearing, Hidden, ForYou, ForHim, CountFit(EZSRaidTeam::Hostile), 100.f * GS->WarVipHealth);
+	if (Sent > 0 && !IsMissionOver())
+	{
+		const FString Where = DescribeBearing(FVector(Centre, 0.f));
+		Radio(*GS->HQName, bOtherSide ? FString::Printf(TEXT("And on his other side - %s. %d more."), *Where, Sent)
+			: FString::Printf(TEXT("%s, %s. Drop coming down on the President - %s. %d of them."), *GS->TeamName, *GS->HQName, *Where, Sent));
+	}
+	if (!bOtherSide)
+	{
+		LogUnits(TEXT("a drop"));
 	}
 }
 
@@ -1062,10 +1215,10 @@ void AZSGameMode_War::Landed(ACharacter* Who, const FVector& Feet)
 		S->SetRiding(false);
 		if (S->Team == EZSRaidTeam::Hostile)
 		{
-			// Down and looking for the squad.
-			if (const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0))
+			// Down and looking for the squad (or for the one he was sent for).
+			if (AActor* After = S->GetPrize() ? S->GetPrize() : UGameplayStatics::GetPlayerPawn(this, 0))
 			{
-				S->AlertTo(Me->GetActorLocation(), const_cast<APawn*>(Me));
+				S->AlertTo(After->GetActorLocation(), After);
 			}
 		}
 	}
@@ -1771,6 +1924,7 @@ void AZSGameMode_War::TickMission(float DeltaSeconds)
 	{
 		const UZSHealthComponent* PH = President->FindComponentByClass<UZSHealthComponent>();
 		GS->WarVipHealth = PH && PH->MaxHealth > 0.f ? FMath::Clamp(PH->GetHealth() / PH->MaxHealth, 0.f, 1.f) : 0.f;
+		PresidentLow = FMath::Min(PresidentLow, GS->WarVipHealth);
 		GS->WarVipName = President->IsFit() ? TEXT("PRESIDENT WHITCOMB") : TEXT("PRESIDENT WHITCOMB  -  DOWN");
 	}
 
@@ -1958,15 +2112,27 @@ void AZSGameMode_War::TickMission(float DeltaSeconds)
 		GS->ObjectivePoint = President->GetActorLocation() + FVector(0.f, 0.f, 230.f);
 		GS->bObjectivePoint = FVector::Dist(P, President->GetActorLocation()) > 1800.f || !President->IsFit();
 		const int32 Waves = FMath::Max(1, CVarWarDefendWaves.GetValueOnGameThread());
-		if (DefendWavesSent < Waves && Now >= NextWave)
+		if (DefendSecondMen > 0 && Now >= DefendSecondAt)
+		{
+			const int32 Men = DefendSecondMen;
+			DefendSecondMen = 0;
+			DropAtPresident(DefendSecondBearing, Men, true);
+		}
+		if (DefendWavesSent < Waves && Now >= NextWave && CountFit(EZSRaidTeam::Hostile) >= CVarWarWaveCap.GetValueOnGameThread())
+		{
+			NextWave = Now + 6.0;   // (the field is full of them already)
+		}
+		else if (DefendWavesSent < Waves && Now >= NextWave)
 		{
 			SendWave(false);
-			NextWave = Now + 32.0;
-			if (DefendWavesSent == 3 && (CVarWarTanks.GetValueOnGameThread() & 2) != 0)
+			NextWave = Now + FMath::Max(10.f, CVarWarDefendEvery.GetValueOnGameThread());
+			const bool bArmourUp = Tanks.ContainsByPredicate([](const AZSWarTank* T) { return T && T->IsAlive() && T->IsTiger(); });
+			if ((DefendWavesSent == 3 || (DefendWavesSent == 5 && !bArmourUp)) && (CVarWarTanks.GetValueOnGameThread() & 2) != 0)
 			{
-				// Their armour, out through the gate and down the road at him.
+				// Their armour, out through the gate and down the road at him (the second one past the first one's wreck).
+				const float Lane = DefendWavesSent == 3 ? 0.f : -700.f;
 				if (const AZSWarTank* T = SpawnTank(true, FVector2D(ZSWarLayout::Checkpoint.X + 600.f, 150.f), 180.f,
-					{ FVector2D(ZSWarLayout::Checkpoint.X - 2500.f, 250.f), FVector2D(ZSWarLayout::DropZone.X + 3500.f, 0.f) }))
+					{ FVector2D(ZSWarLayout::Checkpoint.X - 2500.f, 250.f + Lane), FVector2D(ZSWarLayout::DropZone.X + 3500.f, Lane) }))
 				{
 					Radio(*GS->HQName, FString::Printf(TEXT("Enemy armour coming out of the gate! A %s, heading for the President. Hit it in the engine deck!"), T->IsTiger() ? TEXT("Tiger") : TEXT("Sherman")));
 				}
@@ -1975,11 +2141,11 @@ void AZSGameMode_War::TickMission(float DeltaSeconds)
 		// (Round 6, main: in one whole Paris test the last man of 25 stood out of everyone's sight for eighteen minutes, and
 		// "every last one of them down" never came. With only the last few left and nobody falling: the squad says where the
 		// nearest is and the marker goes on him; and if they still hang back, they have broken.)
-		const bool bAllSent = DefendWavesSent >= Waves && !Drops.ContainsByPredicate([](const FDrop& D) { return !D.bLanded; });
+		const bool bAllSent = DefendWavesSent >= Waves && DefendSecondMen == 0 && !Drops.ContainsByPredicate([](const FDrop& D) { return !D.bLanded; });
 		const int32 Left = CountFit(EZSRaidTeam::Hostile);
 		bool bBroke = false;
 		GS->ObjectiveLabel = LOCTEXT("LblPresident", "THE PRESIDENT");
-		if (bAllSent && Left > 0 && Left <= 3)
+		if (bAllSent && Left > 0 && Left <= FMath::Max(1, CVarWarDefendBreakLeft.GetValueOnGameThread()))
 		{
 			if (DefendStragglersSince < 0.0 || Left != DefendStragglersLeft)
 			{
@@ -1997,6 +2163,17 @@ void AZSGameMode_War::TickMission(float DeltaSeconds)
 				if (Now - LastStragglerCall > 30.0)
 				{
 					LastStragglerCall = Now;
+					for (const AZSRaidSoldier* S : Soldiers)
+					{
+						if (S && S->Team == EZSRaidTeam::Hostile && S->IsFit())
+						{
+							UE_LOG(LogZS, Log, TEXT("War: one of the last %d: %s, state %d, %s, %.0f m from the President, %.0f m from you, feet %.0f above the ground, speed %.0f, %d rounds, at %s"), Left,
+								*S->CallSign.ToString(), int32(S->GetState()), S->SeesTarget() ? TEXT("sees somebody") : TEXT("sees nobody"),
+								FVector::Dist2D(S->GetActorLocation(), President->GetActorLocation()) / 100.f, FVector::Dist2D(S->GetActorLocation(), P) / 100.f,
+								S->GetFeetLocation().Z - AZSRaidTerrain::HeightAt(S->GetActorLocation().X, S->GetActorLocation().Y), S->GetVelocity().Size2D(), S->GetShotsFired(),
+								*S->GetActorLocation().ToCompactString());
+						}
+					}
 					Callout(NearestOfSquad(P), Left == 1 ? FString::Printf(TEXT("One more of them out there - %s."), *DescribeBearing(At))
 						: FString::Printf(TEXT("%d of them still out there. Nearest - %s."), Left, *DescribeBearing(At)), 2);
 				}
@@ -2308,6 +2485,11 @@ void AZSGameMode_War::ApplyWarResult()
 	UE_LOG(LogZS, Log, TEXT("War result: %s%s; %d kills (%d yours), %d orbs%s; %s%s%s; %s; %s"), R.bWon ? TEXT("WON") : TEXT("LOST"), R.bAbandoned ? TEXT(" (walked away)") : TEXT(""),
 		R.Kills, R.YourKills, R.bWon ? R.Orbs : 0, R.bWon ? TEXT("") : TEXT(" (lost with the mission)"), *GS->WarOutcome, StrikeLine.IsEmpty() ? TEXT("") : TEXT("; "), *StrikeLine,
 		*XPLine, *GunXPLine);
+	if (President)
+	{
+		UE_LOG(LogZS, Log, TEXT("War result: the President had %.0f%% left at the end, %.0f%% at the least; %d drops, %d of our infantry lost."), 100.f * GS->WarVipHealth, 100.f * PresidentLow,
+			DefendWavesSent, AlliesLost);
+	}
 	if (UZSWarFilesSubsystem* Files = GetGameInstance() ? GetGameInstance()->GetSubsystem<UZSWarFilesSubsystem>() : nullptr) { Files->MissionOver(Kind); }
 }
 
@@ -2490,7 +2672,7 @@ FVector AZSGameMode_War::BotGoal() const
 	{
 		FVector Near;
 		// (Round 6: and after the last of them once the marker is on him, as a player would.)
-		const float Leash = GS->ObjectiveLabel.EqualTo(LOCTEXT("LblLastOfThem", "THE LAST OF THEM")) ? 1.e9f : 4500.f;
+		const float Leash = GS->ObjectiveLabel.EqualTo(LOCTEXT("LblLastOfThem", "THE LAST OF THEM")) ? 1.e9f : 2500.f;   // (he stays by the car, as anyone guarding it would: their drops come down 42 m out)
 		return NearestEnemy(President->GetActorLocation(), Near) && FVector::Dist(Near, President->GetActorLocation()) < Leash ? Near : President->GetActorLocation() + FVector(300.f, 0.f, 0.f);
 	}
 	// (And with the marker on one of theirs far off: not back to one it has given up on.)
@@ -3588,6 +3770,7 @@ void AZSGameMode_War::SpawnPresident()
 		if (UZSHealthComponent* H = President->FindComponentByClass<UZSHealthComponent>())
 		{
 			H->MaxHealth *= President->Toughness;
+			H->RegenRate = FMath::Max(0.f, CVarWarPresidentHeal.GetValueOnGameThread());
 			H->SetHealth(H->MaxHealth);
 		}
 		President->SetGuardPost(President->GetFeetLocation(), 0.f);

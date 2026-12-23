@@ -383,11 +383,45 @@ void AZSWarTown::Fire(const FVector& At, float Size, bool bSmoke, float SmokeHei
 	}
 }
 
+void AZSWarTown::PathsRound(const TCHAR* What, const FBox& Box, const FTransform& Xf, float Yaw)
+{
+	const float NavPad = CVarWarWreckNavCut.GetValueOnGameThread();
+	if (NavPad <= 0.f || !Box.IsValid)
+	{
+		return;
+	}
+	const FVector2D At(Xf.GetLocation());
+	const FVector Mid = Xf.TransformPosition(Box.GetCenter());
+	const FVector Scale = Xf.GetScale3D();
+	const FVector Half(Box.GetExtent().X * Scale.X + NavPad, Box.GetExtent().Y * Scale.Y + NavPad, 260.f);
+	UBoxComponent* Cut = NewObject<UBoxComponent>(this);
+	Cut->SetMobility(EComponentMobility::Static);
+	Cut->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Cut->SetGenerateOverlapEvents(false);
+	Cut->SetHiddenInGame(true);
+	Cut->SetCanEverAffectNavigation(true);
+	Cut->bDynamicObstacle = true;
+	Cut->SetAreaClassOverride(UNavArea_Null::StaticClass());
+	Cut->SetBoxExtent(Half, false);
+	Cut->SetWorldTransform(FTransform(FRotator(0.f, Yaw, 0.f), FVector(Mid.X, Mid.Y, AZSRaidTerrain::HeightAt(At.X, At.Y) + 100.f)));
+	Cut->SetupAttachment(GetRootComponent());
+	Cut->RegisterComponent();
+	UE_LOG(LogZS, Log, TEXT("War town: %s cut out of the navigation - %.1f x %.1f m round (%.0f, %.0f) m, yaw %.0f."), What,
+		Half.X * 0.02f, Half.Y * 0.02f, Mid.X * 0.01f, Mid.Y * 0.01f, Yaw);
+}
+
 void AZSWarTown::Wreck(const TCHAR* Path, const FVector2D& At, float Yaw, float Scale, bool bBurning)
 {
 	// (Meshy's tanks have their middles at the pivot: lifted by half their height. Burnt dark: M_ZS_MeshyPBR's Tint.)
 	if (UStaticMeshComponent* C = PlaceMesh(Path, FVector(At.X, At.Y, 150.f * Scale), FRotator(0.f, Yaw, 0.f), Scale, true))
 	{
+		// (22 Dec: paths go round it, as round the knocked-out Tiger. The Sherman in the field was not on the navigation mesh:
+		// in Paris the drops from the north-east ran at the President straight through it, on a two-point path, and stood
+		// against its hull for good - seven of 87 in one test, and before that, most likely, the "last attacker" nobody found.)
+		if (const UStaticMesh* SM = C->GetStaticMesh())
+		{
+			PathsRound(TEXT("a wreck"), SM->GetBoundingBox(), C->GetComponentTransform(), Yaw);
+		}
 		for (int32 i = 0; i < C->GetNumMaterials(); ++i)
 		{
 			if (UMaterialInstanceDynamic* MID = C->CreateDynamicMaterialInstance(i))
@@ -459,25 +493,7 @@ void AZSWarTown::KnockedOutTank(const FVector2D& At, float Yaw, float Scale)
 	// mesh, and round 5's sandbags under it that did are gone (ClearUnderWreck): main's test bot (11:30) walked into its
 	// side five times in 40 s on a two-point path straight through it. A box of no-navigation round the hull, a capsule
 	// and a little wider than it, standing on the street.
-	if (const float NavPad = CVarWarWreckNavCut.GetValueOnGameThread(); NavPad > 0.f)
-	{
-		const FVector Mid = HullXf.TransformPosition(HB.GetCenter());
-		const FVector Half(HB.GetExtent().X * Scale + NavPad, HB.GetExtent().Y * Scale + NavPad, 260.f);
-		UBoxComponent* Cut = NewObject<UBoxComponent>(this);
-		Cut->SetMobility(EComponentMobility::Static);
-		Cut->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Cut->SetGenerateOverlapEvents(false);
-		Cut->SetHiddenInGame(true);
-		Cut->SetCanEverAffectNavigation(true);
-		Cut->bDynamicObstacle = true;
-		Cut->SetAreaClassOverride(UNavArea_Null::StaticClass());
-		Cut->SetBoxExtent(Half, false);
-		Cut->SetWorldTransform(FTransform(FRotator(0.f, RotYaw, 0.f), FVector(Mid.X, Mid.Y, G + 100.f)));
-		Cut->SetupAttachment(GetRootComponent());
-		Cut->RegisterComponent();
-		UE_LOG(LogZS, Log, TEXT("War town: the knocked-out Tiger cut out of the navigation - %.1f x %.1f m round (%.0f, %.0f) m, yaw %.0f."),
-			Half.X * 0.02f, Half.Y * 0.02f, Mid.X * 0.01f, Mid.Y * 0.01f, RotYaw);
-	}
+	PathsRound(TEXT("the knocked-out Tiger"), HB, HullXf, RotYaw);
 	FVector HatchAt = TurretXf.TransformPosition(FVector(0.f, -GunSign * 40.f, 60.f));
 	if (LidM)
 	{

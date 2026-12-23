@@ -150,6 +150,8 @@ private:
 	void Fire(const FVector& At, float Size, bool bSmoke, float SmokeHeight = 6000.f, const TCHAR* Effect = nullptr);
 	/** Ash and embers in the air along the street, and sparks over the big fires (EasyAtmos). */
 	void Air();
+	/** Paths go round it: a box of no navigation, a man wider than Box (Box in Xf, turned by Yaw). */
+	void PathsRound(const TCHAR* What, const FBox& Box, const FTransform& Xf, float Yaw);
 	void Wreck(const TCHAR* Path, const FVector2D& At, float Yaw, float Scale, bool bBurning);
 	/** The cars: civilian ones left at the kerbs (most abandoned, some burnt out, a few still burning), and the
 	 *  military vehicles where the fighting left them - an armoured car on the south cross street, a half-track on the

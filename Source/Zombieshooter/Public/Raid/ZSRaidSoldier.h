@@ -155,6 +155,22 @@ public:
 	/** A man sent after the team (the patrol on the way out): he goes where he is told they are, however far. */
 	void SetHunter(bool bNowHunter) { bHunter = bNowHunter; }
 	bool IsHunter() const { return bHunter; }
+	/** Sent for one in particular (Paris: you, or the President): he counts as this much nearer (cm) when this man picks whom to
+	 *  shoot at. He still fights whoever is in his face. */
+	void SetPrize(AActor* Who, float Pull) { Prize = Who; PrizePull = Pull; }
+	AActor* GetPrize() const { return Prize.Get(); }
+	/** Whom he goes for when he has lost everybody and cannot get to where he last saw the one he was after. */
+	void SetPressTo(AActor* Who) { PressTo = Who; }
+	/** Coming down by jump pack: the share of their rounds the soldiers on the ground still land on him (1 = as on foot). */
+	float InAirChance = 1.f;
+	/** The same, once he is on his feet. */
+	float OnFootChance = 1.f;
+	/** How near he pushes up to the one he was sent for (cm; 0 = he fights from where he is, as everybody else): in bounds, a few
+	 *  seconds' run and then a few seconds' shooting from whatever he can get behind. */
+	float AssaultTo = 0.f;
+	/** How much better than his fellows he hits a soldier past 30 m (from 15 m up it grows to this). Never counted at the player:
+	 *  what these men are to him is their number. */
+	float FarAim = 1.f;
 
 	// ---- Down, and up again (ZSRaidCasualty.cpp) ----
 	/** Seconds a downed man has left (0 when he is not down). */
@@ -438,6 +454,16 @@ protected:
 	 *  head wraps, pouch belts - picked by the man (the Broker in his own dark clothes, his face bare). */
 	void PutOnMilitiaKit();
 	bool bHunter = false;
+	TWeakObjectPtr<AActor> Prize;
+	float PrizePull = 0.f;
+	/** The bound he is in (AssaultTo): until when, and when the next one may start. */
+	bool bBounding = false;
+	TWeakObjectPtr<AActor> PressTo;
+	/** How long he has stood still on the way to where he last saw someone (s), and how often he was given a new goal for it. */
+	float StuckChasing = 0.f;
+	int32 PressedOn = 0;
+	double BoundUntil = 0.0;
+	double NextBound = 0.0;
 	bool bGunAwake = true;
 
 	// ---- Round 5: how he moves - trained infantry, not a game bot (zs.Soldier.*, ZSRaidSoldier.cpp) ----

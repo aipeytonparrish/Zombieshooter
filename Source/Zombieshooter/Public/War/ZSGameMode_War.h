@@ -122,6 +122,9 @@ private:
 	void TickDrops();
 	void Landed(ACharacter* Who, const FVector& Feet);
 	void SendWave(bool bToLandingZone);
+	/** Defending the President: the next drop at him, from the second on in two halves on two sides of him; and one such half. */
+	void SendAtPresident();
+	void DropAtPresident(float Bearing, int32 Count, bool bOtherSide);
 	void TickFlak(float DeltaSeconds, const FVector& P, bool bAlive);
 	void BlowFlak(int32 Index);
 	void Redeploy();
@@ -182,7 +185,12 @@ private:
 	void SpawnPresident();
 	/** Defending the President: the drops sent at him so far, when he went down (below zero: on his feet). */
 	int32 DefendWavesSent = 0;
+	/** The drop's other half: how many men (0 = none due), when, and from what bearing off him (degrees). */
+	int32 DefendSecondMen = 0;
+	double DefendSecondAt = 0.0;
+	float DefendSecondBearing = 0.f;
 	double PresidentDownAt = -1.0;
+	float PresidentLow = 1.f;   // (the least life he has had left, 0..1: for the log)
 	/** Round 6 (main): since when only the last few of their drops are left with none of them falling (below zero: not
 	 *  now), how many that is, and when the squad last said where. */
 	double DefendStragglersSince = -1.0;

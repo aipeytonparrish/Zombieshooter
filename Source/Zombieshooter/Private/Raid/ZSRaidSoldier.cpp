@@ -19,6 +19,7 @@
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
 #include "NavigationData.h"
+#include "War/ZSWarTown.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -167,6 +168,8 @@ static FAutoConsoleCommandWithWorldAndArgs CmdDeathSlomo(TEXT("zs.Death.Slomo"),
 	}));
 #endif
 static TAutoConsoleVariable<int32> CVarRaidAIFire(TEXT("zs.Raid.AIFire"), 1, TEXT("Raid (tests): 0 = nobody but the player shoots."));
+static TAutoConsoleVariable<int32> CVarRaidShotLog(TEXT("zs.Raid.ShotLog"), 0,
+	TEXT("Raid (tests): 1 = every round of theirs in the log (at whom, how far, its chance, what became of it), and where each of them fell. For balancing: a fight that does no harm shows why."));
 static TAutoConsoleVariable<int32> CVarRaidAISight(TEXT("zs.Raid.AISight"), 1, TEXT("Raid (tests): 0 = the guards see nothing."));
 
 // ---- Round 5 (soldiers-r5): how the soldiers move - trained infantry, not game bots ----------------------------------
@@ -1130,6 +1133,11 @@ void AZSRaidSoldier::Die(AController* Killer)
 	}
 	if (Raid.IsValid())
 	{
+		if (Team == EZSRaidTeam::Hostile && CVarRaidShotLog.GetValueOnGameThread() != 0)
+		{
+			UE_LOG(LogZS, Log, TEXT("FELL x %.0f y %.0f after %.0f s, prize %s %.0f m off, %d rounds, by %s"), GetActorLocation().X, GetActorLocation().Y, GetGameTimeSinceCreation(),
+				*GetNameSafe(Prize.Get()), Prize.IsValid() ? FVector::Dist2D(Prize->GetActorLocation(), GetActorLocation()) / 100.f : -1.f, ShotsFired, *GetNameSafe(Killer ? Killer->GetPawn() : nullptr));
+		}
 		Raid->NotifySoldierDied(this, Killer);
 	}
 }
@@ -1854,7 +1862,7 @@ void AZSRaidSoldier::Perceive(float Dt)
 		{
 			continue;
 		}
-		float Score = D - (Enemy == Target.Get() ? 500.f : 0.f);
+		float Score = D - (Enemy == Target.Get() ? 500.f : 0.f) - (Enemy == Prize.Get() ? PrizePull : 0.f);
 		if (Team == EZSRaidTeam::Seal)
 		{
 			// The team shares the work: first whoever is shooting at the team leader, and not three rifles on one man
@@ -2179,6 +2187,32 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 			}
 			return;
 		}
+		if (bGuard && AssaultTo > 0.f && !bHoldsPost && Prize.IsValid())
+		{
+			// Sent for somebody (Paris, 22 Dec): he goes at him in bounds. Forty metres off nearly every round of his missed, and
+			// he stood there missing until one of ours got him.
+			const FVector Goal = Prize->GetActorLocation();
+			const float ToHim = FVector::Dist2D(Goal, GetActorLocation());
+			if (bBounding && (Now >= BoundUntil || ToHim <= AssaultTo || !MoveToward(Goal, true, AssaultTo * 0.9f)))
+			{
+				bBounding = false;
+				NextBound = Now + FMath::FRandRange(2.5f, 4.5f);
+				NextCoverSearch = Now;   // (down behind whatever is here, and shoot)
+				StopMoving();
+			}
+			else if (!bBounding && !bGoingToCover && ToHim > AssaultTo + 300.f && Now >= NextBound && Now >= DuckUntil && Now >= ReloadUntil && Now >= SuppressedUntil)
+			{
+				if (bIsCrouched) { UnCrouch(); }
+				bInCover = bDucked = false;
+				bBounding = MoveToward(Goal, true, AssaultTo * 0.9f);
+				BoundUntil = Now + FMath::FRandRange(2.2f, 3.6f);
+				NextBound = Now + 4.0;   // (no way there: he asks again in a while)
+			}
+			if (bBounding)
+			{
+				return;
+			}
+		}
 		if (bGuard || bSquadMan)
 		{
 			// ---- Cover: get to something he can kneel behind and shoot over, then work from it ----
@@ -2402,7 +2436,28 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 	if (D2 > FMath::Square(260.f) && (TimeSinceSeen < 30.f || bHunter))
 	{
 		bChasing = true;
-		MoveToward(LastKnown, true, 180.f);
+		const bool bWay = MoveToward(LastKnown, true, 180.f);
+		// (Paris, 22 Dec: seven of 87 stood for ever, short of a place they could not quite get to, and the mission never ended.
+		// Lost him, and not getting any nearer: on to the one they all came for.)
+		StuckChasing = TimeSinceSeen > 6.f && (!bWay || GetVelocity().Size2D() < 40.f) ? StuckChasing + Dt : 0.f;
+		if (StuckChasing > 4.f && PressTo.IsValid())
+		{
+			StuckChasing = 0.f;
+			++PressedOn;
+			Target = nullptr;
+			LastKnown = PressTo->GetActorLocation();
+			NextRepathTime = 0.0;
+			if (CVarRaidShotLog.GetValueOnGameThread() != 0)
+			{
+				UE_LOG(LogZS, Log, TEXT("PRESS %s at %s: stuck on the way (way %d), now for %s, %.0f m off, time %d"), *GetName(), *GetActorLocation().ToCompactString(), bWay ? 1 : 0,
+					*GetNameSafe(PressTo.Get()), FVector::Dist2D(LastKnown, GetActorLocation()) / 100.f, PressedOn);
+				const UNavigationPath* Way = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), GetFeetLocation(), LastKnown - FVector(0.f, 0.f, 90.f));
+				const FVector Next = Way && Way->PathPoints.Num() > 1 ? Way->PathPoints[1] : LastKnown;
+				UE_LOG(LogZS, Log, TEXT("PRESS   his path: %s, %d points, the next at %s"), !Way || !Way->IsValid() ? TEXT("NONE") : Way->IsPartial() ? TEXT("PARTIAL") : TEXT("whole"),
+					Way ? Way->PathPoints.Num() : 0, *Next.ToCompactString());
+				AZSWarTown::ExplainStuck(this, Next - GetActorLocation());
+			}
+		}
 		return;
 	}
 	// Got there and nobody: search.
@@ -2949,11 +3004,16 @@ bool AZSRaidSoldier::FireOneShot()
 			Chance = BaseHitChance * FMath::Max(FMath::Pow(1500.f / Dist, FMath::Clamp(CVarRaidRangeFalloff.GetValueOnGameThread(), 0.5f, 3.f)), 0.04f);
 		}
 		Chance *= FMath::Max(CVarRaidEnemyAccuracy.GetValueOnGameThread(), 0.f);
+		if (FarAim != 1.f && Enemy != UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			Chance *= FMath::Lerp(1.f, FarAim, FMath::Clamp((Dist - 1500.f) / 1500.f, 0.f, 1.f));
+		}
 	}
 	const ACharacter* EnemyChar = Cast<ACharacter>(Enemy);
 	if (Enemy->GetVelocity().Size2D() > 300.f) { Chance *= 0.65f; }
 	if (EnemyChar && EnemyChar->bIsCrouched) { Chance *= 0.8f; }
 	if (bTargetHeadOnly) { Chance *= 0.6f; }
+	if (const AZSRaidSoldier* Man = Cast<AZSRaidSoldier>(Enemy); Man) { Chance *= Man->IsRiding() ? Man->InAirChance : Man->OnFootChance; }
 	if (GetVelocity().Size2D() > 60.f) { Chance *= 0.5f; }
 	if (Now < SuppressedUntil) { Chance *= 0.5f; }
 	const bool bHisTurn = !Raid.IsValid() || Raid->ClaimAimedShot(this, Enemy);
@@ -2980,11 +3040,13 @@ bool AZSRaidSoldier::FireOneShot()
 	if (Gun) { Q.AddIgnoredActor(Gun); }
 	FVector End;
 	FHitResult Hit;
+	bool bCoverTookIt = false;
 	if (bOnTarget)
 	{
 		if (World->LineTraceSingleByChannel(Hit, Muzzle, At, ECC_Visibility, Q))
 		{
 			// His cover took it.
+			bCoverTookIt = true;
 			End = Hit.ImpactPoint;
 			if (UZSBloodSubsystem* FX = World->GetSubsystem<UZSBloodSubsystem>())
 			{
@@ -3035,6 +3097,12 @@ bool AZSRaidSoldier::FireOneShot()
 		{
 			Raid->NotifyNearMiss(Muzzle, End);
 		}
+	}
+
+	if (Team == EZSRaidTeam::Hostile && CVarRaidShotLog.GetValueOnGameThread() != 0)
+	{
+		UE_LOG(LogZS, Log, TEXT("SHOT at %s d %.0f chance %.3f turn %d on %d cover %d head %d"), bAtLeader ? TEXT("you") : *GetNameSafe(Enemy), Dist / 100.f, Chance, bHisTurn ? 1 : 0,
+			bOnTarget ? 1 : 0, bCoverTookIt ? 1 : 0, bTargetHeadOnly ? 1 : 0);
 	}
 
 	// ---- What it looks and sounds like ----

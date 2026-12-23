@@ -200,6 +200,9 @@ void AZSWeaponBase::BorrowRifleRig()
 	AnimSet.ADSViewOffset = FVector::ZeroVector;   // solved per gun
 }
 
+static TAutoConsoleVariable<int32> CVarZSFPMags(TEXT("zs.FP.Mags"), 1,
+	TEXT("First person: the 1947 guns' magazines come out and go in on a reload (0 = they stay in the gun and the hand is empty). Read when a gun is taken up."));
+
 void AZSWeaponBase::BuildVisuals()
 {
 	USceneComponent* PartsParent = WeaponRoot;
@@ -239,7 +242,51 @@ void AZSWeaponBase::BuildVisuals()
 	int32 Missing = 0;
 
 	const bool bAltOptic = Attachments.ContainsByPredicate([this](FName A) { return Stats.OpticSightPoints.Contains(A); });
-	for (const FZSWeaponPart& Part : Stats.Parts)
+	// (Round 7, first person: the 1947 guns are one mesh each, so the hand went through a reload with nothing in it. In the
+	// hero's own hands the body without its magazine is drawn - SM_<Gun>_NM, Tools/Blender/gun_mag_prep.py - and the
+	// magazine, SM_<Gun>_Mag, is a part of its own: it rides the rig's magazine bone, and the spare in the hand is its copy.)
+	TArray<FZSWeaponPart> Parts = Stats.Parts;
+	if (BorrowRoot && CVarZSFPMags.GetValueOnGameThread() != 0)
+	{
+		for (int32 i = 0; i < Parts.Num(); ++i)
+		{
+			const FString Path = Parts[i].Mesh.ToSoftObjectPath().GetLongPackageName();
+			int32 At = INDEX_NONE;
+			if (!Path.Contains(TEXT("/Weapons/Collection/")) || (At = Path.Find(TEXT("_Body"), ESearchCase::CaseSensitive, ESearchDir::FromEnd)) == INDEX_NONE)
+			{
+				continue;
+			}
+			const FString Stem = Path.Left(At);
+			const FString Mag = Stem + TEXT("_Mag"), Bare = Stem + TEXT("_NM");
+			if (!FPackageName::DoesPackageExist(Mag))
+			{
+				break;
+			}
+			FZSWeaponPart MagPart = Parts[i];
+			MagPart.Name = TEXT("Magazine");
+			MagPart.Mesh = FSoftObjectPath(Mag + TEXT(".") + FPackageName::GetShortName(Mag));
+			MagPart.PlaceholderShape.Reset();
+			MagPart.bIsMagazine = true;
+			if (FPackageName::DoesPackageExist(Bare))   // (the Garand's clip goes in whole: its body stays)
+			{
+				Parts[i].Mesh = FSoftObjectPath(Bare + TEXT(".") + FPackageName::GetShortName(Bare));
+				// (That body has no front sight: the scoped G41s, which carry no iron sights of ours, get their post back.)
+				const FString Post = Stem + TEXT("_IronFront");
+				if (!Parts.ContainsByPredicate([](const FZSWeaponPart& P) { return P.Name == FName(TEXT("IronFront")); }) && FPackageName::DoesPackageExist(Post))
+				{
+					FZSWeaponPart PostPart = Parts[i];
+					PostPart.Name = TEXT("IronFront");
+					PostPart.Mesh = FSoftObjectPath(Post + TEXT(".") + FPackageName::GetShortName(Post));
+					PostPart.PlaceholderShape.Reset();
+					PostPart.bNoCamo = true;
+					Parts.Add(PostPart);
+				}
+			}
+			Parts.Add(MagPart);
+			break;
+		}
+	}
+	for (const FZSWeaponPart& Part : Parts)
 	{
 		if ((!Part.RequiredAttachment.IsNone() && !Attachments.Contains(Part.RequiredAttachment)) || (Part.bFactoryOptic && bAltOptic)
 			|| (!Part.ExcludedAttachment.IsNone() && Attachments.Contains(Part.ExcludedAttachment)))
@@ -1071,7 +1118,15 @@ void AZSWeaponBase::PlayMuzzleFlash()
 		{
 			Aim = P->GetController()->GetControlRotation().Vector();
 		}
-		if (ZSRaidGunFX::Muzzle(this, Stats.WeaponClass, GetMuzzleWorldLocation(), Aim, WeaponMesh, (Stats.PelletCount > 1 ? 1.1f : 1.f) * Own, Tint))
+		// (First person: at the muzzle as it is drawn - the view model's own lens and squash - and sized to match.)
+		FVector FlashAt = GetMuzzleWorldLocation();
+		float FlashDepth = 1.f;
+		if (const AZSPlayerCharacter* Shooter = Cast<AZSPlayerCharacter>(GetOwner()); Shooter && Shooter->IsFirstPerson())
+		{
+			FlashAt = Shooter->ViewModelVisualLocation(FlashAt, &FlashDepth);
+			FlashDepth = FMath::Clamp(FlashDepth, 0.4f, 1.f);
+		}
+		if (ZSRaidGunFX::Muzzle(this, Stats.WeaponClass, FlashAt, Aim, WeaponMesh, (Stats.PelletCount > 1 ? 1.1f : 1.f) * Own * FlashDepth, Tint))
 		{
 			return;
 		}
@@ -1288,6 +1343,7 @@ bool AZSWeaponBase::TryBuildAnimated()
 	Loaded.Equip = LoadKept(A.Equip, KeepAlive);
 	Loaded.Holster = LoadKept(A.Holster, KeepAlive);
 	Loaded.Melee = LoadKept(A.Melee, KeepAlive);
+	Loaded.GrenadeThrow = LoadKept(A.GrenadeThrow, KeepAlive);
 	Loaded.Inspect = LoadKept(A.Inspect, KeepAlive);
 	Loaded.WeaponInspect = LoadKept(A.WeaponInspect, KeepAlive);
 	Loaded.InspectSoundMontage = LoadKept(A.InspectSoundMontage, KeepAlive);
@@ -1911,6 +1967,31 @@ FVector FZSGripHold::Wrist(float HandLength) const
 {
 	const float Gap = FMath::Clamp(CVarZSGripPalmGap.GetValueOnGameThread(), 0.f, 0.5f) * HandLength;
 	return Point - Palm * (Reach + Gap) - Fingers * (Along * HandLength);
+}
+
+void AZSWeaponBase::BeginOutsideHold()
+{
+	FVector* const Live[9] = { &TPEyeAnchor, &TPRightGrip, &TPLeftGrip, &TPRightFingers, &TPRightPalm, &TPLeftFingers, &TPLeftPalm, &TPRightCurl, &TPLeftCurl };
+	for (int32 i = 0; i < 9; ++i) { OutsideWas[i] = *Live[i]; }
+	// (As PrepareThirdPerson sets a code-built long gun.)
+	TPEyeAnchor = Stats.SightPoint - FVector(Stats.ADSEyeRelief, 0.f, 0.f);
+	TPRightGrip = Stats.RightHand.Location;
+	TPLeftGrip = Stats.LeftHand.Location;
+	TPRightFingers = FVector(1.f, 0.07f, 0.08f);
+	TPRightPalm = FVector(0.07f, -0.99f, -0.08f);
+	TPLeftFingers = FVector(0.99f, 0.03f, -0.13f);
+	TPLeftPalm = FVector(0.05f, 0.84f, 0.54f);
+	TPRightCurl = FVector(62.f, 28.f, 22.f);
+	TPLeftCurl = FVector(62.f, 58.f, 22.f);
+}
+
+void AZSWeaponBase::EndOutsideHold()
+{
+	FVector* const Live[9] = { &TPEyeAnchor, &TPRightGrip, &TPLeftGrip, &TPRightFingers, &TPRightPalm, &TPLeftFingers, &TPLeftPalm, &TPRightCurl, &TPLeftCurl };
+	for (int32 i = 0; i < 9; ++i) { *Live[i] = OutsideWas[i]; }
+	// (What the stance left on the gun is the body's; the first-person hands read these too.)
+	HoldTwist = HoldBackLean = HoldElbowBack = HoldPosture = HoldRest = HoldRightTurn = 0.f;
+	bHoldRightTurn = false;
 }
 
 void AZSWeaponBase::FillMissingGripBars()

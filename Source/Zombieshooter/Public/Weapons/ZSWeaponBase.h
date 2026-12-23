@@ -79,6 +79,7 @@ struct FZSLoadedAnimSet
 	UAnimSequence* Equip = nullptr;
 	UAnimSequence* Holster = nullptr;
 	UAnimSequence* Melee = nullptr;
+	UAnimSequence* GrenadeThrow = nullptr;
 	UAnimSequence* Inspect = nullptr;
 	UAnimSequence* WeaponInspect = nullptr;
 	const class UAnimMontage* InspectSoundMontage = nullptr;
@@ -171,6 +172,10 @@ public:
 	void BorrowRifleRig();
 	bool IsBorrowedRig() const { return bAnimated && BorrowRoot != nullptr; }
 	USceneComponent* GetBorrowRoot() const { return BorrowRoot; }
+	/** The bars a hand closes round (the pistol grip and the handguard) are known: the gun has holds of its own. */
+	bool HasHoldBars() const { return GripBar.IsSet() && GuardBar.IsSet(); }
+	/** The gun's drawn parts, for a copy of it in the hero's hands while a scene films him from outside. */
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetPartComponents() const { return PartComponents; }
 	/** Weapon-space nudge of a borrowed rig's grip (tuning; +X moves the gun back in the hand). */
 	FVector BorrowGripNudge = FVector::ZeroVector;
 
@@ -188,6 +193,11 @@ public:
 	FVector TPLeftFingers = FVector(0.85f, 0.5f, -0.15f), TPLeftPalm = FVector(0.f, 1.f, 0.f);
 	FVector TPRightCurl = FVector(60.f, 25.f, 25.f), TPLeftCurl = FVector(65.f, 60.f, 20.f);
 	bool bThirdPersonReady = false;
+	/** First person, his body seen from outside (a filmed scene, his shadow): the third-person grip data above for this gun,
+	 *  without turning the gun into a third-person one. Begin swaps it in, End puts the first-person hold's back. */
+	void BeginOutsideHold();
+	void EndOutsideHold();
+	FVector OutsideWas[9];
 	/** The parts of the gun the hands close round in third person: the pistol grip, the handguard, and a vertical grip
 	 *  (held only with UB_VGRIP fitted). The code-built guns give them in weapon space; the animated ones in their gun
 	 *  mesh's own space (bGripBarsInMeshSpace), which PrepareThirdPerson moves into weapon space. Unset ones are made

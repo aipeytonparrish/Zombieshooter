@@ -330,9 +330,12 @@ void AZSWarLeader::Tick(float DeltaSeconds)
 		return;
 	}
 	const float D = FVector::Dist2D(Q->GetActorLocation(), GetActorLocation());
-	if (D < 230.f && Now >= NextSwing)
+	// (Or as near as he can get: with your back to cover, or off the ground he can walk on, he stood 2.4 m off with the blade
+	// down and never swung - 50 seconds of it in a Berlin test, 22 Dec. Then he steps into the stroke.)
+	StillFor = GetVelocity().Size2D() < 40.f ? StillFor + DeltaSeconds : 0.f;
+	if ((D < 230.f || (D < 330.f && StillFor > 0.5f)) && Now >= NextSwing)
 	{
-		Swing();
+		Swing(D);
 		return;
 	}
 	// Walks you down; closes the last fifteen metres at a run.
@@ -347,7 +350,7 @@ void AZSWarLeader::Tick(float DeltaSeconds)
 	}
 }
 
-void AZSWarLeader::Swing()
+void AZSWarLeader::Swing(float Distance)
 {
 	if (AAIController* AI = Cast<AAIController>(GetController())) { AI->StopMovement(); }
 	GetCharacterMovement()->StopMovementImmediately();
@@ -358,6 +361,15 @@ void AZSWarLeader::Swing()
 	SwingAt = Now + L * 0.42f;
 	SwingEnds = Now + L;
 	NextSwing = Now + L + 0.9;
+	StillFor = 0.f;
+	StrikeReach = Distance < 230.f ? 280.f : 340.f;
+	const AActor* Q = Quarry.Get();
+	if (Q && Distance > 200.f)
+	{
+		// (The step in: as far as is wanted and the ground allows, over the wind-up.)
+		const FVector To = (Q->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		GetCharacterMovement()->Velocity = To * FMath::Min(FMath::Sqrt(2.f * GetCharacterMovement()->BrakingDecelerationWalking * (Distance - 170.f)), 650.f);
+	}
 }
 
 void AZSWarLeader::Land()
@@ -371,8 +383,9 @@ void AZSWarLeader::Land()
 	for (AActor* A : Hit)
 	{
 		const FVector To = A->GetActorLocation() - At;
-		if (To.Size2D() < 280.f && FMath::Abs(To.Z) < 200.f && FVector::DotProduct(To.GetSafeNormal2D(), Fwd) > 0.35f)
+		if (To.Size2D() < StrikeReach && FMath::Abs(To.Z) < 200.f && FVector::DotProduct(To.GetSafeNormal2D(), Fwd) > 0.35f)
 		{
+			UE_LOG(LogZS, Log, TEXT("War: the Dread Commander's blade lands on %s, %.1f m off."), A == Hit[0] && A->IsA<AZSPlayerCharacter>() ? TEXT("you") : TEXT("one of the squad"), To.Size2D() / 100.f);
 			UGameplayStatics::ApplyDamage(A, CVarWarLeaderBlade.GetValueOnGameThread(), GetController(), this, UDamageType::StaticClass());
 		}
 	}

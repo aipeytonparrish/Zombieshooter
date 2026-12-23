@@ -136,6 +136,13 @@ struct FZSBodyHandIK
 	float Rest = 0.f;
 };
 
+/** Turns each hand's palm onto the gun, closes the fingers round it (the wrap, or the gun's own Blender-made pose) and
+ *  shares the wrist's turn with the forearm. Shared by the body and the first-person arms. */
+namespace ZSHandGrip
+{
+	void Apply(FCSPose<FCompactPose>& CS, const FZSBodyHandIK& IK, const FZSHandWrap& LeftWrapUse);
+}
+
 /** Worker-thread side: blends the layers, then pins both hands onto the gun. */
 struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 {

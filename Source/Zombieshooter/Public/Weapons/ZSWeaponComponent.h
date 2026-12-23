@@ -40,6 +40,9 @@ public:
 
 	/** Melee bash (right stick click / V): a short sweep in front, heavy damage and a shove. */
 	void RequestMelee();
+	/** First person: the arms throw a grenade. The seconds until it leaves the hand (0 = the arms have no such clip). */
+	float PlayGrenadeThrow();
+	bool IsThrowing() const;
 
 	/** In-run gun from a wall buy / the mystery box: replaces the held gun when both slots are full. */
 	void GiveWeapon(FName ItemId, const TArray<FName>& Attachments);
@@ -78,9 +81,11 @@ public:
 	bool GetSightEye(FVector& OutEye) const { OutEye = SightEye; return bSightEyeValid; }
 	/** How far in a high-power scope's picture is: the sight view in the mission's third person, else aiming. */
 	float GetScopeAlpha() const;
+	/** The missions in first person: holding aim brings the gun's own sights (irons, scope glass) up to the eye. */
+	bool UsesFPSights() const;
 	void ExitSightView() { bSightView = false; }
 	/** Out of the sight view at once (death: the component stops ticking, so nothing would ease it out). */
-	void DropSightView() { bSightView = false; SightAlpha = 0.f; bSightEyeValid = false; }
+	void DropSightView() { bSightView = false; SightAlpha = 0.f; ADSAlpha = 0.f; bSightEyeValid = false; }
 
 	// ---- Aim sway and holding your breath ----
 	/** The sprint key while aimed: hold your breath (the sights steady for HoldBreathTime, then you gasp). */
@@ -244,6 +249,11 @@ private:
 	void UpdateViewModel(float DeltaTime, const FRotator& PlayerLookDelta);
 	/** First person: the gun and arms on the camera (hip / ADS placement, sway, bob, kick, procedural reload, hand IK). */
 	void UpdateViewModelFP(float DeltaTime, const FRotator& PlayerLookDelta);
+public:
+	/** First person: where the gun is in his hands as others see him (a filmed scene, his shadow), and his body's hands put
+	 *  on it - the third-person hold. False when this gun has none. */
+	bool HoldOnBody(float Aim, FTransform& OutWeaponToWorld);
+private:
 	void ApplyControlDelta(const FRotator& Delta);
 
 	bool FindAimAssistTarget(FVector& OutPoint, float& OutAngle, float& OutCone) const;
@@ -270,6 +280,9 @@ private:
 	float MeleeAlpha = 0.f;
 	bool bInspecting = false;
 	double InspectEndTime = 0.0;
+	double ThrowUntil = 0.0;
+	/** A weapon switch asked for while a grenade is being thrown: done when the throw is over. */
+	bool bSwitchAfterThrow = false;
 	void StopInspect();
 	bool bMeleeAnimated = false;
 	double LastConfirmSoundTime = -1.0;

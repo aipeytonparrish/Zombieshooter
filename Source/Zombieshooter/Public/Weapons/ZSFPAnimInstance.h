@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/ZSLayeredAnimInstance.h"
+#include "Animation/ZSPlayerBodyAnimInstance.h"
 #include "ZSFPAnimInstance.generated.h"
 
 class UAnimSequence;
@@ -16,6 +17,11 @@ struct FZSFPHandIK
 	FTransform GunInBone = FTransform::Identity;
 	FVector LeftGrip = FVector::ZeroVector;
 	FName GunBone = NAME_None;
+	/** The missions' guns: both hands closed on the gun by its own per-gun holds (Grip, in the gun's frame) instead of the
+	 *  borrowed clip's hands; GripAlpha 0..1. Alpha above still says how much of the support hand is on it. */
+	FZSBodyHandIK Grip;
+	bool bGrip = false;
+	float GripAlpha = 0.f;
 };
 
 /** Worker-thread side: blend the clips, then pull the support hand onto the gun. */
@@ -25,6 +31,8 @@ struct FZSFPAnimProxy : public FZSLayeredAnimProxy
 	explicit FZSFPAnimProxy(UAnimInstance* Instance) : FZSLayeredAnimProxy(Instance) {}
 	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
 	virtual void PostBlend(FPoseContext& Output) override;
+	/** Both hands on the gun by its own holds (IK.bGrip). */
+	void PostBlendGrip(FPoseContext& Output);
 	FZSFPHandIK IK;
 };
 
@@ -71,6 +79,11 @@ public:
 
 	/** Every frame for borrowed-rig guns: where the support hand goes (bWant = false lets the clip have it, e.g. reloads). */
 	void SetLeftHandIK(bool bWant, const FTransform& GunInBone, const FVector& LeftGrip, FName GunBone);
+	/** Every frame for the missions' guns: the gun's own holds for both hands (AZSWeaponBase::FillBodyHandIK in its own
+	 *  frame). bLeft = false lets the clip have the support hand (reloads), bRight = false the shooting hand. */
+	void SetGripIK(bool bLeft, bool bRight, const FTransform& GunInBone, const FZSBodyHandIK& Grip, FName GunBone);
+	/** Wrist to middle knuckle on the arms' skeleton (cm). */
+	float GetHandLength();
 	const FZSFPHandIK& GetHandIK() const { return HandIK; }
 
 	virtual void GatherLayers(FZSAnimLayerArray& Out) const override;
@@ -103,6 +116,8 @@ private:
 	bool bActionEnding = false;
 	FZSFPHandIK HandIK;
 	float HandIKTarget = 0.f;
+	float GripTarget = 0.f;
+	float HandLength = 0.f;
 	void UpdateMagCues();
 	bool bCueHideMain = false;
 	bool bCueShowReserve = false;

@@ -405,7 +405,7 @@ Bunker → **LOCKER**. The camera swings to your survivor standing next to the b
 Your choice is saved in the profile and is **never lost** on a failed run. In a run your first-person arms use the
 chosen gloves and tint, and the survivor body casts your shadow.
 
-**Camera:** since the third-person conversion (end of this file) the shoulder camera is the only camera; the glove
+**Camera:** (22 December: the missions are in first person again - see the end of this file.) Since the third-person conversion (end of this file) the shoulder camera is the only camera; the glove
 choice is kept in the profile but the survivor's own hands are what you see.
 
 ### Bunker art (Bunker Fab pack)
@@ -3441,7 +3441,7 @@ turret and the pack's own shell materials.
 |---|---|---|
 | `zs.War.KnockedOut` | 1 | The Tiger 45 m ahead of the drop zone is a knocked-out, burning wreck, the clutter under it is cleared, and no wreck's strips glow. 0 = round 5's intact Tiger with its red strips lit. Read when the map is built |
 | `zs.War.WreckNavCut` | 45 | The knocked-out Tiger is cut out of the navigation mesh: a hidden box (no collision) round its hull, this many cm wider each way, so the test bot and the guards path round it instead of into its side. 0 = not cut (its triangles still stop men). Read when the map is built |
-| `zs.War.GhostFix` | 1 | Half a second after the town is built, sweep the player's capsule over it (two looks, 0.4-0.6 s each, during the load; the second only if the first changed something). It fixes every invisible wall found: the mesh collides with its own triangles; a small piece lets men through; every kit wall card (`.._Decal..`) lets men through, before the first look; a heap's hidden cone is drawn in by three quarters of how far short it stopped him (10-40% a look, never below 55%). 2 = also measure again after the fix and log it (tests). 0 = off. Read once, when the map is built |
+| `zs.War.GhostFix` | 1 | Half a second after the town is built, sweep the player's capsule over it (up to five looks, about 0.1 s each, during the load, until one changes nothing). It fixes every invisible wall found: the mesh collides with its own triangles; a small piece lets men through; every kit wall card (`.._Decal..`) lets men through, before the first look; a heap's hidden cone is drawn in by three quarters of how far short it stopped him (10-40% a look, never below 55%). 2 = also measure again after the fix and log it (tests). 0 = off. Read once, when the map is built |
 | `zs.War.GhostGap` | 30 | How far short (cm) of the first thing a man can see a sweep must stop to count as an invisible wall |
 | `zs.War.GhostCell` | 150 | The sweep's grid (cm) |
 | `zs.War.GroundScars` | 90 | Blast scorches on the main street, the square and the open ground before the gate (some with a flat spread of brick, no collision). 0 = none |
@@ -3522,3 +3522,17 @@ A gun whose assets are not there keeps round 5 sights. Console settings:
 
 - A / B: `zs.Aim.Irons 0` before the gun is taken is round 5. Scope off for the three scope guns: `zs.Optic.Mount none`.
 - Trial eye moves without rebuilding: `zs.Aim.IronTune "Thompson:14,0.1,0"` (in test steps `Thompson:14/0.1/0`).
+
+### First person again (22 December)
+
+- **The camera:** missions start in first person at 90 degrees (`zs.Raid.FirstPerson` 1, read when the player spawns). Every
+  note above about the shoulder camera, the held aim and the cheek weld is about `zs.Raid.FirstPerson 0`, and about how
+  other men and your own shadow hold their guns.
+- **After a big import, once:** run `Tools/Import/warm_asset_cache.py` in the full editor (the command is at the top of the
+  file; as a `-run=pythonscript` commandlet it scans but writes no list). It leaves the engine's list of the project's assets in `Intermediate/`, which `-game` reads and never writes; without
+  it every start of the game reads 52,700 file headers again, 17 s or more. `Intermediate/` is not in git: run it once on a new PC.
+- **Guns in first person** need nothing new: the eye goes to each gun's own sight line (`IronSpecs` in
+  `ZSWeapon_Collection.cpp`, or the scope's eyepiece), and the hands to its own holds and finger pose. To tune one while
+  playing: `zs.Aim.IronTune "MP40:10,0,0"` (eye relief, up, zero).
+- **`NearClipPlane=2`** in `Config/DefaultEngine.ini`: the arms and guns are drawn at 0.6 scale close to the lens, and at
+  5 cm the back of a gun at the cheek was cut open.

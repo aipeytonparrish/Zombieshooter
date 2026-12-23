@@ -564,7 +564,7 @@ void UZSCoverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 			ReachProbeTimer = 0.2f;
 			bCoverInReach = false;
 			const UZSMovementComponent* Move = C->GetZSMovement();
-			if (State == EZSCoverState::None && Move && Move->IsMovingOnGround() && !C->IsFirstPerson())
+			if (State == EZSCoverState::None && Move && Move->IsMovingOnGround() && (!C->IsFirstPerson() || C->IsRaid()))
 			{
 				FVector Dir = C->GetVelocity().GetSafeNormal2D();
 				if (Dir.IsNearlyZero() && C->GetController())

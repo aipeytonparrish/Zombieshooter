@@ -698,7 +698,7 @@ void AZSRaidTerrain::ApplyGrade()
 	PP.bOverride_MotionBlurAmount = true;
 	PP.MotionBlurAmount = FMath::Clamp(CVarRaidMotionBlur.GetValueOnGameThread(), 0.f, 1.f);
 	PP.bOverride_MotionBlurMax = true;
-	PP.MotionBlurMax = 1.f;   // (1.5 smeared the whole frame on a quick turn)
+	PP.MotionBlurMax = 0.6f;   // (1.5 smeared the whole frame on a quick turn; at 1 a tracer in the sky was a dotted patch on a quick first-person turn)
 	PP.bOverride_MotionBlurTargetFPS = true;
 	PP.MotionBlurTargetFPS = 60;
 	// The lens: an anamorphic streak on bright lights (convolution bloom with a kernel drawn in code), and flares.

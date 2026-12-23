@@ -977,6 +977,65 @@ const TArray<FVector>& AZSGameMode_Raid::GetAmmoPoints() const
 	return AZSRaidCompound::AmmoPoints();
 }
 
+bool AZSGameMode_Raid::BotCover(const AZSPlayerCharacter* Char, FVector& Out) const
+{
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	if (!Char || !Nav)
+	{
+		return false;
+	}
+	const FVector Here = Char->GetActorLocation();
+	const float Half = Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidBotCover), false, Char);
+	TArray<FVector> Eyes;
+	for (const AZSRaidSoldier* S : Soldiers)
+	{
+		if (!S) { continue; }
+		Q.AddIgnoredActor(S);
+		if (S->Team == EZSRaidTeam::Hostile && S->IsFit() && FVector::Dist(S->GetActorLocation(), Here) < 14000.f) { Eyes.Add(S->GetEyeLocation()); }
+	}
+	for (const AZSRaidSoldier* Mate : Squad) { Q.AddIgnoredActor(Mate); }
+	for (TActorIterator<AZSWarLeader> It(GetWorld()); It; ++It)
+	{
+		Q.AddIgnoredActor(*It);
+		if (It->IsAlive()) { Eyes.Add(It->GetActorLocation() + FVector(0.f, 0.f, 60.f)); }
+	}
+	auto Seen = [&](const FVector& Feet)
+	{
+		int32 N = 0;
+		for (const FVector& E : Eyes)
+		{
+			// (His chest and his head: behind a waist-high wall he stood up and was shot in the face.)
+			FHitResult Hit;
+			for (const float Up : { 110.f, 165.f })
+			{
+				if (!GetWorld()->LineTraceSingleByChannel(Hit, E, Feet + FVector(0.f, 0.f, Up), ECC_Visibility, Q)) { ++N; break; }
+			}
+		}
+		return N;
+	};
+	const FVector Feet = Here - FVector(0.f, 0.f, Half);
+	if (Seen(Feet) == 0)
+	{
+		Out = Feet;
+		return true;
+	}
+	for (const float Far : { 250.f, 500.f, 850.f, 1250.f, 1700.f })
+	{
+		for (int32 k = 0; k < 16; ++k)
+		{
+			const FVector Try = Feet + FRotator(0.f, 22.5f * k, 0.f).Vector() * Far;
+			FNavLocation On;
+			if (Nav->ProjectPointToNavigation(Try, On, FVector(120.f, 120.f, 200.f)) && FMath::Abs(On.Location.Z - Feet.Z) < 200.f && Seen(On.Location) == 0)
+			{
+				Out = On.Location;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 {
 #if !UE_BUILD_SHIPPING
@@ -1128,6 +1187,48 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	{
 		Best = nullptr;
 	}
+	// (A charge burning beside him: he drops everything and runs. A whole-mission test in Berlin set the second flak gun's
+	// charge, had no marker to go on to, and stood by it till it killed him - 22 Dec.)
+	FVector FleeTo = FVector::ZeroVector;
+	const bool bFlee = bMission && BotFlee(Char->GetActorLocation(), FleeTo);
+	if (bFlee)
+	{
+		Best = nullptr;
+		BossBest = nullptr;
+	}
+	// (Badly hurt: out of their sight till it comes back, as a person would - fighting only what is on top of him. Until
+	// 22 Dec the whole-mission tests were played with -ZSAutoGod and nothing could hurt him; played mortal he stood in the
+	// open at 7 of 100 and shot on. The test bot only.)
+	bool bHide = false;
+	if (const UZSHealthComponent* HC = Char->GetHealthComponent(); bMission && HC && !bFlee && GS->Phase <= EZSRaidPhase::Exfil)
+	{
+		const float Hp = HC->GetHealth() / FMath::Max(1.f, HC->MaxHealth);
+		if (!bBotHurt && Hp < 0.5f)
+		{
+			bBotHurt = true;
+			BotHurtSince = Now;
+			BotHideNext = 0.0;
+			UE_LOG(LogZS, Log, TEXT("Raid bot: hurt (%.0f) - getting behind something."), HC->GetHealth());
+		}
+		else if (bBotHurt && (Hp > 0.92f || Now - BotHurtSince > 25.0))
+		{
+			bBotHurt = false;
+		}
+		if (bBotHurt)
+		{
+			if (Now >= BotHideNext)
+			{
+				BotHideNext = Now + 1.0;
+				bBotHide = BotCover(Char, BotHideAt);
+			}
+			if (bBotHide && !(Best && BestD < 700.f))
+			{
+				bHide = true;
+				Best = nullptr;
+				BossBest = nullptr;
+			}
+		}
+	}
 	// Playing the mission with nothing left to shoot with (no spare magazines, and the one in the gun nearly gone): to
 	// the garrison's ammunition, past whoever is in the way. (Not once the Broker is confirmed: the way out is shorter.)
 	bool bDry = false;
@@ -1191,6 +1292,32 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	{
 		Best = nullptr;
 	}
+	// (Nearly in reach of his blade - two swings are the end of anyone: he turns and runs for two seconds, then fights on.)
+	if (BossBest && BossD < 650.f && Now >= BotBossRunUntil)
+	{
+		BotBossRunUntil = Now + 2.2;
+	}
+	if (BossBest && Now < BotBossRunUntil)
+	{
+		const FVector Me = Char->GetActorLocation();
+		const FVector Off2D = (Me - BossBest->GetActorLocation()).GetSafeNormal2D();
+		FNavLocation On;
+		UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+		for (const float Turn : { 0.f, 30.f, -30.f, 60.f, -60.f, 90.f, -90.f, 120.f, -120.f })
+		{
+			const FVector Way = Off2D.RotateAngleAxis(Turn, FVector::UpVector);
+			FVector HitAt;
+			if (Nav && Nav->ProjectPointToNavigation(Me, On, FVector(150.f, 150.f, 250.f)) && !UNavigationSystemV1::NavigationRaycast(GetWorld(), On.Location, On.Location + Way * 700.f, HitAt))
+			{
+				PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Way.Rotation(), DeltaSeconds, 10.f));
+				Weapons->SetTriggerHeld(false);
+				Weapons->SetADSHeld(false);
+				if (Move) { Move->SetSprintInput(true); }
+				Char->AddMovementInput(Way, 1.f);
+				return;
+			}
+		}
+	}
 	// (The Commander, when he shows: he stands and shoots, as anyone would at the big one walking at him.)
 	if (BossBest && (!Best || BossD <= BestD + 800.f))
 	{
@@ -1209,6 +1336,23 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		{
 			BotBossLogAt = Now;
 			UE_LOG(LogZS, Log, TEXT("Raid bot: on the Dread Commander, %.0f m off, %.0f%% of him left."), BossD / 100.f, 100.f * BossBest->GetHealthFraction());
+		}
+		// (Out of the blade's reach: he gives ground as he shoots, round to whichever side is open.)
+		if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld()); Nav && BossD < 1100.f)
+		{
+			const FVector Me = Char->GetActorLocation();
+			const FVector Off2D = (Me - BossBest->GetActorLocation()).GetSafeNormal2D();
+			for (const float Turn : { 0.f, 35.f, -35.f, 70.f, -70.f, 100.f, -100.f })
+			{
+				const FVector Way = Off2D.RotateAngleAxis(Turn, FVector::UpVector);
+				FVector HitAt;
+				FNavLocation On;
+				if (Nav->ProjectPointToNavigation(Me, On, FVector(150.f, 150.f, 250.f)) && !UNavigationSystemV1::NavigationRaycast(GetWorld(), On.Location, On.Location + Way * 300.f, HitAt))
+				{
+					Char->AddMovementInput(Way, 1.f);
+					break;
+				}
+			}
 		}
 		return;
 	}
@@ -1270,6 +1414,22 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 				Nearest = D2;
 				Goal = FVector(Tin.X, Tin.Y, 0.f);
 			}
+		}
+	}
+	if (bFlee)
+	{
+		Goal = FleeTo;
+	}
+	if (bHide)
+	{
+		Goal = BotHideAt;
+		if (FVector::Dist2D(Char->GetActorLocation(), BotHideAt) < 70.f)
+		{
+			if (Move) { Move->SetSprintInput(false); }
+			BotWatchSince = -1.0;   // (waiting on purpose: neither of the stuck checks is to move him)
+			BotStuckSince = -1.0;
+			BotStuckAt = FVector(1.e9f, 1.e9f, 0.f);
+			return;   // (behind it: he waits)
 		}
 	}
 	const FVector Feet = Char->GetActorLocation() - FVector(0.f, 0.f, Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());

@@ -38,6 +38,7 @@ void AZSWeapon_TacticalAR::ApplyRifleRig(FZSWeaponAnimSet& A)
 	A.Equip = Soft<UAnimSequence>(FP + TEXT("Transitions/A_TFA_FP_AR_Equip_Quick"));
 	A.Holster = Soft<UAnimSequence>(FP + TEXT("Transitions/A_TFA_FP_AR_Holster"));
 	A.Melee = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Melee_Bash_F"));
+	A.GrenadeThrow = Soft<UAnimSequence>(FP + TEXT("Combat/A_TFA_FP_AR_Grenade_Throw_Quick"));
 	A.Inspect = Soft<UAnimSequence>(FP + TEXT("Interactions/A_TFA_FP_AR_Inspect"));
 	A.WeaponInspect = Soft<UAnimSequence>(WEP + TEXT("FP/A_TFA_FP_WEP_AR_Inspect"));
 	A.InspectSoundMontage = Soft<UAnimMontage>(WEP + TEXT("FP/AM_TFA_FP_WEP_AR_Inspect"));

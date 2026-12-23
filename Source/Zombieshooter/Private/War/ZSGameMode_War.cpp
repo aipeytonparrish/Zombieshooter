@@ -29,6 +29,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerStart.h"
@@ -159,8 +160,41 @@ static TAutoConsoleVariable<float> CVarWarAllyLead(TEXT("zs.War.AllyLead"), 1.f,
 static TAutoConsoleVariable<float> CVarWarLaunchers(TEXT("zs.War.Launchers"), 0.25f,
 	TEXT("1947, round 4: the share of their tier 2 and 3 men with an anti-tank launcher slung across the back (a look; they fire their own guns)."));
 
+static TAutoConsoleVariable<float> CVarWarPackNear(TEXT("zs.War.PackNear"), 20.f,
+	TEXT("First person: a jump pack's flame nearer the eye than this many metres is drawn smaller, down to a sixth right beside it, and a man landing that near cuts his pack in the last metres (0 = never)."));
+
+static TAutoConsoleVariable<FString> CVarWarPackFX(TEXT("zs.War.PackFX"), TEXT("/Game/RealisticFireFX/FX/Torch/NS_TorchFire_Standard_2.NS_TorchFire_Standard_2 3 180 -10"),
+	TEXT("The jump packs' flame: the effect, its size, how far it is tipped over (degrees; 180 = burning downward) and its height on him (cm from his middle). The fire trail it was: /Game/PyroVFX/Niagara_FX/Explosions/NS_Fire_Trail.NS_Fire_Trail 1 0 -40 (four of them filled the drop's whole picture with fire, then went out 10 m up)."));
+
 namespace
 {
+	/** The jump packs' flame, out of zs.War.PackFX. */
+	struct FPackFX { FString Path; float Size = 1.f, Tip = 0.f, Up = -40.f; };
+	FPackFX PackFX()
+	{
+		FPackFX P;
+		TArray<FString> Parts;
+		CVarWarPackFX.GetValueOnGameThread().Replace(TEXT("+"), TEXT(" ")).ParseIntoArrayWS(Parts);
+		if (Parts.Num() > 0) { P.Path = Parts[0]; }
+		if (Parts.Num() > 1) { P.Size = FMath::Clamp(FCString::Atof(*Parts[1]), 0.05f, 10.f); }
+		if (Parts.Num() > 2) { P.Tip = FCString::Atof(*Parts[2]); }
+		if (Parts.Num() > 3) { P.Up = FMath::Clamp(FCString::Atof(*Parts[3]), -100.f, 100.f); }
+		return P;
+	}
+
+	/** How much of a jump pack's flame to draw at At: all of it from zs.War.PackNear metres off, a sixth right at the eye (a man landing beside him filled the first-person view with fire). */
+	float PackFlameNear(const UObject* WorldContext, const FVector& At)
+	{
+		const float Reach = CVarWarPackNear.GetValueOnGameThread() * 100.f;
+		const APlayerCameraManager* Cam = Reach > 1.f ? UGameplayStatics::GetPlayerCameraManager(WorldContext, 0) : nullptr;
+		// (Through his own eyes only: the drop's own scene is filmed from 20 m off, and there they burn all the way down.)
+		if (!Cam || Cam->GetViewTarget() != UGameplayStatics::GetPlayerPawn(WorldContext, 0))
+		{
+			return 1.f;
+		}
+		return FMath::Lerp(0.16f, 0.999f, FMath::Square(FMath::Clamp(float(FVector::Dist(Cam->GetCameraLocation(), At)) / Reach, 0.f, 1.f)));
+	}
+
 	/** "VANGUARD ONE" -> "Vanguard one" (as a man says it on the radio). */
 	FString Spoken(const FString& Name)
 	{
@@ -168,7 +202,6 @@ namespace
 		return Low.Left(1).ToUpper() + Low.Mid(1);
 	}
 
-	const TCHAR* GThrusterFX = TEXT("/Game/PyroVFX/Niagara_FX/Explosions/NS_Fire_Trail.NS_Fire_Trail");
 	const TCHAR* GLandingFX = TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Dirt/NS_Impact_Dirt_High.NS_Impact_Dirt_High");
 	const TCHAR* GFlakBlastFX = TEXT("/Game/AllExplosions/Niagara/Big/NS_Explosion_Big_2.NS_Explosion_Big_2");
 	const TCHAR* GWreckFireFX = TEXT("/Game/PyroVFX/Niagara_FX/Fire/NS_Fire_FX_System_01.NS_Fire_FX_System_01");
@@ -231,8 +264,10 @@ void AZSGameMode_War::InitGame(const FString& MapName, const FString& Options, F
 	Kind = static_cast<uint8>(ZSWarCampaign::MissionKind(this));
 	// (First, so it loads while the town is built: the loot, the blood and the bodies, each a half-second freeze in the
 	// fight when it was loaded on the frame it was first wanted - QA round 5.)
+	if (UZSWarFilesSubsystem* Files = GetGameInstance() ? GetGameInstance()->GetSubsystem<UZSWarFilesSubsystem>() : nullptr) { Files->StopReading(); }
 	PreloadHandle = ZSWarPreload::Start(Kind == uint8(ZSWarCampaign::EKind::Final));
 	AZSRaidTerrain::SetWarTheatre(true);
+	ZSRaidGunFX::StartEffects(this);   // (their compiles run on the other cores while the town goes up)
 	{
 		// The hour and the weather, by where the fighting is: rain off the sea and over the Low Countries, a misty dawn
 		// in Paris and the forests, night in the capital and the east, the low amber dusk everywhere else.
@@ -314,7 +349,8 @@ void AZSGameMode_War::InitGame(const FString& MapName, const FString& Options, F
 	{
 		Blood->WarmPackBlood();
 	}
-	for (const TCHAR* Path : { GThrusterFX, GLandingFX, GFlakBlastFX, GWreckFireFX })
+	const FString PackPath = PackFX().Path;
+	for (const TCHAR* Path : { *PackPath, GLandingFX, GFlakBlastFX, GWreckFireFX })
 	{
 		if (UNiagaraSystem* FX = LoadFX(Path)) { KeptAssets.Add(FX); }
 	}
@@ -918,13 +954,16 @@ void AZSGameMode_War::StartDrop(ACharacter* Who, const FVector& Feet, float Dela
 	D.Duration = Duration;
 	const float Half = Who->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	Who->SetActorLocation(D.From + FVector(0.f, 0.f, Half), false, nullptr, ETeleportType::TeleportPhysics);
-	if (UNiagaraSystem* FX = LoadFX(GThrusterFX))
+	const FPackFX Pack = PackFX();
+	if (UNiagaraSystem* FX = LoadFX(*Pack.Path))
 	{
-		UNiagaraComponent* N = UNiagaraFunctionLibrary::SpawnSystemAttached(FX, Who->GetRootComponent(), NAME_None, FVector(0.f, 0.f, -Half * 0.4f), FRotator::ZeroRotator,
+		// (On his back: 16 cm behind his middle.)
+		UNiagaraComponent* N = UNiagaraFunctionLibrary::SpawnSystemAttached(FX, Who->GetRootComponent(), NAME_None, FVector(-16.f, 0.f, Pack.Up), FRotator(Pack.Tip, 0.f, 0.f),
 			EAttachLocation::KeepRelativeOffset, false);
 		if (N)
 		{
-			N->SetWorldScale3D(FVector(0.6f));
+			N->SetWorldScale3D(FVector(0.6f * Pack.Size * PackFlameNear(this, N->GetComponentLocation())));
+			N->SetOwnerNoSee(Who == UGameplayStatics::GetPlayerCharacter(this, 0));   // (his own, in first person: in front of his eye)
 			D.Thruster = N;
 			Thrusters.Add(N);
 		}
@@ -932,9 +971,26 @@ void AZSGameMode_War::StartDrop(ACharacter* Who, const FVector& Feet, float Dela
 	Drops.Add(D);
 }
 
+/** A pack going out: no new fire, and what is left of it - its light most of all - gone half a second later. (The torch's own
+ *  particles live on for many seconds: men walked about Paris with burning legs, 22 Dec.) */
+static void PackOut(UNiagaraComponent* N)
+{
+	if (!N || !N->IsActive())
+	{
+		return;
+	}
+	N->Deactivate();
+	if (UWorld* World = N->GetWorld())
+	{
+		FTimerHandle Handle;
+		World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(N, [N]() { N->DestroyComponent(); }), 0.5f, false);
+	}
+}
+
 void AZSGameMode_War::TickDrops()
 {
 	const double Now = GetWorld()->GetTimeSeconds();
+	const float PackSize = Drops.Num() > 0 ? PackFX().Size : 1.f;
 	for (FDrop& D : Drops)
 	{
 		ACharacter* Who = D.Who.Get();
@@ -954,7 +1010,7 @@ void AZSGameMode_War::TickDrops()
 			D.Duration = 0.8f;
 			if (UNiagaraComponent* N = D.Thruster.Get())
 			{
-				N->Deactivate();
+				PackOut(N);
 			}
 		}
 		const float U = FMath::Clamp(float(Now - D.Start) / D.Duration, 0.f, 1.f);
@@ -968,14 +1024,20 @@ void AZSGameMode_War::TickDrops()
 			false, nullptr, ETeleportType::TeleportPhysics);
 		if (UNiagaraComponent* N = D.Thruster.Get())
 		{
-			N->SetWorldScale3D(FVector(0.45f + 0.6f * U));   // (the burn grows as he brakes)
+			N->SetWorldScale3D(FVector((0.45f + 0.6f * U) * PackSize * PackFlameNear(this, N->GetComponentLocation())));   // (the burn grows as he brakes)
+			// (Landing near the eye: out for the last three metres. Its fire spreads up to 14 m whatever its size: eight men
+			// down behind him in the mission's first seconds, and the whole view was fire.)
+			if (U > 0.45f && N->IsActive() && PackFlameNear(this, D.Feet) < 0.99f)
+			{
+				PackOut(N);
+			}
 		}
 		if (U >= 1.f)
 		{
 			D.bLanded = true;
 			if (UNiagaraComponent* N = D.Thruster.Get())
 			{
-				N->Deactivate();
+				PackOut(N);
 			}
 			if (!bDeadRider)
 			{
@@ -1230,6 +1292,10 @@ void AZSGameMode_War::StartMission()
 	DevWorstFrame = 0.f;
 	UE_LOG(LogZS, Log, TEXT("War: the mission starts. %s is %d and you; %d of theirs in the old town."), *GS->TeamName, Squad.Num(), Garrison.Num());
 	SetStage(bDefend ? 6 : 0);
+	// (What this mission had loaded, for the menu to read ahead of the next one.)
+	if (UZSWarFilesSubsystem* Files = GetGameInstance() ? GetGameInstance()->GetSubsystem<UZSWarFilesSubsystem>() : nullptr) { Files->MissionStands(Kind); }
+	// (The clean-up after the load now, behind the briefing: a minute into the fight it was a 64 ms frame.)
+	if (GEngine) { GEngine->ForceGarbageCollection(true); }
 }
 
 FVector AZSGameMode_War::FlakPoint(int32 Index) const
@@ -1409,6 +1475,12 @@ void AZSGameMode_War::TickFlak(float DeltaSeconds, const FVector& P, bool bAlive
 			if (Now >= FlakFuseAt[i])
 			{
 				BlowFlak(i);
+			}
+			else if (bAlive && FVector::Dist(P, FlakPoint(i)) < 950.f)
+			{
+				// (Too close to it still: how long he has - in first person the charge is behind him as he runs.)
+				GS->ProgressLabel = FString::Printf(TEXT("GET CLEAR  %d"), FMath::CeilToInt(FlakFuseAt[i] - Now));
+				GS->ConfirmProgress = FMath::Clamp(float(FlakFuseAt[i] - Now) / 5.f, 0.01f, 1.f);
 			}
 			continue;
 		}
@@ -1962,7 +2034,8 @@ void AZSGameMode_War::StartLift()
 {
 	LiftStart = GetWorld()->GetTimeSeconds();
 	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
-	UNiagaraSystem* FX = LoadFX(GThrusterFX);
+	const FPackFX Pack = PackFX();
+	UNiagaraSystem* FX = LoadFX(*Pack.Path);
 	auto Lift = [&](ACharacter* Who)
 	{
 		Who->GetCharacterMovement()->StopMovementImmediately();
@@ -1970,9 +2043,11 @@ void AZSGameMode_War::StartLift()
 		Who->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		if (FX)
 		{
-			if (UNiagaraComponent* N = UNiagaraFunctionLibrary::SpawnSystemAttached(FX, Who->GetRootComponent(), NAME_None, FVector(0.f, 0.f, -40.f), FRotator::ZeroRotator,
+			if (UNiagaraComponent* N = UNiagaraFunctionLibrary::SpawnSystemAttached(FX, Who->GetRootComponent(), NAME_None, FVector(-16.f, 0.f, Pack.Up), FRotator(Pack.Tip, 0.f, 0.f),
 				EAttachLocation::KeepRelativeOffset, false))
 			{
+				N->SetOwnerNoSee(Who == Me);   // (in first person his own pack's flame stood in front of his eye)
+				N->SetWorldScale3D(FVector(Pack.Size * PackFlameNear(this, N->GetComponentLocation())));
 				Thrusters.Add(N);
 			}
 		}
@@ -2233,6 +2308,7 @@ void AZSGameMode_War::ApplyWarResult()
 	UE_LOG(LogZS, Log, TEXT("War result: %s%s; %d kills (%d yours), %d orbs%s; %s%s%s; %s; %s"), R.bWon ? TEXT("WON") : TEXT("LOST"), R.bAbandoned ? TEXT(" (walked away)") : TEXT(""),
 		R.Kills, R.YourKills, R.bWon ? R.Orbs : 0, R.bWon ? TEXT("") : TEXT(" (lost with the mission)"), *GS->WarOutcome, StrikeLine.IsEmpty() ? TEXT("") : TEXT("; "), *StrikeLine,
 		*XPLine, *GunXPLine);
+	if (UZSWarFilesSubsystem* Files = GetGameInstance() ? GetGameInstance()->GetSubsystem<UZSWarFilesSubsystem>() : nullptr) { Files->MissionOver(Kind); }
 }
 
 FString AZSGameMode_War::MakeVerdict() const
@@ -2343,6 +2419,34 @@ void AZSGameMode_War::TuneHero(AZSPlayerCharacter* Me)
 		TunedGuns.Add(Gun);
 		ZSWarProgress::TuneWeapon(*War, Gun);
 	}
+}
+
+bool AZSGameMode_War::BotFlee(const FVector& From, FVector& Out) const
+{
+	const UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const FVector Gun = FlakPoint(i);
+		if (FlakFuseAt[i] <= 0.0 || bFlakDown[i] || FVector::Dist2D(From, Gun) > 1200.f)
+		{
+			continue;
+		}
+		// The nearest walkable spot on a ring 14 m round it.
+		float Best = 1.e12f;
+		for (int32 k = 0; k < 12; ++k)
+		{
+			const FVector Try = Gun + FRotator(0.f, 30.f * k, 0.f).Vector() * 1400.f;
+			FNavLocation On;
+			const float D = FVector::Dist2D(From, Try);
+			if (D < Best && (!Nav || Nav->ProjectPointToNavigation(Try, On, FVector(150.f, 150.f, 300.f))))
+			{
+				Best = D;
+				Out = Nav ? On.Location : Try;
+			}
+		}
+		return Best < 1.e12f;
+	}
+	return false;
 }
 
 FVector AZSGameMode_War::BotGoal() const

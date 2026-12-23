@@ -15,6 +15,10 @@
 > **2026-12-14 (owner request):** the walkable hub is gone: the game opens on a plain main menu (play, loadout,
 > gunsmith, survivor, market, stash, contracts, options), dark and eerie with orange accents. Where the sections
 > below describe walking the bunker or rooftop to stations, read menu pages.
+> **2026-12-22 (owner request):** the 1947 missions are **first person at 90 FOV, like Call of Duty** (hold to aim, the
+> sights at the eye). They had been over the shoulder since the war began; that camera stays behind
+> `zs.Raid.FirstPerson 0`. Where the sections below say third person, read first person. See `Docs/War1947.md`, section
+> "22 Dec: first person again".
 
 ---
 

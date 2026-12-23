@@ -27,6 +27,7 @@
 #include "Profile/ZSProfileTypes.h"
 #include "War/ZSWarLayout.h"
 #include "War/ZSWarTown.h"
+#include "War/ZSWarPreload.h"
 #include "Profile/ZSProfileTypes.h"
 #include "Player/ZSPlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -258,6 +259,11 @@ void AZSFrontEndGameMode::BeginPlay()
 	DressStaging();
 	Wind = ZSRaidAudio::StartWindBed(this, 0.55f);   // (the menus' sounds play over it)
 	Super::BeginPlay();   // (opens the main menu a moment later)
+	// (The next mission's files, read while the menu is up.)
+	if (UZSWarFilesSubsystem* Files = AZSRaidTerrain::IsWarTheatre() && GetGameInstance() ? GetGameInstance()->GetSubsystem<UZSWarFilesSubsystem>() : nullptr)
+	{
+		Files->ReadInMenu(int32(ZSWarCampaign::MissionKind(this)));
+	}
 }
 
 static TAutoConsoleVariable<int32> CVarFrontEndVehicle(TEXT("zs.FrontEnd.Vehicle"), 1,

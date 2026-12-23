@@ -46,6 +46,7 @@
 #include "UObject/UObjectIterator.h"
 #include "War/ZSWarTank.h"
 #include "Zombieshooter.h"
+#include "Async/ParallelFor.h"
 
 static TAutoConsoleVariable<float> CVarWarPropCamera(TEXT("zs.War.PropCamera"), 70.f,
 	TEXT("The town's decorative props (no collision for men, bullets or sight) still stop the shoulder camera if they are at least this big (bounding radius, cm), so it does not slide inside rubble the hero hugs; 0 = off (as before 20 Dec). Read when the town is built."));
@@ -3240,8 +3241,15 @@ namespace
 		{
 			Dirs[k] = FRotator(0.f, 45.f * k, 0.f).Vector();
 		}
-		for (float X = Area.Min.X; X <= Area.Max.X; X += Cell)
+		// (A row of the grid a task: the looks only read the scene, and one core took 1.3 s of the mission's first frames
+		// over them. The rows are put together in order, so the answer is the same as one core's. Drawing stays on one.)
+		const int32 Rows = FMath::FloorToInt32((Area.Max.X - Area.Min.X) / Cell) + 1;
+		TArray<FGhostSweep> ByRow;
+		ByRow.SetNum(Rows);
+		ParallelFor(Rows, [&](int32 Row)
 		{
+			FGhostSweep& S = ByRow[Row];
+			const float X = float(Area.Min.X) + Cell * Row;
 			for (float Y = Area.Min.Y; Y <= Area.Max.Y; Y += Cell)
 			{
 				++S.Points;
@@ -3302,6 +3310,30 @@ namespace
 						DrawDebugLine(World, H.ImpactPoint, C + D * FMath::Min(SeenAt, Reach + Gap + 60.f), FColor::Cyan, false, DrawFor, 0, 3.f);
 					}
 				}
+			}
+		}, DrawFor > 0.f ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
+		for (const FGhostSweep& Part : ByRow)
+		{
+			S.Points += Part.Points;
+			S.Free += Part.Free;
+			S.Sweeps += Part.Sweeps;
+			S.Blocked += Part.Blocked;
+			S.Ghosts += Part.Ghosts;
+			S.Hidden += Part.Hidden;
+			for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, FGhostTally>& It : Part.ByPart)
+			{
+				FGhostTally& T = S.ByPart.FindOrAdd(It.Key);
+				T.Hits += It.Value.Hits;
+				T.bOwnTriangles |= It.Value.bOwnTriangles;
+				if (It.Value.WorstGap > T.WorstGap)
+				{
+					T.WorstGap = It.Value.WorstGap;
+					T.At = It.Value.At;
+				}
+			}
+			for (const TPair<FIntPoint, int32>& It : Part.ByCell)
+			{
+				S.ByCell.FindOrAdd(It.Key) += It.Value;
 			}
 		}
 		S.Seconds = FPlatformTime::Seconds() - T0;
@@ -3416,9 +3448,10 @@ void AZSWarTown::FixGhosts()
 		}
 	}
 	UE_LOG(LogZS, Log, TEXT("War town: %d of the kit's wall cards (.._Decal..) let men through before the look for invisible walls."), Cards);
-	// (Two looks: a piece fixed in the first can uncover another's box behind it - the checkpoint's platforms hid its
-	// house's. The second look only if the first changed something.)
-	for (int32 Pass = 0; Pass < 2; ++Pass)
+	// (A piece fixed in one look can uncover another's box behind it - the checkpoint's platforms hid its house's - so it
+	// looks again until a look changes nothing. Two looks at most until 22 Dec, when one still cost 0.65 s; 0.1 s now.)
+	const int32 MaxLooks = 5;
+	for (int32 Pass = 0; Pass < MaxLooks; ++Pass)
 	{
 		const FGhostSweep Found = GhostSweep(World, Cell, GGhostArea, Gap, 0.f);
 		Seconds += Found.Seconds;
@@ -3429,7 +3462,7 @@ void AZSWarTown::FixGhosts()
 		}
 		else
 		{
-			LogGhosts(Found, TEXT("second look"), 15);
+			LogGhosts(Found, *FString::Printf(TEXT("look %d"), Pass + 1), Pass == 1 ? 15 : 6);
 		}
 		TSet<UStaticMesh*> Tri;
 		int32 Changed = 0;
@@ -3457,12 +3490,15 @@ void AZSWarTown::FixGhosts()
 					const float* WasDrawn = ConeDrawn.Find(SMC);
 					const float Was = WasDrawn ? *WasDrawn : 1.f;
 					const float Want = FMath::Max(0.55f, Was * FMath::Clamp(1.f - 0.75f * It.Value.WorstGap / Radius, 0.6f, 0.9f));
-					ConeDrawn.Add(SMC, Want);
-					SMC->SetWorldScale3D(SMC->GetComponentScale() * FVector(Want / Was, Want / Was, 1.f));
-					SMC->RecreatePhysicsState();
-					FNavigationSystem::UpdateComponentData(*SMC);
-					++Shrunk;
-					++Changed;
+					if (Want < Was - 0.001f)   // (as small as they go already: nothing changed, and no further look for it)
+					{
+						ConeDrawn.Add(SMC, Want);
+						SMC->SetWorldScale3D(SMC->GetComponentScale() * FVector(Want / Was, Want / Was, 1.f));
+						SMC->RecreatePhysicsState();
+						FNavigationSystem::UpdateComponentData(*SMC);
+						++Shrunk;
+						++Changed;
+					}
 				}
 				Left.Add(GhostLine(P, It.Value));   // (the bridge's slab, and the cones even drawn in: logged)
 			}

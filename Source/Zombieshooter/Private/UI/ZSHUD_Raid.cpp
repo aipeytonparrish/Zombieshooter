@@ -562,7 +562,8 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		Text(GS->bMuleWaiting ? FString(TEXT("MULE IS WAITING")) : FString::Printf(TEXT("MULE %d S OUT"), FMath::CeilToInt32(GS->MuleEta / 5.f) * 5), X0 + 30.f * Scale + OW, Y + 25.f * Scale, Cond, 1.0f * Scale, Amber);
 	}
 	// (Not while aiming, and not when he is standing on it: the study's "hidden under 4 m or in ADS".)
-	const bool bAimingNow = Char && Char->GetAimAlpha() > 0.5f;
+	// (First person: the body always carries the gun up for its shadow, so its aim says nothing - the sights do.)
+	const bool bAimingNow = Char && (Char->IsFirstPerson() ? (Char->GetWeaponComponent() ? Char->GetWeaponComponent()->GetADSAlpha() : 0.f) : Char->GetAimAlpha()) > 0.5f;
 	const bool bOnMarker = Char && GS->bObjectivePoint && FVector::Dist2D(Char->GetActorLocation(), GS->ObjectivePoint) < 400.f
 		&& FMath::Abs(Char->GetActorLocation().Z - GS->ObjectivePoint.Z) < 500.f;   // (Mule's marker rides over its roof: at 300 it still read "MULE 3 m" beside it)
 	FVector2D ObjectiveOnScreen(-1.e4f, -1.e4f);

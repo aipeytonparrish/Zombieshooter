@@ -156,8 +156,8 @@ if MODE == "eye":
 # a gun that keeps a sight of its own gives the place of it instead (rearref / tip). relief = the eye behind the rear sight.
 # "bare": the body to start from is round 5's SM_ZS_<Gun>_Bare (its moulded optic already cut off).
 SPEC = {
-    "Thompson": {"cuts": [(-18.9, -12.4, 15.05), (30.6, 34.2, 13.25)], "rear": ("us", -15.4, 15.0, 16.75), "front": ("us", 32.5, 13.1, 16.3), "relief": 13.0},
-    "BAR": {"cuts": [(-33.5, -11.3, 15.2), (-6.7, -0.5, 15.5), (47.6, 51.8, 14.7)], "rear": ("us", -3.6, 15.4, 17.2), "front": ("us", 49.8, 14.6, 16.9), "relief": 13.0},
+    "Thompson": {"cuts": [(-18.9, -12.4, 15.05), (30.6, 34.2, 13.25)], "rear": ("us", -15.4, 15.0, 16.75), "front": ("blade", 32.5, 13.1, 16.3), "post": 0.28, "relief": 13.0},
+    "BAR": {"cuts": [(-33.5, -11.3, 15.2), (-6.7, -0.5, 15.5), (47.6, 51.8, 14.7)], "rear": ("us", -3.6, 15.4, 17.2), "front": ("de", 49.8, 14.6, 16.9), "relief": 13.0},
     "MP40": {"cuts": [(-7.7, 2.4, 15.3, 1.7)], "plate": (-8.2, 2.8, 2.0, 14.7, 15.7), "rear": ("de", -2.5, 15.75, 17.05), "tip": (38.0, 16.95), "relief": 13.0},
     "MG42": {"cuts": [(-16.6, -5.4, 16.25)], "rearref": (6.0, 19.1), "tip": (44.3, 19.45), "relief": 14.0},
     "Garand": {"bare": True, "cuts": [(46.4, 50.7, 6.9)], "rear": ("us", -18.3, 8.4, 10.0), "front": ("us", 48.6, 6.6, 9.65), "relief": 12.0},
@@ -341,7 +341,12 @@ def build_front(gun, name):
     if sp.get("front"):
         kind, x, zb, zt = sp["front"]
         pw = sp.get("post", 0.24)
-        if kind == "us":
+        if kind == "blade":
+            # The M1A1 Thompson's: one plain blade on a sloped foot. (Round 7: the ears of the Garand's sight, seen from the
+            # eye as the gun tips up in a reload, looked like a hand with its fingers spread on the muzzle.)
+            b.box(x - 1.3, x + 1.3, -0.6, 0.6, zb - 0.3, zb + 0.4)
+            b.prism_y([(x - 1.2, zb + 0.35), (x + 1.2, zb + 0.35), (x + 0.35, zt), (x - 0.25, zt)], -pw / 2, pw / 2)
+        elif kind == "us":
             # A US blade between two guard ears (splayed outward) on a block.
             ped = max(zb + 0.45, zt - 1.45)
             b.box(x - 1.2, x + 1.2, -0.85, 0.85, zb - 0.3, zb + 0.45)

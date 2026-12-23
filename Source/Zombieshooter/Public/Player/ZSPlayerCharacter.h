@@ -5,6 +5,7 @@
 #include "ZSPlayerCharacter.generated.h"
 
 class UZSCameraComponent;
+class AZSWeaponBase;
 class AZSZombieBase;
 class UZSMovementComponent;
 class UZSFirstPersonArmsComponent;
@@ -113,6 +114,8 @@ public:
 	float GetLean() const { return LeanAlpha; }
 	/** The lean as the body shows it (degrees of spine roll, + right) and as the camera shows it (degrees of roll). */
 	float GetLeanBodyDegrees() const;
+	/** First person, down: how far the view has rolled over as he falls (degrees). */
+	float GetDeathViewRoll() const;
 	float GetLeanCameraRoll() const;
 	/** Hold a lean: -1 left, +1 right, 0 let go. The camera moves to that shoulder. (The lean buttons; tests.) */
 	void SetLeanHeld(int32 Side);
@@ -122,6 +125,8 @@ public:
 	 * OutDepthScale: how much nearer it is drawn (scale the effect by it).
 	 */
 	FVector ViewModelVisualLocation(const FVector& WorldPoint, float* OutDepthScale = nullptr) const;
+	/** The same through the view as drawn this frame (its bob, kick and zoom included): for the HUD, after the camera's update. */
+	FVector ViewModelDrawnLocation(const FVector& WorldPoint) const;
 	/** Last ordinary zombie swipe that landed (they share a short gate). */
 	double LastZombieSwipeTime = -100.0;
 
@@ -365,6 +370,9 @@ public:
 	float GetSuppression() const { return Suppression; }
 private:
 	double NextGrenadeTime = 0.0;
+	/** It leaves the hand (at once, or when the arms' throw gets there). */
+	void ReleaseGrenade();
+	FTimerHandle GrenadeRelease;
 	void Input_CrouchCompleted(const FInputActionValue& Value);
 	void Input_SprintGamepadStarted(const FInputActionValue& Value);
 	void Input_SprintGamepadCompleted(const FInputActionValue& Value);
@@ -447,6 +455,12 @@ private:
 	/** 1947, third person: a faint light from the camera on him alone (lighting channel 1), so against the low sun he is
 	 *  a man and not a black cut-out. */
 	void UpdateHeroFill(float DeltaSeconds);
+	/** First person: a copy of the gun in his hands while a scene's own camera films him. */
+	void UpdateSceneGun();
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> SceneGun;
+	TArray<FTransform> SceneGunRel;
+	TWeakObjectPtr<const AZSWeaponBase> SceneGunOf;
 	UPROPERTY(Transient)
 	TObjectPtr<class UPointLightComponent> HeroFill;
 	float HeroFillCheckIn = 0.f;

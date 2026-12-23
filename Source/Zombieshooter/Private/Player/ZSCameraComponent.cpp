@@ -301,6 +301,10 @@ void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desire
 	const FRotator YawOnly(0.f, DesiredView.Rotation.Yaw, 0.f);
 	DesiredView.Location += YawOnly.RotateVector(FVector(0.f, FeelOffset.Y, 0.f)) + FVector(0.f, 0.f, FeelOffset.Z);
 	DesiredView.Rotation.Roll += CurrentRoll;
+	if (const AZSPlayerCharacter* FallChar = Cast<AZSPlayerCharacter>(GetOwner()))
+	{
+		DesiredView.Rotation.Roll += FallChar->GetDeathViewRoll();
+	}
 	DesiredView.Rotation += Punch;
 	DesiredView.FOV += PunchFOV;
 	if (BodyCamAmount > 0.f)
@@ -331,13 +335,18 @@ void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desire
 	{
 		const UZSWeaponComponent* WC = SightChar->GetWeaponComponent();
 		FVector Eye;
-		if (WC && WC->GetSightAlpha() > 0.f && WC->GetSightEye(Eye))
+		// (First person: the gun comes to the eye, not the eye to the gun; only the soft focus below is the same.)
+		const bool bFPSights = WC && WC->UsesFPSights();
+		if (WC && WC->GetSightAlpha() > 0.f && (bFPSights || WC->GetSightEye(Eye)))
 		{
 			const float A = WC->GetSightAlpha();
 			const float E = A * A * (3.f - 2.f * A);
-			// (The bob and the tilt stay, less: a held rifle still moves with the breath, but the sights must stay usable.)
-			DesiredView.Location = FMath::Lerp(DesiredView.Location, Eye + (DesiredView.Location - GetComponentLocation()) * 0.35f, E);
-			DesiredView.Rotation.Roll = FMath::Lerp(DesiredView.Rotation.Roll, DesiredView.Rotation.Roll * 0.3f, E);
+			if (!bFPSights)
+			{
+				// (The bob and the tilt stay, less: a held rifle still moves with the breath, but the sights must stay usable.)
+				DesiredView.Location = FMath::Lerp(DesiredView.Location, Eye + (DesiredView.Location - GetComponentLocation()) * 0.35f, E);
+				DesiredView.Rotation.Roll = FMath::Lerp(DesiredView.Rotation.Roll, DesiredView.Rotation.Roll * 0.3f, E);
+			}
 			// Round 6 (zs.Aim.DOF): the eye focuses past the rear sight. A real lens's depth of field, set from how soft the
 			// rear sight should be: the rear sight a hand's width from the eye is a soft ring, the receiver under it softer
 			// still, the front post (four to five times further off) and the target sharp. The blur's width on screen for a
@@ -349,7 +358,9 @@ void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desire
 			{
 				const bool bOptic = !Gun->Stats.bIronSights;
 				// (cm from the eye to the rear sight / the scope's eyepiece)
-				const float Near = FMath::Max(bOptic ? FMath::Abs(Gun->Stats.OpticEyepiece.X - Gun->Stats.SightViewEye.X) : FVector::Dist(Gun->Stats.IronRear, Gun->Stats.SightViewEye), 4.f);
+				// (In first person the arms and the gun are drawn squashed toward the lens: the rear sight's depth is too.)
+				const float Near = FMath::Max(bOptic ? FMath::Abs(Gun->Stats.OpticEyepiece.X - Gun->Stats.SightViewEye.X) : FVector::Dist(Gun->Stats.IronRear, Gun->Stats.SightViewEye), 4.f)
+					* (bFPSights && bEnableFirstPersonScale ? FMath::Clamp(FirstPersonScale, 0.05f, 1.f) : 1.f);
 				const float Want = FMath::Clamp(BlurPx * (bOptic ? CVarZSAimDOFOptic.GetValueOnGameThread() : 1.f), 0.f, 60.f) / 1920.f * E;
 				const float Fstop = 4.f;
 				const float TanHalf = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(DesiredView.FOV, 10.f, 150.f) * 0.5f));

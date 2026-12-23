@@ -1474,6 +1474,319 @@ void FZSBodyAnimProxy::MirrorForLefty(FPoseContext& Output)
 	}
 }
 
+void ZSHandGrip::Apply(FCSPose<FCompactPose>& CS, const FZSBodyHandIK& IK, const FZSHandWrap& LeftWrapUse)
+{
+	// (Lifted out of PostBlendHands, 22 Dec, so the first-person arms close their hands on each gun the way the body does.)
+	const FBoneContainer& Bones = CS.GetPose().GetBoneContainer();
+	const FReferenceSkeleton& GripRef = Bones.GetReferenceSkeleton();
+	auto Find = [&Bones, &GripRef](const TCHAR* Name)
+	{
+		const int32 MeshIndex = GripRef.FindBoneIndex(FName(Name));
+		return MeshIndex == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIndex));
+	};
+	if (IK.bHasGun && CVarZSBodyGrip.GetValueOnAnyThread() != 0)
+	{
+		const float CurlSign = CVarZSGripCurlSign.GetValueOnAnyThread() < 0.f ? -1.f : 1.f;
+		const bool bFlip = CVarZSGripFlip.GetValueOnAnyThread() != 0;
+		const bool bWrapOn = CVarZSGripWrap.GetValueOnAnyThread() != 0;
+		const float LeftPalmSign = CVarZSGripLeftPalm.GetValueOnAnyThread() < 0.f ? -1.f : 1.f;
+		const float RightPalmSign = CVarZSGripRightPalm.GetValueOnAnyThread() < 0.f ? -1.f : 1.f;
+		const float PadShare = FMath::Clamp(CVarZSGripPad.GetValueOnAnyThread(), 0.f, 0.3f);
+		const float Loose = FMath::Clamp(CVarZSGripLoose.GetValueOnAnyThread(), 0.f, 90.f);
+		const float OffTrigger = FMath::Clamp(CVarZSGripOffTrigger.GetValueOnAnyThread(), -20.f, 60.f);
+		const float TriggerReach = FMath::Clamp(CVarZSGripTriggerReach.GetValueOnAnyThread(), 0.f, 8.f);
+		// (On the trigger: a hooked finger of its own, not wrapped round the grip with the others - wrapped, its knuckle
+		// already inside the grip gave it the plain curl and it went into the fist over the guard: the owner, 20 Dec, "his
+		// fingers are on the trigger always", and the pictures that day showed an empty guard on every gun.)
+		float TriggerBend[3] = { 18.f, 42.f, 22.f };
+		const bool bTriggerHook = CVarZSGripTriggerHook.GetValueOnAnyThread() != 0;
+		{
+			TArray<FString> Parts;
+			CVarZSGripTriggerBend.GetValueOnAnyThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+			for (int32 i = 0; i < 3 && i < Parts.Num(); ++i) { TriggerBend[i] = FMath::Clamp(FCString::Atof(*Parts[i]), -20.f, 90.f); }
+		}
+		const bool bThumbWrap = CVarZSGripThumb.GetValueOnAnyThread() != 0;
+		const float ThumbSplay = FMath::Clamp(CVarZSGripThumbSplay.GetValueOnAnyThread(), 0.f, 90.f);
+		// Hand grip: turn the palm onto the gun (the weapon's grip frame), then close the fingers round it. The clip's own
+		// fingers hold an imaginary rifle at the clip's hand angle, so they are replaced, not added to.
+		auto Grip = [&](bool bRight, const FVector& FingersCS, const FVector& PalmCS, const FVector& Curl, float Alpha)
+		{
+			if (Alpha <= 0.01f)
+			{
+				return;
+			}
+			const FZSHandWrap& Wrap = bRight ? IK.RightWrap : LeftWrapUse;
+			const bool bWrap = bWrapOn && Wrap.Alpha > 0.01f;
+			// Which way the bone rule below points: out of the back of the right hand and the palm of the left (mirror images,
+			// checked on screen). The wrap needs the true palm; the old fixed curls kept the old rule.
+			const float PalmSign = bWrap ? (bRight ? RightPalmSign : LeftPalmSign) : 1.f;
+			const TCHAR* Side = bRight ? TEXT("r") : TEXT("l");
+			auto B = [&](const TCHAR* Base) { return Find(*FString::Printf(TEXT("%s_%s"), Base, Side)); };
+			const FCompactPoseBoneIndex Hand = B(TEXT("hand")), Mid = B(TEXT("middle_01")), Idx = B(TEXT("index_01")), Pky = B(TEXT("pinky_01"));
+			if (Hand.GetInt() == INDEX_NONE || Mid.GetInt() == INDEX_NONE || Idx.GetInt() == INDEX_NONE || Pky.GetInt() == INDEX_NONE)
+			{
+				return;
+			}
+			// A bone's reference-pose transform hung under a given hand transform.
+			auto UnderHand = [&](FCompactPoseBoneIndex Bone, const FTransform& HandXf)
+			{
+				TArray<FCompactPoseBoneIndex, TInlineAllocator<4>> Path;
+				for (FCompactPoseBoneIndex I = Bone; I.GetInt() != INDEX_NONE && I != Hand && Path.Num() < 4; I = Bones.GetParentBoneIndex(I))
+				{
+					Path.Add(I);
+				}
+				FTransform X = HandXf;
+				for (int32 k = Path.Num() - 1; k >= 0; --k)
+				{
+					X = Bones.GetRefPoseTransform(Path[k]) * X;
+				}
+				return X;
+			};
+			// The hand's own frame: X = wrist -> knuckles, Z = the way the palm faces.
+			auto FrameOf = [&](const FTransform& HandXf)
+			{
+				const FVector H = HandXf.GetLocation();
+				const FVector F = (UnderHand(Mid, HandXf).GetLocation() - H).GetSafeNormal();
+				const FVector Across = (UnderHand(Idx, HandXf).GetLocation() - UnderHand(Pky, HandXf).GetLocation()).GetSafeNormal();
+				FVector N = (bFlip ? FVector::CrossProduct(F, Across) : FVector::CrossProduct(Across, F)) * PalmSign;
+				return FRotationMatrix::MakeFromXZ(F, N).ToQuat();
+			};
+
+			FTransform HandXf = CS.GetComponentSpaceTransform(Hand);
+			const FVector Fd = FingersCS.GetSafeNormal();
+			const FVector Nd = (PalmCS - Fd * FVector::DotProduct(PalmCS, Fd)).GetSafeNormal();
+			if (!Fd.IsNearlyZero() && !Nd.IsNearlyZero())
+			{
+				const FQuat Desired = FRotationMatrix::MakeFromXZ(Fd, Nd).ToQuat();
+				const FQuat Gripped = (Desired * FrameOf(HandXf).Inverse() * HandXf.GetRotation()).GetNormalized();
+				HandXf.SetRotation(FQuat::Slerp(HandXf.GetRotation(), Gripped, FMath::Clamp(Alpha, 0.f, 1.f)).GetNormalized());
+				TArray<FBoneTransform> HandSet = { FBoneTransform(Hand, HandXf) };
+				CS.SafeSetCSBoneTransforms(HandSet);
+			}
+			const FVector PalmN = FrameOf(HandXf).GetAxisZ();
+			const float HandLen = FMath::Max(1.f, (UnderHand(Mid, HandXf).GetLocation() - HandXf.GetLocation()).Size());
+
+			// The bar the hand closes round: is a point inside it (grown by a finger's thickness, plus any reach)?
+			const FVector E1 = Wrap.Across.GetSafeNormal();
+			const FVector E2 = FVector::CrossProduct(Wrap.Axis, E1).GetSafeNormal();
+			auto Inside = [&](const FVector& P, float Grow)
+			{
+				const FVector Q = P - Wrap.Point;
+				const float U = FVector::DotProduct(Q, E1) / FMath::Max(Wrap.A + Grow, 0.1f);
+				const float V = FVector::DotProduct(Q, E2) / FMath::Max(Wrap.B + Grow, 0.1f);
+				return U * U + V * V < 1.f;
+			};
+			const float Pad = PadShare * HandLen;
+
+			TArray<FBoneTransform> FingerSet;
+			// (Round 5, zs.Grip.Pose: this gun's own finger pose, made in Blender against its mesh - see FZSHandPoseData.)
+			const bool bPose = bWrap && IK.Pose && IK.Pose->bValid;
+			int32 FingerIndex = -1;
+			for (const TCHAR* Finger : { TEXT("thumb"), TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") })
+			{
+				++FingerIndex;
+				const bool bThumb = Finger[0] == TEXT('t');
+				const bool bIndex = Finger[0] == TEXT('i');
+				// A positive turn about (finger x palm) bends the finger toward the palm (checked on screen).
+				const float C = (bThumb ? Curl.Z : (bIndex ? Curl.Y : Curl.X)) * Alpha * CurlSign;
+				FCompactPoseBoneIndex Chain[3];
+				int32 Count = 0;
+				for (int32 j = 1; j <= 3; ++j)
+				{
+					const FCompactPoseBoneIndex Bone = B(*FString::Printf(TEXT("%s_0%d"), Finger, j));
+					if (Bone.GetInt() == INDEX_NONE)
+					{
+						break;
+					}
+					Chain[Count++] = Bone;
+				}
+				if (Count == 0)
+				{
+					continue;
+				}
+				const FCompactPoseBoneIndex Root = Bones.GetParentBoneIndex(Chain[0]);
+				FTransform Parent = Root == Hand ? HandXf : UnderHand(Root, HandXf);
+				if (bWrap)
+				{
+					// Closing round the bar: from the straight reference pose, each joint bends (about one hinge across the
+					// finger, so it folds in a plane) just until the next joint - or the tip - would go into the gun.
+					const bool bTrigger = bRight && bIndex;
+					FVector Hinge = FVector::ZeroVector;
+					// Bends are counted from a straight finger (in line with the hand, then with the joint before), not from
+					// the rest pose: some skeletons rest with the fingers half closed, and from there a "straight" finger
+					// already ran into the gun and was lifted off it instead of closing round it.
+					const FVector HandDir = (UnderHand(Mid, HandXf).GetLocation() - HandXf.GetLocation()).GetSafeNormal();
+					FVector PrevDir = HandDir;
+					for (int32 j = 0; j < Count; ++j)
+					{
+						FTransform X = Bones.GetRefPoseTransform(Chain[j]) * Parent;
+						const FTransform Anim = CS.GetLocalSpaceTransform(Chain[j]) * Parent;
+						const FVector P = X.GetLocation();
+						const FVector EndLocal = j + 1 < Count ? Bones.GetRefPoseTransform(Chain[j + 1]).GetLocation() : Bones.GetRefPoseTransform(Chain[j]).GetLocation() * 0.8f;
+						FVector Seg = X.TransformPosition(EndLocal) - P;
+						if (bThumb && j == 0 && ThumbSplay < 89.f)
+						{
+							// A thumb that rests splayed far out (some skeletons have it sticking straight up off the palm)
+							// is first laid in toward the line of the hand, as it lies along a handguard or round a grip.
+							const FVector S0 = Seg.GetSafeNormal();
+							const float Splay = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(S0, HandDir), -1.f, 1.f)));
+							const FVector Ax = FVector::CrossProduct(S0, HandDir).GetSafeNormal();
+							if (Splay > ThumbSplay && !Ax.IsNearlyZero())
+							{
+								const FQuat Pre(Ax, FMath::DegreesToRadians((Splay - ThumbSplay) * FMath::Clamp(Wrap.Alpha, 0.f, 1.f)));
+								X.SetRotation((Pre * X.GetRotation()).GetNormalized());
+								Seg = Pre.RotateVector(Seg);
+							}
+						}
+						if (j == 0)
+						{
+							Hinge = FVector::CrossProduct(Seg.GetSafeNormal(), PalmN).GetSafeNormal() * CurlSign;
+						}
+						// How far the rest pose already has this joint closed (about the hinge), from straight. (The thumb's
+						// first joint rests out to the side by nature: its rest is its straight.)
+						float RestCurl = 0.f;
+						if (!Hinge.IsNearlyZero() && !(bThumb && j == 0))
+						{
+							const FVector A = (PrevDir - Hinge * FVector::DotProduct(PrevDir, Hinge)).GetSafeNormal();
+							const FVector Bv = (Seg - Hinge * FVector::DotProduct(Seg, Hinge)).GetSafeNormal();
+							if (!A.IsNearlyZero() && !Bv.IsNearlyZero())
+							{
+								RestCurl = FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(FVector::CrossProduct(A, Bv), Hinge), FVector::DotProduct(A, Bv)));
+								RestCurl = FMath::Clamp(RestCurl, -10.f, 80.f);
+							}
+						}
+						float Bend = 0.f;
+						if (!Hinge.IsNearlyZero() && !(bThumb && !bThumbWrap))
+						{
+							const float MaxBend = bThumb ? (j == 0 ? 30.f : 55.f) : (j == 0 ? 95.f : (j == 1 ? 105.f : 75.f));
+							const float MinBend = j == 0 ? -30.f : -8.f;
+							auto Solve = [&](float Grow)
+							{
+								auto Meets = [&](float Deg)
+								{
+									const FVector E = P + FQuat(Hinge, FMath::DegreesToRadians(Deg - RestCurl)).RotateVector(Seg);
+									return Inside(E, Grow) || Inside(P + (E - P) * 0.5f, Grow);
+								};
+								if (Inside(P, Grow))
+								{
+									return FMath::Min(Loose, MaxBend);   // already in it (hand too close): a plain curl
+								}
+								float Lo, Hi;
+								if (Meets(0.f))
+								{
+									// Straight already touches: lift it off the gun.
+									Lo = MinBend; Hi = 0.f;
+									if (Meets(Lo)) { return MinBend; }
+								}
+								else
+								{
+									Lo = 0.f; Hi = -1000.f;
+									for (float D = 5.f; D <= MaxBend + 0.01f; D += 5.f)
+									{
+										if (Meets(D)) { Hi = D; break; }
+										Lo = D;
+									}
+									if (Hi < -999.f)
+									{
+										return FMath::Min(Loose * (bThumb ? 0.5f : 1.f), MaxBend);   // never meets the gun
+									}
+								}
+								for (int32 k = 0; k < 6; ++k)
+								{
+									const float M = 0.5f * (Lo + Hi);
+									if (Meets(M)) { Hi = M; } else { Lo = M; }
+								}
+								return Lo;
+							};
+							// (The posed fingers, zs.Grip.Pose: this joint's bend as made in Blender against the gun's mesh, the carry's
+							// to the aimed one as the gun comes up. The trigger finger keeps its hook and the thumb its own lay.)
+							const bool bPosed = bPose && (bRight || IK.bPoseLeft) && !bThumb && !bTrigger && j < 3;
+							const float Posed = bPosed ? FMath::Clamp(FMath::Lerp(IK.Pose->Bend[0][bRight ? 0 : 1][FingerIndex][j], IK.Pose->Bend[1][bRight ? 0 : 1][FingerIndex][j], FMath::Clamp(IK.PoseAim, 0.f, 1.f)), 0.f, MaxBend) : 0.f;
+							Bend = bTrigger ? FMath::Lerp(OffTrigger, (bTriggerHook ? TriggerBend[FMath::Min(j, 2)] : Solve(Pad + TriggerReach)), FMath::Clamp(IK.Trigger, 0.f, 1.f)) : (bPosed ? Posed : Solve(Pad));
+							// (From straight, as solved, to the turn from the rest pose; none at all as the wrap fades out.)
+							Bend = (Bend - RestCurl) * FMath::Clamp(Wrap.Alpha, 0.f, 1.f);
+						}
+						X.SetRotation((FQuat(Hinge.IsNearlyZero() ? FVector::UpVector : Hinge, FMath::DegreesToRadians(Bend)) * X.GetRotation()).GetNormalized());
+						PrevDir = FQuat(Hinge.IsNearlyZero() ? FVector::UpVector : Hinge, FMath::DegreesToRadians(Bend)).RotateVector(Seg).GetSafeNormal();
+						if (Alpha < 0.999f)
+						{
+							X.SetRotation(FQuat::Slerp(Anim.GetRotation(), X.GetRotation(), FMath::Clamp(Alpha, 0.f, 1.f)).GetNormalized());
+						}
+						FingerSet.Add(FBoneTransform(Chain[j], X));
+						Parent = X;
+					}
+					continue;
+				}
+				for (int32 j = 0; j < Count; ++j)
+				{
+					// Straighten toward the reference pose, then curl round the grip.
+					const FTransform AnimLocal = CS.GetLocalSpaceTransform(Chain[j]);
+					const FTransform& RefLocal = Bones.GetRefPoseTransform(Chain[j]);
+					FTransform Local = AnimLocal;
+					Local.SetRotation(FQuat::Slerp(AnimLocal.GetRotation(), RefLocal.GetRotation(), FMath::Clamp(Alpha, 0.f, 1.f)).GetNormalized());
+					FTransform X = Local * Parent;
+					const FVector P = X.GetLocation();
+					const FVector Dir = (j + 1 < Count ? (Bones.GetRefPoseTransform(Chain[j + 1]) * X).GetLocation() - P : P - Parent.GetLocation()).GetSafeNormal();
+					const FVector Axis = FVector::CrossProduct(Dir, PalmN).GetSafeNormal();
+					if (!Axis.IsNearlyZero())
+					{
+						const float JointCurl = bThumb ? C * (j == 0 ? 0.4f : 1.f) : C * (j == 2 ? 0.8f : 1.f);
+						X.SetRotation((FQuat(Axis, FMath::DegreesToRadians(JointCurl)) * X.GetRotation()).GetNormalized());
+					}
+					FingerSet.Add(FBoneTransform(Chain[j], X));
+					Parent = X;
+				}
+			}
+			if (FingerSet.Num() > 0)
+			{
+				FingerSet.Sort(FCompareBoneTransformIndex());
+				CS.SafeSetCSBoneTransforms(FingerSet);
+			}
+		};
+		Grip(true, IK.RightFingers, IK.RightPalm, IK.RightCurl, IK.RightAlpha);
+		Grip(false, IK.LeftFingers, IK.LeftPalm, IK.LeftCurl, IK.LeftAlpha);
+	}
+	// The wrists: the grip turns each hand round its forearm, often a long way from the pose the skin was bound in, and
+	// the skin at the wrist is weighted only between the forearm and the hand (the rig's twist bones do not deform), so
+	// it wrung into a spiky fan of stretched polygons at every glove's cuff. A share of the turn goes up the forearm,
+	// which turns along its length, and the cuff takes only the rest. The hand itself stays exactly where it was put.
+	const float WristShare = FMath::Clamp(CVarZSGripWristTwist.GetValueOnAnyThread(), 0.f, 0.9f);
+	if (WristShare > 0.01f)
+	{
+		auto SpreadTwist = [&CS, &Find, &Bones, WristShare](const TCHAR* Lower, const TCHAR* Hand, float Alpha)
+		{
+			const FCompactPoseBoneIndex B = Find(Lower), C = Find(Hand);
+			if (Alpha <= 0.001f || B.GetInt() == INDEX_NONE || C.GetInt() == INDEX_NONE)
+			{
+				return;
+			}
+			const FTransform TB = CS.GetComponentSpaceTransform(B);
+			const FTransform TC = CS.GetComponentSpaceTransform(C);
+			const FTransform& RefHand = Bones.GetRefPoseTransform(C);   // the hand in the forearm's frame, as skinned
+			const FVector Axis = RefHand.GetLocation().GetSafeNormal();   // (the forearm's own length)
+			if (Axis.IsNearlyZero())
+			{
+				return;
+			}
+			const FQuat HandLocal = TB.GetRotation().Inverse() * TC.GetRotation();
+			const FQuat Delta = (HandLocal * RefHand.GetRotation().Inverse()).GetNormalized();
+			const float Angle = FMath::UnwindRadians(Delta.GetTwistAngle(Axis));
+			if (FMath::Abs(Angle) < FMath::DegreesToRadians(4.f))
+			{
+				return;
+			}
+			FTransform NewB = TB;
+			NewB.SetRotation((TB.GetRotation() * FQuat(Axis, Angle * WristShare * FMath::Clamp(Alpha, 0.f, 1.f))).GetNormalized());
+			TArray<FBoneTransform> SetB = { FBoneTransform(B, NewB) };
+			CS.SafeSetCSBoneTransforms(SetB);
+			TArray<FBoneTransform> SetC = { FBoneTransform(C, TC) };
+			CS.SafeSetCSBoneTransforms(SetC);
+		};
+		SpreadTwist(TEXT("lowerarm_r"), TEXT("hand_r"), IK.RightAlpha);
+		SpreadTwist(TEXT("lowerarm_l"), TEXT("hand_l"), IK.LeftAlpha);
+	}
+}
+
 void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 {
 	RightGap = 0.f;
@@ -2032,306 +2345,6 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 	// (The support arm half as far: a review saw the left elbow flare up to the chin at the full setting.)
 	LeftGap = Solve(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), LeftTarget, IK.LeftAlpha, IK.LeftFingers, ElbowFollow * 0.5f, ElbowDownL, CVarZSGripElbowAngleL.GetValueOnAnyThread(), 0.f, IK.ElbowBack * FMath::Clamp(CVarZSGripLeftElbowOut.GetValueOnAnyThread(), 0.f, 1.5f), PoleOf(CVarZSGripPoleL, 1.f));
 
-	if (IK.bHasGun && CVarZSBodyGrip.GetValueOnAnyThread() != 0)
-	{
-		const float CurlSign = CVarZSGripCurlSign.GetValueOnAnyThread() < 0.f ? -1.f : 1.f;
-		const bool bFlip = CVarZSGripFlip.GetValueOnAnyThread() != 0;
-		const bool bWrapOn = CVarZSGripWrap.GetValueOnAnyThread() != 0;
-		const float LeftPalmSign = CVarZSGripLeftPalm.GetValueOnAnyThread() < 0.f ? -1.f : 1.f;
-		const float RightPalmSign = CVarZSGripRightPalm.GetValueOnAnyThread() < 0.f ? -1.f : 1.f;
-		const float PadShare = FMath::Clamp(CVarZSGripPad.GetValueOnAnyThread(), 0.f, 0.3f);
-		const float Loose = FMath::Clamp(CVarZSGripLoose.GetValueOnAnyThread(), 0.f, 90.f);
-		const float OffTrigger = FMath::Clamp(CVarZSGripOffTrigger.GetValueOnAnyThread(), -20.f, 60.f);
-		const float TriggerReach = FMath::Clamp(CVarZSGripTriggerReach.GetValueOnAnyThread(), 0.f, 8.f);
-		// (On the trigger: a hooked finger of its own, not wrapped round the grip with the others - wrapped, its knuckle
-		// already inside the grip gave it the plain curl and it went into the fist over the guard: the owner, 20 Dec, "his
-		// fingers are on the trigger always", and the pictures that day showed an empty guard on every gun.)
-		float TriggerBend[3] = { 18.f, 42.f, 22.f };
-		const bool bTriggerHook = CVarZSGripTriggerHook.GetValueOnAnyThread() != 0;
-		{
-			TArray<FString> Parts;
-			CVarZSGripTriggerBend.GetValueOnAnyThread().Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
-			for (int32 i = 0; i < 3 && i < Parts.Num(); ++i) { TriggerBend[i] = FMath::Clamp(FCString::Atof(*Parts[i]), -20.f, 90.f); }
-		}
-		const bool bThumbWrap = CVarZSGripThumb.GetValueOnAnyThread() != 0;
-		const float ThumbSplay = FMath::Clamp(CVarZSGripThumbSplay.GetValueOnAnyThread(), 0.f, 90.f);
-		// Hand grip: turn the palm onto the gun (the weapon's grip frame), then close the fingers round it. The clip's own
-		// fingers hold an imaginary rifle at the clip's hand angle, so they are replaced, not added to.
-		auto Grip = [&](bool bRight, const FVector& FingersCS, const FVector& PalmCS, const FVector& Curl, float Alpha)
-		{
-			if (Alpha <= 0.01f)
-			{
-				return;
-			}
-			const FZSHandWrap& Wrap = bRight ? IK.RightWrap : LeftWrapUse;
-			const bool bWrap = bWrapOn && Wrap.Alpha > 0.01f;
-			// Which way the bone rule below points: out of the back of the right hand and the palm of the left (mirror images,
-			// checked on screen). The wrap needs the true palm; the old fixed curls kept the old rule.
-			const float PalmSign = bWrap ? (bRight ? RightPalmSign : LeftPalmSign) : 1.f;
-			const TCHAR* Side = bRight ? TEXT("r") : TEXT("l");
-			auto B = [&](const TCHAR* Base) { return Find(*FString::Printf(TEXT("%s_%s"), Base, Side)); };
-			const FCompactPoseBoneIndex Hand = B(TEXT("hand")), Mid = B(TEXT("middle_01")), Idx = B(TEXT("index_01")), Pky = B(TEXT("pinky_01"));
-			if (Hand.GetInt() == INDEX_NONE || Mid.GetInt() == INDEX_NONE || Idx.GetInt() == INDEX_NONE || Pky.GetInt() == INDEX_NONE)
-			{
-				return;
-			}
-			// A bone's reference-pose transform hung under a given hand transform.
-			auto UnderHand = [&](FCompactPoseBoneIndex Bone, const FTransform& HandXf)
-			{
-				TArray<FCompactPoseBoneIndex, TInlineAllocator<4>> Path;
-				for (FCompactPoseBoneIndex I = Bone; I.GetInt() != INDEX_NONE && I != Hand && Path.Num() < 4; I = Bones.GetParentBoneIndex(I))
-				{
-					Path.Add(I);
-				}
-				FTransform X = HandXf;
-				for (int32 k = Path.Num() - 1; k >= 0; --k)
-				{
-					X = Bones.GetRefPoseTransform(Path[k]) * X;
-				}
-				return X;
-			};
-			// The hand's own frame: X = wrist -> knuckles, Z = the way the palm faces.
-			auto FrameOf = [&](const FTransform& HandXf)
-			{
-				const FVector H = HandXf.GetLocation();
-				const FVector F = (UnderHand(Mid, HandXf).GetLocation() - H).GetSafeNormal();
-				const FVector Across = (UnderHand(Idx, HandXf).GetLocation() - UnderHand(Pky, HandXf).GetLocation()).GetSafeNormal();
-				FVector N = (bFlip ? FVector::CrossProduct(F, Across) : FVector::CrossProduct(Across, F)) * PalmSign;
-				return FRotationMatrix::MakeFromXZ(F, N).ToQuat();
-			};
-
-			FTransform HandXf = CS.GetComponentSpaceTransform(Hand);
-			const FVector Fd = FingersCS.GetSafeNormal();
-			const FVector Nd = (PalmCS - Fd * FVector::DotProduct(PalmCS, Fd)).GetSafeNormal();
-			if (!Fd.IsNearlyZero() && !Nd.IsNearlyZero())
-			{
-				const FQuat Desired = FRotationMatrix::MakeFromXZ(Fd, Nd).ToQuat();
-				const FQuat Gripped = (Desired * FrameOf(HandXf).Inverse() * HandXf.GetRotation()).GetNormalized();
-				HandXf.SetRotation(FQuat::Slerp(HandXf.GetRotation(), Gripped, FMath::Clamp(Alpha, 0.f, 1.f)).GetNormalized());
-				TArray<FBoneTransform> HandSet = { FBoneTransform(Hand, HandXf) };
-				CS.SafeSetCSBoneTransforms(HandSet);
-			}
-			const FVector PalmN = FrameOf(HandXf).GetAxisZ();
-			const float HandLen = FMath::Max(1.f, (UnderHand(Mid, HandXf).GetLocation() - HandXf.GetLocation()).Size());
-
-			// The bar the hand closes round: is a point inside it (grown by a finger's thickness, plus any reach)?
-			const FVector E1 = Wrap.Across.GetSafeNormal();
-			const FVector E2 = FVector::CrossProduct(Wrap.Axis, E1).GetSafeNormal();
-			auto Inside = [&](const FVector& P, float Grow)
-			{
-				const FVector Q = P - Wrap.Point;
-				const float U = FVector::DotProduct(Q, E1) / FMath::Max(Wrap.A + Grow, 0.1f);
-				const float V = FVector::DotProduct(Q, E2) / FMath::Max(Wrap.B + Grow, 0.1f);
-				return U * U + V * V < 1.f;
-			};
-			const float Pad = PadShare * HandLen;
-
-			TArray<FBoneTransform> FingerSet;
-			// (Round 5, zs.Grip.Pose: this gun's own finger pose, made in Blender against its mesh - see FZSHandPoseData.)
-			const bool bPose = bWrap && IK.Pose && IK.Pose->bValid;
-			int32 FingerIndex = -1;
-			for (const TCHAR* Finger : { TEXT("thumb"), TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") })
-			{
-				++FingerIndex;
-				const bool bThumb = Finger[0] == TEXT('t');
-				const bool bIndex = Finger[0] == TEXT('i');
-				// A positive turn about (finger x palm) bends the finger toward the palm (checked on screen).
-				const float C = (bThumb ? Curl.Z : (bIndex ? Curl.Y : Curl.X)) * Alpha * CurlSign;
-				FCompactPoseBoneIndex Chain[3];
-				int32 Count = 0;
-				for (int32 j = 1; j <= 3; ++j)
-				{
-					const FCompactPoseBoneIndex Bone = B(*FString::Printf(TEXT("%s_0%d"), Finger, j));
-					if (Bone.GetInt() == INDEX_NONE)
-					{
-						break;
-					}
-					Chain[Count++] = Bone;
-				}
-				if (Count == 0)
-				{
-					continue;
-				}
-				const FCompactPoseBoneIndex Root = Bones.GetParentBoneIndex(Chain[0]);
-				FTransform Parent = Root == Hand ? HandXf : UnderHand(Root, HandXf);
-				if (bWrap)
-				{
-					// Closing round the bar: from the straight reference pose, each joint bends (about one hinge across the
-					// finger, so it folds in a plane) just until the next joint - or the tip - would go into the gun.
-					const bool bTrigger = bRight && bIndex;
-					FVector Hinge = FVector::ZeroVector;
-					// Bends are counted from a straight finger (in line with the hand, then with the joint before), not from
-					// the rest pose: some skeletons rest with the fingers half closed, and from there a "straight" finger
-					// already ran into the gun and was lifted off it instead of closing round it.
-					const FVector HandDir = (UnderHand(Mid, HandXf).GetLocation() - HandXf.GetLocation()).GetSafeNormal();
-					FVector PrevDir = HandDir;
-					for (int32 j = 0; j < Count; ++j)
-					{
-						FTransform X = Bones.GetRefPoseTransform(Chain[j]) * Parent;
-						const FTransform Anim = CS.GetLocalSpaceTransform(Chain[j]) * Parent;
-						const FVector P = X.GetLocation();
-						const FVector EndLocal = j + 1 < Count ? Bones.GetRefPoseTransform(Chain[j + 1]).GetLocation() : Bones.GetRefPoseTransform(Chain[j]).GetLocation() * 0.8f;
-						FVector Seg = X.TransformPosition(EndLocal) - P;
-						if (bThumb && j == 0 && ThumbSplay < 89.f)
-						{
-							// A thumb that rests splayed far out (some skeletons have it sticking straight up off the palm)
-							// is first laid in toward the line of the hand, as it lies along a handguard or round a grip.
-							const FVector S0 = Seg.GetSafeNormal();
-							const float Splay = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(S0, HandDir), -1.f, 1.f)));
-							const FVector Ax = FVector::CrossProduct(S0, HandDir).GetSafeNormal();
-							if (Splay > ThumbSplay && !Ax.IsNearlyZero())
-							{
-								const FQuat Pre(Ax, FMath::DegreesToRadians((Splay - ThumbSplay) * FMath::Clamp(Wrap.Alpha, 0.f, 1.f)));
-								X.SetRotation((Pre * X.GetRotation()).GetNormalized());
-								Seg = Pre.RotateVector(Seg);
-							}
-						}
-						if (j == 0)
-						{
-							Hinge = FVector::CrossProduct(Seg.GetSafeNormal(), PalmN).GetSafeNormal() * CurlSign;
-						}
-						// How far the rest pose already has this joint closed (about the hinge), from straight. (The thumb's
-						// first joint rests out to the side by nature: its rest is its straight.)
-						float RestCurl = 0.f;
-						if (!Hinge.IsNearlyZero() && !(bThumb && j == 0))
-						{
-							const FVector A = (PrevDir - Hinge * FVector::DotProduct(PrevDir, Hinge)).GetSafeNormal();
-							const FVector Bv = (Seg - Hinge * FVector::DotProduct(Seg, Hinge)).GetSafeNormal();
-							if (!A.IsNearlyZero() && !Bv.IsNearlyZero())
-							{
-								RestCurl = FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(FVector::CrossProduct(A, Bv), Hinge), FVector::DotProduct(A, Bv)));
-								RestCurl = FMath::Clamp(RestCurl, -10.f, 80.f);
-							}
-						}
-						float Bend = 0.f;
-						if (!Hinge.IsNearlyZero() && !(bThumb && !bThumbWrap))
-						{
-							const float MaxBend = bThumb ? (j == 0 ? 30.f : 55.f) : (j == 0 ? 95.f : (j == 1 ? 105.f : 75.f));
-							const float MinBend = j == 0 ? -30.f : -8.f;
-							auto Solve = [&](float Grow)
-							{
-								auto Meets = [&](float Deg)
-								{
-									const FVector E = P + FQuat(Hinge, FMath::DegreesToRadians(Deg - RestCurl)).RotateVector(Seg);
-									return Inside(E, Grow) || Inside(P + (E - P) * 0.5f, Grow);
-								};
-								if (Inside(P, Grow))
-								{
-									return FMath::Min(Loose, MaxBend);   // already in it (hand too close): a plain curl
-								}
-								float Lo, Hi;
-								if (Meets(0.f))
-								{
-									// Straight already touches: lift it off the gun.
-									Lo = MinBend; Hi = 0.f;
-									if (Meets(Lo)) { return MinBend; }
-								}
-								else
-								{
-									Lo = 0.f; Hi = -1000.f;
-									for (float D = 5.f; D <= MaxBend + 0.01f; D += 5.f)
-									{
-										if (Meets(D)) { Hi = D; break; }
-										Lo = D;
-									}
-									if (Hi < -999.f)
-									{
-										return FMath::Min(Loose * (bThumb ? 0.5f : 1.f), MaxBend);   // never meets the gun
-									}
-								}
-								for (int32 k = 0; k < 6; ++k)
-								{
-									const float M = 0.5f * (Lo + Hi);
-									if (Meets(M)) { Hi = M; } else { Lo = M; }
-								}
-								return Lo;
-							};
-							// (The posed fingers, zs.Grip.Pose: this joint's bend as made in Blender against the gun's mesh, the carry's
-							// to the aimed one as the gun comes up. The trigger finger keeps its hook and the thumb its own lay.)
-							const bool bPosed = bPose && (bRight || IK.bPoseLeft) && !bThumb && !bTrigger && j < 3;
-							const float Posed = bPosed ? FMath::Clamp(FMath::Lerp(IK.Pose->Bend[0][bRight ? 0 : 1][FingerIndex][j], IK.Pose->Bend[1][bRight ? 0 : 1][FingerIndex][j], FMath::Clamp(IK.PoseAim, 0.f, 1.f)), 0.f, MaxBend) : 0.f;
-							Bend = bTrigger ? FMath::Lerp(OffTrigger, (bTriggerHook ? TriggerBend[FMath::Min(j, 2)] : Solve(Pad + TriggerReach)), FMath::Clamp(IK.Trigger, 0.f, 1.f)) : (bPosed ? Posed : Solve(Pad));
-							// (From straight, as solved, to the turn from the rest pose; none at all as the wrap fades out.)
-							Bend = (Bend - RestCurl) * FMath::Clamp(Wrap.Alpha, 0.f, 1.f);
-						}
-						X.SetRotation((FQuat(Hinge.IsNearlyZero() ? FVector::UpVector : Hinge, FMath::DegreesToRadians(Bend)) * X.GetRotation()).GetNormalized());
-						PrevDir = FQuat(Hinge.IsNearlyZero() ? FVector::UpVector : Hinge, FMath::DegreesToRadians(Bend)).RotateVector(Seg).GetSafeNormal();
-						if (Alpha < 0.999f)
-						{
-							X.SetRotation(FQuat::Slerp(Anim.GetRotation(), X.GetRotation(), FMath::Clamp(Alpha, 0.f, 1.f)).GetNormalized());
-						}
-						FingerSet.Add(FBoneTransform(Chain[j], X));
-						Parent = X;
-					}
-					continue;
-				}
-				for (int32 j = 0; j < Count; ++j)
-				{
-					// Straighten toward the reference pose, then curl round the grip.
-					const FTransform AnimLocal = CS.GetLocalSpaceTransform(Chain[j]);
-					const FTransform& RefLocal = Bones.GetRefPoseTransform(Chain[j]);
-					FTransform Local = AnimLocal;
-					Local.SetRotation(FQuat::Slerp(AnimLocal.GetRotation(), RefLocal.GetRotation(), FMath::Clamp(Alpha, 0.f, 1.f)).GetNormalized());
-					FTransform X = Local * Parent;
-					const FVector P = X.GetLocation();
-					const FVector Dir = (j + 1 < Count ? (Bones.GetRefPoseTransform(Chain[j + 1]) * X).GetLocation() - P : P - Parent.GetLocation()).GetSafeNormal();
-					const FVector Axis = FVector::CrossProduct(Dir, PalmN).GetSafeNormal();
-					if (!Axis.IsNearlyZero())
-					{
-						const float JointCurl = bThumb ? C * (j == 0 ? 0.4f : 1.f) : C * (j == 2 ? 0.8f : 1.f);
-						X.SetRotation((FQuat(Axis, FMath::DegreesToRadians(JointCurl)) * X.GetRotation()).GetNormalized());
-					}
-					FingerSet.Add(FBoneTransform(Chain[j], X));
-					Parent = X;
-				}
-			}
-			if (FingerSet.Num() > 0)
-			{
-				FingerSet.Sort(FCompareBoneTransformIndex());
-				CS.SafeSetCSBoneTransforms(FingerSet);
-			}
-		};
-		Grip(true, IK.RightFingers, IK.RightPalm, IK.RightCurl, IK.RightAlpha);
-		Grip(false, IK.LeftFingers, IK.LeftPalm, IK.LeftCurl, IK.LeftAlpha);
-	}
-	// The wrists: the grip turns each hand round its forearm, often a long way from the pose the skin was bound in, and
-	// the skin at the wrist is weighted only between the forearm and the hand (the rig's twist bones do not deform), so
-	// it wrung into a spiky fan of stretched polygons at every glove's cuff. A share of the turn goes up the forearm,
-	// which turns along its length, and the cuff takes only the rest. The hand itself stays exactly where it was put.
-	const float WristShare = FMath::Clamp(CVarZSGripWristTwist.GetValueOnAnyThread(), 0.f, 0.9f);
-	if (WristShare > 0.01f)
-	{
-		auto SpreadTwist = [&CS, &Find, &Bones, WristShare](const TCHAR* Lower, const TCHAR* Hand, float Alpha)
-		{
-			const FCompactPoseBoneIndex B = Find(Lower), C = Find(Hand);
-			if (Alpha <= 0.001f || B.GetInt() == INDEX_NONE || C.GetInt() == INDEX_NONE)
-			{
-				return;
-			}
-			const FTransform TB = CS.GetComponentSpaceTransform(B);
-			const FTransform TC = CS.GetComponentSpaceTransform(C);
-			const FTransform& RefHand = Bones.GetRefPoseTransform(C);   // the hand in the forearm's frame, as skinned
-			const FVector Axis = RefHand.GetLocation().GetSafeNormal();   // (the forearm's own length)
-			if (Axis.IsNearlyZero())
-			{
-				return;
-			}
-			const FQuat HandLocal = TB.GetRotation().Inverse() * TC.GetRotation();
-			const FQuat Delta = (HandLocal * RefHand.GetRotation().Inverse()).GetNormalized();
-			const float Angle = FMath::UnwindRadians(Delta.GetTwistAngle(Axis));
-			if (FMath::Abs(Angle) < FMath::DegreesToRadians(4.f))
-			{
-				return;
-			}
-			FTransform NewB = TB;
-			NewB.SetRotation((TB.GetRotation() * FQuat(Axis, Angle * WristShare * FMath::Clamp(Alpha, 0.f, 1.f))).GetNormalized());
-			TArray<FBoneTransform> SetB = { FBoneTransform(B, NewB) };
-			CS.SafeSetCSBoneTransforms(SetB);
-			TArray<FBoneTransform> SetC = { FBoneTransform(C, TC) };
-			CS.SafeSetCSBoneTransforms(SetC);
-		};
-		SpreadTwist(TEXT("lowerarm_r"), TEXT("hand_r"), IK.RightAlpha);
-		SpreadTwist(TEXT("lowerarm_l"), TEXT("hand_l"), IK.LeftAlpha);
-	}
+	ZSHandGrip::Apply(CS, IK, LeftWrapUse);
 	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(CS, Output.Pose);
 }

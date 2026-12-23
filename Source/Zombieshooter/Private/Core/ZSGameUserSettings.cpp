@@ -83,6 +83,13 @@ void UZSGameUserSettings::LoadSettings(bool bForceReload)
 		}
 		SettingsVersion = 2;
 	}
+	if (SettingsVersion < 3)
+	{
+		// The missions are first person again, at 90 (the owner, 22 Dec: "like Call of Duty, 90 field of view"). Once: a
+		// value picked in OPTIONS after this stays.
+		FieldOfView = 90.f;
+		SettingsVersion = 3;
+	}
 	if (ScalabilityQuality.ResolutionQuality <= 0.f)
 	{
 		ScalabilityQuality.ResolutionQuality = 100.f;   // 0 = "engine default", which upscales from ~60% on desktop

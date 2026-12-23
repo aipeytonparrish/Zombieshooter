@@ -149,6 +149,43 @@ void UZSFPAnimInstance::SetLeftHandIK(bool bWant, const FTransform& GunInBone, c
 	HandIK.GunInBone = GunInBone;
 	HandIK.LeftGrip = LeftGrip;
 	HandIK.GunBone = GunBone;
+	HandIK.bGrip = false;
+}
+
+void UZSFPAnimInstance::SetGripIK(bool bLeft, bool bRight, const FTransform& GunInBone, const FZSBodyHandIK& Grip, FName GunBone)
+{
+	HandIKTarget = bLeft && GunBone != NAME_None ? 1.f : 0.f;
+	GripTarget = bRight && GunBone != NAME_None ? 1.f : 0.f;
+	HandIK.GunInBone = GunInBone;
+	HandIK.LeftGrip = Grip.Left;
+	HandIK.Grip = Grip;
+	HandIK.GunBone = GunBone;
+	HandIK.bGrip = true;
+}
+
+float UZSFPAnimInstance::GetHandLength()
+{
+	if (HandLength <= 0.f)
+	{
+		HandLength = 10.f;
+		const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+		if (const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr)
+		{
+			const FReferenceSkeleton& Ref = Asset->GetRefSkeleton();
+			const int32 Hand = Ref.FindBoneIndex(TEXT("hand_r"));
+			int32 Bone = Ref.FindBoneIndex(TEXT("middle_01_r"));
+			if (Hand != INDEX_NONE && Bone != INDEX_NONE)
+			{
+				FTransform X = FTransform::Identity;
+				for (; Bone != INDEX_NONE && Bone != Hand; Bone = Ref.GetParentIndex(Bone))
+				{
+					X = X * Ref.GetRefBonePose()[Bone];
+				}
+				HandLength = FMath::Clamp(float(X.GetLocation().Size()), 6.f, 16.f);
+			}
+		}
+	}
+	return HandLength;
 }
 
 FAnimInstanceProxy* UZSFPAnimInstance::CreateAnimInstanceProxy()
@@ -167,6 +204,11 @@ void FZSFPAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds
 
 void FZSFPAnimProxy::PostBlend(FPoseContext& Output)
 {
+	if (IK.bGrip)
+	{
+		PostBlendGrip(Output);
+		return;
+	}
 	if (IK.Alpha <= 0.001f || IK.GunBone == NAME_None)
 	{
 		return;
@@ -218,10 +260,81 @@ void FZSFPAnimProxy::PostBlend(FPoseContext& Output)
 	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(CS, Output.Pose);
 }
 
+void FZSFPAnimProxy::PostBlendGrip(FPoseContext& Output)
+{
+	const float RightW = FMath::Clamp(IK.GripAlpha, 0.f, 1.f), LeftW = FMath::Clamp(IK.Alpha, 0.f, 1.f);
+	if ((RightW <= 0.001f && LeftW <= 0.001f) || IK.GunBone == NAME_None)
+	{
+		return;
+	}
+	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+	const FReferenceSkeleton& Ref = Bones.GetReferenceSkeleton();
+	auto Find = [&Bones, &Ref](const TCHAR* Name)
+	{
+		const int32 MeshIndex = Ref.FindBoneIndex(FName(Name));
+		return MeshIndex == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIndex));
+	};
+	const FCompactPoseBoneIndex Gun = Find(*IK.GunBone.ToString());
+	if (Gun.GetInt() == INDEX_NONE)
+	{
+		return;
+	}
+	FCSPose<FCompactPose> CS;
+	CS.InitPose(Output.Pose);
+	// The gun rides this bone: its holds, from its own frame into the arms' (exact for this very pose).
+	const FTransform GunXf = IK.GunInBone * CS.GetComponentSpaceTransform(Gun);
+	FZSBodyHandIK G = IK.Grip;
+	auto At = [&GunXf](FVector& P) { P = GunXf.TransformPosition(P); };
+	auto Dir = [&GunXf](FVector& V) { V = GunXf.TransformVectorNoScale(V); };
+	G.Gun = GunXf.GetRotation() * G.Gun;
+	At(G.Right); At(G.Left);
+	Dir(G.RightFingers); Dir(G.RightPalm); Dir(G.LeftFingers); Dir(G.LeftPalm);
+	for (FZSHandWrap* W : { &G.RightWrap, &G.LeftWrap })
+	{
+		At(W->Point); Dir(W->Axis); Dir(W->Across);
+	}
+	G.RightAlpha = RightW;
+	G.LeftAlpha = LeftW;
+	auto Solve = [&CS, &Find](const TCHAR* Upper, const TCHAR* Lower, const TCHAR* Hand, const FVector& Target, float Alpha)
+	{
+		const FCompactPoseBoneIndex A = Find(Upper), B = Find(Lower), C = Find(Hand);
+		if (Alpha <= 0.001f || A.GetInt() == INDEX_NONE || B.GetInt() == INDEX_NONE || C.GetInt() == INDEX_NONE)
+		{
+			return;
+		}
+		FTransform TA = CS.GetComponentSpaceTransform(A), TB = CS.GetComponentSpaceTransform(B), TC = CS.GetComponentSpaceTransform(C);
+		const FVector Hint = TB.GetLocation() + FVector(0.f, 0.f, -10.f);   // (the clip's elbow, a little lower: never up)
+		AnimationCore::SolveTwoBoneIK(TA, TB, TC, Hint, FMath::Lerp(TC.GetLocation(), Target, Alpha), true, 1.0, 1.08);
+		TArray<FBoneTransform> Set = { FBoneTransform(A, TA), FBoneTransform(B, TB), FBoneTransform(C, TC) };
+		CS.SafeSetCSBoneTransforms(Set);
+	};
+	Solve(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), G.Right, RightW);
+	// The support hand comes back along the handguard when the arm cannot reach its place (a long gun held out).
+	FZSHandWrap LeftWrap = G.LeftWrap;
+	{
+		const FCompactPoseBoneIndex A = Find(TEXT("upperarm_l")), B = Find(TEXT("lowerarm_l")), C = Find(TEXT("hand_l"));
+		if (LeftW > 0.001f && G.LeftSlideMax > 0.1f && LeftWrap.Alpha > 0.5f && A.GetInt() != INDEX_NONE && B.GetInt() != INDEX_NONE && C.GetInt() != INDEX_NONE)
+		{
+			const FVector Sh = CS.GetComponentSpaceTransform(A).GetLocation(), El = CS.GetComponentSpaceTransform(B).GetLocation();
+			const float Reach = 0.99f * float(FVector::Dist(Sh, El) + FVector::Dist(El, CS.GetComponentSpaceTransform(C).GetLocation()));
+			FVector Back = -LeftWrap.Axis.GetSafeNormal();
+			if (FVector::DotProduct(Back, GunXf.GetUnitAxis(EAxis::X)) > 0.f) { Back = -Back; }
+			float S = 0.f;
+			while (S < G.LeftSlideMax && FVector::Dist(Sh, G.Left + Back * S) > Reach) { S += 0.5f; }
+			G.Left += Back * S;
+			LeftWrap.Point += Back * S;
+		}
+	}
+	Solve(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), G.Left, LeftW);
+	ZSHandGrip::Apply(CS, G, LeftWrap);
+	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(CS, Output.Pose);
+}
+
 void UZSFPAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeUpdateAnimation(DeltaSeconds);
 	HandIK.Alpha = FMath::FInterpTo(HandIK.Alpha, HandIKTarget, DeltaSeconds, 10.f);
+	HandIK.GripAlpha = FMath::FInterpTo(HandIK.GripAlpha, HandIK.bGrip ? GripTarget : 0.f, DeltaSeconds, 14.f);
 
 	IdleTime += DeltaSeconds;
 	WalkTime += DeltaSeconds * FMath::Clamp(Speed01, 0.6f, 1.3f);

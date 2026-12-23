@@ -19,6 +19,7 @@
 #include "Interaction/ZSInteractionComponent.h"
 #include "Core/ZSGameMode_Sandbox.h"
 #include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/GameModeBase.h"
 #include "TimerManager.h"
 #include "EnhancedInputComponent.h"
@@ -118,6 +119,17 @@ static TAutoConsoleVariable<FString> CVarMoveLookTurn(TEXT("zs.Move.LookTurn"), 
 	TEXT("Mission, standing and not aiming: once the camera is round past 110 degrees the body turns to it this quickly (share of the gap a second, then degrees a second) - the feet step round with it (5 60 before 21 Dec: a spin)."));
 static TAutoConsoleVariable<FString> CVarDevStick(TEXT("zs.Dev.Stick"), TEXT("0 0"),
 	TEXT("Tests: hold the move stick at (right, forward), -1..1 each, from the camera - as the move keys would (strafes, back-pedals, a reversal); 0 0 lets go."));
+// The owner, 22 Dec: "go back to first person camera like Call of Duty, 90 field of view."
+static TAutoConsoleVariable<float> CVarFPFillNight(TEXT("zs.FP.FillNight"), 7.f,
+	TEXT("First person at night (Berlin): the same, where there is no sky to light the arms and the gun."));
+static TAutoConsoleVariable<float> CVarFPFill(TEXT("zs.FP.Fill"), 0.5f,
+	TEXT("First person in the missions: how much of the hero's fill light reaches the arms and the gun at the hip (0 = none, they are black against a low sun)."));
+static TAutoConsoleVariable<FString> CVarFPArms(TEXT("zs.FP.Arms"), TEXT("0 2 0.05 0.052 0.028"),
+	TEXT("1947, first person: which arms the hero shows (0-10), their tint (0 = as made: black sleeves; 2 = olive) and, after a tint, the cloth's own colour, red green blue - the olive drab of his uniform. Read when he is dressed."));
+static TAutoConsoleVariable<float> CVarFPDodgeDip(TEXT("zs.FP.DodgeDip"), 42.f,
+	TEXT("First person in the missions: how far the eye goes down in the dodge (cm, at its middle)."));
+static TAutoConsoleVariable<int32> CVarRaidFirstPerson(TEXT("zs.Raid.FirstPerson"), 1,
+	TEXT("Missions: 1 = first person, the eye camera with the arms and the gun in view, hold aim for the sights (the owner, 22 Dec); 0 = over the shoulder, as it was. Read when the player spawns."));
 static TAutoConsoleVariable<float> CVarZSViewModelFOV(TEXT("zs.ViewModelFOV"), 80.f,
 	TEXT("Field of view the arms and held gun are drawn with (the world uses the settings FOV). 0 = same as the world."));
 static TAutoConsoleVariable<float> CVarZSViewModelScale(TEXT("zs.ViewModelScale"), 0.6f,
@@ -125,9 +137,13 @@ static TAutoConsoleVariable<float> CVarZSViewModelScale(TEXT("zs.ViewModelScale"
 
 namespace
 {
-	/** First person is the game; the over-the-shoulder camera survives only as a dev option. */
-	bool ZSWantsFirstPerson()
+	/** First person is the game (the missions too, zs.Raid.FirstPerson); the over-the-shoulder camera survives only as an option. */
+	bool ZSWantsFirstPerson(bool bMission)
 	{
+		if (bMission && CVarRaidFirstPerson.GetValueOnGameThread() == 0)
+		{
+			return false;
+		}
 #if UE_BUILD_SHIPPING
 		return true;
 #else
@@ -308,6 +324,25 @@ FVector AZSPlayerCharacter::ViewModelVisualLocation(const FVector& WorldPoint, f
 	return View.TransformPosition(L);
 }
 
+FVector AZSPlayerCharacter::ViewModelDrawnLocation(const FVector& WorldPoint) const
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	const UCameraComponent* Cam = FirstPersonCamera;
+	if (!bFirstPerson || !Cam || !PC || !PC->PlayerCameraManager)
+	{
+		return WorldPoint;
+	}
+	const FMinimalViewInfo& POV = PC->PlayerCameraManager->GetCameraCacheView();
+	const float S = Cam->bEnableFirstPersonScale ? FMath::Clamp(Cam->FirstPersonScale, 0.05f, 1.f) : 1.f;
+	const float K = Cam->bEnableFirstPersonFieldOfView && Cam->FirstPersonFieldOfView > 1.f
+		? FMath::Tan(FMath::DegreesToRadians(POV.FOV * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(Cam->FirstPersonFieldOfView * 0.5f)) : 1.f;
+	const FTransform View(POV.Rotation, POV.Location);
+	FVector L = View.InverseTransformPosition(WorldPoint) * S;
+	L.Y *= K;
+	L.Z *= K;
+	return View.TransformPosition(L);
+}
+
 void AZSPlayerCharacter::BeginPlay()
 {
 	// (No decals on the body: see AZSRaidSoldier::BeginPlay. Again a moment later, for the uniform's parts.)
@@ -394,7 +429,7 @@ void AZSPlayerCharacter::BeginPlay()
 			}
 		}
 	}
-	bFirstPerson = ZSWantsFirstPerson() && !bRaid;
+	bFirstPerson = ZSWantsFirstPerson(bRaid);
 	Super::BeginPlay();
 	CurrentEyeHeight = BaseEyeHeight;
 	ApplyViewMode();   // (bFirstPerson itself is read before Super::BeginPlay, so the weapons spawn in the right mode)
@@ -532,8 +567,18 @@ void AZSPlayerCharacter::ApplyLook()
 	if (BodyGloves) { BodyGloves->SetOwnerNoSee(bBodyHiddenForCamera); BodyGloves->bCastHiddenShadow = true; }
 
 	// Arms set + tint (both the code-posed and the animated-rig arms).
-	const int32 ArmsIndex = ZSCharacterCatalog::ResolveArms(Look);
-	const int32 Tint = ZSCharacterCatalog::ResolveTint(Look);
+	int32 ArmsIndex = ZSCharacterCatalog::ResolveArms(Look);
+	int32 Tint = ZSCharacterCatalog::ResolveTint(Look);
+	FLinearColor Cloth(0.f, 0.f, 0.f, 0.f);
+	if (LookRaid && LookRaid->IsWar())
+	{
+		// (1947: the hero's own sleeves in first person, zs.FP.Arms "arms tint".)
+		TArray<FString> V;
+		CVarFPArms.GetValueOnGameThread().Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(V);
+		if (V.Num() > 0) { ArmsIndex = FMath::Clamp(FCString::Atoi(*V[0]), 0, ZSCharacterCatalog::Arms().Num() - 1); }
+		if (V.Num() > 1) { Tint = FMath::Clamp(FCString::Atoi(*V[1]), 0, ZSCharacterCatalog::Tints().Num() - 1); }
+		if (V.Num() > 4 && Tint > 0) { Cloth = FLinearColor(FCString::Atof(*V[2]), FCString::Atof(*V[3]), FCString::Atof(*V[4]), 1.f); }
+	}
 	if (USkeletalMesh* Arms = ZSCharacterCatalog::LoadArms(ArmsIndex))
 	{
 		if (FirstPersonArms->GetSkinnedAsset() != Arms)
@@ -548,6 +593,16 @@ void AZSPlayerCharacter::ApplyLook()
 	}
 	ZSCharacterCatalog::ApplyTint(FirstPersonArms, Tint);
 	ZSCharacterCatalog::ApplyTint(AnimatedArms, Tint);
+	if (Cloth.A > 0.f)
+	{
+		for (USkinnedMeshComponent* Sleeves : { static_cast<USkinnedMeshComponent*>(FirstPersonArms.Get()), static_cast<USkinnedMeshComponent*>(AnimatedArms.Get()) })
+		{
+			for (int32 i = 0; Sleeves && i < Sleeves->GetNumMaterials(); ++i)
+			{
+				if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Sleeves->GetMaterial(i))) { MID->SetVectorParameterValue(TEXT("Tint A"), Cloth); }
+			}
+		}
+	}
 	// Re-show the right arms for the held weapon (SetArmsMesh changes visibility).
 	if (WeaponComponent && WeaponComponent->GetCurrentWeapon())
 	{
@@ -887,7 +942,7 @@ void AZSPlayerCharacter::UpdateFacing(float DeltaSeconds)
 
 void AZSPlayerCharacter::ApplyViewMode()
 {
-	bFirstPerson = ZSWantsFirstPerson() && !bRaid;
+	bFirstPerson = ZSWantsFirstPerson(bRaid);
 	if (!bFirstPerson)
 	{
 		return;
@@ -1746,7 +1801,15 @@ void AZSPlayerCharacter::TickRaidFill(float DeltaSeconds)
 		}
 	}
 	ShadeFill = FMath::FInterpTo(ShadeFill, bIndoors ? 0.18f : bInShade ? 0.4f : 1.f, DeltaSeconds, 3.f);
-	FillLight->SetIntensity(0.9f * Amount * (1.f - ShotOut) * ShadeFill);
+	float FillShare = 1.f;
+	if (bFirstPerson)
+	{
+		// (The arms are a hand's breadth from it instead of two metres: a small share is the same lift, and it goes as
+		// the sights come up - round 6's pale sights were this light from behind the eye.)
+		const float Share = AZSRaidTerrain::IsWarTheatre() && AZSRaidTerrain::GetWarWeather() == 3 ? CVarFPFillNight.GetValueOnGameThread() : CVarFPFill.GetValueOnGameThread();
+		FillShare = FMath::Clamp(Share, 0.f, 60.f) * (1.f - FMath::Clamp(WeaponComponent ? WeaponComponent->GetSightAlpha() * 1.4f : 0.f, 0.f, 1.f));
+	}
+	FillLight->SetIntensity(0.9f * Amount * (1.f - ShotOut) * ShadeFill * FillShare);
 	FillLight->SetVisibility(Amount > 0.f && !(HealthComponent && HealthComponent->IsDead()));
 	// What he wears and carries joins the light's channel (gear and guns change: looked over twice a second).
 	FillRefresh -= DeltaSeconds;
@@ -1837,11 +1900,21 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 	}
 	else
 	{
-		// The shadow carries the gun up (the body itself is never seen in first person).
-		AimAlpha = WeaponComponent && WeaponComponent->GetCurrentWeapon() ? 1.f : 0.f;
+		// The shadow carries the gun up (the body itself is never seen in first person) - but filmed from outside (the drop,
+		// the lift) he holds it at rest, as his squad does.
+		const APlayerController* ViewPC = bRaid ? Cast<APlayerController>(GetController()) : nullptr;
+		const AActor* Seen = ViewPC ? ViewPC->GetViewTarget() : nullptr;
+		const bool bFilmed = Seen && Seen != this;
+		const bool bRunning = bRaid && GetZSMovement() && GetZSMovement()->IsSprinting();
+		const float AimWant = WeaponComponent && WeaponComponent->GetCurrentWeapon() && !bFilmed && !bRunning ? 1.f : 0.f;
+		AimAlpha = bFilmed || !bRaid ? AimWant : FMath::FInterpTo(AimAlpha, AimWant, DeltaSeconds, 9.f);
 	}
 	UpdateProne();
 	UpdateBodyAnim();
+	if (bFirstPerson && bRaid)
+	{
+		UpdateLean(DeltaSeconds);   // (the missions lean in first person too: the eye goes out with the head, UpdateEyeHeight)
+	}
 	if (!bFirstPerson)
 	{
 		UpdateLean(DeltaSeconds);
@@ -1894,6 +1967,7 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 	UpdatePlayBounds(DeltaSeconds);
 	UpdateEyeHeight(DeltaSeconds);
 	UpdateHeroFill(DeltaSeconds);
+	UpdateSceneGun();
 	UpdateSlideDust(DeltaSeconds);
 	FirstPersonCamera->UpdateFeel(DeltaSeconds, Move);
 	TickFootsteps(DeltaSeconds);
@@ -2053,6 +2127,95 @@ static TAutoConsoleVariable<float> CVarZSHeroFill(TEXT("zs.War.HeroFill"), 1.f,
 static TAutoConsoleVariable<float> CVarZSHeroFillNight(TEXT("zs.War.HeroFillNight"), 2.f,   // (0.35, 0.7 and 1 differed little; at 2 his suit reads at night and it is still night)
 	TEXT("1947, at night: the hero's fill light this much of the day's (0.35 left him near black against the ground). Live."));
 
+static TAutoConsoleVariable<int32> CVarZSFPShadowGun(TEXT("zs.FP.ShadowGun"), 1,
+	TEXT("First person, missions: his shadow holds his gun, both hands on it (0 = arms up with nothing in them, as it was)."));
+
+/** First person: his own gun is drawn for his eye alone, so a scene that films him from outside (the drop) showed him
+ *  holding nothing. A copy of the gun's parts lies in his hands, both of them on it: seen by any other camera, and by
+ *  the light for his shadow. */
+void AZSPlayerCharacter::UpdateSceneGun()
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	const AZSWeaponBase* W = WeaponComponent ? WeaponComponent->GetCurrentWeapon() : nullptr;
+	const AActor* View = PC ? PC->GetViewTarget() : nullptr;
+	// (Through his own eyes too, unseen, for the shadow: it had arms up and no gun in them.)
+	const bool bFilmed = View && View != this;
+	const bool bWant = bFirstPerson && bRaid && W && !W->IsHidden() && View && (bFilmed || CVarZSFPShadowGun.GetValueOnGameThread() != 0) && !(HealthComponent && HealthComponent->IsDead());
+	if (!bWant)
+	{
+		if (SceneGunOf.IsValid() || SceneGun.Num() > 0)
+		{
+			for (UStaticMeshComponent* C : SceneGun) { if (C) { C->DestroyComponent(); } }
+			SceneGun.Reset();
+			SceneGunRel.Reset();
+			SceneGunOf.Reset();
+			if (UZSPlayerBodyAnimInstance* BodyAnim = GetBodyAnim()) { BodyAnim->SetHandIK(FZSBodyHandIK()); }
+		}
+		return;
+	}
+	if (SceneGunOf.Get() != W)
+	{
+		for (UStaticMeshComponent* C : SceneGun) { if (C) { C->DestroyComponent(); } }
+		SceneGun.Reset();
+		SceneGunRel.Reset();
+		SceneGunOf = W;
+		const FTransform Space = W->GetWeaponSpaceToWorld();
+		for (const TObjectPtr<UStaticMeshComponent>& Part : W->GetPartComponents())
+		{
+			if (!Part || !Part->GetStaticMesh() || !Part->IsVisible())
+			{
+				continue;
+			}
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+			C->SetStaticMesh(Part->GetStaticMesh());
+			for (int32 m = 0; m < Part->GetNumMaterials(); ++m) { C->SetMaterial(m, Part->GetMaterial(m)); }
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCanEverAffectNavigation(false);
+			C->SetOwnerNoSee(true);          // (seen by any camera but his own eyes; the shadow falls either way)
+			C->bCastHiddenShadow = true;
+			C->SetupAttachment(GetMesh());
+			C->RegisterComponent();
+			SceneGun.Add(C);
+			SceneGunRel.Add(Part->GetComponentTransform().GetRelativeTransform(Space));
+		}
+	}
+	// The third-person hold, the hands put on the gun with it (round 7: the gun was fitted between the palms of a man
+	// aiming at nothing - it pointed at the sky and his elbows stuck out, through the whole drop).
+	FTransform Held;
+	if (WeaponComponent->HoldOnBody(AimAlpha, Held))
+	{
+		// (On the body itself, not a bone: the hands are placed in its space too, so they move as one.)
+		const FTransform Root = GetMesh()->GetComponentTransform();
+		for (int32 i = 0; i < SceneGun.Num(); ++i)
+		{
+			if (SceneGun[i]) { SceneGun[i]->SetRelativeTransform((SceneGunRel[i] * Held).GetRelativeTransform(Root)); }
+		}
+		return;
+	}
+	// The middle of each palm: half way from the wrist to the middle finger's root.
+	const USkeletalMeshComponent* Body = GetMesh();
+	const FVector R = (Body->GetSocketLocation(TEXT("hand_r")) + Body->GetSocketLocation(TEXT("middle_01_r"))) * 0.5f;
+	const FVector L = (Body->GetSocketLocation(TEXT("hand_l")) + Body->GetSocketLocation(TEXT("middle_01_l"))) * 0.5f;
+	const FVector GripR = W->Stats.RightHand.Location, GripL = W->Stats.LeftHand.Location;
+	const FVector Along = (GripL - GripR).GetSafeNormal(), Reach = (L - R).GetSafeNormal();
+	if (Along.IsNearlyZero() || Reach.IsNearlyZero())
+	{
+		return;
+	}
+	// (Two frames made alike - along the hands, up as near as can be - and one laid on the other.)
+	const FQuat Gun = FRotationMatrix::MakeFromXZ(Along, FVector::UpVector).ToQuat();
+	const FQuat Hands = FRotationMatrix::MakeFromXZ(Reach, FMath::Abs(Reach.Z) > 0.95f ? GetActorForwardVector() : FVector::UpVector).ToQuat();
+	const FQuat Q = Hands * Gun.Inverse();
+	const FTransform Space(Q, R - Q.RotateVector(GripR));
+	// (Laid out against the body, which carries it: set in the world it was a frame behind him - a hand's breadth and more
+	// while the aircraft moved him.)
+	const FTransform Hand = Body->GetComponentTransform();
+	for (int32 i = 0; i < SceneGun.Num(); ++i)
+	{
+		if (SceneGun[i]) { SceneGun[i]->SetRelativeTransform((SceneGunRel[i] * Space).GetRelativeTransform(Hand)); }
+	}
+}
+
 void AZSPlayerCharacter::UpdateHeroFill(float DeltaSeconds)
 {
 	// Round 6 (main): down the sights the fill goes out. It rides on the shoulder camera, which stays a metre and more
@@ -2161,6 +2324,12 @@ void AZSPlayerCharacter::UpdateEyeHeight(float DeltaSeconds)
 			bLowMove = LowW > 0.f;
 			Target -= LowW * CVarZSRollCamDrop.GetValueOnGameThread();
 		}
+		else if (const UZSMovementComponent* Move = GetZSMovement(); Move && Move->IsRollScripted())
+		{
+			// (First person: the mission's dodge is a low lunge - the eye goes down with it and comes up again, never over.)
+			Target -= FMath::Sin(PI * Move->GetRollProgress()) * FMath::Clamp(CVarFPDodgeDip.GetValueOnGameThread(), 0.f, 80.f);
+			bLowMove = true;
+		}
 		// (Slower going down into a roll or a slide: at 16 the drop read as a jump cut between two frames a quarter second apart.)
 		const float Omega = bLowMove ? 8.f : (CurrentEyeHeight < Target - 0.5f ? 11.f : 16.f);   // roll or slide : rising : dropping
 		// (In steps of at most 1/20 s, so a long frame - a hitch - still covers its whole time instead of lagging behind.)
@@ -2176,7 +2345,32 @@ void AZSPlayerCharacter::UpdateEyeHeight(float DeltaSeconds)
 	}
 	if (bFirstPerson)
 	{
-		FirstPersonCamera->SetRelativeLocation(FVector(0.f, 0.f, CurrentEyeHeight));
+		FVector Eye(0.f, 0.f, CurrentEyeHeight);
+		const bool bDown = bRaid && HealthComponent && HealthComponent->IsDead();
+		if (bRaid && LeanAlpha != 0.f)
+		{
+			// Leaning: the head goes out to the side and down a touch, never into a wall.
+			const float Side = LeanAlpha > 0.f ? 1.f : -1.f;
+			float Out = FMath::Abs(LeanAlpha) * FMath::Clamp(CVarRaidLeanCam.GetValueOnGameThread(), 0.f, 90.f);
+			const FVector From = GetCapsuleComponent()->GetComponentTransform().TransformPosition(Eye);
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSLeanEye), false, this);
+			if (GetWorld()->SweepSingleByChannel(Hit, From, From + GetActorRightVector() * Side * (Out + 4.f), FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(14.f), Q))
+			{
+				Out = FMath::Min(Out, FMath::Max(0.f, Hit.Distance - 4.f));
+			}
+			Eye.Y += Side * Out;
+			Eye.Z -= FMath::Abs(LeanAlpha) * 4.f;
+		}
+		// Down: the view drops to the ground with him and lies over on its side (the picture then goes dark as before).
+		DeathCam = bDown ? FMath::Min(1.f, DeathCam + DeltaSeconds / 0.75f) : 0.f;
+		if (DeathCam > 0.f)
+		{
+			const float E = DeathCam * DeathCam * (3.f - 2.f * DeathCam);
+			const float Ground = -GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 22.f;
+			Eye = FMath::Lerp(Eye, FVector(-12.f, 22.f, Ground), E);
+		}
+		FirstPersonCamera->SetRelativeLocation(Eye);
 		return;
 	}
 	// The boom pivots at head height and follows crouches / slides / low cover down.
@@ -2710,7 +2904,7 @@ void AZSPlayerCharacter::Input_Cover(const FInputActionValue& Value)
 
 void AZSPlayerCharacter::Input_ShoulderSwap(const FInputActionValue& Value)
 {
-	if (bFirstPerson)
+	if (bFirstPerson && !bRaid)
 	{
 		// First person has no shoulder: the same button (X / D-pad right) inspects the gun.
 		if (WeaponComponent) { WeaponComponent->Inspect(); }
@@ -2802,6 +2996,11 @@ void AZSPlayerCharacter::SetLeanHeld(int32 Side)
 	{
 		bRightShoulder = Side > 0;
 	}
+}
+
+float AZSPlayerCharacter::GetDeathViewRoll() const
+{
+	return bFirstPerson && DeathCam > 0.f ? 38.f * DeathCam * DeathCam * (3.f - 2.f * DeathCam) : 0.f;
 }
 
 float AZSPlayerCharacter::GetLeanBodyDegrees() const
@@ -2998,6 +3197,22 @@ void AZSPlayerCharacter::ThrowGrenade()
 		if (Grenades <= 0) { AZSHUD::Toast(this, bRaid ? NSLOCTEXT("ZS", "NoGrenades", "No grenades left") : NSLOCTEXT("ZS", "NoCharges", "No pipe charges")); }
 		return;
 	}
+	NextGrenadeTime = Now + 0.8;
+	if (const float After = WeaponComponent ? WeaponComponent->PlayGrenadeThrow() : 0.f; After > 0.f)
+	{
+		NextGrenadeTime = Now + 1.1;
+		GetWorldTimerManager().SetTimer(GrenadeRelease, this, &AZSPlayerCharacter::ReleaseGrenade, After, false);
+		return;
+	}
+	ReleaseGrenade();
+}
+
+void AZSPlayerCharacter::ReleaseGrenade()
+{
+	if (Grenades <= 0 || !Controller || (HealthComponent && HealthComponent->IsDead()))
+	{
+		return;
+	}
 	const FRotator Aim = Controller->GetControlRotation();
 	// (Over the shoulder the camera is behind him: it leaves his hand, not the lens.)
 	const FVector Eye = bRaid ? GetActorLocation() + FVector(0.f, 0.f, 58.f) : FirstPersonCamera->GetComponentLocation();
@@ -3021,7 +3236,6 @@ void AZSPlayerCharacter::ThrowGrenade()
 		G->Launch(Dir * 1500.f + GetVelocity() * 0.5f, Controller);
 		--Grenades;
 		UE_LOG(LogTemp, Log, TEXT("Pipe charge thrown from %s (%d left)"), *Start.ToCompactString(), Grenades);
-		NextGrenadeTime = Now + 0.8;
 		if (UZSPlayerBodyAnimInstance* Body = GetBodyAnim())
 		{
 			Body->PlayAction(UZSPlayerBodyAnimInstance::EAction::Melee, 0.45f);
@@ -3480,6 +3694,7 @@ void AZSPlayerCharacter::HandleDeath(UZSHealthComponent* InHealth, AController* 
 		WeaponComponent->SetTriggerHeld(false);
 		WeaponComponent->SetADSHeld(false);
 		WeaponComponent->DropSightView();   // (the death camera would stay pinned at the sights' eye, the head hidden)
+		FirstPersonCamera->SetADSFOVMultiplier(1.f, 0.f);   // (and zoomed: the gun stops ticking here, so nothing else lets the zoom go)
 		ShowScopeHidden();
 	}
 	if (bHandledByMode)
@@ -3504,7 +3719,14 @@ void AZSPlayerCharacter::HandleDeath(UZSHealthComponent* InHealth, AController* 
 			if (WeaponComponent)
 			{
 				WeaponComponent->SetComponentTickEnabled(false);
-				if (AZSWeaponBase* Gun = WeaponComponent->GetCurrentWeapon())
+				if (bFirstPerson)
+				{
+					// (First person: the arms and the gun fall out of the picture as the view goes down; ReviveHold brings them back.)
+					if (AZSWeaponBase* Held = WeaponComponent->GetCurrentWeapon()) { Held->SetWeaponVisible(false); }
+					AnimatedArms->SetVisibility(false);
+					FirstPersonArms->SetHiddenInGame(true, true);
+				}
+				else if (AZSWeaponBase* Gun = WeaponComponent->GetCurrentWeapon())
 				{
 					if (USceneComponent* GunRoot = Gun->GetRootComponent())
 					{
@@ -3652,6 +3874,10 @@ void AZSPlayerCharacter::RaidRevive(const FVector& Feet, const FRotator& View, f
 		Gun->GetRootComponent()->SetRelativeTransform(DroppedGunRelative);
 	}
 	DroppedGun.Reset();
+	if (bFirstPerson)
+	{
+		FirstPersonArms->SetHiddenInGame(false, true);
+	}
 	HealthComponent->Revive();
 	// (The picture is black for another 0.8 s and fades in over 0.8 more: the grace runs from when he can see.)
 	constexpr float Unseen = 0.8f;

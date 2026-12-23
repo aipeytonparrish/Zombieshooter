@@ -43,6 +43,8 @@ static TAutoConsoleVariable<int32> CVarTankDebug(TEXT("zs.Tank.Debug"), 0,
 	TEXT("Tanks: 1 = log where each one is and what it is doing every few seconds."));
 static TAutoConsoleVariable<float> CVarTankDuelRange(TEXT("zs.Tank.DuelRange"), 1.45f,
 	TEXT("1947: how much further a tank engages another tank than a man (times its range; 1.45 = the length of the street to the square)."));
+static TAutoConsoleVariable<float> CVarTankFlash(TEXT("zs.War.TankFlash"), 3.f,
+	TEXT("1947: the size of a tank gun's flash, in its side's colour (1 = a rifle's; 0 = the gun pack's own flash, which came out green)."));
 static TAutoConsoleVariable<int32> CVarTankFireLine(TEXT("zs.Tank.FireLine"), 1,
 	TEXT("1947: 1 = a tank only takes a target its gun has a clear line to (no shells into the house between); 0 = sight from the turret top is enough."));
 static TAutoConsoleVariable<int32> CVarTankCookOff(TEXT("zs.Tank.CookOff"), 2,
@@ -995,9 +997,19 @@ bool AZSWarTank::FireAt(const FVector& Point, bool bForce)
 	}
 	// The gun's blast: flame and smoke out of the muzzle, the dust it kicks up off the street, the flash and the noise.
 	const FRotator GunRot = Dir.Rotation();
-	if (UNiagaraSystem* Flash = TankFX(GTankMuzzle))
+	// (Smaller beside the player's eye: five times a rifle's flash at two metres is a white screen.)
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const float Near = Cam ? FMath::Lerp(0.3f, 1.f, FMath::Clamp(float(FVector::Dist(Cam->GetCameraLocation(), Muzzle)) / 1200.f, 0.f, 1.f)) : 1.f;
+	const float Coloured = CVarTankFlash.GetValueOnGameThread();
+	if (UZSBloodSubsystem* FXs = Coloured > 0.f ? World->GetSubsystem<UZSBloodSubsystem>() : nullptr)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Flash, Muzzle, GunRot, FVector(5.f), true, true, ENCPoolMethod::AutoRelease);
+		// (In its side's colour, as every rifle of the war: the pack's flash at five times its size was lime green.)
+		FXs->SpawnBoltFlash(Muzzle, Dir, FLinearColor(Bolt.R, Bolt.G, Bolt.B, 1.f), FMath::Clamp(Coloured, 0.f, 20.f) * Near);
+		FXs->SpawnBoltFlash(Muzzle + Dir * 40.f * Near, Dir, FLinearColor(1.f, 0.42f, 0.1f, 1.f), 0.7f * FMath::Clamp(Coloured, 0.f, 20.f) * Near);   // (and the powder's own fire in it)
+	}
+	else if (UNiagaraSystem* Flash = TankFX(GTankMuzzle))
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Flash, Muzzle, GunRot, FVector(5.f * Near), true, true, ENCPoolMethod::AutoRelease);
 	}
 	if (UNiagaraSystem* Dust = TankFX(GTankBlastDust))
 	{

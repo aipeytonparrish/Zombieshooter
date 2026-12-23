@@ -106,6 +106,8 @@ protected:
 	virtual FVector BotGoal() const override;
 	/** The landing zone, not the raid's pickup point. */
 	virtual FVector BotExfilGoal() const override { return BotGoal(); }
+	/** A flak gun's charge burning within 12 m: out of its reach. */
+	virtual bool BotFlee(const FVector& From, FVector& Out) const override;
 	virtual const TArray<FVector>& GetAmmoPoints() const override;
 
 private:

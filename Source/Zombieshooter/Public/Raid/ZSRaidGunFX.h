@@ -54,6 +54,8 @@ namespace ZSRaidGunFX
 	/** Loads, before the shooting starts, everything the first firefight would otherwise load mid-fight: the mission's
 	 *  recorded shots at every distance, the strikes on its surfaces, the muzzle flashes. */
 	void Warm(const UObject* WorldContext);
+	/** The strikes', flashes' and shells' effects loaded and their compiles begun (Warm waits for them). */
+	void StartEffects(const UObject* WorldContext);
 
 	bool PlayRecordedShot(const UObject* WorldContext, EZSWeaponClass Class, FName ItemId, const FVector& Muzzle, bool bSuppressed, bool bOwnGun,
 		float Volume, int32 Seed = 0);

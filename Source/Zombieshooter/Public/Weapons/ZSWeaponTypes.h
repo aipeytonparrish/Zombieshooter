@@ -204,6 +204,8 @@ struct FZSWeaponAnimSet
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arms") TSoftObjectPtr<UAnimSequence> Holster;
 	/** Optional melee bash; without one the melee is a procedural lunge of the view model. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arms") TSoftObjectPtr<UAnimSequence> Melee;
+	/** Optional grenade throw: the support hand leaves the gun and throws. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arms") TSoftObjectPtr<UAnimSequence> GrenadeThrow;
 	/** Optional weapon inspect (turning the gun over to look at it); the gun's own clip plays with it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arms") TSoftObjectPtr<UAnimSequence> Inspect;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon") TSoftObjectPtr<UAnimSequence> WeaponInspect;

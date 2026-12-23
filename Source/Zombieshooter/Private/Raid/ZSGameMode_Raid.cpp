@@ -1,4 +1,6 @@
 #include "Raid/ZSGameMode_Raid.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "RenderTimer.h"
 #include "DynamicRHI.h"
 #include "Raid/ZSRaidGunFX.h"
@@ -894,6 +896,26 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		if (APlayerController* CharPC = Cast<APlayerController>(Char->GetController())) { CharPC->SetControlRotation(FRotator(-12.f, 10.f, 0.f)); }
 		UE_LOG(LogZS, Log, TEXT("Raid ammo: at point %d, %s."), i, *Points[i].ToCompactString());
 	}
+	else if (What == TEXT("fxnear"))
+	{
+		// Every effect burning within A metres (30) of the camera, nearest first (tests: what filled the screen).
+		const FVector Eye = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : Char->GetActorLocation();
+		const float Reach = (A > 0.f ? A : 30.f) * 100.f;
+		TArray<TPair<float, FString>> Found;
+		for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+		{
+			if (It->GetWorld() != GetWorld() || !It->IsActive() || !It->GetAsset()) { continue; }
+			const float D = FVector::Dist(Eye, It->GetComponentLocation());
+			if (D > Reach) { continue; }
+			const FVector L = PC->GetControlRotation().UnrotateVector(It->GetComponentLocation() - Eye) / 100.f;
+			Found.Emplace(D, FString::Printf(TEXT("%s of %s, %.1f m (ahead %.1f, right %.1f, up %.1f), scale %.2f, %s, bounds %.1f m"), *It->GetAsset()->GetName(),
+				It->GetOwner() ? *It->GetOwner()->GetName() : TEXT("-"), D / 100.f, L.X, L.Y, L.Z, It->GetComponentScale().X, GetWorld()->GetTimeSeconds() - It->GetLastRenderTime() < 0.2 ? TEXT("on screen") : TEXT("off screen"),
+				It->Bounds.SphereRadius / 100.f));
+		}
+		Found.Sort([](const TPair<float, FString>& X, const TPair<float, FString>& Y) { return X.Key < Y.Key; });
+		UE_LOG(LogZS, Log, TEXT("FX near: %d within %.0f m"), Found.Num(), Reach / 100.f);
+		for (int32 i = 0; i < FMath::Min(Found.Num(), 14); ++i) { UE_LOG(LogZS, Log, TEXT("FX near:   %s"), *Found[i].Value); }
+	}
 	else if (What == TEXT("fps"))
 	{
 		LogFrameRate(TEXT("since the last report"));
@@ -1070,6 +1092,19 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		// Push the stick forward (1), back (-1) or let go (0) until told otherwise (tests: the prone crawl, a walk).
 		DevWalk = FMath::Clamp(A, -1.f, 1.f);
 	}
+	else if (What == TEXT("arms"))
+	{
+		// The hero's first-person arms (0-10) and tint, tried on: zs.FP.Arms. (-1: dressed again in what zs.FP.Arms says.)
+		if (A < 0.f)
+		{
+			Char->ApplyLook();
+		}
+		else if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.FP.Arms")))
+		{
+			Var->Set(*FString::Printf(TEXT("%d %d"), FMath::RoundToInt32(A), FMath::RoundToInt32(B)), ECVF_SetByConsole);
+			Char->ApplyLook();
+		}
+	}
 	else if (What == TEXT("lean"))
 	{
 		// Hold a lean: -1 left, 1 right, 0 let go.
@@ -1150,9 +1185,16 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		// A tap of aim (tests: the sight view on, or off again if it was on).
 		if (UZSWeaponComponent* WC = Char->GetWeaponComponent())
 		{
-			WC->SetADSHeld(true, true);
-			WC->SetADSHeld(false, true);
-			UE_LOG(LogZS, Log, TEXT("Raid sight: %s"), WC->IsSightView() ? TEXT("down the sights") : TEXT("over the shoulder"));
+			if (WC->UsesFPSights())
+			{
+				WC->SetADSHeld(!WC->IsADSHeld(), true);   // (first person: aim held until asked again)
+			}
+			else
+			{
+				WC->SetADSHeld(true, true);
+				WC->SetADSHeld(false, true);
+			}
+			UE_LOG(LogZS, Log, TEXT("Raid sight: %s"), (WC->IsSightView() || (WC->UsesFPSights() && WC->IsADSHeld())) ? TEXT("down the sights") : TEXT("over the shoulder"));
 		}
 	}
 	else if (What == TEXT("sightinfo"))
@@ -1174,13 +1216,13 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			if (W)
 			{
 				TInlineComponentArray<UStaticMeshComponent*> Meshes(const_cast<AZSWeaponBase*>(W));
-				for (const UStaticMeshComponent* C : Meshes)
+				for (const UStaticMeshComponent* Part : Meshes)
 				{
-					UMaterialInterface* M = C ? C->GetMaterial(0) : nullptr;
+					UMaterialInterface* M = Part ? Part->GetMaterial(0) : nullptr;
 					UMaterial* Base = M ? M->GetMaterial() : nullptr;
 					const FMaterialResource* R = Base ? Base->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
 					UE_LOG(LogZS, Log, TEXT("Raid sightinfo part: %s visible %d mesh %s material %s (base %s) default %d compiling-or-failed %d shader map %d errors %d %s"),
-						*C->GetName(), C->IsVisible() ? 1 : 0, C->GetStaticMesh() ? *C->GetStaticMesh()->GetName() : TEXT("-"),
+						*Part->GetName(), Part->IsVisible() ? 1 : 0, Part->GetStaticMesh() ? *Part->GetStaticMesh()->GetName() : TEXT("-"),
 						M ? *M->GetPathName() : TEXT("-"), Base ? *Base->GetName() : TEXT("-"),
 						Base && Base->IsDefaultMaterial() ? 1 : 0, Base && Base->IsCompilingOrHadCompileError(GMaxRHIShaderPlatform) ? 1 : 0,
 						R && R->IsGameThreadShaderMapComplete() ? 1 : 0, R ? R->GetCompileErrors().Num() : -1,

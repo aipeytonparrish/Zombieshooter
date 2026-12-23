@@ -329,10 +329,10 @@ namespace
 	 *  (the MP 40 keeps its own hooded post, the MG 42 its own notch and ring). The hold is not touched. */
 	struct FIronSpec { const TCHAR* Gun; const TCHAR* Body; bool bRear; bool bFront; float RearX, RearZ, FrontX, FrontZ, Relief; };
 	const FIronSpec IronSpecs[] = {
-		{ TEXT("Thompson"), TEXT("BodyBare"),  true,  true,  -15.4f, 16.75f, 32.5f, 16.3f,  13.f },
-		{ TEXT("BAR"),      TEXT("BodyBare"),  true,  true,  -3.6f,  17.2f,  49.8f, 16.9f,  13.f },
-		{ TEXT("MP40"),     TEXT("BodyBare"),  true,  false, -2.5f,  17.05f, 38.f,  16.95f, 13.f },
-		{ TEXT("MG42"),     TEXT("BodyBare"),  false, false, 6.f,    19.1f,  44.3f, 19.45f, 14.f },
+		{ TEXT("Thompson"), TEXT("BodyBare"),  true,  true,  -15.4f, 16.75f, 32.5f, 16.3f,  17.f },
+		{ TEXT("BAR"),      TEXT("BodyBare"),  true,  true,  -3.6f,  17.2f,  49.8f, 16.9f,  15.f },
+		{ TEXT("MP40"),     TEXT("BodyBare"),  true,  false, -2.5f,  17.05f, 38.f,  16.95f, 28.f },
+		{ TEXT("MG42"),     TEXT("BodyBare"),  false, false, 6.f,    19.1f,  44.3f, 19.45f, 19.f },
 		{ TEXT("Garand"),   TEXT("BodyBare6"), true,  true,  -18.3f, 10.f,   48.6f, 9.65f,  12.f },
 		{ TEXT("G41"),      TEXT("BodyBare6"), true,  true,  -15.f,  10.3f,  48.2f, 10.f,   15.f },
 		{ TEXT("G41B"),     TEXT("BodyBare6"), true,  true,  -14.f,  9.8f,   48.2f, 9.5f,   15.f },

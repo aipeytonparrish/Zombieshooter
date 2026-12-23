@@ -711,6 +711,16 @@ protected:
 	virtual FVector BotGoal() const;
 	/** Where the test bot heads once the mission is on its way out (the raid: the truck, or the pickup point). */
 	virtual FVector BotExfilGoal() const;
+	/** Something is about to go off beside the test bot: true, and where to run to (it stops shooting and goes). */
+	virtual bool BotFlee(const FVector& From, FVector& Out) const { return false; }
+	/** Tests: the nearest walkable spot none of theirs can see (his own first). False when there is none within 14 m. */
+	bool BotCover(const class AZSPlayerCharacter* Char, FVector& Out) const;
+	bool bBotHurt = false;
+	bool bBotHide = false;
+	double BotHideNext = 0.0;
+	double BotHurtSince = 0.0;
+	double BotBossRunUntil = 0.0;
+	FVector BotHideAt = FVector::ZeroVector;
 	/** Where the leader can fill up his magazines. */
 	virtual const TArray<FVector>& GetAmmoPoints() const;
 	/** "ZSRaid turn": degrees still to swing the view, and how fast. */

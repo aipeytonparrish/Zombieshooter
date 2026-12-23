@@ -79,7 +79,7 @@ private:
 	UFUNCTION() void HandleDeath(UZSHealthComponent* HealthComp, AController* Killer, AActor* DamageCauser);
 
 	AActor* PickQuarry() const;
-	void Swing();
+	void Swing(float Distance);
 	void Land();
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UZSHealthComponent> Health;
@@ -91,6 +91,9 @@ private:
 	double SwingAt = -1.0;      // (when the blade lands, mid-swing)
 	double SwingEnds = 0.0;
 	double NextSwing = 0.0;
+	/** How long he has stood still (as near as he can get), and how far this stroke reaches. */
+	float StillFor = 0.f;
+	float StrikeReach = 280.f;
 	double NextFlinch = 0.0;
 	double NextTaunt = 0.0;
 	float FlinchBank = 0.f;      // (damage since the last flinch)

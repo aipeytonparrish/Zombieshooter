@@ -768,7 +768,13 @@ void AZSBlastFire::Tick(float DeltaSeconds)
 	const float Down = FMath::Clamp((Life - Age) / (Life * 0.35f), 0.f, 1.f);
 	const float T = Age + Seed;
 	const float Flicker = 0.78f + 0.22f * FMath::Sin(T * 11.3f) * FMath::Sin(T * 6.7f + 1.3f);
-	Glow->SetIntensity(Peak * Up * Down * Flicker);
+	// (Right over it the ground was a white sheet: the eye that near to a small fire sees the fire, not a floodlight.)
+	float Near = 1.f;
+	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		Near = FMath::Lerp(0.08f, 1.f, FMath::SmoothStep(120.f, 550.f, float(FVector::Dist(Cam->GetCameraLocation(), Glow->GetComponentLocation()))));
+	}
+	Glow->SetIntensity(Peak * Up * Down * Flicker * Near);
 	if (!bOut && Age > Life)
 	{
 		bOut = true;

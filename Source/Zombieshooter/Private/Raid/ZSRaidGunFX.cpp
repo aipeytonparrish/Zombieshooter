@@ -1,5 +1,6 @@
 #include "Raid/ZSRaidGunFX.h"
 #include "Raid/ZSGameMode_Raid.h"
+#include "Raid/ZSRaidTerrain.h"
 #include "Combat/ZSBloodSubsystem.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraComponent.h"
@@ -475,6 +476,63 @@ bool ZSRaidGunFX::FleshHit(const UObject* WorldContext, const FVector& At, const
 	return true;
 }
 
+/** The strikes, flashes and shells off the disk, and (in the editor's game) their compiles begun. The war calls it before its
+ *  town is built: they compile on the other cores meanwhile, and Warm, after the town, has next to nothing left to wait for. */
+void ZSRaidGunFX::StartEffects(const UObject* WorldContext)
+{
+	if (!FXOn(WorldContext))
+	{
+		return;
+	}
+	const bool bWar = AZSRaidTerrain::IsWarTheatre();
+	const bool bWarFlash = bWar && CVarWarColourFlash.GetValueOnGameThread() > 0.f, bWarDust = bWar && CVarRaidDustLook.GetValueOnGameThread() != 0;
+	if (FXOn(WorldContext))
+	{
+		for (const TCHAR* S : { TEXT("Sand"), TEXT("Sandstone"), TEXT("Concrete"), TEXT("Metal"), TEXT("RustyMetal"), TEXT("Plank"), TEXT("Dirt"), TEXT("Flesh"),
+			TEXT("Glass"), TEXT("Plastic"), TEXT("Brickwall"), TEXT("Rock") })
+		{
+			if (bWarDust && FCString::Strncmp(S, TEXT("Sand"), 4) == 0)   // (Sand and Sandstone: they throw Dirt)
+			{
+				continue;
+			}
+			for (const TCHAR* Size : { TEXT("Low"), TEXT("Med"), TEXT("High") })
+			{
+				const bool bFlesh = FCString::Strcmp(S, TEXT("Flesh")) == 0;   // (its files are "Blood")
+				const FString Name = FString::Printf(TEXT("NS_Impact_%s_%s"), bFlesh ? TEXT("Blood") : S, Size);
+				Keep<UNiagaraSystem>(Asset(FString::Printf(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/%s"), S), Name));
+			}
+		}
+		for (const EZSWeaponClass C : { EZSWeaponClass::AssaultRifle, EZSWeaponClass::Pistol })
+		{
+			int32 Variants = 3;
+			const TCHAR* Folder = MuzzleFolder(C, Variants);
+			for (int32 i = 1; i <= Variants && !bWarFlash; ++i)
+			{
+				const FString Name = FString::Printf(TEXT("NS_Muzzle_%s_%02d"), Folder, i);
+				Keep<UNiagaraSystem>(Asset(FString::Printf(TEXT("/Game/GunFX/NiagaraSystem/MuzzleFlashes/%s"), Folder), Name));
+			}
+		}
+	}
+	if (FXOn(WorldContext))
+	{
+		for (const TCHAR* Kind : { TEXT("AR"), TEXT("HandGun"), TEXT("SMG"), TEXT("SG"), TEXT("SR") })
+		{
+			if (bWar && FCString::Strcmp(Kind, TEXT("SG")) == 0) { continue; }
+			Keep<UNiagaraSystem>(Asset(TEXT("/Game/GunFX/NiagaraSystem/Ejections/SingleBurst"), FString::Printf(TEXT("NS_Ejection_%s_SingleBurst"), Kind)));
+		}
+	}
+#if WITH_EDITOR
+	if (CVarRaidPrecompile.GetValueOnGameThread() != 0)
+	{
+		// (All of them started, then waited for in Warm: one after another they were 6 of the mission's 12 loading seconds.)
+		for (TObjectIterator<UNiagaraSystem> It; It; ++It)
+		{
+			if (It->GetPathName().StartsWith(TEXT("/Game/GunFX/"))) { It->PollForCompilationComplete(true); }
+		}
+	}
+#endif
+}
+
 void ZSRaidGunFX::Warm(const UObject* WorldContext)
 {
 	if (!IsRaid(WorldContext))
@@ -482,6 +540,9 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 		return;
 	}
 	const double T0 = FPlatformTime::Seconds();
+	// (Round 7: the 1947 missions waited here for things they never show - the pack's muzzle flashes, where every gun fires its
+	// coloured flash, the sand strikes the dust look replaces, the shotgun's shells, and the M1134 and its driver.)
+	const bool bWar = AZSRaidTerrain::IsWarTheatre();
 	if (SoundsOn(WorldContext) && CVarRaidRecorded.GetValueOnGameThread() != 0)
 	{
 		for (const TCHAR* N : { TEXT("ARAK47"), TEXT("ARAK74U"), TEXT("ARAEK971"), TEXT("ARM4"), TEXT("ARM416"), TEXT("PSM9") })
@@ -520,34 +581,13 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 			}
 		}
 	}
-	if (FXOn(WorldContext))
-	{
-		for (const TCHAR* S : { TEXT("Sand"), TEXT("Sandstone"), TEXT("Concrete"), TEXT("Metal"), TEXT("RustyMetal"), TEXT("Plank"), TEXT("Dirt"), TEXT("Flesh"),
-			TEXT("Glass"), TEXT("Plastic"), TEXT("Brickwall"), TEXT("Rock") })
-		{
-			for (const TCHAR* Size : { TEXT("Low"), TEXT("Med"), TEXT("High") })
-			{
-				const bool bFlesh = FCString::Strcmp(S, TEXT("Flesh")) == 0;   // (its files are "Blood")
-				const FString Name = FString::Printf(TEXT("NS_Impact_%s_%s"), bFlesh ? TEXT("Blood") : S, Size);
-				Keep<UNiagaraSystem>(Asset(FString::Printf(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/%s"), S), Name));
-			}
-		}
-		for (const EZSWeaponClass C : { EZSWeaponClass::AssaultRifle, EZSWeaponClass::Pistol })
-		{
-			int32 Variants = 3;
-			const TCHAR* Folder = MuzzleFolder(C, Variants);
-			for (int32 i = 1; i <= Variants; ++i)
-			{
-				const FString Name = FString::Printf(TEXT("NS_Muzzle_%s_%02d"), Folder, i);
-				Keep<UNiagaraSystem>(Asset(FString::Printf(TEXT("/Game/GunFX/NiagaraSystem/MuzzleFlashes/%s"), Folder), Name));
-			}
-		}
-	}
+	StartEffects(WorldContext);
 	// (A run logged a quarter-second hitch at first contact: the editor compiling each effect on its first spawn. Done
 	// here instead, behind the loading card; a packaged game has them compiled already.)
 #if WITH_EDITOR
 	if (FXOn(WorldContext) && CVarRaidPrecompile.GetValueOnGameThread() != 0)
 	{
+		const double Loaded = FPlatformTime::Seconds();
 		TArray<UNiagaraSystem*> Systems;
 		for (TObjectIterator<UNiagaraSystem> It; It; ++It)
 		{
@@ -560,13 +600,14 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 		{
 			Sys->WaitForCompilationComplete(false, false);
 		}
+		UE_LOG(LogZS, Log, TEXT("Raid gun FX: %d effects - %.2f s for the sounds and the loading, %.2f s waiting for their compiles."), Systems.Num(), Loaded - T0, FPlatformTime::Seconds() - Loaded);
 	}
 #endif
 	// (And what the walk out loads: a run logged a third of a second at DELTA, Mule's model and the patrol's bodies.)
 	{
 		FAssetRegistryModule& RegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		TArray<FAssetData> Parts;
-		RegistryModule.Get().GetAssetsByPath(FName(TEXT("/Game/ZS_Imported/Props/M1134/Parts")), Parts, false);
+		if (!bWar) { RegistryModule.Get().GetAssetsByPath(FName(TEXT("/Game/ZS_Imported/Props/M1134/Parts")), Parts, false); }
 		for (const FAssetData& A : Parts)
 		{
 			if (UObject* Obj = A.GetAsset())
@@ -574,7 +615,7 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 				Keep<UObject>(Obj->GetPathName());
 			}
 		}
-		Keep<UObject>(TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a.SK_Post_Apo_Survivor_a"));
+		if (!bWar) { Keep<UObject>(TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a.SK_Post_Apo_Survivor_a")); }
 		// (The first grenade: its fireball and sparks compiled and loaded mid-fight, a quarter of a second.)
 		for (const TCHAR* Fx : { TEXT("/Game/RealisticFireFX/FX/FireBallBurst/NS_FireBurst_1.NS_FireBurst_1"), TEXT("/Game/RealisticFireFX/FX/Spark/Burst/NS_Spark_01.NS_Spark_01"),
 			TEXT("/Game/RealisticFireFX/FX/Floor/NS_FireFloor_02.NS_FireFloor_02") })
@@ -590,6 +631,7 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 		}
 		for (const TCHAR* Kind : { TEXT("AR"), TEXT("HandGun"), TEXT("SMG"), TEXT("SG"), TEXT("SR") })
 		{
+			if (bWar && FCString::Strcmp(Kind, TEXT("SG")) == 0) { continue; }
 			UNiagaraSystem* Sys = Keep<UNiagaraSystem>(Asset(TEXT("/Game/GunFX/NiagaraSystem/Ejections/SingleBurst"), FString::Printf(TEXT("NS_Ejection_%s_SingleBurst"), Kind)));
 #if WITH_EDITOR
 			if (Sys && CVarRaidPrecompile.GetValueOnGameThread() != 0)
@@ -598,7 +640,7 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 			}
 #endif
 		}
-		Keep<UObject>(TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a_Maskless.SK_Post_Apo_Survivor_a_Maskless"));
+		if (!bWar) { Keep<UObject>(TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a_Maskless.SK_Post_Apo_Survivor_a_Maskless")); }
 	}
 	UE_LOG(LogZS, Log, TEXT("Raid gun FX: warmed in %.2f s"), FPlatformTime::Seconds() - T0);
 }

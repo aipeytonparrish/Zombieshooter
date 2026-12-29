@@ -124,6 +124,8 @@ static TAutoConsoleVariable<float> CVarFPFillNight(TEXT("zs.FP.FillNight"), 7.f,
 	TEXT("First person at night (Berlin): the same, where there is no sky to light the arms and the gun."));
 static TAutoConsoleVariable<float> CVarFPFill(TEXT("zs.FP.Fill"), 0.5f,
 	TEXT("First person in the missions: how much of the hero's fill light reaches the arms and the gun at the hip (0 = none, they are black against a low sun)."));
+static TAutoConsoleVariable<FString> CVarFPKey(TEXT("zs.FP.Key"), TEXT("1 0.75 0.6 0.35"),
+	TEXT("First person in the missions: the light that models the gun and the hands - the key from the upper left and the rim from the right (candelas), the share of both left down the sights, and in the shade (0 0 = none, near-black against the sun as it was)."));
 static TAutoConsoleVariable<FString> CVarFPArms(TEXT("zs.FP.Arms"), TEXT("0 2 0.05 0.052 0.028"),
 	TEXT("1947, first person: which arms the hero shows (0-10), their tint (0 = as made: black sleeves; 2 = olive) and, after a tint, the cloth's own colour, red green blue - the olive drab of his uniform. Read when he is dressed."));
 static TAutoConsoleVariable<float> CVarFPDodgeDip(TEXT("zs.FP.DodgeDip"), 42.f,
@@ -1811,6 +1813,48 @@ void AZSPlayerCharacter::TickRaidFill(float DeltaSeconds)
 	}
 	FillLight->SetIntensity(0.9f * Amount * (1.f - ShotOut) * ShadeFill * FillShare);
 	FillLight->SetVisibility(Amount > 0.f && !(HealthComponent && HealthComponent->IsDead()));
+	if (bFirstPerson)
+	{
+		float K[4] = { 0.f, 0.f, 0.45f, 0.35f };
+		TArray<FString> KeyParts;
+		CVarFPKey.GetValueOnGameThread().Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(KeyParts);
+		for (int32 i = 0; i < 4 && i < KeyParts.Num(); ++i) { K[i] = FMath::Clamp(FCString::Atof(*KeyParts[i]), 0.f, 200.f); }
+		auto Make = [this](const TCHAR* Name, const FVector& At, const FLinearColor& Colour, float Specular)
+		{
+			UPointLightComponent* L = NewObject<UPointLightComponent>(this, Name);
+			L->SetupAttachment(FirstPersonCamera);
+			L->SetRelativeLocation(At);
+			L->SetIntensityUnits(ELightUnits::Candelas);
+			L->SetAttenuationRadius(260.f);
+			L->SetSourceRadius(9.f);
+			L->SetSoftSourceRadius(22.f);
+			L->SetSpecularScale(Specular);
+			L->SetLightColor(Colour);
+			L->SetCastShadows(false);
+			L->SetVolumetricScatteringIntensity(0.f);
+			L->SetLightingChannels(false, true, false);
+			L->RegisterComponent();
+			return L;
+		};
+		if (!GunKey)
+		{
+			GunKey = Make(TEXT("GunKey"), FVector(38.f, -52.f, 46.f), FLinearColor(1.f, 0.93f, 0.82f), 0.55f);
+			GunRim = Make(TEXT("GunRim"), FVector(62.f, 58.f, 26.f), FLinearColor(0.72f, 0.84f, 1.f), 0.8f);
+		}
+		const bool bUp = !(HealthComponent && HealthComponent->IsDead());
+		const float Down = WeaponComponent ? FMath::Clamp(WeaponComponent->GetSightAlpha(), 0.f, 1.f) : 0.f;
+		// (ShadeFill runs 1 in the sun, 0.4 in shade, 0.18 under a roof: that much of the way to the shade share.)
+		const float Share = FMath::Lerp(1.f, K[2], Down) * FMath::Lerp(K[3], 1.f, FMath::Clamp((ShadeFill - 0.18f) / 0.82f, 0.f, 1.f));
+		GunKey->SetIntensity(K[0] * Share);
+		GunRim->SetIntensity(K[1] * Share);
+		GunKey->SetVisibility(bUp && K[0] > 0.f);
+		GunRim->SetVisibility(bUp && K[1] > 0.f);
+	}
+	else if (GunKey)
+	{
+		GunKey->SetVisibility(false);
+		GunRim->SetVisibility(false);
+	}
 	// What he wears and carries joins the light's channel (gear and guns change: looked over twice a second).
 	FillRefresh -= DeltaSeconds;
 	if (FillRefresh > 0.f)

@@ -36,6 +36,61 @@ void FZSLayeredAnimProxy::LockRoot(FCompactPose& Pose, const UAnimSequence* Clip
 	T.SetRotation(Pose.GetRefPose(Root).GetRotation());
 }
 
+void FZSLayeredAnimProxy::EaseInertia(FCompactPose& Pose)
+{
+	const int32 Num = Pose.GetNumBones();
+	const uint16 Serial = Pose.GetBoneContainer().GetSerialNumber();
+	if (InertiaPose.Num() != Num || InertiaBones != Serial || ProxyDelta > 0.25f)
+	{
+		// (The first time, another level of detail, or unseen for a while: nothing to ease from.)
+		InertiaSeen = InertiaSerial;
+		InertiaLeft = 0.f;
+		Inertia.Reset();
+		InertiaPose.SetNum(Num);
+		InertiaBones = Serial;
+	}
+	else if (InertiaSeen != InertiaSerial)
+	{
+		InertiaSeen = InertiaSerial;
+		InertiaLeft = 0.6f;
+		Inertia.SetNum(Num);
+		for (const FCompactPoseBoneIndex I : Pose.ForEachBoneIndex())
+		{
+			FInertiaBone& B = Inertia[I.GetInt()];
+			const FTransform& Was = InertiaPose[I.GetInt()];
+			FQuat D = Was.GetRotation() * Pose[I].GetRotation().Inverse();
+			D.EnforceShortestArcWith(FQuat::Identity);
+			B.Pos = Was.GetTranslation() - Pose[I].GetTranslation();
+			B.Rot = D.ToRotationVector();
+			// (Its speed starts from nothing: the match already looked for a moment going the same way.)
+			B.PosVel = B.RotVel = FVector::ZeroVector;
+		}
+	}
+	if (InertiaLeft > 0.f && Inertia.Num() == Num)
+	{
+		// A critically damped spring to nothing.
+		const float Dt = FMath::Min(ProxyDelta, 0.1f);
+		constexpr float Y = 2.f * 0.6931f / 0.1f;
+		const float E = FMath::Exp(-Y * Dt);
+		InertiaLeft -= Dt;
+		for (const FCompactPoseBoneIndex I : Pose.ForEachBoneIndex())
+		{
+			FInertiaBone& B = Inertia[I.GetInt()];
+			const FVector JP = B.PosVel + B.Pos * Y, JR = B.RotVel + B.Rot * Y;
+			B.Pos = (B.Pos + JP * Dt) * E;
+			B.PosVel = (B.PosVel - JP * (Y * Dt)) * E;
+			B.Rot = (B.Rot + JR * Dt) * E;
+			B.RotVel = (B.RotVel - JR * (Y * Dt)) * E;
+			Pose[I].AddToTranslation(B.Pos);
+			Pose[I].SetRotation((FQuat::MakeFromRotationVector(B.Rot) * Pose[I].GetRotation()).GetNormalized());
+		}
+	}
+	for (const FCompactPoseBoneIndex I : Pose.ForEachBoneIndex())
+	{
+		InertiaPose[I.GetInt()] = Pose[I];
+	}
+}
+
 bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 {
 	float Accumulated = 0.f;
@@ -68,6 +123,10 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 	if (Accumulated <= 0.f)
 	{
 		Output.ResetToRefPose();
+	}
+	if (bInertia)
+	{
+		EaseInertia(Output.Pose);
 	}
 
 	// Upper-body layers: blended over the base pose from the spine up, in order.

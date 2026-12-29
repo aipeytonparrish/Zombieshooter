@@ -45,6 +45,9 @@
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Raid/ZSRaidGunFX.h"
+#include "Weapons/ZSGunVoice.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimNotifies/AnimNotify_PlaySound.h"
 #include "War/ZSWar.h"
 #include "Zombieshooter.h"
 
@@ -526,7 +529,11 @@ void UZSWeaponComponent::EquipIndex(int32 Index, bool bInstant)
 		{
 			ArmsAnim->PlayAction(L.Equip, L.Equip->GetPlayLength() / FMath::Max(StateDuration, 0.1f), 0.01f, 0.2f);
 		}
-		if (L.EquipSound)
+		if (UsesGunVoice())
+		{
+			ZSGunVoice::Cue(this, W->ItemId, ZSGunVoice::ECue::Draw);
+		}
+		else if (L.EquipSound)
 		{
 			UGameplayStatics::PlaySound2D(this, L.EquipSound);
 		}
@@ -1159,6 +1166,11 @@ void UZSWeaponComponent::UpdateStateMachine(float DeltaTime)
 	}
 
 	case EZSWeaponState::Reloading:
+		while (ReloadCues.Num() > 0 && StateTime >= ReloadCues[0].Key * StateDuration)
+		{
+			ZSGunVoice::Cue(this, W->ItemId, ZSGunVoice::ECue(ReloadCues[0].Value));
+			ReloadCues.RemoveAt(0);
+		}
 		// Pack rigs: their reload montage says when the old magazine is hidden or dropped and the fresh one is in hand.
 		if (W->IsAnimated())
 		{
@@ -1213,6 +1225,15 @@ void UZSWeaponComponent::UpdateStateMachine(float DeltaTime)
 	}
 }
 
+bool UZSWeaponComponent::UsesGunVoice() const
+{
+	static IConsoleVariable* Voice = nullptr;
+	if (!Voice) { Voice = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Gun.Voice")); }
+	const AZSWeaponBase* W = GetCurrentWeapon();
+	const AZSPlayerCharacter* Char = GetCharacter();
+	return W && Char && Char->IsFirstPerson() && Voice && Voice->GetInt() != 0 && W->ItemId.ToString().StartsWith(TEXT("WW_")) && ZSRaidGunFX::SoundsOn(this);
+}
+
 void UZSWeaponComponent::BeginReload()
 {
 	if (IsThrowing())
@@ -1262,14 +1283,54 @@ void UZSWeaponComponent::BeginReload()
 		const TArray<FZSActionSound>& Timed = bReloadWasEmpty ? L.ReloadEmptySounds : L.ReloadSounds;
 		if (ArmsClip)
 		{
+			// The 1947 guns speak for themselves: the clip's sounds are read for when the hand does what, and each is the
+			// gun's own (the clip's are a modern rifle's).
+			ReloadCues.Reset();
+			const bool bVoice = UsesGunVoice();
+			if (bVoice)
+			{
+				using ZSGunVoice::ECue;
+				float Out = -1.f, In = -1.f, Back = -1.f, Home = -1.f;
+				const float Length = FMath::Max(ArmsClip->GetPlayLength(), 0.1f);
+				FString Heard;
+				if (SoundSource)
+				{
+					for (const FAnimNotifyEvent& Event : SoundSource->Notifies)
+					{
+						const UAnimNotify_PlaySound* P = Cast<UAnimNotify_PlaySound>(Event.Notify);
+						if (!P || !P->Sound) { continue; }
+						const FString Name = P->Sound->GetName();
+						const float At = Event.GetTriggerTime() / Length;
+						Heard += FString::Printf(TEXT(" %s@%.2f"), *Name, At);
+						const bool bBolt = Name.Contains(TEXT("Bolt")) || Name.Contains(TEXT("Charg")) || Name.Contains(TEXT("Rack")) || Name.Contains(TEXT("Slide"));
+						if (bBolt) { (Back < 0.f && !Name.Contains(TEXT("Release")) ? Back : Home) = At; }
+						else if (Out < 0.f && (Name.Contains(TEXT("Out")) || Name.Contains(TEXT("Remove")) || Name.Contains(TEXT("Eject")))) { Out = At; }
+						else if (In < 0.f && (Name.Contains(TEXT("Insert")) || Name.Contains(TEXT("MagIn")) || Name.Contains(TEXT("_In")))) { In = At; }
+					}
+				}
+				UE_LOG(LogZS, Verbose, TEXT("ZSGun reload clip %s:%s"), *ArmsClip->GetName(), *Heard);
+				Out = Out < 0.f ? 0.2f : Out;
+				In = In <= Out ? 0.55f : In;
+				ReloadCues.Emplace(Out, uint8(ECue::MagOut));
+				ReloadCues.Emplace(In, uint8(ECue::MagIn));
+				if (bReloadWasEmpty)
+				{
+					Back = Back <= In ? FMath::Min(In + 0.16f, 0.85f) : Back;
+					Home = Home <= Back ? FMath::Min(Back + 0.08f, 0.95f) : Home;
+					ReloadCues.Emplace(Back, uint8(ECue::BoltBack));
+					ReloadCues.Emplace(Home, uint8(ECue::BoltRelease));
+				}
+			}
 			// Play the pack clip at whatever rate fits the weapon's reload time.
 			const float Rate = ArmsClip->GetPlayLength() / FMath::Max(StateDuration, 0.1f);
 			if (UZSFPAnimInstance* ArmsAnim = W->GetArmsAnim())
 			{
+				ArmsAnim->bMuteClipSounds = bVoice;
 				ArmsAnim->PlayAction(ArmsClip, Rate, 0.12f, 0.25f, nullptr, &Timed);
 			}
 			if (UZSFPAnimInstance* GunAnim = W->GetWeaponAnim())
 			{
+				GunAnim->bMuteClipSounds = bVoice;
 				GunAnim->PlayAction(GunClip, Rate, 0.05f, 0.2f, SoundSource);
 				ReloadMagDrops = GunAnim->GetMagDropCount();
 			}
@@ -1386,6 +1447,7 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 	if (bCanADS != bWasADSActive && (bCanADS || ADSAlpha > 0.35f) && GetWorld()->GetTimeSeconds() >= NextRustleTime)
 	{
 		NextRustleTime = GetWorld()->GetTimeSeconds() + 0.15;
+		if (UsesGunVoice()) { ZSGunVoice::Cue(this, W->ItemId, bCanADS ? ZSGunVoice::ECue::AimIn : ZSGunVoice::ECue::AimOut); }
 		static USoundBase* Rustle[3] = { nullptr, nullptr, nullptr };
 		static bool bLoaded = false;
 		if (!bLoaded)
@@ -1559,7 +1621,8 @@ void UZSWeaponComponent::UpdateFiring(float DeltaTime)
 		if (!bDryFired)
 		{
 			bDryFired = true;
-			W->PlayDryFire();
+			if (UsesGunVoice()) { ZSGunVoice::Cue(this, W->ItemId, ZSGunVoice::ECue::DryFire); }
+			else { W->PlayDryFire(); }
 			BeginReload();
 		}
 		bFireQueued = false;
@@ -1574,8 +1637,21 @@ void UZSWeaponComponent::UpdateFiring(float DeltaTime)
 	}
 }
 
+static TAutoConsoleVariable<int32> CVarZSGunShotPic(TEXT("zs.Gun.ShotPic"), 0,
+	TEXT("Tests: a screenshot this many frames after each of your rounds (0 = none): a muzzle flash is over in a twentieth of a second."));
+static int32 GShotPicIn = 0;
+static TAutoConsoleVariable<FString> CVarFPKick(TEXT("zs.FP.Kick"), TEXT("1 1 1 1"),
+	TEXT("First person: how much each round twists the gun (roll), slews it (yaw), lifts it, and how much of that is left down the sights (0 = none; 1 = as tuned)."));
+static TAutoConsoleVariable<float> CVarFPCarry(TEXT("zs.FP.Carry"), 1.f,
+	TEXT("First person: the gun's weight in the hands - it hangs back as he starts, leans into a sidestep, dips on landing, and rises and falls with his breath (0 = none)."));
+static TAutoConsoleVariable<FString> CVarFPReloadPose(TEXT("zs.FP.ReloadPose"), TEXT("0 0 0 0 0 0"),
+	TEXT("First person: what is added to the reload clip - forward, right, up (cm), pitch, yaw, roll (degrees) - so the hand and the magazine are in the picture."));
+static TAutoConsoleVariable<float> CVarFPSightRelief(TEXT("zs.FP.SightRelief"), 9.f,
+	TEXT("First person, real iron sights: how much further from the eye the gun is held than the sight line was measured (cm): the rear sight smaller and sharper, more of the target round it."));
 static TAutoConsoleVariable<FString> CVarFPSprintPose(TEXT("zs.FP.SprintPose"), TEXT("0 0 -4 -42 0 0"),
 	TEXT("First person: what is added to the rig's sprint carry - forward, right, up (cm), pitch, yaw, roll (degrees). The clip stands the rifle upright through the whole right side of the picture; leaned 30 degrees forward it runs low on the right, under the checklist, the way ahead clear. 0 0 0 0 0 0 = the clip alone."));
+static TAutoConsoleVariable<int32> CVarFPSprintGrip(TEXT("zs.FP.SprintGrip"), 1,
+	TEXT("First person: 1 = the left hand stays on the gun's handguard at a sprint (0 = the clip's own hand, out of the picture: the gun ran along by itself)."));
 static TAutoConsoleVariable<float> CVarFPThrowTime(TEXT("zs.FP.ThrowTime"), 0.95f,
 	TEXT("First person: how long the arms take to throw a grenade (s)."));
 static TAutoConsoleVariable<float> CVarFPThrowRelease(TEXT("zs.FP.ThrowRelease"), 0.45f,
@@ -1703,6 +1779,7 @@ void UZSWeaponComponent::FireShot()
 	TimeSinceLastShot = 0.f;
 	++ShotsInSequence;
 	++GTestShots;
+	if (GShotPicIn <= 0) { GShotPicIn = CVarZSGunShotPic.GetValueOnGameThread(); }
 	// (Round 4: each round heats the barrel a little - a full-power rifle round more; the smoke comes once it is hot.)
 	GBarrelHeat = FMath::Min(2.f, GBarrelHeat + FMath::Clamp(W->Stats.Damage / 300.f, 0.06f, 0.2f));
 
@@ -1828,6 +1905,18 @@ void UZSWeaponComponent::FireShot()
 	LastShotTime = GetWorld()->GetTimeSeconds();
 	KickBackVel += S.VisualKickBack * 60.f * FMath::Lerp(1.f, 0.5f, ADSAlpha);
 	KickPitchVel += S.VisualKickPitch * 60.f * FMath::Lerp(1.f, 0.4f, ADSAlpha);
+	if (Char->IsFirstPerson())
+	{
+		float K[4] = { 1.f, 1.f, 1.f, 1.f };
+		TArray<FString> Parts;
+		CVarFPKick.GetValueOnGameThread().Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+		for (int32 i = 0; i < 4 && i < Parts.Num(); ++i) { K[i] = FMath::Clamp(FCString::Atof(*Parts[i]), 0.f, 5.f); }
+		// (Never the same way twice: a twist to one side or the other, more often against the last one, and a slew of its own.)
+		const float Twist = (KickRoll > 0.f ? -1.f : 1.f) * (FMath::FRand() < 0.75f ? 1.f : -1.f) * FMath::FRandRange(0.6f, 1.25f);
+		KickRollVel += Twist * S.VisualKickPitch * 62.f * K[0] * FMath::Lerp(1.f, 0.35f * K[3], ADSAlpha);
+		KickYawVel += FMath::FRandRange(-1.f, 1.f) * S.VisualKickPitch * 26.f * K[1] * FMath::Lerp(1.f, 0.2f * K[3], ADSAlpha);
+		KickUpVel += S.VisualKickBack * FMath::FRandRange(11.f, 16.f) * K[2] * FMath::Lerp(1.f, 0.2f * K[3], ADSAlpha);
+	}
 
 	W->MuzzleFlashScale = FMath::Lerp(1.f, 0.5f, ADSAlpha);   // down the sights the flash sits in the middle of the view
 	W->PlayMuzzleFlash();
@@ -3567,6 +3656,39 @@ void UZSWeaponComponent::UpdateAnimatedViewModel(float DeltaTime, const FRotator
 		Loc += FVector(-3.f, -2.5f, -3.5f) * SlideE;
 		Rot += FRotator(3.f, -5.f, -16.f) * SlideE;
 	}
+	if (const float Carry = FMath::Clamp(CVarFPCarry.GetValueOnGameThread(), 0.f, 3.f) * FMath::Lerp(0.5f, 1.f, Comfort); Carry > 0.f && Move)
+	{
+		// The weight of it: it hangs back from where he goes, swings a little past when he stops, and drops as he lands.
+		const FVector V = FRotator(0.f, Char->GetControlRotation().Yaw, 0.f).UnrotateVector(Move->Velocity);
+		const FVector Want(FMath::Clamp(-V.X * 0.0026f, -1.6f, 1.6f), FMath::Clamp(-V.Y * 0.0024f, -1.3f, 1.3f), FMath::Clamp(-V.Z * 0.006f, -2.4f, 3.f));
+		float Left = FMath::Min(DeltaTime, 0.1f);
+		while (Left > 0.f)
+		{
+			const float Dt = FMath::Min(Left, 1.f / 120.f);
+			Left -= Dt;
+			CarryLagVel += ((Want - CarryLag) * 120.f - CarryLagVel * 13.f) * Dt;
+			CarryLag += CarryLagVel * Dt;
+		}
+		const float Share = Carry * FMath::Lerp(1.f, 0.12f, AdsEase);
+		Loc += CarryLag * Share;
+		Rot += FRotator(CarryLag.Z * 0.9f, CarryLag.Y * 0.5f, -CarryLag.Y * 2.2f) * Share;
+		// (His breath: a slow figure of eight, quieter the faster he moves.)
+		const double T = GetWorld()->GetTimeSeconds();
+		const float Still = Share * (1.f - FMath::Clamp(Speed01, 0.f, 1.f));
+		Loc += FVector(0.f, 0.10f * FMath::Sin(T * 0.85), 0.20f * FMath::Sin(T * 1.7)) * Still;
+		Rot += FRotator(0.30f * FMath::Sin(T * 1.7 - 0.6), 0.18f * FMath::Sin(T * 0.85 + 0.9), 0.25f * FMath::Sin(T * 0.85)) * Still;
+	}
+	{
+		const bool bLoading = State == EZSWeaponState::Reloading && StateDuration > 0.f && StateTime < StateDuration * 0.82f;
+		ReloadPoseAlpha = FMath::FInterpTo(ReloadPoseAlpha, bLoading ? 1.f : 0.f, DeltaTime, bLoading ? 7.f : 6.f);
+		TArray<FString> Parts;
+		if (ReloadPoseAlpha > 0.001f && CVarFPReloadPose.GetValueOnGameThread().Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts) == 6)
+		{
+			const float R = EaseInOut(ReloadPoseAlpha) * (1.f - AdsEase);
+			Loc += FVector(FCString::Atof(*Parts[0]), FCString::Atof(*Parts[1]), FCString::Atof(*Parts[2])) * R;
+			Rot += FRotator(FCString::Atof(*Parts[3]), FCString::Atof(*Parts[4]), FCString::Atof(*Parts[5])) * R;
+		}
+	}
 	if (Move && Move->IsRollScripted())
 	{
 		// The mission's dodge: the gun comes in to the chest and dips as he lunges.
@@ -3577,6 +3699,13 @@ void UZSWeaponComponent::UpdateAnimatedViewModel(float DeltaTime, const FRotator
 
 	SpringStep(KickBack, KickBackVel, 380.f, 24.f, DeltaTime);
 	SpringStep(KickPitch, KickPitchVel, 300.f, 20.f, DeltaTime);
+	if (GShotPicIn > 0 && --GShotPicIn == 0)
+	{
+		if (APlayerController* PC = GetPC()) { PC->ConsoleCommand(TEXT("shot")); }
+	}
+	SpringStep(KickRoll, KickRollVel, 260.f, 17.f, DeltaTime);
+	SpringStep(KickYaw, KickYawVel, 240.f, 18.f, DeltaTime);
+	SpringStep(KickUp, KickUpVel, 340.f, 21.f, DeltaTime);
 	// The 1947 guns' real sights (irons, the scope's eyepiece): the gun is laid so the eye sits on its own sight line,
 	// whatever the clip's hands are doing - measured from the gun as it hangs this frame - and the kick goes on after.
 	FTransform Root(Rot, Loc);
@@ -3585,12 +3714,16 @@ void UZSWeaponComponent::UpdateAnimatedViewModel(float DeltaTime, const FRotator
 		FTransform GunInRoot = W->GetWeaponSpaceToWorld().GetRelativeTransform(ViewModelRoot->GetComponentTransform());
 		GunInRoot.SetScale3D(FVector::OneVector);
 		const FQuat Lie = FRotator(S.SightZeroPitch, 0.f, 0.f).Quaternion();
-		const FTransform OnSights = GunInRoot.Inverse() * FTransform(Lie, -Lie.RotateVector(S.SightViewEye)) * FTransform(SwayRotation, FVector::ZeroVector);
+		const FTransform OnSights = GunInRoot.Inverse() * FTransform(Lie, -Lie.RotateVector(S.SightViewEye) + FVector(S.bIronSights ? FMath::Clamp(CVarFPSightRelief.GetValueOnGameThread(), -5.f, 20.f) : 0.f, 0.f, 0.f)) * FTransform(SwayRotation, FVector::ZeroVector);
 		FTransform Mix;
 		Mix.Blend(Root, OnSights, AdsEase);
 		Root = Mix;
 	}
-	Root = Root * FTransform(FRotator(KickPitch, 0.f, 0.f), FVector(-KickBack, 0.f, 0.f));
+	{
+		// (Round the shoulder it is braced on, at the hip; down the sights round the eye, so the post stays under it.)
+		const FVector Shoulder = FVector(-6.f, 11.f, -15.f) * (1.f - AdsEase);
+		Root = Root * FTransform(-Shoulder) * FTransform(FRotator(KickPitch, KickYaw, KickRoll), Shoulder + FVector(-KickBack, 0.f, KickUp));
+	}
 
 	// Behind a high-power scope's overlay the gun (and the arms on it) drop out of view.
 	if (W->bScopeOverlay && W->IsScopedView())
@@ -3606,7 +3739,7 @@ void UZSWeaponComponent::UpdateAnimatedViewModel(float DeltaTime, const FRotator
 	{
 		if (UZSFPAnimInstance* ArmsAnim = W->GetArmsAnim())
 		{
-			const bool bWant = GetReloadProgress() <= 0.f && MeleeAlpha < 0.05f && SprintAlpha < 0.3f && EquipAlpha > 0.9f && !bInspecting && !IsThrowing();
+			const bool bWant = GetReloadProgress() <= 0.f && MeleeAlpha < 0.05f && (SprintAlpha < 0.3f || CVarFPSprintGrip.GetValueOnGameThread() != 0) && EquipAlpha > 0.9f && !bInspecting && !IsThrowing();
 			if (UsesFPSights() && CVarZSFPHolds.GetValueOnGameThread() != 0 && W->HasHoldBars())
 			{
 				// (The missions' guns: each gun's own holds, round 6's, on both hands. The right stays on through a reload.)

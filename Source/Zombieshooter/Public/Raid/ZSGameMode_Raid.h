@@ -701,6 +701,8 @@ protected:
 	int32 BotLastDown = 0;
 	TArray<FVector> BotPath;
 	int32 BotPathIndex = 0;
+	/** How many of theirs at once shoot to hit any one man in this mission (0 = zs.Raid.AimedShooters). */
+	int32 AimedShootersHere = 0;
 	/** Dev / tests: "ZSRaid bot": 0 off, 1 = aim at and shoot the nearest guard in view, 2 = play the mission. */
 	int32 BotMode = 0;
 	float DevWalk = 0.f;   // (ZSRaid walk: the stick held forward / back)

@@ -969,6 +969,7 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 	UpdateTurnInPlace(Dt, Speed, bAir);
 	LegYaw = Input.bPlayerMotion ? FMath::Clamp(WarpYaw + TurnOffset * MirrorSign(), -110.f, 110.f) : 0.f;
+	UpdateMatch(Dt, Speed, bAir);   // (round 9: the soldiers' matched legs - ZSPlayerBodyMatch.cpp)
 
 	// Stepping turn in place when the body swings round while standing still. (Round 5: not for the player while the new
 	// turn in place has his feet.)
@@ -1099,9 +1100,24 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	const float Prone = Ground * ProneW;
 	// (Round 4: the stopping steps take their share of the standing body.)
 	const float StandAll = Ground * (1.f - CrouchAlpha) * (1.f - ProneW);
-	const float StopLayer = StopClip != INDEX_NONE ? StandAll * StopW : 0.f;
+	// (Round 9: the soldiers' matched clip takes the whole of the standing body, and the crouched one with bMatchCrouch;
+	// what is under it here is only for the blend in and out.)
+	const float Matched = MatchState.Weight;
+	const float StopLayer = StopClip != INDEX_NONE ? StandAll * StopW * (1.f - Matched) : 0.f;
+	if (Matched > 0.f)
+	{
+		if (const ZSMotionMatch::FClip* C = ZSMotionMatch::GetClip(MatchState.Clip))
+		{
+			const int32 Before = Out.Num();
+			AddLayer(Out, C->Seq, MatchState.Time, (StandAll + (Input.bMatchCrouch ? Ground * CrouchAlpha * (1.f - ProneW) : 0.f)) * Matched, C->bLoop);
+			if (Out.Num() > Before)
+			{
+				Out.Last().bLockRoot = true;   // (the capsule does the travelling)
+			}
+		}
+	}
 	// (Round 5: the player's start steps and plant-and-pivot take their share of what the stop leaves.)
-	const float Stand = Input.bPlayerMotion ? GatherMotionLayers(Out, StandAll - StopLayer) : StandAll - StopLayer;
+	const float Stand = Input.bPlayerMotion ? GatherMotionLayers(Out, StandAll - StopLayer) : StandAll * (1.f - Matched) - StopLayer;
 	if (StopLayer > 0.f && StopClips.IsValidIndex(StopClip))
 	{
 		const int32 Before = Out.Num();
@@ -1111,7 +1127,7 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 			Out.Last().bLockRoot = true;   // (the capsule does the travelling)
 		}
 	}
-	const float Crouch = Ground * CrouchAlpha * (1.f - ProneW);
+	const float Crouch = Ground * CrouchAlpha * (1.f - ProneW) * (Input.bMatchCrouch ? 1.f - Matched : 1.f);
 	auto Loop = [this](const UAnimSequence* A) { return A ? FMath::Frac(StridePhase) * A->GetPlayLength() : 0.f; };
 
 	// Standing.
@@ -1290,6 +1306,11 @@ float UZSPlayerBodyAnimInstance::GetRightGripGap() const
 	return GetProxyOnAnyThread<FZSBodyAnimProxy>().RightGap;   // (a dev check: last update's, no wait on the worker)
 }
 
+float UZSPlayerBodyAnimInstance::GetMatchHips() const
+{
+	return GetProxyOnAnyThread<FZSBodyAnimProxy>().MatchHips;
+}
+
 float UZSPlayerBodyAnimInstance::GetLeftGripGap() const
 {
 	return GetProxyOnAnyThread<FZSBodyAnimProxy>().LeftGap;
@@ -1307,6 +1328,9 @@ static TAutoConsoleVariable<float> CVarZSStanceNarrow(TEXT("zs.Stance.Narrow"), 
 
 static TAutoConsoleVariable<FString> CVarZSStanceRest(TEXT("zs.Stance.Rest"), TEXT("22 16"),
 	TEXT("Round 6: standing still with a gun: the most the hips and feet stay turned off the way he faces (degrees; the clip stands them side-on, 60 or so), and how far the hips come up toward straight legs (cm; the clip stands in a half squat). Empty = as the clip stands."));
+
+static TAutoConsoleVariable<FString> CVarZSMMCarriage(TEXT("zs.Soldier.MMCarriage"), TEXT("9 11"),
+	TEXT("Motion matching: on the move, degrees the chest goes forward, and cm the hips come up out of the clips' low run (no further than the legs reach)."));
 
 void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 {
@@ -1395,6 +1419,37 @@ void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 		BounceKeep = Body->GetBounceKeep();
 		BounceDt = DeltaSeconds;
 		Body->GetStrideWarp(StrideK, StrideDir);
+		// Round 9 (motion-r9): the soldiers' matched legs - the strides fitted to his speed, the planted feet, and the
+		// change of clip eased out of the pose he had. Their own stance: the feet are not drawn in as he stands.
+		{
+			const ZSMotionMatch::FState& M = Body->GetMatch();
+			MatchW = Body->GetMatchWeight();
+			bInertia = M.Weight > 0.f;
+			InertiaSerial = M.Serial;
+			MatchStride = FMath::Lerp(1.f, M.Stride, MatchW);
+			MatchFeet = M.Feet;
+			bPlant = MatchW > 0.9f && M.bNear && Lefty < 0.01f && !(HitKick.Size() > 12.f);
+			if (MatchW > 0.f)
+			{
+				if (StrideK <= 1.001f) { StrideDir = FVector2D(M.Way); }
+				Narrow *= 1.f - MatchW;
+				HipsMost = FMath::Lerp(HipsMost, 180.f, MatchW);
+				// (On the move the chest a little forward and the hips up, over his feet: zs.Soldier.MMCarriage.)
+				const FVector2D Carry = ZSParse2(CVarZSMMCarriage.GetValueOnAnyThread(), FVector2D(9.f, 11.f));
+				// (A stop or a start stands on bent knees too.)
+				const ZSMotionMatch::FClip* Clip = ZSMotionMatch::GetClip(M.Clip);
+				const bool bStep = Clip && (Clip->Kind == ZSMotionMatch::EKind::Stop || Clip->Kind == ZSMotionMatch::EKind::Start || Clip->Kind == ZSMotionMatch::EKind::Pivot);
+				GoLean = FMath::FInterpTo(GoLean, FMath::Clamp(M.Speed / 250.f, bStep ? 0.7f : 0.f, 1.f), FMath::Min(DeltaSeconds, 0.1f), 6.f);
+				const float Go = GoLean;
+				MatchOver = MatchW * (1.f - Body->GetAimAlpha()) * (1.f - Body->GetCrouchAlpha()) * FMath::Clamp(1.f - (M.Speed - 60.f) / 160.f, 0.f, 1.f);
+				SprintBack -= static_cast<float>(FMath::Clamp(Carry.X, 0.0, 25.0)) * Go * (1.f - 0.4f * Body->GetAimAlpha()) * MatchW;
+				MatchTall = static_cast<float>(FMath::Clamp(Carry.Y, 0.0, 20.0)) * MatchW * (1.f - Body->GetCrouchAlpha()) * FMath::Clamp(1.f - Body->GetLower() / 12.f, 0.f, 1.f);
+			}
+			else
+			{
+				MatchTall = MatchRise = MatchOver = MatchHips = 0.f;
+			}
+		}
 	}
 }
 
@@ -1791,7 +1846,7 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 {
 	RightGap = 0.f;
 	const bool bLean = FMath::Abs(IK.Lean) >= 0.05f;
-	const bool bFeet = FMath::Abs(PelvisDrop) > 0.2f || FMath::Abs(FootL) > 0.2f || FMath::Abs(FootR) > 0.2f || Narrow > 0.01f || Spread > 0.01f || StrideK > 1.001f || StandTall > 0.1f;
+	const bool bFeet = FMath::Abs(PelvisDrop) > 0.2f || FMath::Abs(FootL) > 0.2f || FMath::Abs(FootR) > 0.2f || Narrow > 0.01f || Spread > 0.01f || StrideK > 1.001f || StandTall > 0.1f || MatchW > 0.f;
 	// (Back up while sprinting; forward over the MG 42 at the hip.)
 	// (Round 6: and back a little against a heavy gun carried at the hip, IK.BackLean.)
 	const float SpineBack = SprintBack - IK.ForwardLean + IK.BackLean;
@@ -2125,15 +2180,32 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 				FootAt[i] += Way * (FVector::DotProduct(FootAt[i] - Mid, Way) * (StrideK - 1.f));
 			}
 		}
+		FQuat FootTurn[2] = { FQuat::Identity, FQuat::Identity };
+		if (bOk && MatchW > 0.f)
+		{
+			// Round 9 (motion-r9): the soldiers' strides, longer or shorter to his real speed, then the feet that are down
+			// held where they came down.
+			if (FMath::Abs(MatchStride - 1.f) > 0.01f)
+			{
+				const FVector Way = FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(LegYaw)).RotateVector(FVector(-StrideDir.Y, StrideDir.X, 0.f));
+				const FVector Mid = CS.GetComponentSpaceTransform(Pelvis).GetLocation();
+				for (int32 i = 0; i < 2; ++i)
+				{
+					FootAt[i] += Way * (FVector::DotProduct(FootAt[i] - Mid, Way) * (MatchStride - 1.f));
+				}
+			}
+			PlantFeet(CS, FootAt, FootTurn);
+		}
 		if (bOk)
 		{
 			FTransform P = CS.GetComponentSpaceTransform(Pelvis);
 			float Rise = 0.f;
-			if (StandTall > 0.1f)
+			const float Tall = FMath::Max(StandTall, MatchTall);
+			if (Tall > 0.1f)
 			{
 				// Round 6 (main): standing still, up out of the clip's half squat - as far as the shorter-reaching leg allows
 				// with its knee still a little soft.
-				Rise = StandTall;
+				Rise = Tall;
 				for (int32 i = 0; i < 2; ++i)
 				{
 					const FVector Hip = CS.GetComponentSpaceTransform(Find(Legs[i].Thigh)).GetLocation(), Knee = CS.GetComponentSpaceTransform(Find(Legs[i].Calf)).GetLocation();
@@ -2144,6 +2216,20 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 					Rise = FMath::Min(Rise, FMath::Sqrt(FMath::Max(Len * Len - Flat * Flat, 0.f)) - float(Hip.Z + PelvisDrop - To.Z));
 				}
 				Rise = FMath::Max(Rise, 0.f);
+			}
+			if (MatchW > 0.f)
+			{
+				// (Eased: a stride at full reach would pull him down at every step.)
+				MatchRise = FMath::FInterpTo(MatchRise, Rise, FMath::Min(ProxyDelta, 0.1f), 8.f);
+				Rise = MatchRise;
+			}
+			if (MatchW > 0.f)
+			{
+				// (Pulling up and standing, gun low: the hips in over the feet. The clips keep them well back and bow the chest
+				// forward for balance; with the back straight he sat on air.)
+				const float Over = FMath::Clamp(static_cast<float>((FootAt[0].Y + FootAt[1].Y) * 0.5 + 5.0 - P.GetLocation().Y), 0.f, 14.f) * MatchOver;
+				MatchHips = FMath::FInterpTo(MatchHips, Over, FMath::Min(ProxyDelta, 0.1f), 8.f);
+				P.AddToTranslation(FVector(0.f, MatchHips, 0.f));
 			}
 			P.AddToTranslation(FVector(0.f, 0.f, PelvisDrop + Rise));
 			TArray<FBoneTransform> SetP = { FBoneTransform(Pelvis, P) };
@@ -2159,7 +2245,7 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 				// (The knee stays in the plane the animation bent it in, pushed a little forward so it never locks back.)
 				const FVector Hint = TB.GetLocation() + KneeIn[i] + (TB.GetLocation() - (TA.GetLocation() + TC.GetLocation()) * 0.5f).GetSafeNormal() * 20.f;
 				AnimationCore::SolveTwoBoneIK(TA, TB, TC, Hint, Effector, false, 1.0, 1.0);
-				TC.SetRotation(FootRot);   // (the foot keeps its own angle to the ground)
+				TC.SetRotation((FootTurn[i] * FootRot).GetNormalized());   // (the foot keeps its own angle to the ground)
 				TArray<FBoneTransform> Set = { FBoneTransform(A, TA), FBoneTransform(B, TB), FBoneTransform(C, TC) };
 				CS.SafeSetCSBoneTransforms(Set);
 			}

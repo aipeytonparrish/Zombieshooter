@@ -130,7 +130,7 @@ namespace ZSWarPreload
 			}
 			// (Round 6 review: the iron sights' own parts and the scope guns' cut body - MountIrons swaps them in on every gun,
 			// the Reich's too, and parts load on the spot, so the first drop with each gun loaded them on its frame.)
-			for (const TCHAR* Part : { TEXT("IronRear"), TEXT("IronFront"), TEXT("BodyBare6"), TEXT("NM"), TEXT("Mag") })
+			for (const TCHAR* Part : { TEXT("IronRear"), TEXT("IronFront"), TEXT("BodyBare6"), TEXT("NM"), TEXT("Mag"), TEXT("TopCover") })
 			{
 				const FString P = FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_%s"), G, G, Part);
 				if (FPackageName::DoesPackageExist(P))

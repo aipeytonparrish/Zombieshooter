@@ -101,9 +101,27 @@ namespace ZSWarMarket
 		return TEXT("$") + FText::AsNumber(Credits).ToString();
 	}
 
-	int32 ContractPay(bool bWon, int32 YourKills, int32 Objectives, int32 Orbs)
+	FReward MissionReward(int32 YourKills, int32 AllKills, int32 Orbs, bool bIntel, uint8 Kind)
 	{
-		return bWon ? 250 + 15 * FMath::Max(0, YourKills) + 60 * FMath::Max(0, Objectives) + 40 * FMath::Max(0, Orbs) : 0;
+		// (28 Dec, the owner: "you get massively rewarded for it". A clean run is worth five to eight thousand, and what he carried on
+		// top: an implant or a good gun every time out. It was $250, $15 a kill and $60 a job.)
+		const float K = Kind == 2 ? 2.f : 1.f;   // (Berlin)
+		FReward R;
+		R.Job = FMath::RoundToInt32(2000 * K);
+		R.Kills = 75 * FMath::Max(0, YourKills) + 20 * FMath::Max(0, AllKills - YourKills);
+		R.Boss = Kind == 1 ? 0 : FMath::RoundToInt32(1000 * K);
+		R.Intel = bIntel ? FMath::RoundToInt32(1500 * K) : 0;
+		R.Orbs = 150 * FMath::Max(0, Orbs);
+		return R;
+	}
+
+	FString FReward::Text() const
+	{
+		FString T = FString::Printf(TEXT("JOB %s   KILLS %s"), *Money(Job), *Money(Kills));
+		if (Boss > 0) { T += FString::Printf(TEXT("   BOSS %s"), *Money(Boss)); }
+		if (Intel > 0) { T += FString::Printf(TEXT("   INTEL %s"), *Money(Intel)); }
+		if (Orbs > 0) { T += FString::Printf(TEXT("   ORBS %s"), *Money(Orbs)); }
+		return T;
 	}
 
 	// ---- Implants ----

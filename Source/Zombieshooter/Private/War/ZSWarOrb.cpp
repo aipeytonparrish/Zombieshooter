@@ -58,6 +58,43 @@ void AZSWarOrb::BeginPlay()
 		Soft->SetScalarParameterValue(TEXT("Emissive"), 6.f);
 		Halo->SetMaterial(0, Soft);
 	}
+	if (bIntel)
+	{
+		// A leather case (its body, a flap, two buckles, a red wax seal), under a gold pillar.
+		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		Core->SetStaticMesh(nullptr);
+		Halo->SetStaticMesh(nullptr);
+		Core->SetWorldScale3D(FVector(1.f));
+		auto Piece = [&](UStaticMesh* Mesh, const FVector& Where, const FVector& Size, const FLinearColor& Colour, float Emissive)
+		{
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+			C->SetStaticMesh(Mesh);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCanEverAffectNavigation(false);
+			C->SetCastShadow(Emissive <= 0.f);
+			C->SetupAttachment(Core);
+			C->SetRelativeLocation(Where);
+			C->SetRelativeScale3D(Size / 100.f);
+			C->RegisterComponent();
+			if (Paint)
+			{
+				UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Paint, this);
+				M->SetVectorParameterValue(TEXT("Color"), Colour);
+				M->SetScalarParameterValue(TEXT("Emissive"), Emissive);
+				C->SetMaterial(0, M);
+			}
+		};
+		const FLinearColor Leather(0.11f, 0.045f, 0.018f), Dark(0.05f, 0.02f, 0.01f), Brass(0.7f, 0.45f, 0.12f);
+		Piece(Cube, FVector(0.f, 0.f, 0.f), FVector(9.f, 40.f, 28.f), Leather, 0.f);
+		Piece(Cube, FVector(4.9f, 0.f, 6.f), FVector(1.4f, 41.f, 17.f), Dark, 0.f);
+		Piece(Cube, FVector(5.9f, -12.f, -2.f), FVector(0.9f, 4.f, 5.f), Brass, 0.f);
+		Piece(Cube, FVector(5.9f, 12.f, -2.f), FVector(0.9f, 4.f, 5.f), Brass, 0.f);
+		Piece(Cube, FVector(0.f, 0.f, 16.5f), FVector(3.f, 14.f, 2.5f), Dark, 0.f);
+		Piece(Cube, FVector(6.f, 0.f, 3.f), FVector(1.f, 6.f, 6.f), FLinearColor(0.8f, 0.02f, 0.02f), 0.6f);
+		Piece(Cyl, FVector(0.f, 0.f, 230.f), FVector(6.f, 6.f, 400.f), FLinearColor(1.f, 0.5f, 0.05f), 5.f);
+		Glow->SetLightColor(FLinearColor(1.f, 0.6f, 0.18f));
+	}
 	const FVector At = GetActorLocation();
 	Rest = FVector(At.X, At.Y, FMath::Max(At.Z - 60.f, AZSRaidTerrain::HeightAt(At.X, At.Y)) + 55.f);
 	FHitResult Hit;
@@ -95,7 +132,7 @@ void AZSWarOrb::Tick(float DeltaSeconds)
 	{
 		// Gone up in a flicker: shrinks and brightens for a quarter of a second.
 		const float T = FMath::Clamp((Age - TakenAt) / 0.25f, 0.f, 1.f);
-		SetActorScale3D(FVector(0.16f * (1.f - T)));
+		SetActorScale3D(FVector((bIntel ? 1.f : 0.16f) * FMath::Max(0.01f, 1.f - T)));
 		Glow->SetIntensity(9000.f * (1.f + 3.f * (1.f - T)) * (1.f - T));
 		if (T >= 1.f)
 		{
@@ -126,7 +163,7 @@ void AZSWarOrb::Tick(float DeltaSeconds)
 	{
 		bTake = bByYou = true;
 	}
-	if (!bTake)
+	if (!bTake && !bIntel)
 	{
 		for (const AZSRaidSoldier* S : War->GetSquad())
 		{

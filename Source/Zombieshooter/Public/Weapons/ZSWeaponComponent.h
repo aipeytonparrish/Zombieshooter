@@ -405,6 +405,14 @@ private:
 	float KickBackVel = 0.f;
 	float KickPitch = 0.f;
 	float KickPitchVel = 0.f;
+	/** 28 December, first person: the gun also jumps, twists and slews in the hands with each round, hangs back from his steps,
+	 *  breathes, and comes in front of him to be loaded. */
+	float KickRoll = 0.f, KickRollVel = 0.f, KickYaw = 0.f, KickYawVel = 0.f, KickUp = 0.f, KickUpVel = 0.f;
+	FVector CarryLag = FVector::ZeroVector, CarryLagVel = FVector::ZeroVector;
+	float ReloadPoseAlpha = 0.f;
+	/** The handling sounds still to come in this reload: when (share of it) and which (ZSGunVoice::ECue). */
+	TArray<TPair<float, uint8>> ReloadCues;
+	bool UsesGunVoice() const;
 
 	// Hits
 	TArray<FZSHitInfo> RecentHits;

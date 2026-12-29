@@ -56,6 +56,8 @@ float ZSMapLightScale(UWorld* World)
 	return Cached;
 }
 
+static TAutoConsoleVariable<FString> CVarFPFlashLight(TEXT("zs.FP.FlashLight"), TEXT("0.6 900"),
+	TEXT("First person in the missions: how brightly each of your rounds lights the street and the gun, and how far (cm). (0.22 and 250 before 28 December: nothing round him changed as he fired.)"));
 static TAutoConsoleVariable<float> CVarRaidOwnFlash(TEXT("zs.Raid.OwnFlash"), 0.45f,
 	TEXT("Your own gun's muzzle flash in the mission, against everyone else's (1 = the same). A flash a metre from the camera, through the anamorphic bloom, washed out a quarter of the screen on every burst."));
 static TAutoConsoleVariable<int32> CVarZSMuzzleFX(TEXT("zs.MuzzleFX"), 0, TEXT("Pack muzzle flash Niagara: 0 off (our own spark flash), 1 pack flame, 2 pack flame + smoke. The pack's flame reads as a pink smudge 70 cm in front of the camera in daylight."));
@@ -1077,13 +1079,22 @@ void AZSWeaponBase::PlayMuzzleFlash()
 	}
 	// (Your own light at half again: from a hand's breadth it lit the rifle's own parts white-hot in every shot.)
 	// (0.3 still glowed the receiver gold-white, 7-9% of the rifle clipped, in a review: 0.22.)
-	OwnLightScale = Own * NearLens * ((bMine && bInRaid) ? 0.22f : 1.f);
+	float EyeLight[2] = { 0.22f, 250.f };
+	const AZSPlayerCharacter* EyeOwner = Cast<AZSPlayerCharacter>(GetOwner());
+	const bool bOwnEyes = bMine && EyeOwner && EyeOwner->IsFirstPerson();
+	if (bOwnEyes)
+	{
+		TArray<FString> Parts;
+		CVarFPFlashLight.GetValueOnGameThread().Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+		for (int32 i = 0; i < 2 && i < Parts.Num(); ++i) { EyeLight[i] = FMath::Max(0.f, FCString::Atof(*Parts[i])); }
+	}
+	OwnLightScale = Own * NearLens * ((bMine && bInRaid) ? EyeLight[0] * (bOwnEyes ? FMath::FRandRange(0.75f, 1.25f) : 1.f) : 1.f);
 	if (bInRaid)
 	{
 		// (No glint and a shorter reach: from half a metre the flash burnt the edge of the wall beside One into a white
 		// bar a third of the screen long.)
 		MuzzleLight->SetSpecularScale(0.f);
-		MuzzleLight->SetAttenuationRadius(250.f);
+		MuzzleLight->SetAttenuationRadius(FMath::Clamp(EyeLight[1], 100.f, 3000.f));
 		// (One's own: out past the hand on the handguard - at 70 cm past the muzzle it burnt a white blot into the glove
 		// with every shot - but never into the wall he is firing at: right on the plaster, it lit the wall white-hot.)
 		if (bMine)
@@ -1126,7 +1137,7 @@ void AZSWeaponBase::PlayMuzzleFlash()
 			FlashAt = Shooter->ViewModelVisualLocation(FlashAt, &FlashDepth);
 			FlashDepth = FMath::Clamp(FlashDepth, 0.4f, 1.f);
 		}
-		if (ZSRaidGunFX::Muzzle(this, Stats.WeaponClass, FlashAt, Aim, WeaponMesh, (Stats.PelletCount > 1 ? 1.1f : 1.f) * Own * FlashDepth, Tint))
+		if (ZSRaidGunFX::Muzzle(this, Stats.WeaponClass, FlashAt, Aim, WeaponMesh, (Stats.PelletCount > 1 ? 1.1f : 1.f) * Own * FlashDepth * (bOwnEyes ? FMath::Lerp(0.6f, 1.f, FMath::Clamp(MuzzleFlashScale * 2.f - 1.f, 0.f, 1.f)) : 1.f), Tint))
 		{
 			return;
 		}
@@ -1176,7 +1187,7 @@ FLinearColor AZSWeaponBase::GetWarTint(const FLinearColor& Fallback) const
 	return (P && P->IsPlayerControlled()) ? ZSWar::BoltColor(ZSWar::PlayerSide(this)) : FLinearColor::Transparent;
 }
 
-static TAutoConsoleVariable<float> CVarZSGunGlow(TEXT("zs.Gun.Glow"), 0.1f,
+static TAutoConsoleVariable<float> CVarZSGunGlow(TEXT("zs.Gun.Glow"), 0.03f,
 	TEXT("A gun in hand: how strongly its lit (blue or red) parts glow, of the strength the model was made with (two reviews saw the Garand's lights bloom over the frame; 1 = as made; 0.55 still looked the same, the glow far past white; at 0.2 the Thompson's magazine strip still clipped to white)."));
 
 void AZSWeaponBase::SetSightGlow(float Dim)
@@ -1247,6 +1258,15 @@ void AZSWeaponBase::PulseMuzzleLight(const FLinearColor& Colour, float Scale)
 	MuzzleFlashTime = 0.05f;
 	MuzzleFlashScale = 1.f;
 	OwnLightScale = FMath::Max(Scale, 0.f);
+	// (A hand's breadth from a wall or a tank's side, one round turned metres of it white: dimmer with something that close.)
+	if (const UWorld* World = GetWorld())
+	{
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSMuzzleLightNear), false, this);
+		Q.AddIgnoredActor(GetOwner());
+		const FVector At = MuzzleLight->GetComponentLocation();
+		if (World->OverlapBlockingTestByChannel(At, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(45.f), Q)) { OwnLightScale *= 0.12f; }
+		else if (World->OverlapBlockingTestByChannel(At, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(100.f), Q)) { OwnLightScale *= 0.4f; }
+	}
 	MuzzleLight->SetSpecularScale(0.f);
 	MuzzleLight->SetAttenuationRadius(260.f);
 	MuzzleLight->SetLightColor(FMath::Lerp(FLinearColor(Colour.R, Colour.G, Colour.B, 1.f), FLinearColor(1.f, 0.62f, 0.25f), 0.7f));   // (as the gun's own flash: a powder flash, not a blue lamp on the street)

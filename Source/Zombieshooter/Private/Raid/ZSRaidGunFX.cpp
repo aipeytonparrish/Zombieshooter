@@ -5,6 +5,8 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
+#include "NiagaraRendererProperties.h"
+#include "UObject/UObjectHash.h"
 #include "Sound/SoundBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/PrimitiveComponent.h"
@@ -19,6 +21,10 @@
 #include "Zombieshooter.h"
 #include "Weapons/ZSWeaponCatalog.h"
 #include "Weapons/ZSWeaponBase.h"
+#include "Weapons/ZSWeaponComponent.h"
+#include "Weapons/ZSGunVoice.h"
+#include "Player/ZSPlayerCharacter.h"
+#include "GameFramework/Pawn.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "UObject/UObjectIterator.h"
 #include "Modules/ModuleManager.h"
@@ -49,6 +55,8 @@ static TAutoConsoleVariable<float> CVarRaidMuzzleScale(TEXT("zs.Raid.MuzzleScale
 	TEXT("Raid: size of the pack's muzzle flashes (1 = as made)."));
 static TAutoConsoleVariable<float> CVarWarColourFlash(TEXT("zs.War.ColourFlash"), 1.f,
 	TEXT("1947: size of the charged muzzle flash in the gun's own colour (blue United States guns, red Reich guns); 0 = the pack's orange flame."));
+static TAutoConsoleVariable<FString> CVarWarFlame(TEXT("zs.War.Flame"), TEXT("1 2.2 0.2"),
+	TEXT("1947 (28 December): the powder flame at the muzzle (the pack's, orange) - its size for everyone else's guns, its size for your own in first person, and how much of the coloured charge is left in it (0 0 1 = the coloured sparks alone, as before)."));
 static TAutoConsoleVariable<int32> CVarRaidImpactAxis(TEXT("zs.Raid.ImpactAxis"), 0,
 	TEXT("Dev: which axis of the pack's strike effects points out of the surface (0 = X, 1 = Z)."));
 static TAutoConsoleVariable<float> CVarRaidHitVolume(TEXT("zs.Raid.HitVolume"), 1.f,
@@ -133,6 +141,19 @@ namespace
 		}
 	}
 
+	/** Another shooter's 1947 gun has two takes, the gun's own and a near relation of it: never the same twice running. */
+	const TCHAR* OtherTake(const FString& Name)
+	{
+		if (Name == TEXT("DMRM82")) { return TEXT("DMRMK12"); }
+		if (Name == TEXT("SMGUMP25")) { return TEXT("SMGPP19"); }
+		if (Name == TEXT("MGM60")) { return TEXT("MGM240"); }
+		if (Name == TEXT("DMRSKS")) { return TEXT("DMRSVD"); }
+		if (Name == TEXT("SMGPP2000")) { return TEXT("SMGMP7"); }
+		if (Name == TEXT("DMRSVD")) { return TEXT("DMRQBU"); }
+		if (Name == TEXT("MGPKP")) { return TEXT("MGRPK74M"); }
+		return nullptr;
+	}
+
 	/** The pack's folder for a recording: its class is the start of its name. */
 	const TCHAR* RecordedFolder(const FString& Name)
 	{
@@ -199,6 +220,24 @@ namespace
 		case EZSWeaponClass::Marksman: return TEXT("Sniper");
 		default: return TEXT("AR");
 		}
+	}
+
+	/** A muzzle flash of the pack without the light it carries: a glinting one, it burnt a white star into the metal of the gun
+	 *  in your hands with every round. Every gun has its own muzzle light. (In memory only; the pack is never saved.) */
+	UNiagaraSystem* MuzzleSystem(const TCHAR* Folder, const FString& Name)
+	{
+		UNiagaraSystem* FX = Keep<UNiagaraSystem>(Asset(FString::Printf(TEXT("/Game/GunFX/NiagaraSystem/MuzzleFlashes/%s"), Folder), Name));
+		static TSet<FString> Done;
+		if (FX && !Done.Contains(Name))
+		{
+			Done.Add(Name);
+			ForEachObjectWithOuter(FX, [](UObject* Sub)
+			{
+				UNiagaraRendererProperties* R = Cast<UNiagaraRendererProperties>(Sub);
+				if (R && R->GetClass()->GetName().Contains(TEXT("LightRenderer")) && R->GetIsEnabled()) { R->SetIsEnabled(false); }
+			}, true);
+		}
+		return FX;
 	}
 
 	const TCHAR* EjectName(EZSWeaponClass C)
@@ -298,7 +337,17 @@ bool ZSRaidGunFX::Muzzle(const UObject* WorldContext, EZSWeaponClass Class, cons
 	}
 	// 1947: the charged flash in the gun's own colour. Smaller close to the lens like the pack's, but less so (it is
 	// sparks and a core, not a sheet of flame that fills the screen).
-	const float Coloured = CVarWarColourFlash.GetValueOnGameThread();
+	float Flame[3] = { 1.f, 2.2f, 0.2f };
+	{
+		TArray<FString> Parts;
+		CVarWarFlame.GetValueOnGameThread().Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
+		for (int32 i = 0; i < 3 && i < Parts.Num(); ++i) { Flame[i] = FMath::Clamp(FCString::Atof(*Parts[i]), 0.f, 10.f); }
+	}
+	const APawn* Shooter = Gun && Gun->GetOwner() ? Cast<APawn>(Gun->GetOwner()->GetOwner()) : nullptr;
+	const AZSPlayerCharacter* Hero = Cast<AZSPlayerCharacter>(Shooter);
+	const bool bOwnEyes = Hero && Hero->IsPlayerControlled() && Hero->IsFirstPerson();
+	const float FlameSize = Tint.A > 0.f ? (bOwnEyes ? Flame[1] : Flame[0]) : 1.f;
+	const float Coloured = CVarWarColourFlash.GetValueOnGameThread() * (Tint.A > 0.f && FlameSize > 0.f ? (bOwnEyes ? 0.f : Flame[2]) : 1.f);   // (your own: powder fire alone, the bolt has the colour)
 	if (Tint.A > 0.f && Coloured > 0.f)
 	{
 		if (Scale <= 0.f)
@@ -314,13 +363,13 @@ bool ZSRaidGunFX::Muzzle(const UObject* WorldContext, EZSWeaponClass Class, cons
 		if (UZSBloodSubsystem* FXs = World->GetSubsystem<UZSBloodSubsystem>())
 		{
 			FXs->SpawnBoltFlash(At, Dir, Tint, FMath::Clamp(Coloured, 0.f, 4.f) * Scale * NearC * Big);
-			return true;
+			if (FlameSize <= 0.f) { return true; }
 		}
 	}
 	int32 Variants = 3;
 	const TCHAR* Folder = MuzzleFolder(Class, Variants);
 	const FString Name = FString::Printf(TEXT("NS_Muzzle_%s_%02d"), Class == EZSWeaponClass::Marksman ? TEXT("Sniper") : Folder, FMath::RandRange(1, Variants));
-	UNiagaraSystem* FX = Keep<UNiagaraSystem>(Asset(FString::Printf(TEXT("/Game/GunFX/NiagaraSystem/MuzzleFlashes/%s"), Folder), Name));
+	UNiagaraSystem* FX = MuzzleSystem(Folder, Name);
 	if (!FX)
 	{
 		return false;
@@ -333,7 +382,9 @@ bool ZSRaidGunFX::Muzzle(const UObject* WorldContext, EZSWeaponClass Class, cons
 		// (From 0.22 at 80 cm: with the gun up, One's own flash still lit the rifle's parts white-hot in a review.)
 		Near = FMath::GetMappedRangeValueClamped(FVector2D(80.f, 550.f), FVector2D(0.15f, 1.f), FVector::Dist(Cam->GetCameraLocation(), At));
 	}
-	const float S = Scale * Near * FMath::Clamp(CVarRaidMuzzleScale.GetValueOnGameThread(), 0.f, 4.f);
+	// (Through his own eyes the muzzle is always under a metre off: his own size for it, never the same twice.)
+	if (bOwnEyes && Tint.A > 0.f) { Near = 0.3f; }
+	const float S = Scale * Near * FlameSize * (Tint.A > 0.f ? FMath::FRandRange(0.8f, 1.2f) : 1.f) * FMath::Clamp(CVarRaidMuzzleScale.GetValueOnGameThread(), 0.f, 4.f);
 	if (S <= 0.f)
 	{
 		return true;
@@ -509,7 +560,7 @@ void ZSRaidGunFX::StartEffects(const UObject* WorldContext)
 			for (int32 i = 1; i <= Variants && !bWarFlash; ++i)
 			{
 				const FString Name = FString::Printf(TEXT("NS_Muzzle_%s_%02d"), Folder, i);
-				Keep<UNiagaraSystem>(Asset(FString::Printf(TEXT("/Game/GunFX/NiagaraSystem/MuzzleFlashes/%s"), Folder), Name));
+				MuzzleSystem(Folder, Name);
 			}
 		}
 	}
@@ -581,6 +632,7 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 			}
 		}
 	}
+	if (SoundsOn(WorldContext)) { ZSGunVoice::Preload(WorldContext); }   // (your gun's layers and its handling sounds)
 	StartEffects(WorldContext);
 	// (A run logged a quarter-second hitch at first contact: the editor compiling each effect on its first spawn. Done
 	// here instead, behind the loading card; a packaged game has them compiled already.)
@@ -677,8 +729,40 @@ bool ZSRaidGunFX::PlayRecordedShot(const UObject* WorldContext, EZSWeaponClass C
 	{
 		return false;
 	}
-	const FString Name = RecordedName(Class, ItemId, Seed);
+	static IConsoleVariable* VoiceVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Gun.Voice"));
+	const bool bVoice = VoiceVar && VoiceVar->GetInt() != 0;
+	if (bOwnGun && bVoice)
+	{
+		// (The shots of a burst are counted here: more than a quarter second apart, a new one.)
+		static double LastOwn = -10.0;
+		static int32 InBurst = 0;
+		static FName LastId;
+		const double Now = World->GetRealTimeSeconds();
+		InBurst = ItemId == LastId && Now >= LastOwn && Now - LastOwn < 0.25 ? InBurst + 1 : 0;
+		LastOwn = Now;
+		LastId = ItemId;
+		int32 Left = INDEX_NONE;
+		if (const APawn* Me = UGameplayStatics::GetPlayerPawn(WorldContext, 0))
+		{
+			if (const UZSWeaponComponent* Weapons = Me->FindComponentByClass<UZSWeaponComponent>())
+			{
+				if (const AZSWeaponBase* Gun = Weapons->GetCurrentWeapon()) { Left = Gun->GetAmmoInMag(); }
+			}
+		}
+		if (ZSGunVoice::OwnShot(WorldContext, ItemId, InBurst, Left, bSuppressed, Volume * FMath::Max(CVarRaidRecordedVolume.GetValueOnGameThread(), 0.f)))
+		{
+			return true;
+		}
+	}
+	FString Name = RecordedName(Class, ItemId, Seed);
 	const FString Kind = RecordedFolder(Name);
+	bool bOtherTake = false;
+	if (!bOwnGun && bVoice && OtherTake(Name))
+	{
+		static TSet<FName> Turn;
+		bOtherTake = Turn.Remove(ItemId) == 0;
+		if (bOtherTake) { Turn.Add(ItemId); }
+	}
 	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(WorldContext, 0);
 	const float Metres = bOwnGun || !Cam ? 0.f : FVector::Dist(Cam->GetCameraLocation(), Muzzle) / 100.f;
 	USoundBase* Sound = nullptr;
@@ -694,7 +778,14 @@ bool ZSRaidGunFX::PlayRecordedShot(const UObject* WorldContext, EZSWeaponClass C
 		// The pack's distances, and the folder each is under (its 300 m set is in the "200M" folder).
 		const TCHAR* Band = Metres < 12.f ? TEXT("5M") : (Metres < 50.f ? TEXT("25M") : (Metres < 180.f ? TEXT("100M") : TEXT("300M")));
 		const TCHAR* Folder = Metres < 180.f ? Band : TEXT("200M");
-		Sound = Keep<USoundBase>(Asset(FString::Printf(TEXT("/Game/WeaponVerse1/Source/Fires/Field/%s/%s/Audio"), Folder, *Kind), FString::Printf(TEXT("%s_Fire_%s"), *Name, Band)));
+		if (bOtherTake)
+		{
+			Sound = Keep<USoundBase>(Asset(FString::Printf(TEXT("/Game/WeaponVerse1/Source/Fires/Field/%s/%s/Audio"), Folder, *Kind), FString::Printf(TEXT("%s_Fire_%s"), OtherTake(Name), Band)));
+		}
+		if (!Sound)
+		{
+			Sound = Keep<USoundBase>(Asset(FString::Printf(TEXT("/Game/WeaponVerse1/Source/Fires/Field/%s/%s/Audio"), Folder, *Kind), FString::Printf(TEXT("%s_Fire_%s"), *Name, Band)));
+		}
 		if (!Sound && Kind == TEXT("SMG"))
 		{
 			// (The pack filed the MP7's 100 m recording with the shotguns.)
@@ -712,7 +803,15 @@ bool ZSRaidGunFX::PlayRecordedShot(const UObject* WorldContext, EZSWeaponClass C
 	}
 	// (Measured: the pack's close shots are some 7 dB louder than the older ones; 0.5 brings them level and a touch over.)
 	const float Vol = Volume * Gain * 0.5f * FMath::Max(CVarRaidRecordedVolume.GetValueOnGameThread(), 0.f);
-	const float Pitch = FMath::FRandRange(0.96f, 1.04f);   // (one recording a gun: never quite the same twice)
+	float Pitch = FMath::FRandRange(0.96f, 1.04f);   // (one recording a gun: never quite the same twice)
+	if (bVoice)
+	{
+		// (And never a pitch within a step of the gun's last.)
+		static TMap<FName, int32> LastStep;
+		int32& Step = LastStep.FindOrAdd(ItemId);
+		Step = (Step + FMath::RandRange(1, 4)) % 5;
+		Pitch = 0.95f + 0.025f * Step + FMath::FRandRange(-0.006f, 0.006f);
+	}
 	if (bOwnGun)
 	{
 		UGameplayStatics::PlaySound2D(WorldContext, Sound, Vol, Pitch, 0.f, ShotVoices(true));

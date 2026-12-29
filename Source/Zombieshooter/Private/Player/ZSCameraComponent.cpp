@@ -19,7 +19,7 @@ static TAutoConsoleVariable<float> CVarRaidBodyCam(TEXT("zs.Raid.BodyCam"), 0.47
 	TEXT("Raid: how much the camera moves like a body-worn camera - the wearer's breathing and weight shifts, each footfall, a roll into turns (0 = steady, 0.475 = the default (was 0.5), 1 = full). Also scaled by the camera-effects setting."));
 
 // Round 6 (sights): the sight view's depth of field.
-static TAutoConsoleVariable<float> CVarZSAimDOF(TEXT("zs.Aim.DOF"), 12.f,
+static TAutoConsoleVariable<float> CVarZSAimDOF(TEXT("zs.Aim.DOF"), 5.f,
 	TEXT("Round 6: down real iron sights the eye focuses past the rear sight - how soft the rear sight is, as the blur's width in pixels on a 1920-wide screen (the receiver nearer the eye is softer, the front post and the target stay sharp; 0 = off, everything sharp as before). Live."));
 static TAutoConsoleVariable<float> CVarZSAimDOFFocus(TEXT("zs.Aim.DOFFocus"), 40.f,
 	TEXT("Round 6: the distance the eye focuses at down the sights, metres (anything past a few metres looks the same: the post and the target sharp)."));

@@ -6,6 +6,7 @@
 #include "Raid/ZSRaidTerrain.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Player/ZSPlayerCharacter.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
@@ -149,7 +150,16 @@ void AZSWarLoot::Tick(float DeltaSeconds)
 		return;
 	}
 	// The pillar breathes, so the eye catches it.
-	Glow->SetIntensity((1800.f + 900.f * Item.Tier) * (0.8f + 0.2f * FMath::Sin(Age * 3.f)));
+	// (28 December: and it thins as he comes near. It is there to be found from across the square; at his feet, in first
+	// person, three of them stood like pillars of white fire between him and the fight.)
+	float Near = 1.f;
+	if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		Near = FMath::Clamp(FVector::Dist2D(Cam->GetCameraLocation(), Ground) / 1400.f, 0.14f, 1.f);
+	}
+	const float Thick = (0.025f + 0.008f * Item.Tier) * Near;
+	Beam->SetRelativeScale3D(FVector(Thick, Thick, BeamHeight / 100.f));
+	Glow->SetIntensity((1800.f + 900.f * Item.Tier) * (0.8f + 0.2f * FMath::Sin(Age * 3.f)) * FMath::Lerp(0.35f, 1.f, Near));
 	CheckIn -= DeltaSeconds;
 	if (CheckIn > 0.f)
 	{

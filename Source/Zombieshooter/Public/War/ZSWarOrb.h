@@ -22,6 +22,9 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	bool IsTaken() const { return bTaken; }
+	/** Their commander's war plans instead (28 December): a leather case with a red seal under a gold pillar of light, that only
+	 *  the hero can pick up. Set before BeginPlay (SpawnActorDeferred). */
+	bool bIntel = false;
 
 protected:
 	virtual void BeginPlay() override;

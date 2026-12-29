@@ -37,6 +37,7 @@
 #include "War/ZSWarProgress.h"
 #include "War/ZSWarMarket.h"
 #include "War/ZSGameMode_War.h"
+#include "Raid/ZSRaidTerrain.h"
 #include "Profile/ZSProfileTypes.h"
 #include "UI/ZSFonts.h"
 #include "World/ZSLootItem.h"
@@ -1490,6 +1491,10 @@ static TAutoConsoleVariable<int32> CVarOpticPIPShadows(TEXT("zs.Optic.PIPShadows
 	TEXT("Round 5: the picture in a mounted scope's glass renders its own shadows (1, main 01:25: without them the ground in the glass is flat-lit and a tank turns to black speckle; 0 = none, about 3 ms less GPU on a picture frame)."));
 static TAutoConsoleVariable<int32> CVarOpticPIPLocal(TEXT("zs.Optic.PIPLocal"), 1,
 	TEXT("The scope's picture has the main view's local exposure, which lifts the shade against a bright sky, even when it is rendered lite (0 = not: a man in shade was solid black in the glass)."));
+static TAutoConsoleVariable<float> CVarHudRadium(TEXT("zs.Hud.Radium"), 1.f,
+	TEXT("The dot of radium paint on the front post of your iron sights in first person (0 = none, 1 = a faint green by day, glowing by night)."));
+static TAutoConsoleVariable<float> CVarOpticNight(TEXT("zs.Optic.Night"), 2.2f,
+	TEXT("How much brighter the scope's picture is on a night mission: a big objective gathers light (1 = as the eye sees it)."));
 static TAutoConsoleVariable<float> CVarOpticShade(TEXT("zs.Optic.Shade"), 1.25f,
 	TEXT("The scope's picture rendered lite has no bounced light: how far its shadows are lifted for it (1 = not at all, 2 = a lot)."));
 static TAutoConsoleVariable<int32> CVarOpticPIPEvery(TEXT("zs.Optic.PIPEvery"), 2,
@@ -1589,6 +1594,9 @@ bool AZSHUD::DrawOpticPIP(const AZSWeaponBase* Gun, float Alpha, float Scale)
 	const float Shade0 = bLumen ? 1.f : FMath::Clamp(CVarOpticShade.GetValueOnGameThread(), 0.5f, 3.f);
 	OpticCapture->PostProcessSettings.bOverride_ColorGammaShadows = Shade0 != 1.f;
 	OpticCapture->PostProcessSettings.ColorGammaShadows = FVector4(1.f, 1.f, 1.f, Shade0);
+	const bool bNight = GetWorld()->GetAuthGameMode<AZSGameMode_War>() && AZSRaidTerrain::GetWarWeather() == 3;
+	OpticCapture->PostProcessSettings.bOverride_ColorGain = bNight;
+	OpticCapture->PostProcessSettings.ColorGain = FVector4(1.f, 1.f, 1.f, FMath::Clamp(CVarOpticNight.GetValueOnGameThread(), 0.5f, 6.f));
 	OpticCapture->PostProcessSettings.bOverride_ReflectionMethod = !bLumen;
 	OpticCapture->PostProcessSettings.ReflectionMethod = EReflectionMethod::ScreenSpace;
 	const FMinimalViewInfo& POV = PC->PlayerCameraManager->GetCameraCacheView();
@@ -1841,6 +1849,26 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 		// Down the iron sights the sights are the reticle: only a pin-prick where the round goes, faint, for a gun whose
 		// sights sit a hair off.
 		const FVector2D At = GetAimScreenPoint();
+		// (28 December: real iron sights carry a dot of radium paint on the post, which moves with the gun: black on black,
+		// the post was lost in Berlin's night.)
+		const AZSPlayerCharacter* Eye = Cast<AZSPlayerCharacter>(GetOwningPawn());
+		if (const float Radium = CVarHudRadium.GetValueOnGameThread(); bIrons && Radium > 0.f && Eye && Eye->IsFirstPerson())
+		{
+			const float In = FMath::Clamp((Weapons->GetSightAlpha() - 0.6f) / 0.4f, 0.f, 1.f);
+			const FVector Tip = Canvas->Project(Eye->ViewModelDrawnLocation(Cur->GetWeaponSpaceToWorld().TransformPosition(Cur->Stats.IronFront - FVector(0.f, 0.f, 0.1f))));
+			const bool bDark = GetWorld()->GetAuthGameMode<AZSGameMode_War>() && AZSRaidTerrain::GetWarWeather() == 3;
+			if (Tip.Z > 0.f && In > 0.f)
+			{
+				const float Px = FMath::Max(1.f, Canvas->ClipY / 1080.f), A = Radium * In * (bDark ? 1.f : 0.7f);
+				const FVector2D P(Tip.X, Tip.Y);
+				ZSSight::FTris G;
+				if (bDark) { ZSSight::SoftDisc(G, P, 1.f * Px, FLinearColor(0.1f, 0.9f, 0.3f, 0.3f * A), 4.5f * Px, 20); }
+				ZSSight::SoftDisc(G, P, 1.5f * Px, FLinearColor(0.3f, 1.f, 0.5f, A), 0.8f * Px, 16);
+				G.Flush(Canvas);
+			}
+			CrossBottom = (At.Y - Canvas->ClipY * 0.5f) + 10.f * Scale;
+			return;
+		}
 		const float Dot = FMath::Max(2.f, 2.5f * Scale);
 		FCanvasTileItem Pin(At - FVector2D(Dot * 0.5f), FVector2D(Dot), FLinearColor(1.f, 1.f, 1.f, 0.45f * (bIrons ? FMath::Clamp(CVarHudIronPin.GetValueOnGameThread(), 0.f, 1.f) : 1.f) * FMath::Max(0.f, Weapons->GetSightAlpha() - 0.6f) / 0.4f));
 		Pin.BlendMode = SE_BLEND_Translucent;

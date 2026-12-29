@@ -293,7 +293,7 @@ static TAutoConsoleVariable<int32> CVarRaidAimedShooters(TEXT("zs.Raid.AimedShoo
 
 bool AZSGameMode_Raid::ClaimAimedShot(AZSRaidSoldier* Shooter, AActor* Target)
 {
-	const int32 Max = CVarRaidAimedShooters.GetValueOnGameThread();
+	const int32 Max = AimedShootersHere > 0 ? AimedShootersHere : CVarRaidAimedShooters.GetValueOnGameThread();
 	if (!Shooter || !Target || Max <= 0 || Shooter->Team != EZSRaidTeam::Hostile)
 	{
 		return true;

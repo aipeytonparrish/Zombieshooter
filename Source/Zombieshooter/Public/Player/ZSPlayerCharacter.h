@@ -510,6 +510,9 @@ private:
 	/** The mission's fill light: a soft lamp by the camera on a lighting channel of its own, so One reads against a dusk
 	 *  sky instead of a black shape. It lights him and what he carries, nothing else. zs.Raid.PlayerFill. */
 	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> FillLight;
+	/** First person (28 December): a key from the upper left and a rim from the right, on the arms and the gun only. */
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> GunKey;
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> GunRim;
 	/** The confirm's set shot: a weak fill from the camera's side on the body (and One). */
 	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> ConfirmFill;
 	float FillRefresh = 0.f;

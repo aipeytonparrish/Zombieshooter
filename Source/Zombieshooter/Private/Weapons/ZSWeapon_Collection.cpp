@@ -378,6 +378,8 @@ namespace
 		};
 		if (Spec->bRear) { AddPart(TEXT("IronRear"), Rear); }
 		if (Spec->bFront) { AddPart(TEXT("IronFront"), Front); }
+		// (28 December: a machined cover over the cut on the MG 42 and the BAR, Tools/Blender/gun_top_covers.py.)
+		if (const FString Cover = Dir + TEXT("TopCover"); FPackageName::DoesPackageExist(Cover)) { AddPart(TEXT("TopCover"), Cover); }
 		// The eye on the sight line, behind the rear sight; "Gun:relief,up,zero" in zs.Aim.IronTune moves it (cm behind the
 		// rear sight; cm up along the rear sight - the post then sits lower in the aperture; degrees of zero added).
 		float Relief = Spec->Relief, Up = 0.f, Zero = 0.f;

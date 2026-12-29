@@ -50,8 +50,16 @@ namespace ZSWarMarket
 	ZOMBIESHOOTER_API FString Money(int64 Credits);
 
 	// ---- The contract's pay ----
-	/** Credits for getting out: a fee, and so much a kill of yours and a job done. Nothing for a mission lost. */
-	ZOMBIESHOOTER_API int32 ContractPay(bool bWon, int32 YourKills, int32 Objectives, int32 Orbs);
+	/** Credits for getting out alive (nothing for a mission lost): the job, each kill, their commander, his intel, each orb. */
+	struct FReward
+	{
+		int32 Job = 0, Kills = 0, Boss = 0, Intel = 0, Orbs = 0;
+		int32 Total() const { return Job + Kills + Boss + Intel + Orbs; }
+		/** "JOB $2,000   KILLS $1,260   BOSS $1,000   INTEL $1,500". */
+		ZOMBIESHOOTER_API FString Text() const;
+	};
+	/** Kind: ZSWarCampaign::EKind (Berlin pays double). */
+	ZOMBIESHOOTER_API FReward MissionReward(int32 YourKills, int32 AllKills, int32 Orbs, bool bIntel, uint8 Kind);
 
 	// ---- Implants (the clinic) ----
 	constexpr int32 MaxRank = 3;

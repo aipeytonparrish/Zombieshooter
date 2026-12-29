@@ -43,7 +43,7 @@ struct FZSRaidSynth
 	std::atomic<float> CrackR{ 0.f };
 	std::atomic<int32> Beat{ 0 };          // counts the game's frames: when it stops, the game is paused
 	// Shots: a ring the game thread writes and the audio thread reads behind it.
-	struct FShot { std::atomic<float> Delay{ 0.f }, GainL{ 0.f }, GainR{ 0.f }, Near{ 1.f }, Size{ 1.f }; };
+	struct FShot { std::atomic<float> Delay{ 0.f }, GainL{ 0.f }, GainR{ 0.f }, Near{ 1.f }, Size{ 1.f }, ThumpPitch{ 1.f }, ThumpGain{ 1.f }; };
 	static constexpr int32 ShotRing = 32;
 	FShot Shots[ShotRing];
 	std::atomic<int32> ShotWrite{ 0 };
@@ -74,7 +74,7 @@ struct FZSRaidSynth
 	float SirL = 0.f, SirR = 0.f, SirT = 0.f, SirPh = 0.f, SirLp = 0.f;
 	int32 BeatSeen = 0, SinceBeat = 0;
 	int32 ShotRead = 0;
-	struct FVoice { int32 At = -1, DelayS = 0; float GL = 0.f, GR = 0.f, Near = 1.f, Size = 1.f, Phase = 0.f, Lp1 = 0.f, Lp2 = 0.f, Lp3 = 0.f; };
+	struct FVoice { int32 At = -1, DelayS = 0; float GL = 0.f, GR = 0.f, Near = 1.f, Size = 1.f, Phase = 0.f, Lp1 = 0.f, Lp2 = 0.f, Lp3 = 0.f, ThumpPitch = 1.f, ThumpGain = 1.f; };
 	FVoice Voices[24];
 	float Duck = 1.f;
 	float DroneNow = 0.f, DroneLfo = 0.f, DronePh[2][4] = {}, DroneLp[2][2] = {};
@@ -138,6 +138,8 @@ struct FZSRaidSynth
 			Use->GR = S.GainR.load(std::memory_order_relaxed);
 			Use->Near = S.Near.load(std::memory_order_relaxed);
 			Use->Size = S.Size.load(std::memory_order_relaxed);
+			Use->ThumpPitch = S.ThumpPitch.load(std::memory_order_relaxed);
+			Use->ThumpGain = S.ThumpGain.load(std::memory_order_relaxed);
 			Use->Phase = 0.f;
 		}
 		float Loudest = 0.f;
@@ -272,9 +274,9 @@ struct FZSRaidSynth
 				}
 				const float N = Noise();
 				const float Near = V.Near, Far = 1.f - V.Near, Big = FMath::Sqrt(V.Size);
-				V.Phase += (40.f + 80.f * FMath::Exp(-T * 26.f)) / Rate / FMath::Max(1.f, Big * 0.8f);
+				V.Phase += (40.f + 80.f * FMath::Exp(-T * 26.f)) * V.ThumpPitch / Rate / FMath::Max(1.f, Big * 0.8f);
 				V.Phase -= FMath::FloorToFloat(V.Phase);
-				const float Thump = FMath::Sin(V.Phase * 2.f * PI) * FMath::Exp(-T * (15.f + 11.f * Near) / Big) * (0.6f * Near + 0.32f * Far) * Big;
+				const float Thump = FMath::Sin(V.Phase * 2.f * PI) * FMath::Exp(-T * (15.f + 11.f * Near) / Big) * (0.6f * Near + 0.32f * Far) * Big * V.ThumpGain;
 				V.Lp1 += (N - V.Lp1) * (0.05f + 0.25f * Near);
 				const float Body = V.Lp1 * FMath::Exp(-T * (12.f + 34.f * Near) / Big) * (0.14f * Near + 0.3f * Far) * Big;
 				V.Lp2 += (N - V.Lp2) * 0.075f;
@@ -528,6 +530,9 @@ void AZSGameMode_Raid::AudioRadio(const FString& Line)
 	}
 }
 
+// (ZSGunVoice.cpp: the pitch and weight of the thump under the player's shot just fired.)
+bool ZSGunVoiceTakeThump(float& Pitch, float& Level);
+
 void AZSGameMode_Raid::AudioGunshot(const FVector& At, bool bYours, bool bSuppressed, float Size)
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -558,6 +563,11 @@ void AZSGameMode_Raid::AudioGunshot(const FVector& At, bool bYours, bool bSuppre
 	S.GainR.store(Level * FMath::Sqrt(1.f + 0.8f * Side), std::memory_order_relaxed);
 	S.Near.store(Near, std::memory_order_relaxed);
 	S.Size.store(FMath::Clamp(Size, 0.5f, 4.f), std::memory_order_relaxed);
+	// (Your own gun's voice says how deep and how hard its thump is; anyone else's shot, and zs.Gun.Voice 0, as always.)
+	float ThumpPitch = 1.f, ThumpGain = 1.f;
+	if (bYours) { ZSGunVoiceTakeThump(ThumpPitch, ThumpGain); }
+	S.ThumpPitch.store(ThumpPitch, std::memory_order_relaxed);
+	S.ThumpGain.store(FMath::Clamp(ThumpGain, 0.f, 1.5f), std::memory_order_relaxed);
 	Synth->ShotWrite.fetch_add(1, std::memory_order_release);
 	++ShotsVoiced;
 }

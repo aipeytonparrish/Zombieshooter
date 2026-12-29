@@ -75,10 +75,20 @@ static TAutoConsoleVariable<float> CVarWarTankRelief(TEXT("zs.War.TankRelief"), 
 	TEXT("1947: seconds after a tank is lost before its replacement comes on (from its side's end of town)."));
 static TAutoConsoleVariable<float> CVarWarTankShift(TEXT("zs.War.TankShift"), 28.f,
 	TEXT("1947: seconds a tank holds its post before it moves to the next (forward mostly, now and then back): the fight moves up and down the street. 0 = they stay."));
-static TAutoConsoleVariable<int32> CVarWarQuota(TEXT("zs.War.Quota"), 60,
-	TEXT("1947: how many of the other side's soldiers the squad must put down to break the garrison."));
-static TAutoConsoleVariable<int32> CVarWarOrbs(TEXT("zs.War.OrbsNeeded"), 5,
-	TEXT("1947: how many codex orbs the mission asks to be brought out."));
+static TAutoConsoleVariable<int32> CVarWarQuota(TEXT("zs.War.Quota"), 0,
+	TEXT("1947: how many of theirs you and your squad must put down before their commander comes out (0 = a new number each mission, out of zs.War.QuotaRange)."));
+static TAutoConsoleVariable<FString> CVarWarQuotaRange(TEXT("zs.War.QuotaRange"), TEXT("30 40"),
+	TEXT("1947: that number is rolled between these two, each mission."));
+static TAutoConsoleVariable<float> CVarWarHuntEvery(TEXT("zs.War.HuntEvery"), 40.f,
+	TEXT("1947: seconds between their drops while you are hunting (sooner when few of them are left standing)."));
+static TAutoConsoleVariable<FString> CVarWarHuntHealth(TEXT("zs.War.HuntHealth"), TEXT("35 10 5 14 0.65 2"),
+	TEXT("1947, the hunting missions (not Paris): one hit never kills him from this much health or more, it leaves him this much; his health starts back after this many seconds without a hit, at this much a second (his implants on top); how much of each hit he takes; and how many of theirs at once shoot to hit any one man (0 = zs.Raid.AimedShooters). 0 first = one hit can kill."));
+static TAutoConsoleVariable<float> CVarWarBossHealth(TEXT("zs.War.BossHealth"), 0.55f,
+	TEXT("1947: a contract's commander - his health as a share of the Dread Commander's (zs.War.LeaderHealth), who is only in Berlin."));
+static TAutoConsoleVariable<int32> CVarWarBossGuards(TEXT("zs.War.BossGuards"), 4,
+	TEXT("1947: how many converted soldiers come with him."));
+static TAutoConsoleVariable<int32> CVarWarOrbs(TEXT("zs.War.OrbsNeeded"), 0,
+	TEXT("1947: how many codex orbs the mission asks to be brought out (0: none, each is a bonus)."));
 static TAutoConsoleVariable<float> CVarWarOrbChance(TEXT("zs.War.OrbChance"), 0.12f,
 	TEXT("1947: the chance a tier 1 or 2 soldier carries an orb (tier 3 and 4, the converted, always do)."));
 static TAutoConsoleVariable<int32> CVarWarReinforcements(TEXT("zs.War.Reinforcements"), 0,
@@ -134,7 +144,7 @@ static bool ZSWarDropReaches(UWorld* World, const FVector2D& At, const FVector2D
 	const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World, A.Location, B.Location);
 	return Path && Path->IsValid() && !Path->IsPartial();
 }
-static TAutoConsoleVariable<float> CVarWarHold(TEXT("zs.War.HoldTime"), 60.f,
+static TAutoConsoleVariable<float> CVarWarHold(TEXT("zs.War.HoldTime"), 40.f,
 	TEXT("1947: seconds the squad holds the landing zone before the ship is overhead."));
 static TAutoConsoleVariable<float> CVarWarFlakCharge(TEXT("zs.War.FlakCharge"), 4.f,
 	TEXT("1947: seconds standing at a flak gun to set the charge (it goes off 5 seconds later)."));
@@ -403,10 +413,21 @@ void AZSGameMode_War::InitGameState()
 	GS->WarTerritory = Territory;
 	GS->WarTerritoryName = Where ? Where->Name : Territory.ToString();
 	GS->WarStrengthStart = GS->WarStrength = War ? ZSWar::StrengthOf(*War, Territory) : 100.f;
-	GS->WarQuota = FMath::Max(1, CVarWarQuota.GetValueOnGameThread());
+	GS->WarQuota = CVarWarQuota.GetValueOnGameThread();
+	if (GS->WarQuota <= 0)
+	{
+		TArray<FString> R;
+		CVarWarQuotaRange.GetValueOnGameThread().Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(R);
+		const int32 Lo = R.Num() > 0 ? FMath::Max(1, FCString::Atoi(*R[0])) : 30;
+		GS->WarQuota = FMath::RandRange(Lo, R.Num() > 1 ? FMath::Max(Lo, FCString::Atoi(*R[1])) : Lo);
+	}
 	GS->WarOrbsWanted = FMath::Max(0, CVarWarOrbs.GetValueOnGameThread());
 	GS->WarReinforcements = FMath::Max(0, CVarWarReinforcements.GetValueOnGameThread());
 	GS->WarFlakTotal = 2;
+	{
+		static const TCHAR* const Names[] = { TEXT("Brandt"), TEXT("Harrow"), TEXT("Kessler"), TEXT("Drachen"), TEXT("Steiner"), TEXT("Morgen"), TEXT("Rask"), TEXT("Eisen"), TEXT("Falk"), TEXT("Grimm") };
+		BossSurname = Names[FMath::RandRange(0, int32(UE_ARRAY_COUNT(Names)) - 1)];
+	}
 	GS->OperationName = FString::Printf(TEXT("THE ROAD THROUGH %s"), *GS->WarTerritoryName.ToUpper());
 	GS->LeaderName = ZSWar::LeaderName(Side);
 	GS->TeamName = ZSWar::SquadName(Side);
@@ -438,9 +459,9 @@ void AZSGameMode_War::InitGameState()
 	{
 		GS->OperationName = TEXT("THE LAST MISSION: BERLIN");
 		GS->WarBriefHeads.Insert(TEXT("THE DREAD COMMANDER"), 0);
-		GS->WarBriefParas.Insert(TArray<FString>{ FString::Printf(TEXT("This is the heart of the Reich. %s is here, in the old town, behind the flak on the square."), *ZSWarCampaign::CommanderName()),
+		GS->WarBriefParas.Insert(TArray<FString>{ FString::Printf(TEXT("This is the heart of the Reich. %s is here, in the old town. Break enough of his men and he comes out himself."), *ZSWarCampaign::CommanderName()),
 			TEXT("He is two metres of steel under a black coat, and he carries a red blade. Rifle rounds turn on his plate: put everything you have into him, and keep out of his reach."),
-			TEXT("Kill him and the war is won."),
+			TEXT("Kill him, take his war plans off the body, and get out with them. Then the war is won."),
 			GS->WarReinforcements > 0 ? FString::Printf(TEXT("If you go down, the next man drops in beside the squad - %d times."), GS->WarReinforcements)
 				: FString::Printf(TEXT("You have one life. If you go down, the mission is lost and they win %d%% back here - or, at full strength, they hit the nearest ground we hold."),
 					FMath::RoundToInt32(ZSWar::LossGive())) }, 0);
@@ -636,7 +657,8 @@ void AZSGameMode_War::SpawnGarrison()
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	// The stronger the other side holds the territory, the more of its converted soldiers stand in the village.
 	const float Strength = GS ? GS->WarStrength : 100.f;
-	FRandomStream Rng(int32(GetTypeHash(Territory)) ^ 1947);
+	FRandomStream Rng(FMath::Rand());   // (28 Dec: "at random" - another mix of men in other places every time)
+	UNavigationSystemV1* PostNav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	// Round 4: by the Reich's mix (zs.War.ReichMix: most of them men, a few in plate, a machine knight or two), the plate
 	// thinner where they hold weakly; each tier with its own guns.
 	const EZSWarSide Theirs = ZSWar::Enemy(Side);
@@ -646,7 +668,12 @@ void AZSGameMode_War::SpawnGarrison()
 	for (const FPost& Post : GPosts)
 	{
 		const int32 Tier = PickTier();
-		const FVector At(Post.X, Post.Y, AZSRaidTerrain::HeightAt(Post.X, Post.Y) + 40.f);
+		FVector At(Post.X, Post.Y, AZSRaidTerrain::HeightAt(Post.X, Post.Y) + 40.f);
+		// (Half of those who do not hold a gun or a gate stand somewhere else within 16 m of the post, where they can walk from.)
+		if (FNavLocation Spot; !Post.bHolds && PostNav && Rng.FRand() < 0.5f && PostNav->GetRandomReachablePointInRadius(At, 1600.f, Spot))
+		{
+			At = Spot.Location + FVector(0.f, 0.f, 40.f);
+		}
 		AZSRaidSoldier* S = SpawnWarSoldier(EZSRaidTeam::Hostile, At, Post.Yaw, Tier, PickRole(Tier), FText::FromString(ZSWar::TierName(Theirs, Tier)));
 		if (!S)
 		{
@@ -936,7 +963,11 @@ void AZSGameMode_War::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Ki
 	{
 		++AllyKills;
 	}
-	++GS->WarKills;
+	const AZSRaidSoldier* ByMan = Killer ? Cast<AZSRaidSoldier>(Killer->GetPawn()) : nullptr;
+	if (Kind == uint8(ZSWarCampaign::EKind::Defend) || !(ByMan && IsAlly(ByMan)))
+	{
+		++GS->WarKills;   // (yours and your squad's: the infantry's do not do the job for you)
+	}
 	// The HUD's bar: their hold as a win here would leave it, coming down as the garrison breaks (a win takes
 	// zs.War.WinTake off; kills no longer move the map on their own - 20 December).
 	GS->WarStrength = FMath::Max(0.f, GS->WarStrengthStart - ZSWar::WinTake() * FMath::Min(1.f, float(GS->WarKills) / float(FMath::Max(1, GS->WarQuota))));
@@ -986,10 +1017,10 @@ void AZSGameMode_War::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Ki
 			}
 		}
 	}
-	if (!bCalledHalf && GS->WarKills * 2 >= GS->WarQuota)
+	if (!bCalledHalf && Stage == 2 && GS->WarKills * 2 >= GS->WarQuota)
 	{
 		bCalledHalf = true;
-		Radio(*GS->HQName, FString::Printf(TEXT("%s, %s. That's half of them. Keep it up."), *GS->TeamName, *GS->HQName));
+		Radio(*GS->HQName, FString::Printf(TEXT("%s, %s. Halfway: %d to go. %s is getting nervous."), *GS->TeamName, *GS->HQName, GS->WarQuota - GS->WarKills, *BossSpoken()));
 	}
 }
 
@@ -998,6 +1029,16 @@ void AZSGameMode_War::OrbTaken(AZSWarOrb* Orb, bool bByYou)
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	if (!GS || IsMissionOver())
 	{
+		return;
+	}
+	if (Orb && Orb->bIntel)
+	{
+		bIntelTaken = true;
+		Intel = nullptr;
+		LootNotes.Add({ TEXT("+ THEIR WAR PLANS   INTEL"), FLinearColor(1.f, 0.72f, 0.2f), GetWorld()->GetTimeSeconds() });
+		AudioGunshot(Orb->GetActorLocation(), false, true, 0.35f);
+		UE_LOG(LogZS, Log, TEXT("War: the intel is taken (%.0f s in)."), GS->MissionTime);
+		SetStage(3);
 		return;
 	}
 	++GS->WarOrbs;
@@ -1444,7 +1485,27 @@ void AZSGameMode_War::StartMission()
 	DevFrameTime = 0.0;
 	DevWorstFrame = 0.f;
 	UE_LOG(LogZS, Log, TEXT("War: the mission starts. %s is %d and you; %d of theirs in the old town."), *GS->TeamName, Squad.Num(), Garrison.Num());
-	SetStage(bDefend ? 6 : 0);
+	if (!bDefend)
+	{
+		// (28 December: one life and thirty to forty men between you and the pay. A grenade at your feet took 68 to nothing;
+		// it is a bad fright now, and cover gives you your breath back sooner.)
+		float N[6] = { 35.f, 10.f, 5.f, 14.f, 0.65f, 2.f };
+		ZSWarNumbers(CVarWarHuntHealth.GetValueOnGameThread(), N, UE_ARRAY_COUNT(N));
+		AimedShootersHere = FMath::Max(0, FMath::RoundToInt(N[5]));
+		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		if (UZSHealthComponent* Mine = PC ? UZSHealthComponent::FindOn(PC->GetPawn()) : nullptr)
+		{
+			static IConsoleVariable* Delay = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.RegenDelay"));
+			static IConsoleVariable* Rate = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.RegenRate"));
+			Mine->LastChanceFrom = FMath::Max(N[0], 0.f);
+			Mine->LastChanceLeft = FMath::Max(N[1], 1.f);
+			Mine->DamageShare = FMath::Clamp(N[4], 0.05f, 3.f);
+			if (Delay && Delay->GetFloat() > 0.f) { Mine->RegenDelay *= FMath::Max(N[2], 0.f) / Delay->GetFloat(); }
+			if (Rate && Rate->GetFloat() > 0.f) { Mine->RegenRate *= FMath::Max(N[3], 0.f) / Rate->GetFloat(); }
+			UE_LOG(LogZS, Log, TEXT("War: the hunt - one hit from %.0f health or more leaves %.0f; healing after %.1f s, %.0f a second; %.2f of each hit."), Mine->LastChanceFrom, Mine->LastChanceLeft, Mine->RegenDelay, Mine->RegenRate, Mine->DamageShare);
+		}
+	}
+	SetStage(bDefend ? 6 : 2);   // (28 Dec, the one loop: kills, their commander, his intel, out)
 	// (What this mission had loaded, for the menu to read ahead of the next one.)
 	if (UZSWarFilesSubsystem* Files = GetGameInstance() ? GetGameInstance()->GetSubsystem<UZSWarFilesSubsystem>() : nullptr) { Files->MissionStands(Kind); }
 	// (The clean-up after the load now, behind the briefing: a minute into the fight it was a 64 ms frame.)
@@ -1462,6 +1523,65 @@ FVector AZSGameMode_War::FlakPoint(int32 Index) const
 	}
 	const FVector2D At = Index == 0 ? ZSWarLayout::FlakA : ZSWarLayout::FlakB;
 	return FVector(At, AZSRaidTerrain::HeightAt(At.X, At.Y));
+}
+
+void AZSGameMode_War::StartArmour()
+{
+	// The armour battle (tanks-r4, 20 Dec): ours through the gate to their posts up the street (more of ours rolling up behind
+	// them), theirs onto the square and the north of the street; they duel, move post to post, and the lost are replaced from
+	// each side's reserve (TickArmour).
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (bArmourBattle || !GS)
+	{
+		return;
+	}
+	bArmourBattle = true;
+	const int32 Mask = CVarWarTanks.GetValueOnGameThread();
+	const bool bAdvance = CVarWarTankAdvance.GetValueOnGameThread() != 0;
+	ArmourReserve[0] = (Mask & 1) && bAdvance ? FMath::Clamp(CVarWarOurReserve.GetValueOnGameThread(), 0, 20) : 0;
+	ArmourReserve[1] = (Mask & 2) ? FMath::Clamp(CVarWarTheirReserve.GetValueOnGameThread(), 0, 20) : 0;
+	ArmourDueAt[0] = ArmourDueAt[1] = -1.0;
+	int32 Ours = 0;
+	for (AZSWarTank* T : Tanks)
+	{
+		if (T && T->IsAlive() && T->Team != EZSRaidTeam::Hostile && bAdvance)
+		{
+			T->Post = FreePost(false, nullptr);
+			T->PostedAt = GetWorld()->GetTimeSeconds();
+			if (T->Post >= 0)
+			{
+				T->SetRoute(ArmourRoute(false, FVector2D(T->GetActorLocation()), T->Post));
+			}
+			Radio(*T->GetTankName().ToString(), TEXT("Moving up through the gate. I'll take the street; keep your heads down when I fire."));
+			++Ours;
+		}
+	}
+	const int32 WantOurs = (Mask & 1) && bAdvance ? FMath::Clamp(CVarWarOurTanks.GetValueOnGameThread(), 0, 6) : 0;
+	for (; Ours < WantOurs; ++Ours)
+	{
+		SendTank(false, true);
+	}
+	const int32 WantTheirs = (Mask & 2) ? FMath::Clamp(CVarWarTheirTanks.GetValueOnGameThread(), 0, 6) : 0;
+	for (int32 i = 0; i < WantTheirs; ++i)
+	{
+		if (const AZSWarTank* T = SendTank(true, true); T && i == 0)
+		{
+			bEnemyArmour = true;
+			Radio(*GS->HQName, FString::Printf(TEXT("Enemy armour! %s coming onto the square from the north. Rifle rounds only scratch them: hit the engine deck behind the turret, or get a grenade under one."),
+				WantTheirs > 1 ? *FString::Printf(TEXT("%d %ss"), WantTheirs, T->IsTiger() ? TEXT("Tiger") : TEXT("Sherman")) : (T->IsTiger() ? TEXT("A Tiger") : TEXT("A Sherman"))));
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("War armour: the battle starts - %d of ours, %d of theirs; reserves %d / %d."), Ours, WantTheirs, ArmourReserve[0], ArmourReserve[1]);
+}
+
+FString AZSGameMode_War::BossSpoken() const
+{
+	return Kind == uint8(ZSWarCampaign::EKind::Final) ? FString(TEXT("The Dread Commander")) : FString::Printf(TEXT("Colonel %s"), *BossSurname);
+}
+
+FString AZSGameMode_War::BossTitle() const
+{
+	return BossSpoken().ToUpper();
 }
 
 void AZSGameMode_War::SetStage(int32 NewStage)
@@ -1491,62 +1611,27 @@ void AZSGameMode_War::SetStage(int32 NewStage)
 		{
 			NextWave = GetWorld()->GetTimeSeconds() + 40.0;
 		}
-		// The armour battle (tanks-r4, 20 Dec): ours through the gate to their posts up the street (more of ours rolling up
-		// behind them), theirs onto the square and the north of the street; they duel, move post to post, and the lost are
-		// replaced from each side's reserve (TickArmour).
-		if (!bArmourBattle)
-		{
-			bArmourBattle = true;
-			const int32 Mask = CVarWarTanks.GetValueOnGameThread();
-			const bool bAdvance = CVarWarTankAdvance.GetValueOnGameThread() != 0;
-			ArmourReserve[0] = (Mask & 1) && bAdvance ? FMath::Clamp(CVarWarOurReserve.GetValueOnGameThread(), 0, 20) : 0;
-			ArmourReserve[1] = (Mask & 2) ? FMath::Clamp(CVarWarTheirReserve.GetValueOnGameThread(), 0, 20) : 0;
-			ArmourDueAt[0] = ArmourDueAt[1] = -1.0;
-			int32 Ours = 0;
-			for (AZSWarTank* T : Tanks)
-			{
-				if (T && T->IsAlive() && T->Team != EZSRaidTeam::Hostile && bAdvance)
-				{
-					T->Post = FreePost(false, nullptr);
-					T->PostedAt = GetWorld()->GetTimeSeconds();
-					if (T->Post >= 0)
-					{
-						T->SetRoute(ArmourRoute(false, FVector2D(T->GetActorLocation()), T->Post));
-					}
-					Radio(*T->GetTankName().ToString(), TEXT("Moving up through the gate. I'll take the street; keep your heads down when I fire."));
-					++Ours;
-				}
-			}
-			const int32 WantOurs = (Mask & 1) && bAdvance ? FMath::Clamp(CVarWarOurTanks.GetValueOnGameThread(), 0, 6) : 0;
-			for (; Ours < WantOurs; ++Ours)
-			{
-				SendTank(false, true);
-			}
-			const int32 WantTheirs = (Mask & 2) ? FMath::Clamp(CVarWarTheirTanks.GetValueOnGameThread(), 0, 6) : 0;
-			for (int32 i = 0; i < WantTheirs; ++i)
-			{
-				if (const AZSWarTank* T = SendTank(true, true); T && i == 0)
-				{
-					bEnemyArmour = true;
-					Radio(*HQ, FString::Printf(TEXT("Enemy armour! %s coming onto the square from the north. Rifle rounds only scratch them: hit the engine deck behind the turret, or get a grenade under one."),
-						WantTheirs > 1 ? *FString::Printf(TEXT("%d %ss"), WantTheirs, T->IsTiger() ? TEXT("Tiger") : TEXT("Sherman")) : (T->IsTiger() ? TEXT("A Tiger") : TEXT("A Sherman"))));
-				}
-			}
-			UE_LOG(LogZS, Log, TEXT("War armour: the battle starts - %d of ours, %d of theirs; reserves %d / %d."), Ours, WantTheirs, ArmourReserve[0], ArmourReserve[1]);
-		}
+		StartArmour();
 		break;
 	case 2:
+		// 28 Dec (the owner: "you go in, you got to kill 30 to 40 units at random, then you kill the boss, grab your intel and get
+		// out"): the hunt, from the moment his boots touch.
 		GS->Phase = EZSRaidPhase::Assault;
-		SetObjective(FText::Format(LOCTEXT("ObjGarrison", "Break the garrison: {0} soldiers, {1} codex orbs"), FText::AsNumber(GS->WarQuota), FText::AsNumber(GS->WarOrbsWanted)),
-			LOCTEXT("LblGarrison", "GARRISON"), FVector::ZeroVector);
-		Radio(*HQ, TEXT("Both guns are down. Now break them. Put their soldiers down, and take every core their converted drop."));
+		GS->bWarCheckpointTaken = true;
+		SetObjective(FText::Format(LOCTEXT("ObjHunt", "Hunt them down: {0} of theirs, anywhere in the town"), FText::AsNumber(GS->WarQuota)), LOCTEXT("LblHunt", "ENEMY"), FVector::ZeroVector);
+		Radio(*HQ, FString::Printf(TEXT("%s, %s. You're down. Put %d of them in the ground and %s will come out to see who's doing it. He carries the intel. Kill him, take it, get out."),
+			*Team, *HQ, GS->WarQuota, *BossSpoken()));
+		if (NextWave < 0.0)
+		{
+			NextWave = GetWorld()->GetTimeSeconds() + 35.0;
+		}
 		break;
 	case 3:
 		GS->Phase = EZSRaidPhase::Exfil;
 		GS->WarExtractLeft = FMath::Max(5.f, CVarWarHold.GetValueOnGameThread());
 		SetObjective(LOCTEXT("ObjHold", "Hold the landing zone until the ship is overhead"), LOCTEXT("LblLZ", "LANDING ZONE"),
 			AZSRaidTerrain::OnGround(ZSWarLayout::LandingZone, 150.f));
-		Radio(*HQ, FString::Printf(TEXT("That's the job done, %s. Ship's coming down on the cathedral square, end of the street. Get there and hold it."), *Team));
+		Radio(*HQ, FString::Printf(TEXT("That's what we came for, %s. Ship's coming down on the cathedral square, north end of the street. Get there, hold it, and you're rich."), *Team));
 		SendWave(true);
 		NextWave = GetWorld()->GetTimeSeconds() + 30.0;
 		break;
@@ -1559,9 +1644,14 @@ void AZSGameMode_War::SetStage(int32 NewStage)
 	case 5:
 		GS->Phase = EZSRaidPhase::Assault;
 		SpawnLeader();
-		SetObjective(LOCTEXT("ObjLeader", "Kill the Dread Commander"), LOCTEXT("LblLeader", "THE DREAD COMMANDER"),
+		SetObjective(FText::Format(LOCTEXT("ObjBoss", "Kill {0}"), FText::FromString(BossSpoken())), FText::FromString(BossTitle()),
 			Leader ? Leader->GetActorLocation() + FVector(0.f, 0.f, 260.f) : FlakPoint(0));
-		Radio(*HQ, FString::Printf(TEXT("Both guns are down. %s, he's on the square - the big one in the black coat. Rounds turn on his plate: everything you've got, and stay out of reach of that blade."), *Team));
+		Radio(*HQ, FString::Printf(TEXT("That did it, %s. %s is out in the open - the big one in the black coat. Rounds turn on his plate: everything you've got, and stay out of reach of that blade."), *Team, *BossSpoken()));
+		break;
+	case 7:
+		GS->Phase = EZSRaidPhase::Assault;
+		SetObjective(LOCTEXT("ObjIntel", "Take the intel off his body"), LOCTEXT("LblIntel", "INTEL"),
+			Intel ? Intel->GetActorLocation() + FVector(0.f, 0.f, 90.f) : AZSRaidTerrain::OnGround(ZSWarLayout::LandingZone, 90.f));
 		break;
 	case 6:
 		GS->Phase = EZSRaidPhase::Assault;
@@ -1595,17 +1685,11 @@ void AZSGameMode_War::UpdateChecklist()
 		GS->WarChecklist.Add({ TEXT("Every last one of them down"), IsMissionOver() && GS->Phase == EZSRaidPhase::Success });
 		return;
 	}
-	GS->WarChecklist.Add({ TEXT("Take the gate"), GS->bWarCheckpointTaken });
-	GS->WarChecklist.Add({ FString::Printf(TEXT("Destroy the flak guns  %d / 2"), GS->WarFlakDown), GS->WarFlakDown >= 2 });
-	if (Kind == uint8(ZSWarCampaign::EKind::Final))
-	{
-		GS->WarChecklist.Add({ TEXT("Kill the Dread Commander"), Stage == 3 || Stage == 4 });
-		GS->WarChecklist.Add({ TEXT("Hold the landing zone"), Stage == 4 });
-		return;
-	}
-	GS->WarChecklist.Add({ FString::Printf(TEXT("Soldiers down  %d / %d"), FMath::Min(GS->WarKills, GS->WarQuota), GS->WarQuota), GS->WarKills >= GS->WarQuota });
-	GS->WarChecklist.Add({ FString::Printf(TEXT("Codex orbs  %d / %d"), FMath::Min(GS->WarOrbs, GS->WarOrbsWanted), GS->WarOrbsWanted), GS->WarOrbs >= GS->WarOrbsWanted });
-	GS->WarChecklist.Add({ TEXT("Hold the landing zone"), Stage >= 4 });
+	const bool bBossDown = Stage == 7 || Stage == 3 || Stage == 4;
+	GS->WarChecklist.Add({ FString::Printf(TEXT("Put them down  %d / %d"), FMath::Min(GS->WarKills, GS->WarQuota), GS->WarQuota), GS->WarKills >= GS->WarQuota });
+	GS->WarChecklist.Add({ FString::Printf(TEXT("Kill %s"), *BossSpoken()), bBossDown });
+	GS->WarChecklist.Add({ TEXT("Take the intel"), bIntelTaken });
+	GS->WarChecklist.Add({ TEXT("Get out"), Stage == 4 });
 }
 
 void AZSGameMode_War::TickFlak(float DeltaSeconds, const FVector& P, bool bAlive)
@@ -1686,7 +1770,7 @@ void AZSGameMode_War::TickFlak(float DeltaSeconds, const FVector& P, bool bAlive
 	}
 	if (bFlakDown[0] && bFlakDown[1] && !IsMissionOver())
 	{
-		SetStage(Kind == uint8(ZSWarCampaign::EKind::Final) ? 5 : 2);
+		SetStage(2);
 	}
 }
 
@@ -1919,7 +2003,7 @@ void AZSGameMode_War::TickMission(float DeltaSeconds)
 	// (Gone with him: dead, his empty bar stayed up over the run for the ship.)
 	const bool bLeaderUp = Leader && Leader->GetHealthFraction() > 0.f;
 	GS->WarBossHealth = bLeaderUp ? Leader->GetHealthFraction() : -1.f;
-	GS->WarBossName = bLeaderUp ? TEXT("THE DREAD COMMANDER") : FString();
+	GS->WarBossName = bLeaderUp ? BossTitle() : FString();
 	if (President)
 	{
 		const UZSHealthComponent* PH = President->FindComponentByClass<UZSHealthComponent>();
@@ -1965,48 +2049,30 @@ void AZSGameMode_War::TickMission(float DeltaSeconds)
 		break;
 	case 2:
 	{
-		// The marker: the nearest core on the ground; else, while men are still wanted, the nearest of theirs.
+		// The hunt. The marker: the nearest of theirs, while he is far off (close, it is his own eyes).
 		FVector At;
-		if (GS->WarOrbs < GS->WarOrbsWanted && NearestOrb(P, At))
-		{
-			GS->ObjectivePoint = At + FVector(0.f, 0.f, 90.f);
-			GS->ObjectiveLabel = LOCTEXT("LblOrb", "CODEX ORB");
-			GS->bObjectivePoint = true;
-		}
-		else if (NearestOrb(P, At) && FVector::Dist(P, At) < 3000.f)
-		{
-			GS->ObjectivePoint = At + FVector(0.f, 0.f, 90.f);
-			GS->ObjectiveLabel = LOCTEXT("LblOrb", "CODEX ORB");
-			GS->bObjectivePoint = true;
-		}
-		else if (NearestEnemy(P, At))
+		if (NearestEnemy(P, At))
 		{
 			GS->ObjectivePoint = At + FVector(0.f, 0.f, 150.f);
-			GS->ObjectiveLabel = LOCTEXT("LblGarrison", "GARRISON");
-			GS->bObjectivePoint = FVector::Dist(P, At) > 2500.f;   // (close: it is his eyes now, not a marker)
+			GS->bObjectivePoint = FVector::Dist(P, At) > 2500.f;
 		}
 		else
 		{
 			GS->bObjectivePoint = false;
 		}
-		if (!bCalledQuota && GS->WarKills >= GS->WarQuota)
+		// (The tanks join in once the squad is up at the gate, or a quarter of the way through.)
+		if (!bArmourBattle && (P.X > ZSWarLayout::Checkpoint.X - 1500.f || GS->WarKills * 4 >= GS->WarQuota))
 		{
-			bCalledQuota = true;
-			if (GS->WarOrbs < GS->WarOrbsWanted)
-			{
-				Radio(*GS->HQName, FString::Printf(TEXT("Garrison's broken. We still need %d more cores. Their converted carry them."), GS->WarOrbsWanted - GS->WarOrbs));
-			}
+			StartArmour();
 		}
-		// Enough of them down and the orbs in hand: out.
+		// (Few of them left standing: the next drop comes now, so there is always somebody to hunt.)
+		if (NextWave - Now > 8.0 && CountFit(EZSRaidTeam::Hostile) < 10)
+		{
+			NextWave = Now + 8.0;
+		}
 		if (GS->WarKills >= GS->WarQuota && GS->WarOrbs >= GS->WarOrbsWanted)
 		{
-			SetStage(3);
-		}
-		// (No orbs left to find and none on the ground: the converted come to him.)
-		if (GS->WarKills >= GS->WarQuota && GS->WarOrbs < GS->WarOrbsWanted && !NearestOrb(P, At) && Now >= NextWave)
-		{
-			SendWave(false);
-			NextWave = Now + 35.0;
+			SetStage(5);
 		}
 		break;
 	}
@@ -2053,8 +2119,8 @@ void AZSGameMode_War::TickMission(float DeltaSeconds)
 		if (T > 4.5f)
 		{
 			Finish(true, Kind == uint8(ZSWarCampaign::EKind::Final)
-				? LOCTEXT("WonFinal", "Konrad Vael, the Dread Commander, is dead in the ruins of Berlin. The war is won.")
-				: FText::Format(LOCTEXT("WonReason", "{0} is out. {1} codex orbs came out with you."), FText::FromString(GS->TeamName), FText::AsNumber(GS->WarOrbs)));
+				? LOCTEXT("WonFinal", "Konrad Vael, the Dread Commander, is dead in the ruins of Berlin, and his plans are ours. The war is won.")
+				: FText::Format(LOCTEXT("WonReason2", "{0} is dead, his intel is yours, and {1} is out."), FText::FromString(BossSpoken()), FText::FromString(GS->TeamName)));
 		}
 		break;
 	}
@@ -2080,6 +2146,20 @@ void AZSGameMode_War::TickMission(float DeltaSeconds)
 		{
 			SendWave(false);
 			NextWave = Now + FMath::Max(20.f, CVarWarWaveEvery.GetValueOnGameThread());
+		}
+		break;
+	}
+	case 7:
+	{
+		// His intel, where he fell: only the hero picks it up.
+		if (!IsValid(Intel) && !bIntelTaken)
+		{
+			DropIntel(Leader ? Leader->GetActorLocation() : P);
+		}
+		if (IsValid(Intel))
+		{
+			GS->ObjectivePoint = Intel->GetActorLocation() + FVector(0.f, 0.f, 90.f);
+			GS->bObjectivePoint = true;
 		}
 		break;
 	}
@@ -2199,7 +2279,7 @@ void AZSGameMode_War::TickMission(float DeltaSeconds)
 	}
 	UpdateChecklist();
 	// No headway for a while and nowhere near it: the squad says where the objective is.
-	if (bAlive && GS->bObjectivePoint && Stage < 4 && Now - LastNudge > (Nudges == 0 ? 45.0 : 60.0) && FVector::Dist(P, GS->ObjectivePoint) > 2500.f)
+	if (bAlive && GS->bObjectivePoint && Stage != 4 && Stage != 6 && Now - LastNudge > (Nudges == 0 ? 45.0 : 60.0) && FVector::Dist(P, GS->ObjectivePoint) > 2500.f)
 	{
 		LastNudge = Now;
 		++Nudges;
@@ -2258,10 +2338,10 @@ void AZSGameMode_War::TickGarrison(float DeltaSeconds)
 	GS->AlarmStage = bAlarmPassed ? 3 : (bAlarm ? 2 : 0);
 	const double Now = GetWorld()->GetTimeSeconds();
 	// The other side's reinforcements, every minute or so once the fight is on (none while he lifts out).
-	if (Stage >= 1 && Stage < 4 && NextWave > 0.0 && Now >= NextWave)
+	if (((Stage >= 1 && Stage < 4) || Stage == 7) && NextWave > 0.0 && Now >= NextWave)
 	{
 		SendWave(Stage == 3);
-		const float Every = FMath::Max(20.f, CVarWarWaveEvery.GetValueOnGameThread());
+		const float Every = FMath::Max(20.f, Stage == 2 ? CVarWarHuntEvery.GetValueOnGameThread() : CVarWarWaveEvery.GetValueOnGameThread());
 		NextWave = Now + FMath::FRandRange(Every * 0.8f, Every * 1.2f);
 	}
 }
@@ -2424,7 +2504,9 @@ void AZSGameMode_War::ApplyWarResult()
 	{
 		if (R.bWon)
 		{
-			Pay = ZSWarMarket::ContractPay(true, R.YourKills, R.Objectives, R.Orbs);
+			const ZSWarMarket::FReward Reward = ZSWarMarket::MissionReward(R.YourKills, GS->WarKills, R.Orbs, bIntelTaken, Kind);
+			Pay = Reward.Total();
+			PayParts = Reward.Text();
 			War->Credits += Pay;
 			War->CreditsEarned += Pay;
 			War->Stash.Append(CarriedLoot);
@@ -2437,7 +2519,7 @@ void AZSGameMode_War::ApplyWarResult()
 		: FString::Printf(TEXT("%d %s  %s  LOST WITH YOU"), CarriedLoot.Num(), CarriedLoot.Num() == 1 ? TEXT("PIECE") : TEXT("PIECES"), *ZSWarMarket::Money(LootValue));   // (not "1 PIECES"; QA round 5)
 	const FZSWarState* WarAfter = ZSWar::State(this);
 	PayLine = R.bWon ? FString::Printf(TEXT("%s   CREDITS %s"), *ZSWarMarket::Money(Pay), *ZSWarMarket::Money(WarAfter ? WarAfter->Credits : 0)) : FString(TEXT("NOTHING: YOU DID NOT GET OUT"));
-	UE_LOG(LogZS, Log, TEXT("Market: the mission %s - pay %s; loot: %s."), R.bWon ? TEXT("won") : TEXT("lost"), *ZSWarMarket::Money(Pay), *LootLine);
+	UE_LOG(LogZS, Log, TEXT("Market: the mission %s - pay %s (%s); loot: %s."), R.bWon ? TEXT("won") : TEXT("lost"), *ZSWarMarket::Money(Pay), *PayParts, *LootLine);
 	ZSWar::ApplyResult(this, R);
 	R.Credits = Pay;
 	LastResult = R;
@@ -2514,11 +2596,11 @@ FString AZSGameMode_War::MakeVerdict() const
 		{
 			// (One life: he went down, and the mission with him.)
 			return GS->WarKills > GS->WarQuota / 2
-				? FString::Printf(TEXT("You hurt them in %s, but you went down. The squad carried you out; the cores stayed behind."), *Where)
+				? FString::Printf(TEXT("You hurt them in %s, but you went down. The squad carried you out; the intel stayed behind."), *Where)
 				: FString::Printf(TEXT("You went down in %s, and the mission with you. %s holds."), *Where, *Where);
 		}
 		return GS->WarKills > GS->WarQuota / 2
-			? FString::Printf(TEXT("You hurt them in %s, and it cost us the squad. The cores are lost. We go back."), *Where)
+			? FString::Printf(TEXT("You hurt them in %s, and it cost us the squad. The intel is lost. We go back."), *Where)
 			: FString::Printf(TEXT("%s holds. We lost good men in those streets. We go back."), *Where);
 	}
 	int32 Lost = 0;
@@ -2535,11 +2617,11 @@ FString AZSGameMode_War::MakeVerdict() const
 	}
 	if (Lost > 0)
 	{
-		return FString::Printf(TEXT("The old town is broken and the cores are home. We left %d of ours in %s. Their places are filled by morning."), Lost, *Where);
+		return FString::Printf(TEXT("Their commander is dead and his plans are on our table. We left %d of ours in %s. Their places are filled by morning."), Lost, *Where);
 	}
 	return GS->WarReinforcementsUsed == 0
-		? FString::Printf(TEXT("Clean. Every man and every core out of %s. The labs will have new soldiers for you by morning."), *Where)
-		: FString::Printf(TEXT("The old town is broken and the cores are home. Good work in %s."), *Where);
+		? FString::Printf(TEXT("Clean. Their commander dead, his plans on our table, every man out of %s. The pay is on its way."), *Where)
+		: FString::Printf(TEXT("Their commander is dead and his plans are on our table. Good work in %s."), *Where);
 }
 
 void AZSGameMode_War::ForfeitMission()
@@ -2676,7 +2758,7 @@ FVector AZSGameMode_War::BotGoal() const
 		return NearestEnemy(President->GetActorLocation(), Near) && FVector::Dist(Near, President->GetActorLocation()) < Leash ? Near : President->GetActorLocation() + FVector(300.f, 0.f, 0.f);
 	}
 	// (And with the marker on one of theirs far off: not back to one it has given up on.)
-	if (Stage == 2 && (!GS->bObjectivePoint || GS->ObjectiveLabel.EqualTo(LOCTEXT("LblGarrison", "GARRISON"))))
+	if (Stage == 2 && (!GS->bObjectivePoint || GS->ObjectiveLabel.EqualTo(LOCTEXT("LblHunt", "ENEMY"))))
 	{
 		if (const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0))
 		{
@@ -3052,7 +3134,7 @@ void AZSGameMode_War::WarCommand(const FString& What, float A)
 	{
 		if (A >= 1.f) { GS->bWarCheckpointTaken = true; }
 		if (A >= 2.f) { bFlakDown[0] = bFlakDown[1] = true; }
-		SetStage(FMath::Clamp(FMath::RoundToInt(A), 0, 6));
+		SetStage(FMath::Clamp(FMath::RoundToInt(A), 0, 7));
 	}
 	else if (What == TEXT("leader"))
 	{
@@ -3603,7 +3685,7 @@ bool AZSGameMode_War::AllyMarkerPlace(const FAllySection& Section, FVector& OutA
 		// has got to: short of the gate until it is taken, of the square's far side until the flak is down, of the
 		// cathedral plaza after that.
 		float X = P.X + Section.Lead;
-		const float MaxX = Stage <= 0 ? ZSWarLayout::Checkpoint.X - 300.f : (Stage == 1 || Stage == 5 ? ZSWarLayout::SquareNorthX : ZSWarLayout::LandingZone.X + 1500.f);
+		const float MaxX = Stage <= 0 ? ZSWarLayout::Checkpoint.X - 300.f : (Stage == 1 ? ZSWarLayout::SquareNorthX : ZSWarLayout::LandingZone.X + 1500.f);
 		X = FMath::Clamp(X, ZSWarLayout::DropZone.X, MaxX);
 		const bool bOpen = X > ZSWarLayout::SquareSouthX && X < ZSWarLayout::SquareNorthX;
 		const bool bOutside = X < ZSWarLayout::RowsSouth;
@@ -3734,9 +3816,34 @@ void AZSGameMode_War::SpawnLeader()
 	{
 		return;
 	}
-	// On the square between the two wrecked guns, facing down the street the squad comes up.
-	const FVector2D At = (ZSWarLayout::FlakA + ZSWarLayout::FlakB) * 0.5f + FVector2D(900.f, 0.f);
-	const FVector Feet = AZSRaidTerrain::OnGround(At, 0.f);
+	// Out in the open somewhere up or down the street from him: 30 m off at the least, 95 at the most if any place is (a new place
+	// every time; the Dread Commander on the square, as ever).
+	const bool bFinal = Kind == uint8(ZSWarCampaign::EKind::Final);
+	FVector2D At = (ZSWarLayout::FlakA + ZSWarLayout::FlakB) * 0.5f + FVector2D(900.f, 0.f);
+	const APawn* Hero = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (Hero && !bFinal)
+	{
+		const FVector2D P(Hero->GetActorLocation());
+		TArray<FVector2D> Near, Far;
+		for (const FVector2D& C : { FVector2D(-7600.f, 0.f), FVector2D(ZSWarLayout::CrossSouthX, 0.f), At, FVector2D(4600.f, 0.f), FVector2D(ZSWarLayout::CrossNorthX, -2200.f), FVector2D(9800.f, 0.f),
+			ZSWarLayout::LandingZone - FVector2D(700.f, 0.f) })
+		{
+			const float D = FVector2D::Distance(C, P);
+			if (D > 3000.f) { (D < 9500.f ? Near : Far).Add(C); }
+		}
+		if (Near.Num() > 0) { At = Near[FMath::RandRange(0, Near.Num() - 1)]; }
+		else if (Far.Num() > 0)
+		{
+			Far.Sort([&P](const FVector2D& A, const FVector2D& B) { return FVector2D::DistSquared(A, P) < FVector2D::DistSquared(B, P); });
+			At = Far[0];
+		}
+	}
+	FVector Feet = AZSRaidTerrain::OnGround(At, 0.f);
+	if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	{
+		FNavLocation On;
+		if (Nav->ProjectPointToNavigation(Feet, On, FVector(900.f, 900.f, 300.f))) { Feet = On.Location; }
+	}
 	FActorSpawnParameters P;
 	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	Leader = GetWorld()->SpawnActor<AZSWarLeader>(AZSWarLeader::StaticClass(), Feet + FVector(0.f, 0.f, 104.f), FRotator(0.f, 180.f, 0.f), P);
@@ -3748,10 +3855,33 @@ void AZSGameMode_War::SpawnLeader()
 		}
 		if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
 		{
-			GS->WarBossName = TEXT("THE DREAD COMMANDER");
+			GS->WarBossName = BossTitle();
 			GS->WarBossHealth = 1.f;
 		}
-		UE_LOG(LogZS, Log, TEXT("War: the Dread Commander comes onto the square at %s."), *Leader->GetActorLocation().ToCompactString());
+		if (UZSHealthComponent* LH = Leader->GetHealth(); LH && !bFinal)
+		{
+			LH->MaxHealth *= FMath::Clamp(CVarWarBossHealth.GetValueOnGameThread(), 0.05f, 5.f);
+			LH->SetHealth(LH->MaxHealth);
+		}
+		// His guard: converted men, round him.
+		FRandomStream Rng(FMath::Rand());
+		int32 Guards = 0;
+		for (int32 i = 0; i < FMath::Clamp(CVarWarBossGuards.GetValueOnGameThread(), 0, 10); ++i)
+		{
+			const float Ang = i * 1.9f + Rng.FRandRange(-0.3f, 0.3f);
+			const FVector2D G = FVector2D(Feet) + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Rng.FRandRange(350.f, 700.f);
+			if (!ZSWarDropClear(GetWorld(), G)) { continue; }
+			const int32 Tier = i == 0 ? 3 : 2;
+			if (AZSRaidSoldier* S = SpawnWarSoldier(EZSRaidTeam::Hostile, FVector(G, AZSRaidTerrain::HeightAt(G.X, G.Y) + 40.f), 180.f, Tier, ZSWar::PickRole(ZSWar::Enemy(Side), Tier, Rng),
+				FText::FromString(ZSWar::TierName(ZSWar::Enemy(Side), Tier))))
+			{
+				S->SetGuardPost(S->GetFeetLocation(), 180.f);
+				S->SetHunter(true);
+				Garrison.Add(S);
+				++Guards;
+			}
+		}
+		UE_LOG(LogZS, Log, TEXT("War: %s comes out at %s (%.0f health, %d guards)."), *BossSpoken(), *Leader->GetActorLocation().ToCompactString(), Leader->GetHealth() ? Leader->GetHealth()->MaxHealth : 0.f, Guards);
 	}
 }
 
@@ -3792,8 +3922,7 @@ void AZSGameMode_War::LeaderDown(AZSWarLeader* Dead, AController* Killer)
 		return;
 	}
 	const bool bYou = Killer && Killer->IsPlayerController();
-	Radio(*GS->HQName, bYou ? TEXT("He's down. You did it. The Dread Commander is dead! Get to the landing zone, the ship's coming in.")
-		: TEXT("He's down! The Dread Commander is dead! Get to the landing zone, the ship's coming in."));
+	Radio(*GS->HQName, FString::Printf(TEXT("%s is down! He was carrying their plans. Get to the body and take them."), *BossSpoken()));
 	++GS->WarKills;
 	(bYou ? GS->KillsByYou : GS->KillsBySquad) += 1;   // (the debrief's DOWN IN ALL counted 74 of 75 without him)
 	if (bYou)
@@ -3807,7 +3936,29 @@ void AZSGameMode_War::LeaderDown(AZSWarLeader* Dead, AController* Killer)
 			++GunKills.FindOrAdd(Gun->ItemId);
 		}
 	}
-	SetStage(3);
+	// What he had on him: the plans, and the best loot in the town (one piece of it legendary).
+	const FVector Body = Dead->GetActorLocation();
+	DropIntel(Body);
+	DropLoot(Body + FVector(180.f, 60.f, 0.f), 2.f, 4);
+	DropLoot(Body + FVector(-140.f, 150.f, 0.f), 1.f, 3);
+	DropLoot(Body + FVector(-60.f, -190.f, 0.f), 1.f, 2);
+	SetStage(7);
+}
+
+void AZSGameMode_War::DropIntel(const FVector& Where)
+{
+	if (IsValid(Intel) || bIntelTaken)
+	{
+		return;
+	}
+	const FTransform T(FRotator::ZeroRotator, Where);
+	Intel = GetWorld()->SpawnActorDeferred<AZSWarOrb>(AZSWarOrb::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (Intel)
+	{
+		Intel->bIntel = true;
+		UGameplayStatics::FinishSpawningActor(Intel.Get(), T);
+		UE_LOG(LogZS, Log, TEXT("War: the intel lies at %s."), *Intel->GetActorLocation().ToCompactString());
+	}
 }
 
 AActor* AZSGameMode_War::GetExtraEnemy(EZSRaidTeam Team) const

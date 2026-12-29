@@ -350,6 +350,10 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			{
 				Right.Emplace(TEXT("LOOT"), WarGM->GetLootLine());
 				Right.Emplace(TEXT("CONTRACT PAY"), WarGM->GetPayLine());
+				if (bWon && !WarGM->GetPayParts().IsEmpty())
+				{
+					Left.Emplace(TEXT("PAID FOR"), WarGM->GetPayParts());
+				}
 				Right.Emplace(TEXT("EXPERIENCE"), WarGM->GetXPLine());
 				if (!WarGM->GetGunXPLine().IsEmpty())
 				{
@@ -364,7 +368,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			// (Not in Paris: the defence asks for no orbs, and "0  (5 ASKED)" read as a failure. QA round 5. Kind 1 = defend.)
 			if (!WarGM || WarGM->GetKind() != 1)
 			{
-				Right.Emplace(TEXT("CODEX ORBS BROUGHT OUT"), bWon ? FString::Printf(TEXT("%d  (%d ASKED)"), GS->WarOrbs, GS->WarOrbsWanted) : FString::Printf(TEXT("%d LOST"), GS->WarOrbs));   // (the checklist stops at the number asked: "5 / 5" beside "6" read as a miscount)
+				Right.Emplace(TEXT("CODEX ORBS BROUGHT OUT"), bWon ? FString::Printf(TEXT("%d"), GS->WarOrbs) : FString::Printf(TEXT("%d LOST"), GS->WarOrbs));   // (the checklist stops at the number asked: "5 / 5" beside "6" read as a miscount)
 			}
 			Right.Emplace(TEXT("ROUNDS FIRED"), Ty.Rounds > 0 ? FString::Printf(TEXT("%d,  %d%% ON TARGET"), Ty.Rounds, FMath::RoundToInt32(100.f * Ty.RoundsOnTarget / float(Ty.Rounds))) : FString(TEXT("NONE")));
 		}

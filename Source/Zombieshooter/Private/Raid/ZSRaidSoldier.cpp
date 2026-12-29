@@ -1626,6 +1626,10 @@ void AZSRaidSoldier::Tick(float DeltaSeconds)
 		}
 		return;
 	}
+	if (bOnCourse && TickCourse(DeltaSeconds))
+	{
+		return;   // (round 9, dev: the motion test course has him)
+	}
 	StateTime += DeltaSeconds;
 	ThinkTimer -= DeltaSeconds;
 	// Round 5: knocked back a step or two by a heavy hit - no thinking, no going anywhere, until he has his feet again.
@@ -2640,6 +2644,7 @@ void AZSRaidSoldier::UpdateFacing(float Dt)
 	// man (he turns back to him as he stops). Set here each frame, with a little give so a slowing step does not flick it.
 	const bool bMotion = MotionOn() && MenuPose == 0;
 	const float Speed2D = Vel.Size2D();
+	FaceRate = 0.f;
 	if (!bMotion || State != EZSRaidState::Combat)
 	{
 		bRushing = false;
@@ -2707,6 +2712,11 @@ void AZSRaidSoldier::UpdateFacing(float Dt)
 			bTurningInPlace = false;
 		}
 	}
+	if (bMatchMoves && Speed2D < 60.f)
+	{
+		Rate = FMath::Min(Rate, 190.f);   // (round 9: on the spot, the pace of the turning steps)
+	}
+	FaceRate = Rate;
 	FRotator Rot = GetActorRotation();
 	Rot.Yaw = FMath::FixedTurn(Rot.Yaw, DesiredYaw, Rate * Dt);
 	Rot.Pitch = Rot.Roll = 0.f;
@@ -3229,6 +3239,10 @@ static void ZSReadHold(const TCHAR* Name, float (&Out)[6])
 
 void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 {
+	if (bMatchMoves)
+	{
+		KeepMomentum(Dt);   // (round 9: he runs a stop off instead of freezing)
+	}
 	USkeletalMeshComponent* Body = GetMesh();
 	const bool bWeaponUp = State == EZSRaidState::Combat || State == EZSRaidState::Investigate;
 	const bool bMotionOn = MotionOn() && MenuPose == 0;
@@ -3251,6 +3265,10 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 		{
 			AimWant = 0.5f;
 		}
+	}
+	if (bOnCourse)
+	{
+		AimWant = CourseAim;
 	}
 	AimAlpha = FMath::FInterpTo(AimAlpha, AimWant, Dt, 7.f);
 
@@ -3291,6 +3309,7 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 			LeanNow = HunchNow = LowerNow = 0.f;
 			BodyAnim->SetLean(0.f);
 		}
+		UpdateMatchInput(In);   // (round 9: the matched legs)
 		BodyAnim->SetInput(In);
 	}
 
@@ -3671,6 +3690,10 @@ void AZSRaidSoldier::MotionGunOffset(FVector& Anchor, FQuat& Rot, float Dt)
 	const FVector Fwd = Facing.Vector();
 	const FVector Right = FRotationMatrix(Facing).GetUnitAxis(EAxis::Y);
 	const float Speed = GetVelocity().Size2D();
+	if (bMatchMoves && BodyAnim)
+	{
+		Anchor += Fwd * BodyAnim->GetMatchHips();   // (round 9: his body brought in over his feet, the gun with it)
+	}
 	// The reload: the gun pulled in to the middle of his chest and canted, the muzzle up a little, while the left hand
 	// goes for a fresh magazine (MotionHands).
 	if (CVarSoldierReload.GetValueOnGameThread() != 0 && Now < ReloadUntil && ReloadUntil > ReloadStart)

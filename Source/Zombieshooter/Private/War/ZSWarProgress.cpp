@@ -413,7 +413,7 @@ namespace ZSWarProgress
 
 	// ---- After the mission --------------------------------------------------------------------------------------------
 	// A won mission: 10 a kill of yours, 3 a kill by the squad, 30 an orb brought out, 75 an objective done, and the win
-	// itself (a contract 300, defending the President 500, the last mission 1,000). A lost one: 4 a kill of yours, 1 a kill
+	// itself (1,200; the last mission 2,500). A lost one: 4 a kill of yours, 1 a kill
 	// by the squad, 25 an objective, and 50 for having gone in (none if walked away from). The orbs are lost with it.
 
 	int32 MissionXP(const ZSWar::FResult& Result)
@@ -424,7 +424,7 @@ namespace ZSWarProgress
 		if (Result.bWon)
 		{
 			const ZSWarCampaign::EKind Kind = static_cast<ZSWarCampaign::EKind>(Result.Kind);
-			const int32 Win = Kind == ZSWarCampaign::EKind::Final ? 1000 : Kind == ZSWarCampaign::EKind::Defend ? 500 : 300;
+			const int32 Win = Kind == ZSWarCampaign::EKind::Final ? 2500 : 1200;   // (28 Dec: "massively rewarded" - was 1000 / 500 / 300)
 			return 10 * Yours + 3 * Squad + 30 * FMath::Max(0, Result.Orbs) + 75 * Objectives + Win;
 		}
 		return 4 * Yours + Squad + 25 * Objectives + (Result.bAbandoned ? 0 : 50);

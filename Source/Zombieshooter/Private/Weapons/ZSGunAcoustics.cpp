@@ -65,6 +65,11 @@ namespace
 	TWeakObjectPtr<const UWorld> GLastLogged;
 }
 
+ZSGunAcoustics::ESpace ZSGunAcoustics::LastSpace()
+{
+	return GCacheSpace;
+}
+
 void ZSGunAcoustics::Preload()
 {
 	Echoes();
@@ -151,9 +156,12 @@ void ZSGunAcoustics::PlayShotEcho(UWorld* World, const FVector& Muzzle, const AA
 	const float W = FMath::Clamp(Weight, 0.4f, 1.8f);
 	const float Volume = (GCacheSpace == ESpace::Room ? 0.5f : 0.42f) * FMath::Lerp(0.7f, 1.25f, (W - 0.4f) / 1.4f) * (bSuppressed ? 0.3f : 1.f) * Master
 		* FMath::Max(0.45f, 1.f / (1.f + 0.35f * GBurst));   // a mag dump rolls on under itself: it does not pile up
+	// (With your gun built of layers, its own tail carries part of this.)
+	static IConsoleVariable* Voice = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Gun.Voice"));
+	const float Under = Voice && Voice->GetInt() != 0 && Shooter == UGameplayStatics::GetPlayerPawn(World, 0) ? 0.7f : 1.f;
 	// Heavier guns ring lower.
 	const float Pitch = FMath::Lerp(1.12f, 0.9f, (W - 0.4f) / 1.4f) * FMath::FRandRange(0.96f, 1.04f);
-	UGameplayStatics::PlaySound2D(World, Set[Pick], Volume, Pitch, 0.f, Echoes().Limit);
+	UGameplayStatics::PlaySound2D(World, Set[Pick], Volume * Under, Pitch, 0.f, Echoes().Limit);
 }
 
 void ZSGunAcoustics::ShotConcussion(UWorld* World, const FVector& Muzzle, const FVector& Forward, const AActor* Shooter, float Weight)

@@ -22,6 +22,8 @@ struct FZSFPHandIK
 	FZSBodyHandIK Grip;
 	bool bGrip = false;
 	float GripAlpha = 0.f;
+	/** 0..1, a clip playing on both arms (a reload): the left shoulder is held back out of the lens, the hand where the clip has it. */
+	float ShoulderBack = 0.f;
 };
 
 /** Worker-thread side: blend the clips, then pull the support hand onto the gun. */
@@ -76,6 +78,8 @@ public:
 	bool IsMainMagHiddenCue() const { return bCueHideMain; }
 	bool IsReserveMagCue() const { return bCueShowReserve; }
 	int32 GetMagDropCount() const { return MagDropCount; }
+	/** The clip's own sounds stay silent (its magazine cues still run): the gun's own voice plays them (ZSGunVoice). */
+	bool bMuteClipSounds = false;
 
 	/** Every frame for borrowed-rig guns: where the support hand goes (bWant = false lets the clip have it, e.g. reloads). */
 	void SetLeftHandIK(bool bWant, const FTransform& GunInBone, const FVector& LeftGrip, FName GunBone);

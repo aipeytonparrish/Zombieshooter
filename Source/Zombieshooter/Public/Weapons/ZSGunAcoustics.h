@@ -27,6 +27,9 @@ namespace ZSGunAcoustics
 	 *  low ceiling shakes dust down from it. Call with PlayShotEcho (it reads the same picture of the space). */
 	void ShotConcussion(UWorld* World, const FVector& Muzzle, const FVector& Forward, const AActor* Shooter, float Weight);
 
+	/** The space the last echo was read in (open ground before any shot). */
+	ESpace LastSpace();
+
 	/** Loads the echo set now (begin play), not on the first shot. */
 	void Preload();
 }

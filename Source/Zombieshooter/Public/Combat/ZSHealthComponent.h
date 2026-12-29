@@ -54,6 +54,14 @@ public:
 	/** World time until which nothing hurts (the SEAL mission's few seconds of grace back at a checkpoint). */
 	double ShieldUntil = 0.0;
 
+	/** One blow never takes him from this much health or more to nothing: it leaves LastChanceLeft, and a second in which
+	 *  nothing hurts (0 = off). */
+	float LastChanceFrom = 0.f;
+	float LastChanceLeft = 10.f;
+
+	/** How much of any damage reaches him (1 = all of it). */
+	float DamageShare = 1.f;
+
 	/** The next killing blow is shrugged off (back to full health) instead, once; OnCheatedDeath fires. (Second Wind perk.) */
 	bool bCheatDeath = false;
 	FSimpleMulticastDelegate OnCheatedDeath;

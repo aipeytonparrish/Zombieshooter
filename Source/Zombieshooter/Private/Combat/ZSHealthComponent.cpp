@@ -30,6 +30,7 @@ void UZSHealthComponent::HandleAnyDamage(AActor* DamagedActor, float Damage, con
 		return;
 	}
 
+	Damage *= DamageShare;
 	float ToHealth = Damage;
 	if (Armor > 0.f)
 	{
@@ -38,7 +39,13 @@ void UZSHealthComponent::HandleAnyDamage(AActor* DamagedActor, float Damage, con
 		ToHealth -= Absorbed;
 	}
 
+	const float Before = Health;
 	Health = FMath::Max(0.f, Health - ToHealth);
+	if (Health <= 0.f && LastChanceFrom > 0.f && Before >= LastChanceFrom)
+	{
+		Health = FMath::Min(LastChanceLeft, Before);
+		ShieldUntil = GetWorld() ? FMath::Max(ShieldUntil, GetWorld()->GetTimeSeconds() + 1.0) : ShieldUntil;
+	}
 	TimeSinceDamage = 0.f;
 	if (Health <= 0.f && bCheatDeath)
 	{

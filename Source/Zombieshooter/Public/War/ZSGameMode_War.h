@@ -12,10 +12,10 @@ class UNiagaraComponent;
 
 /**
  * 1947: one mission of the war (Docs/War1947.md). The player and his squad of three drop by jump pack into a field
- * south of a village the other side holds, take the checkpoint on the road, blow up the two flak guns, break the
- * garrison (a number of soldiers put down, and codex orbs brought back from the converted ones), then hold the meadow
- * until the ship comes and lift out. What it did goes into the war: the territory's strength drops, and at zero it
- * changes hands.
+ * south of a town the other side holds, put down 30 to 40 of them wherever they stand (the number is rolled), kill the
+ * commander that brings out, take the intel off him, then hold the landing zone until the ship comes and lift out, with
+ * a big reward and whatever was picked up on the way (28 December). Paris is a defence instead. What it did goes into
+ * the war: the territory's strength drops, and at zero it changes hands.
  *
  * 20 December: one life (zs.War.Reinforcements 0): going down ends the mission, lost. Walking away from it (back to base,
  * or starting it again) counts as lost too. A win takes 30% off them there, a loss gives them 30% back (and at 100%, they
@@ -80,6 +80,7 @@ public:
 	/** The debrief: "6 PIECES  $1,240  BANKED" or "$1,240 LOST WITH YOU", and the contract's pay. */
 	const FString& GetLootLine() const { return LootLine; }
 	const FString& GetPayLine() const { return PayLine; }
+	const FString& GetPayParts() const { return PayParts; }
 	/** Pick-up notes for the HUD: what, its colour, and when (world seconds). */
 	struct FLootNote { FString Text; FLinearColor Color; double At; };
 	const TArray<FLootNote>& GetLootNotes() const { return LootNotes; }
@@ -116,6 +117,17 @@ private:
 	AZSRaidSoldier* SpawnWarSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Tier, int32 GunRole, const FText& CallSign);
 	void SetStage(int32 NewStage);
 	void UpdateChecklist();
+	/** 28 December, the one loop: kill 30-40 of theirs (stage 2), their commander (5), take his intel (7), get out (3, 4). */
+	void StartArmour();
+	void DropIntel(const FVector& Where);
+	/** "Colonel Voss" / "The Dread Commander", and in capitals for the HUD. */
+	FString BossSpoken() const;
+	FString BossTitle() const;
+	FString BossSurname;
+	UPROPERTY(Transient) TObjectPtr<AZSWarOrb> Intel;
+	bool bIntelTaken = false;
+	/** "JOB $2,000   KILLS $1,260 ..." for the debrief. */
+	FString PayParts;
 	/** Men coming down by jump pack (the squad at the start, the other side's reinforcements): moved down each frame,
 	 *  set on their feet when they land. */
 	void StartDrop(ACharacter* Who, const FVector& Feet, float Delay, float Height, float Duration);
@@ -197,8 +209,8 @@ private:
 	int32 DefendStragglersLeft = 0;
 	double LastStragglerCall = -100.0;
 	bool bCalledLeaderHalf = false;
-	/** 0 the checkpoint, 1 the flak guns, 2 the garrison and the orbs, 3 hold the landing zone, 4 lifting out; 5 the Dread
-	 *  Commander (the last mission, after the flak), 6 holding the drops off the President (defending him). */
+	/** (Since 28 December a mission runs 2, 5, 7, 3, 4: the hunt, their commander, his intel, the landing zone, out. 0 the gate and
+	 *  1 the flak guns are only reached by tests.) 6 holding the drops off the President (defending him). */
 	int32 Stage = -1;
 	struct FDrop
 	{

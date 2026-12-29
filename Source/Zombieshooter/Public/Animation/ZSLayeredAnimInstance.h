@@ -61,6 +61,19 @@ struct FZSLayeredAnimProxy : public FAnimInstanceProxy
 	bool bPoseBlendActive = false;
 	int32 PoseBlendSeen = 0;
 	float ProxyDelta = 0.f;
+	/** Round 9 (motion-r9): an inertial change of clip - when InertiaSerial moves on, what each bone was off the new clip
+	 *  by is carried over and dies away on a spring (a tenth of a second to half), while the new clip plays on at once: no
+	 *  second clip to sample, and no feet dragged through a crossfade. Worked on the blended base pose, under the upper
+	 *  body's layers. Only the soldiers' matched legs use it. */
+	bool bInertia = false;
+	int32 InertiaSerial = 0;
+	struct FInertiaBone { FVector Pos = FVector::ZeroVector, PosVel = FVector::ZeroVector, Rot = FVector::ZeroVector, RotVel = FVector::ZeroVector; };
+	TArray<FInertiaBone> Inertia;
+	TArray<FTransform> InertiaPose;
+	int32 InertiaSeen = 0;
+	uint16 InertiaBones = 0;
+	float InertiaLeft = 0.f;
+	void EaseInertia(FCompactPose& Pose);
 	/** With bLockRootTranslation: only clips on this skeleton are pinned (the mocap set). Set once, before any clip on it
 	 *  is sampled; the worker threads only compare the pointer. Null = pin every clip. */
 	static std::atomic<const USkeleton*> RootLockSkeleton;

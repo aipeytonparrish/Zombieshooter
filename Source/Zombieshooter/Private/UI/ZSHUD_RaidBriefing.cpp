@@ -350,10 +350,10 @@ void AZSHUD::DrawWarBriefingB47(const AZSGameState_Raid* GS, int32 PageIndex, co
 			{
 				// (Before the drop the mission's checklist is still empty - the box was missing from this page: the map's
 				// four numbered marks, in words.)
-				Keys.Add({ TEXT("1"), TEXT("THE GATE  -  TAKE IT"), Cream });
-				Keys.Add({ TEXT("2"), TEXT("THE FLAK GUNS  -  SET A CHARGE ON EACH"), Cream });
-				Keys.Add({ TEXT("3"), TEXT("THE GARRISON  -  BREAK IT, BRING BACK THE ORBS"), Cream });
-				Keys.Add({ TEXT("4"), TEXT("THE LANDING ZONE  -  HOLD IT TILL THE SHIP IS OVER YOU"), Cream });
+				Keys.Add({ TEXT("1"), FString::Printf(TEXT("PUT %d OF THEM DOWN  -  ANYWHERE"), GS->WarQuota), Cream });
+				Keys.Add({ TEXT("2"), TEXT("KILL THEIR COMMANDER WHEN HE COMES OUT"), Cream });
+				Keys.Add({ TEXT("3"), TEXT("TAKE THE INTEL OFF HIS BODY"), Cream });
+				Keys.Add({ TEXT("4"), TEXT("THE LANDING ZONE  -  GET OUT AND GET PAID"), Cream });
 			}
 		}
 		else if (PageIndex == 2)
@@ -650,19 +650,19 @@ void AZSHUD::DrawWarBriefingMap(const AZSGameState_Raid* GS, int32 PageIndex, fl
 	const TCHAR* TheirGun = bReichSide ? TEXT("T_B47_Token_Allies_Artillery") : TEXT("T_B47_Token_Axis_Artillery");
 	const TCHAR* OurFlag = bReichSide ? TEXT("T_B47_Flag_Axis") : TEXT("T_B47_Flag_Allies");
 	Mark(DropZone, TEXT("YOU DROP HERE"), Ours, 0.9f, true, OurInf, PageIndex == 0);
-	Mark(Checkpoint + FVector2D(-1500.f, 0.f), bMission ? TEXT("1  THE GATE") : TEXT("THE GATE"), Amber, 0.85f, true, TEXT("T_B47_Marker_Objective"), PageIndex == 1);
-	Mark(FlakA, bMission ? TEXT("2  FLAK") : TEXT("FLAK"), Theirs, 0.85f, false, TheirGun);
-	Mark(FlakB, bMission ? TEXT("2  FLAK") : TEXT("FLAK"), Theirs, 0.85f, false, TheirGun);
+	Mark(Checkpoint + FVector2D(-1500.f, 0.f), TEXT("THE GATE"), Amber, 0.85f, true, TEXT("T_B47_Marker_Objective"), PageIndex == 1);
+	Mark(FlakA, TEXT("FLAK"), Theirs, 0.85f, false, TheirGun);
+	Mark(FlakB, TEXT("FLAK"), Theirs, 0.85f, false, TheirGun);
 	Mark(LandingZone, bMission ? TEXT("4  LANDING ZONE") : TEXT("LANDING ZONE"), Ours, 0.85f, true, OurFlag, PageIndex == 2);
 	if (bMission)
 	{
 		if (bB47)
 		{
-			Mark(FVector2D(5200.f, 0.f), TEXT("3  THE GARRISON"), Amber, 0.85f, false, TEXT("T_B47_Marker_Battle"));
+			Mark(FVector2D(5200.f, 0.f), TEXT("1  HUNT THEM"), Amber, 0.85f, false, TEXT("T_B47_Marker_Battle"));
 		}
 		else
 		{
-			Label(TEXT("3  THE GARRISON"), 5200.f, 0.f, Amber, 0.85f);
+			Label(TEXT("1  HUNT THEM"), 5200.f, 0.f, Amber, 0.85f);
 		}
 	}
 	// North.

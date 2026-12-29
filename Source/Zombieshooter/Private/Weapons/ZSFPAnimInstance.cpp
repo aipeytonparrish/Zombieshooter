@@ -96,7 +96,7 @@ void UZSFPAnimInstance::FireSounds(float FromTime, float ToTime)
 	USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
 	auto Play = [Mesh, this](USoundBase* Sound, float Volume, float Pitch)
 	{
-		if (!Sound)
+		if (!Sound || bMuteClipSounds)
 		{
 			return;
 		}
@@ -263,7 +263,7 @@ void FZSFPAnimProxy::PostBlend(FPoseContext& Output)
 void FZSFPAnimProxy::PostBlendGrip(FPoseContext& Output)
 {
 	const float RightW = FMath::Clamp(IK.GripAlpha, 0.f, 1.f), LeftW = FMath::Clamp(IK.Alpha, 0.f, 1.f);
-	if ((RightW <= 0.001f && LeftW <= 0.001f) || IK.GunBone == NAME_None)
+	if ((RightW <= 0.001f && LeftW <= 0.001f && IK.ShoulderBack <= 0.001f) || IK.GunBone == NAME_None)
 	{
 		return;
 	}
@@ -309,6 +309,34 @@ void FZSFPAnimProxy::PostBlendGrip(FPoseContext& Output)
 		CS.SafeSetCSBoneTransforms(Set);
 	};
 	Solve(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), G.Right, RightW);
+	if (IK.ShoulderBack > 0.001f)
+	{
+		// (The clips were made for another camera: as the hand comes back to the gun the upper arm grazed the lens and its
+		// sleeve was cut open across the picture. Back and down as far as the hand still reaches.)
+		const FCompactPoseBoneIndex A = Find(TEXT("upperarm_l")), B = Find(TEXT("lowerarm_l")), C = Find(TEXT("hand_l"));
+		if (A.GetInt() != INDEX_NONE && B.GetInt() != INDEX_NONE && C.GetInt() != INDEX_NONE)
+		{
+			FTransform TA = CS.GetComponentSpaceTransform(A), TB = CS.GetComponentSpaceTransform(B), TC = CS.GetComponentSpaceTransform(C);
+			const FVector Hand = TC.GetLocation();
+			const float Reach = 0.985f * float(FVector::Dist(TA.GetLocation(), TB.GetLocation()) + FVector::Dist(TB.GetLocation(), Hand));
+			const FVector Away = FVector(0.f, -20.f, -18.f) * IK.ShoulderBack;
+			float S = 1.f;
+			while (S > 0.f && FVector::Dist(TA.GetLocation() + Away * S, Hand) > Reach) { S -= 0.1f; }
+			if (S > 0.f)
+			{
+				TA.AddToTranslation(Away * S);
+				TB.AddToTranslation(Away * S);
+				TC.AddToTranslation(Away * S);
+				const FQuat Rot = TC.GetRotation();
+				AnimationCore::SolveTwoBoneIK(TA, TB, TC, TB.GetLocation() + FVector(0.f, 0.f, -12.f), Hand, false, 1.0, 1.0);
+				TC.SetRotation(Rot);
+				// (And slimmer up there: what is left of the sleeve's open end stays under the picture's edge.)
+				TA.SetScale3D(TA.GetScale3D() * FMath::Lerp(1.f, 0.45f, IK.ShoulderBack));
+				TArray<FBoneTransform> Set = { FBoneTransform(A, TA), FBoneTransform(B, TB), FBoneTransform(C, TC) };
+				CS.SafeSetCSBoneTransforms(Set);
+			}
+		}
+	}
 	// The support hand comes back along the handguard when the arm cannot reach its place (a long gun held out).
 	FZSHandWrap LeftWrap = G.LeftWrap;
 	{
@@ -335,6 +363,8 @@ void UZSFPAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	Super::NativeUpdateAnimation(DeltaSeconds);
 	HandIK.Alpha = FMath::FInterpTo(HandIK.Alpha, HandIKTarget, DeltaSeconds, 10.f);
 	HandIK.GripAlpha = FMath::FInterpTo(HandIK.GripAlpha, HandIK.bGrip ? GripTarget : 0.f, DeltaSeconds, 14.f);
+
+	HandIK.ShoulderBack = FMath::FInterpTo(HandIK.ShoulderBack, ActionAnim && !ActionAnim->IsValidAdditive() && ActionAnim->GetPlayLength() > 1.f ? 1.f : 0.f, DeltaSeconds, 8.f);
 
 	IdleTime += DeltaSeconds;
 	WalkTime += DeltaSeconds * FMath::Clamp(Speed01, 0.6f, 1.3f);

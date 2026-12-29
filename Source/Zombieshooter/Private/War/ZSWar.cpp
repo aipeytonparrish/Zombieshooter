@@ -656,17 +656,17 @@ namespace ZSWar
 		const FString EnemyWord = Side == EZSWarSide::Reich ? TEXT("American") : TEXT("Reich");
 		Pages.Add({ TEXT("MISSION"), {
 			FString::Printf(TEXT("The old town at the heart of %s: one long street, burning, held by %s's garrison. You drop into the bombed ground sixty metres south of its gate."), *Where, *ArmyName(Enemy(Side))),
-			TEXT("First, the gate. Then up the street to the two flak guns on the market square: while they stand, no ship can come back for you. Walk up to each one and set the charge."),
-			FString::Printf(TEXT("Then break the garrison: put down %d of their soldiers, and bring back %d codex orbs. The orbs glow cyan; their converted soldiers carry them, and drop them when they fall."), Quota, OrbsWanted),
-			FString::Printf(TEXT("%s will send more men in as you fight. When the work is done, hold the landing zone until the ship is overhead. Orbs only count if you get them out."), *EnemyWord) },
-			TEXT("THE GATE.  TWO FLAK GUNS.  THE GARRISON.  THE ORBS.  OUT.") });
+			FString::Printf(TEXT("Go in and kill them wherever you find them. %d of them down, by you and your squad, and their commander will come out himself."), Quota),
+			TEXT("Kill him. He keeps their war plans on him: take them off the body."),
+			FString::Printf(TEXT("%s will send more men in as you fight. With the plans in hand, get to the landing zone and hold it until the ship is overhead. Nothing counts, and nobody is paid, until you are out."), *EnemyWord) },
+			TEXT("KILL.  THE COMMANDER.  THE INTEL.  OUT.") });
 		// One life (zs.War.Reinforcements 0, the campaign's rule): going down loses the mission. Tests can raise it.
 		Pages.Add({ TEXT("YOUR SQUAD"), {
 			FString::Printf(TEXT("You are %s One. %s drop with you. They call what they see: listen to them."), *SquadC, *Mates),
 			TEXT("Your orders:  1 follow me.  2 hold here.  3 move up to where I am looking.  4 breach where I am looking.  Q and E lean."),
 			Reinforcements > 0
 				? FString::Printf(TEXT("If you go down, %s drops you back in beside your squad - %d times. After that, you are on your own."), *HQc, Reinforcements)
-				: FString(TEXT("You have one life. If you go down, nobody comes for you: the mission is lost, the orbs with it, and the war counts it as lost. Walking away counts the same.")),
+				: FString(TEXT("You have one life. If you go down, nobody comes for you: the mission is lost, the plans and your loot with it, and the war counts it as lost. Walking away counts the same.")),
 			TEXT("Their converted soldiers take more killing than men. Aim for the head. Your rounds burn blue; theirs burn red - you will see where the fire is coming from."),
 			TEXT("Every man you put down, every core you bring out and every job done is experience - for you, and for the gun in your hands. Even a lost mission teaches a little."),
 			FString::Printf(TEXT("Good hunting. %s out."), *HQc) },

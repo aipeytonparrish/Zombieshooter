@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/ZSLayeredAnimInstance.h"
+#include "Animation/ZSMotionMatch.h"
 #include "ZSPlayerBodyAnimInstance.generated.h"
 
 class UAnimSequence;
@@ -61,6 +62,14 @@ struct FZSBodyAnimInput
 	bool bPlayerMotion = false;
 	/** The stick in the actor's frame (X forward, Y right; length 0..1). */
 	FVector LocalStick = FVector::ZeroVector;
+	/** Round 9 (motion-r9), the soldiers only: the legs by motion matching (zs.Soldier.MotionMatch), and where he will be
+	 *  and which way he will face at ZSMotionMatch::TrajTimes from now, in the actor's frame (X forward, Y right, cm; the
+	 *  yaw in degrees, + = right). bMatchCrouch: crouched too. bMatchNear: near enough for planted feet. */
+	bool bMotionMatch = false;
+	bool bMatchCrouch = false;
+	bool bMatchNear = false;
+	FVector2f TrajPos[ZSMotionMatch::TrajNum] = { FVector2f::ZeroVector, FVector2f::ZeroVector, FVector2f::ZeroVector };
+	float TrajYaw[ZSMotionMatch::TrajNum] = { 0.f, 0.f, 0.f };
 };
 
 /** A hand closing round a bar of the gun (body component space). The bar's centre line runs through Point along Axis;
@@ -185,8 +194,23 @@ struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 	/** Round 5: the crouch walk's strides lengthened by this (zs.Anim.CrouchStride), along this way (X forward, Y right). */
 	float StrideK = 1.f;
 	FVector2D StrideDir = FVector2D(1.f, 0.f);
+	/** Round 9 (motion-r9): the matched legs' weight, their strides (shorter too, below 1), and which feet the clip has on
+	 *  the ground (1 left, 2 right). Such a foot is held where it came down, in the world, until the clip lifts it; let go
+	 *  too far from the clip's own place, it takes a small step there. */
+	float MatchW = 0.f;
+	float MatchStride = 1.f;
+	uint8 MatchFeet = 0;
+	bool bPlant = false;
+	/** The straight back over the pack's low, bent run sat him back on his heels: the hips up this far (cm; no further than
+	 *  the legs reach), eased. */
+	float MatchTall = 0.f, MatchRise = 0.f;
+	float GoLean = 0.f;   // (how much of that forward lean is on)
+	float MatchOver = 0.f, MatchHips = 0.f;   // (standing, gun low: how far the hips are brought in over the feet, cm)
+	struct FPlant { bool bDown = false; FVector At = FVector::ZeroVector; float Yaw = 0.f; FVector Off = FVector::ZeroVector; float YawOff = 0.f; float Lift = 0.f; };
+	FPlant Plants[2];
 
 private:
+	void PlantFeet(FCSPose<FCompactPose>& CS, FVector (&FootAt)[2], FQuat (&FootTurn)[2]);
 	void PostBlendHands(FPoseContext& Output);
 	void MirrorForLefty(FPoseContext& Output);
 	/** Each bone's opposite (hand_l <-> hand_r; the spine is its own) and the reference pose's component-space
@@ -289,6 +313,9 @@ public:
 	FVector2D GetMoveLean() const { return MoveLean; }
 	/** 0..1: the stopping steps' share of the standing body. */
 	float GetStopAlpha() const { return StopW; }
+	/** Round 9 (motion-r9): the matcher's state, and how far the matched legs have the body (0-1, on his feet). */
+	const ZSMotionMatch::FState& GetMatch() const { return MatchState; }
+	float GetMatchWeight() const;
 	/** Round 5: the legs' yaw off the body (degrees, before the lefty mirror): the orientation warp plus turn in place. */
 	float GetLegYaw() const { return LegYaw; }
 	/** Round 5: the share of the run's bob kept in the chest (zs.Anim.Bounce, the player moving; 1 otherwise). */
@@ -303,6 +330,8 @@ public:
 	float GetHandLength() const { return HandLength; }
 	/** How far (cm) the shooting hand ended short of the gun's grip at the last update (0 = on it): dev checks. */
 	float GetRightGripGap() const;
+	/** Motion matching: how far the body stood forward over its feet at the last update (cm), for the gun to go with it. */
+	float GetMatchHips() const;
 	float GetLeftGripGap() const;
 	float GetLeftGripSlide() const;
 
@@ -445,6 +474,10 @@ private:
 	/** Samples the root's ground covered over a clip (cm, from its start, evenly spaced in time). */
 	static TArray<float> RootTravel(const UAnimSequence* Clip, int32 Samples);
 	void UpdateStop(float Dt, const FVector2D& V, float Speed, bool bAir);
+
+	// ---- Round 9 (motion-r9): the soldiers' legs by motion matching ----
+	void UpdateMatch(float Dt, float Speed, bool bAir);
+	ZSMotionMatch::FState MatchState;
 
 	// ---- Round 5 (motion-r5): omni movement, turn in place, starts, pivots - the player's body only ----
 	/** The root's yaw turned since the clip's start (degrees, + = right), evenly spaced in time. */

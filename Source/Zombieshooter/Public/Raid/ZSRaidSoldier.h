@@ -510,4 +510,25 @@ protected:
 	double NextBlindTry = 0.0;
 	bool bBlindShot = false;
 	float BlindW = 0.f;
+
+	// ---- Round 9 (motion-r9): motion matching (ZSRaidSoldierMatch.cpp) ----
+	/** Tells the body where he will be and face in the next 0.7 s (his path, his speed, his turn), and lets the matcher have
+	 *  his legs while zs.Soldier.MotionMatch is on. */
+	void UpdateMatchInput(FZSBodyAnimInput& In);
+	/** Dev: he runs the test course (zs.Soldier.Course) instead of thinking. True while he is on it. */
+	bool TickCourse(float Dt);
+public:
+	static void StartCourse(const TArray<FString>& Args, UWorld* World);
+	static void MeasureCourse(UWorld* World, float Dt);
+protected:
+	friend struct FZSSoldierCourse;
+	/** Degrees a second he is turning at toward DesiredYaw (0 = his feet stay where they are). */
+	float FaceRate = 0.f;
+	bool bMatchMoves = false;      // (the matched legs' softer starts and stops are on his movement)
+	float MoveWas[2] = { 0.f, 0.f };
+	/** The path follower stops him dead the moment he arrives or is sent another way: he runs it off at MMMove's braking. */
+	void KeepMomentum(float Dt);
+	FVector MatchVel = FVector::ZeroVector;
+	bool bOnCourse = false;
+	float CourseAim = 0.f;
 };

@@ -43,6 +43,8 @@
 
 static TAutoConsoleVariable<int32> CVarRaidPickups(TEXT("zs.Raid.Pickups"), 0,
 	TEXT("Raid: 1 = a dead fighter's rifle can be taken (Interact over it swaps it for the gun in your hands, for this mission only). Round 6: 0 by default (the owner: \"we shouldn't be able to pick up any guns on the battlefield\" - you fight with the gun you brought; ammunition is unlimited, zs.Ammo.Unlimited)."));
+static TAutoConsoleVariable<float> CVarSoldierGunGlow(TEXT("zs.Soldier.GunGlow"), 0.08f,
+	TEXT("How strongly the lit parts of a soldier's gun glow, of the strength the model was made with (1 = as made: the bloom hid the gun, two bars of light in his hands). Read as he gets the gun."));
 static TAutoConsoleVariable<float> CVarWarHitSparks(TEXT("zs.War.HitSparks"), 1.f,
 	TEXT("1947: sparks and ricochets off a soldier hit by a round, in the round's colour (size; 0 = blood only)."));
 
@@ -429,6 +431,7 @@ void AZSRaidSoldier::SpawnGun()
 	W->ItemId = Entry->ItemId;
 	W->FinishSpawning(GetActorTransform());
 	W->PrepareThirdPerson();
+	W->SetSightGlow(0.f, FMath::Max(CVarSoldierGunGlow.GetValueOnGameThread(), 0.f));
 	W->SetActorEnableCollision(false);
 	Gun = W;
 	RoundsInMag = FMath::Max(W->Stats.MagSize, 5);

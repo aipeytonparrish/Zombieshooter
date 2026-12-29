@@ -54,7 +54,7 @@ namespace ZSMotion5
 	{
 		return LoadObject<UAnimSequence>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
-	UAnimSequence* LoadRifle(const TCHAR* Name)
+	UAnimSequence* LoadMotionRifle(const TCHAR* Name)
 	{
 		return Load(FString::Printf(TEXT("%s%s.%s"), Rifle, Name, *FPaths::GetBaseFilename(Name)));
 	}
@@ -136,7 +136,7 @@ void UZSPlayerBodyAnimInstance::LoadMotionClips()
 	for (const TCHAR* N : { TEXT("RootMotion/Rifle_TurnL_90"), TEXT("RootMotion/Rifle_TurnR_90"), TEXT("RootMotion/Rifle_TurnL_180"), TEXT("RootMotion/Rifle_TurnR_180"),
 		TEXT("RootMotion/Rifle_Crouch_TurnL90"), TEXT("RootMotion/Rifle_Crouch_TurnR90") })
 	{
-		UAnimSequence* Clip = LoadRifle(N);
+		UAnimSequence* Clip = LoadMotionRifle(N);
 		TurnClips.Add(Clip);
 		TurnYawCurve.Add(RootYaw(Clip, Samples));
 		if (Clip && !bLogged)
@@ -149,7 +149,7 @@ void UZSPlayerBodyAnimInstance::LoadMotionClips()
 		TEXT("RootMotion/Rifle_StrafeRightStart"), TEXT("RootMotion/Rifle_SprintStart"),
 		TEXT("RootMotion/Rifle_WalkFwdStart90_L"), TEXT("RootMotion/Rifle_WalkFwdStart90_R"), TEXT("RootMotion/Rifle_WalkFwdStart180_L"), TEXT("RootMotion/Rifle_WalkFwdStart180_R") })
 	{
-		UAnimSequence* Clip = LoadRifle(N);
+		UAnimSequence* Clip = LoadMotionRifle(N);
 		StartClips.Add(Clip);
 		StartYawCurve.Add(RootYaw(Clip, Samples));   // (round 5: the turn-starts are played to how far the body has turned)
 		const TArray<float> Travel = RootTravel(Clip, 48);
@@ -198,7 +198,7 @@ void UZSPlayerBodyAnimInstance::LoadMotionClips()
 		TEXT("InPlace/Rifle_Crouch_StrafeRight135"), TEXT("InPlace/Rifle_Crouch_WalkBwd"), TEXT("InPlace/Rifle_Crouch_StrafeLeft135"),
 		TEXT("InPlace/Rifle_Crouch_WalkLt"), TEXT("InPlace/Rifle_Crouch_StrafeLeftt45") })
 	{
-		Crouch8.Add(LoadRifle(N));
+		Crouch8.Add(LoadMotionRifle(N));
 	}
 	bLogged = true;
 }

@@ -1190,10 +1190,10 @@ FLinearColor AZSWeaponBase::GetWarTint(const FLinearColor& Fallback) const
 static TAutoConsoleVariable<float> CVarZSGunGlow(TEXT("zs.Gun.Glow"), 0.03f,
 	TEXT("A gun in hand: how strongly its lit (blue or red) parts glow, of the strength the model was made with (two reviews saw the Garand's lights bloom over the frame; 1 = as made; 0.55 still looked the same, the glow far past white; at 0.2 the Thompson's magazine strip still clipped to white)."));
 
-void AZSWeaponBase::SetSightGlow(float Dim)
+void AZSWeaponBase::SetSightGlow(float Dim, float ScaleIs)
 {
 	Dim = FMath::Clamp(Dim, 0.f, 1.f);
-	const float Scale = FMath::Clamp(CVarZSGunGlow.GetValueOnGameThread(), 0.f, 2.f);
+	const float Scale = FMath::Clamp(ScaleIs >= 0.f ? ScaleIs : CVarZSGunGlow.GetValueOnGameThread(), 0.f, 2.f);
 	if (FMath::Abs(Dim - SightGlowShown) < 0.03f && !(Dim <= 0.f && SightGlowShown > 0.f) && FMath::IsNearlyEqual(Scale, SightGlowScale))
 	{
 		return;

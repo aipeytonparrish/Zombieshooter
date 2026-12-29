@@ -287,7 +287,7 @@ public:
 	void KillMuzzleLight();
 	/** Dims the gun's own glowing strips (the Meshy guns' GlowStrength) by Dim, 0..1: down the sights the strip right
 	 *  under the eye glared across the bottom of the picture. */
-	void SetSightGlow(float Dim);
+	void SetSightGlow(float Dim, float ScaleIs = -1.f);   // (ScaleIs: instead of zs.Gun.Glow, for a gun in another man's hands)
 	TArray<TWeakObjectPtr<class UMaterialInstanceDynamic>> SightGlowMIDs;
 	TArray<float> SightGlowBase;
 	float SightGlowShown = 0.f;

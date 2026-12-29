@@ -83,7 +83,7 @@ static TAutoConsoleVariable<float> CVarRaidGrit(TEXT("zs.Raid.Grit"), 1.f,
 	TEXT("Raid: the grade's grit - film grain, contrast, a little less colour, warm highlights over cool shadows, sharper detail (0 = the plain grade it had, 1 = the default, 1.5 = heavy)."));
 static TAutoConsoleVariable<float> CVarRaidGroundVariety(TEXT("zs.Raid.GroundVariety"), 1.f,
 	TEXT("SEAL mission: how much the desert floor varies - grey gravel flats, pale crests, dark hollows (0 = one sand everywhere). Read when the mission loads."));
-static TAutoConsoleVariable<float> CVarRaidMotionBlur(TEXT("zs.Raid.MotionBlur"), 0.1f,
+static TAutoConsoleVariable<float> CVarRaidMotionBlur(TEXT("zs.Raid.MotionBlur"), 0.3f,
 	TEXT("Raid: motion blur (the engine's default is 0.5, which smeared every turn). Read when the grade is next applied."));
 static TAutoConsoleVariable<float> CVarRaidWhiteTemp(TEXT("zs.Raid.WhiteTemp"), 5200.f,
 	TEXT("Raid: the camera's white balance in kelvin (6500 = the engine's daylight, which left the low sun's desert maroon and the dunes pink; lower cools the whole picture)."));

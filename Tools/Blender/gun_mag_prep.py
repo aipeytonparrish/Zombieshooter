@@ -5,7 +5,7 @@
 #          Saved/Blender/Mags/SM_ZS_<Gun>_NM.fbx (the body without it) and SM_ZS_<Gun>_Mag.fbx, and pictures of both.
 #          The Garand has no magazine: its en-bloc clip of eight is modelled (SM_ZS_Garand_Mag.fbx), the body is untouched.
 # Run: blender -b --factory-startup --python Tools/Blender/gun_mag_prep.py -- look|build [Gun ...]
-import bpy, bmesh, sys, os, math
+import bpy, bmesh, sys, os, math, json
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
@@ -16,6 +16,7 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 MODE = argv[0] if argv else "look"
 BODY = {"Thompson": "_Bare", "BAR": "_Bare", "MP40": "_Bare", "MG42": "_Bare", "Garand": "_Bare6", "G41": "_Bare6", "G41B": "_Bare6"}
 GUNS = argv[1:] or list(BODY)
+SEAL = json.load(open(ROOT + "/Tools/Seal/guns.json"))   # (the SEAL raid's guns: the same split, their numbers there)
 
 
 def log(*a):
@@ -23,7 +24,7 @@ def log(*a):
 
 
 def fbx_of(gun):
-    n = "SM_ZS_" + gun + BODY[gun]
+    n = "SM_ZS_" + gun + BODY.get(gun, "")
     return MESHY + n + "/" + n + ".fbx"
 
 
@@ -200,7 +201,7 @@ def export(o, path):
 
 if MODE == "build":
     for gun in GUNS:
-        o = load(fbx_of(gun)); sp = SPEC[gun]; px = pixels(gun)
+        o = load(fbx_of(gun)); sp = SPEC[gun] if gun in SPEC else SEAL[gun]; px = pixels(gun)
         bm = bmesh.new(); bm.from_mesh(o.data); uvl = bm.loops.layers.uv.active
         if sp is None:
             # The clip: two staggered rows of four cells in a dark sheet-steel clip, where the action would hold it - inside
@@ -231,6 +232,7 @@ if MODE == "build":
         near = [f for f in bm.faces if any(inside(v.co, 1.5) for v in f.verts)]
         geom = list({v for f in near for v in f.verts} | {e for f in near for e in f.edges}) + near
         bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-6, plane_co=(0, 0, z / 100.0), plane_no=(0, 0, 1))
+        bm.faces.index_update()   # (the cut makes faces with no number yet)
         mag_faces = [f for f in bm.faces if inside(f.calc_center_median())]
         steel, glow = pick_uvs(bm, uvl, px, mag_faces)
         # What stays attached to the gun by a hair is no part of the magazine: only pieces mostly inside the boxes go.
@@ -240,6 +242,7 @@ if MODE == "build":
         bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index in ids], context="FACES")
         mu = mb.loops.layers.uv.active
         bmesh.ops.delete(mb, geom=[f for f in mb.faces if f.index not in ids], context="FACES")
+        bmesh.ops.delete(mb, geom=[v for v in mb.verts if not v.link_faces], context="VERTS")   # (points left behind)
         # The size of the magazine's top, for the neck that goes up into the gun.
         topv = [v.co for v in mb.verts if v.co.z * 100 > z - 0.6]
         xs = [-c.y * 100 for c in topv]; ys = [-c.x * 100 for c in topv]

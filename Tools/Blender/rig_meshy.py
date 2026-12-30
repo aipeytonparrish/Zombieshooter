@@ -48,7 +48,7 @@ def verts_np(o):
 # ---------------------------------------------------------------------------------------------- 1. the statue
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-bpy.ops.import_scene.fbx(filepath=IN)
+(bpy.ops.import_scene.gltf if IN.lower().endswith(".glb") else bpy.ops.import_scene.fbx)(filepath=IN)
 hi = [o for o in bpy.data.objects if o.type == "MESH"][0]
 hi.name = "HI"
 select_only(hi)

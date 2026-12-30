@@ -121,6 +121,7 @@ public:
 	void DrawWarBriefingB47(const class AZSGameState_Raid* GS, int32 PageIndex, const FString& PageHead, const TArray<FString>& PageParas, float Scale);
 	// (Round 6, ui-r6) The 1947 debrief on the Bionic 47 plates: the rewards as lit plates that count up, the mission and the
 	// squad on riveted panels, HQ's word, the way on as buttons (ZSHUD_Raid.cpp; zs.Hud.DebriefB47).
+	void DrawSealDebrief(const class AZSGameState_Raid* GS, bool bWon, float A, float Scale);
 	void DrawWarDebriefB47(const class AZSGameState_Raid* GS, const TArray<TPair<FString, FString>>& Left, const TArray<TPair<FString, FString>>& Right, bool bWon, float A, float Top, float Scale);
 	// (Round 6, ui-r6) The 1947 kill feed under the war panel, right-aligned to Right from Top (ZSHUD_Raid.cpp; zs.Hud.KillFeed).
 	void DrawKillFeed(const class AZSGameState_Raid* GS, float Right, float Top, float Scale);

@@ -25,6 +25,8 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "Weapons/ZSWeaponCatalog.h"
+#include "Raid/ZSRaidTerrain.h"
+#include "Seal/ZSSealMenus.h"
 
 namespace
 {
@@ -609,6 +611,14 @@ void AZSStation::RefreshPreview()
 		{
 			const FName Gun = War ? ZSWarGear::CarriedGun(*War) : ZSWar::GunFor(Side, 0);   // (20 Dec: the captured Reich guns too, once unlocked)
 			Front->ShowWarOperator(static_cast<uint8>(Side), Tier, Gun, true);
+			return;
+		}
+	}
+	else if (!bLookOverride && AZSRaidTerrain::IsSealTheatre() && Type == EZSStationType::Character)
+	{
+		if (AZSFrontEndGameMode* Front = GetWorld() ? GetWorld()->GetAuthGameMode<AZSFrontEndGameMode>() : nullptr)
+		{
+			Front->ShowSealOperator(ZSSealMenus::Outfit(this), ZSSealMenus::Primary(this));
 			return;
 		}
 	}

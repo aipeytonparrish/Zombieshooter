@@ -1799,6 +1799,7 @@ static const FZSGunHold GZSGunHolds[] = {
 #define ZS_GUN_HOLD(G, C0, C1, C2, C3, C4, C5, RT0, RT1, LT0, LT1, RR, LR, LB, RU, W0, W1, W2, W3, H0, H1, H2, H3, H4) \
 	{ TEXT(#G), { C0, C1, C2, C3, C4, C5 }, { RT0, RT1 }, { LT0, LT1 }, RR, LR, LB, RU, { W0, W1, W2, W3 }, { H0, H1, H2, H3, H4 } },
 #include "ZSGunHoldTable.inl"
+#include "ZSGunHoldTableSeal.inl"
 #undef ZS_GUN_HOLD
 };
 

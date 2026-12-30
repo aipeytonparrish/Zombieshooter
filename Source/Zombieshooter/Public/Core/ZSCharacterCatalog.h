@@ -44,6 +44,15 @@ namespace ZSCharacterCatalog
 	 *  metal, a red eye) and the Iron Guard (heavy plate). Tier 4, the Machine Knight, is the big cyborg (WarReichBody).
 	 *  To swap a tier's model: its row's Mesh in Bodies(). (Added at the end: the saved looks keep their indices.) */
 	constexpr int32 WarReichMenBody = 13;
+	/** The SEAL raid (Tools/Seal): seven SEALs (assaulter, breacher, recon, corpsman, night, desert, mountain), four
+	 *  fighters, the Quartermaster, two villagers, the helicopter's crew. */
+	constexpr int32 SealBody = 16;
+	constexpr int32 SealBodies = 7;
+	constexpr int32 FighterBody = 23;
+	constexpr int32 CommanderBody = 27;
+	constexpr int32 VillagerBody = 28;
+	constexpr int32 AircrewBody = 30;
+	constexpr int32 SealBodyEnd = 31;
 	/** A Reich man's body (tiers 1-3, WarReichMenBody..+2). */
 	ZOMBIESHOOTER_API bool IsReichMan(int32 Index);
 	/**

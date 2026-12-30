@@ -57,6 +57,8 @@ namespace
 #include "ZSGunModularParts.inl"
 	// The owner's Meshy AI guns for the 1947 war: one body each, the "~" places read off their pictures.
 #include "ZSGunMeshyParts.inl"
+	// The SEAL raid's guns (Meshy again, Tools/Seal): the same one-body scans, with real sights mounted as parts.
+#include "ZSGunSealParts.inl"
 #undef ZS_GUN_BEGIN
 #undef ZS_GUN_PART
 #undef ZS_GUN_END
@@ -122,6 +124,15 @@ namespace
 		{ TEXT("G41"), ZS_PARTS(G41), TEXT("Gewehr 41/47"), EZSWeaponClass::Marksman, 55.f, 360.f, 10, 0.72f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector, FVector(9.f, -4.5f, 2.f), true },   // (a listed hold since 20 Dec, as the captured one's, so zs.Grip.SupportFwd moves it too)
 		{ TEXT("MG42"), ZS_PARTS(MG42), TEXT("MG 42/47"), EZSWeaponClass::LMG, 31.f, 900.f, 75, 0.84f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector, FVector(16.f, -4.5f, 2.5f), true },   // (the folded bipod legs, their middle: not the hot barrel jacket; 28 to 16, 07:00: at the hip the arm locked straight and the hand fell short onto the top of the jacket - zs.Grip.Debug showed the hold out of reach)
 		{ TEXT("G41B"), ZS_PARTS(G41B), TEXT("Gewehr 41 (captured)"), EZSWeaponClass::Marksman, 55.f, 360.f, 10, 0.55f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector, FVector(9.f, -4.5f, 0.5f), true, 0.f, 5.f },   // (5 forward: the scope sits 5 cm further from the butt than the plain rifle's sights)
+		// The SEAL raid (Tools/Seal). Full-power numbers: two rounds in the chest put a man down.
+		{ TEXT("SFCQB"), ZS_PARTS(SFCQB), TEXT("CQB Carbine"), EZSWeaponClass::AssaultRifle, 38.f, 820.f, 30, 0.8f, TEXT("WeaponARifle002/Combined_Cues/Cue_WpnARifle002_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFSCAR"), ZS_PARTS(SFSCAR), TEXT("Battle Rifle"), EZSWeaponClass::AssaultRifle, 54.f, 560.f, 20, 0.8f, TEXT("WeaponARifle005/Combined_Cues/Cue_WpnARifle005_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFDMR"), ZS_PARTS(SFDMR), TEXT("Marksman Rifle"), EZSWeaponClass::Marksman, 82.f, 300.f, 20, 0.3f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
+		{ TEXT("SFLMG"), ZS_PARTS(SFLMG), TEXT("Squad Machine Gun"), EZSWeaponClass::LMG, 40.f, 760.f, 100, 0.82f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFShot"), ZS_PARTS(SFShot), TEXT("Breaching Shotgun"), EZSWeaponClass::Shotgun, 17.f, 75.f, 7, 0.86f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
+		{ TEXT("SFAK"), ZS_PARTS(SFAK), TEXT("Kalashnikov"), EZSWeaponClass::AssaultRifle, 44.f, 600.f, 30, 0.86f, TEXT("WeaponARifle003/Combined_Cues/Cue_WpnARifle003_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFPKM"), ZS_PARTS(SFPKM), TEXT("Belt-fed PK"), EZSWeaponClass::LMG, 46.f, 680.f, 100, 0.86f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFSVD"), ZS_PARTS(SFSVD), TEXT("Dragunov"), EZSWeaponClass::Marksman, 80.f, 220.f, 10, 0.32f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
 	};
 #undef ZS_PARTS
 
@@ -423,7 +434,7 @@ namespace
 
 bool AZSWeapon_Collection::PartPoint(const FString& GunIn, EZSGunPartRole Role, FVector& Out)
 {
-	const FString Gun = GunIn.StartsWith(TEXT("WW_")) ? GunIn.RightChop(3) : GunIn;
+	const FString Gun = GunIn.StartsWith(TEXT("WW_")) ? GunIn.RightChop(3) : GunIn.StartsWith(TEXT("SF_")) ? TEXT("SF") + GunIn.RightChop(3) : GunIn;
 	const FGunSpec* Spec = nullptr;
 	for (const FGunSpec& S : GunSpecs)
 	{
@@ -543,6 +554,22 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	S.FireModes = bDMR ? TArray<EZSFireMode>{ EZSFireMode::Semi } : (bSMG ? TArray<EZSFireMode>{ EZSFireMode::Auto, EZSFireMode::Semi }
 		: TArray<EZSFireMode>{ EZSFireMode::Auto, EZSFireMode::Burst, EZSFireMode::Semi });
 	S.BurstCount = 3;
+	const bool bRaid = FCString::Strnicmp(Gun, TEXT("SF"), 2) == 0;   // (the SEAL raid's own)
+	if (bRaid && Spec->Class == EZSWeaponClass::Shotgun)
+	{
+		S.PelletCount = 9;
+		S.FireModes = { EZSFireMode::Semi };
+		S.FalloffStart = 900.f; S.FalloffEnd = 2800.f; S.MinDamageMultiplier = 0.35f;
+	}
+	else if (bRaid && Spec->Class == EZSWeaponClass::LMG)
+	{
+		S.FireModes = { EZSFireMode::Auto };
+	}
+	else if (bRaid && !bDMR)
+	{
+		S.FireModes = { EZSFireMode::Auto, EZSFireMode::Semi };
+		S.FalloffStart = 5000.f; S.FalloffEnd = 16000.f;
+	}
 	S.TacticalReloadTime = bSMG ? 1.9f : (bDMR ? 2.6f : 2.2f);
 	S.EmptyReloadTime = bSMG ? 2.4f : (bDMR ? 3.2f : 2.8f);
 	if (Spec->Mag >= 50) { S.TacticalReloadTime += 0.6f; S.EmptyReloadTime += 0.6f; }   // drum
@@ -576,7 +603,7 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	// settles back onto the mark, the BAR a slow heavy climb pulling right, the Thompson's .45 a stiff climb, the MP 40
 	// an easy one, the MG 42 a fast hammering that wanders. Degrees of aim per round (pitch; yaw +right).
 	IConsoleVariable* const FeelVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Gun.Feel"));
-	if (Spec->bWhole && (!FeelVar || FeelVar->GetInt() != 0))
+	if ((Spec->bWhole || bRaid) && (!FeelVar || FeelVar->GetInt() != 0))
 	{
 		struct FFeel { const TCHAR* Gun; float First, Rest, Climb, Drift, Rand, ADS, Apply, Rate, Frac, Back, Pitch; };
 		static const FFeel Feels[] = {
@@ -588,6 +615,15 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 			{ TEXT("Thompson"), 0.42f, 0.27f, 0.006f,-0.05f,  0.1f,  0.72f, 26.f,  12.f,  0.8f,  2.f,  1.5f },
 			{ TEXT("MP40"),     0.3f,  0.19f, 0.003f, 0.03f,  0.07f, 0.75f, 24.f,  13.f,  0.85f, 1.5f, 1.1f },
 			{ TEXT("MG42"),     0.5f,  0.31f, 0.005f, 0.12f,  0.24f, 0.7f,  30.f,  9.f,   0.7f,  2.4f, 1.9f },
+			// The SEAL raid's: the carbine flat and quick, the 7.62s a shove a round, the machine guns a push that walks up.
+			{ TEXT("SFCQB"),    0.42f, 0.27f, 0.004f, 0.04f,  0.1f,  0.7f,  28.f,  12.f,  0.8f,  1.9f, 1.4f },
+			{ TEXT("SFSCAR"),   0.85f, 0.6f,  0.006f, 0.07f,  0.16f, 0.68f, 30.f,  9.5f,  0.75f, 3.f,  2.3f },
+			{ TEXT("SFDMR"),    1.35f, 1.35f, 0.f,    0.06f,  0.18f, 0.6f,  34.f,  8.f,   0.88f, 3.8f, 3.f },
+			{ TEXT("SFLMG"),    0.5f,  0.32f, 0.003f, 0.06f,  0.18f, 0.72f, 28.f,  9.f,   0.7f,  2.4f, 1.6f },
+			{ TEXT("SFShot"),   3.2f,  3.2f,  0.f,    0.1f,   0.5f,  0.7f,  36.f,  7.f,   0.85f, 5.5f, 5.f },
+			{ TEXT("SFAK"),     0.66f, 0.46f, 0.006f, 0.1f,   0.18f, 0.72f, 28.f,  10.f,  0.72f, 2.6f, 2.f },
+			{ TEXT("SFPKM"),    0.6f,  0.42f, 0.004f, 0.1f,   0.22f, 0.72f, 30.f,  8.5f,  0.68f, 2.8f, 2.f },
+			{ TEXT("SFSVD"),    1.3f,  1.3f,  0.f,   -0.06f,  0.2f,  0.62f, 34.f,  8.f,   0.86f, 3.8f, 3.f },
 		};
 		for (const FFeel& F : Feels)
 		{
@@ -646,6 +682,17 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 			}
 		}
 	}
+	for (int32 i = 0; i < Spec->NumParts; ++i)
+	{
+		// "~Rail": a flat top with nothing on it - the raid's own holographic sight goes there, its foot on the rail, its ring
+		// over the bore.
+		if (FCString::Strcmp(Spec->Parts[i].Name, TEXT("~Rail")) != 0) { continue; }
+		const FGunPart& Sight = SFHolo_Parts[0];
+		const FGunPart& Dot = SFHolo_Parts[1];
+		const FVector Shift(Spec->Parts[i].Min.X - Sight.Min.X, 0.f, Spec->Parts[i].Max.Z - Sight.Min.Z);
+		Use.Add({ { Sight.Name, Sight.Role, Sight.Min + Shift, Sight.Max + Shift }, TEXT("SFHolo"), Shift });
+		Use.Add({ { Dot.Name, Dot.Role, Dot.Min + Shift, Dot.Max + Shift }, TEXT("SFHolo"), Shift });
+	}
 	for (int32 i = 0; i < Use.Num(); ++i)
 	{
 		const FGunPart& P = Use[i].P;
@@ -693,7 +740,8 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 		Part.RequiredAttachment = Requires;
 		Part.bNoCamo = P.Role == EZSGunPartRole::Reticle;
 		Part.bFactoryOptic = TakesOptics(*Spec) && (P.Role == EZSGunPartRole::Optic || P.Role == EZSGunPartRole::Reticle || P.Role == EZSGunPartRole::Mount);
-		if (P.Role == EZSGunPartRole::Optic)
+		const bool bHolo = FCString::Strcmp(MeshGun, TEXT("SFHolo")) == 0;   // (hollow already, with a ring of its own)
+		if (P.Role == EZSGunPartRole::Optic && !bHolo)
 		{
 			Part.bFlattenWhenAiming = true;   // a clear window through the whole rear of the sight once aimed
 			Part.FlattenPivotX = P.Min.X;
@@ -702,7 +750,12 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 		{
 			Part.ScopedVisibility = 1;   // the scope body and its texture reticle go when fully scoped in (crosshair added below)
 		}
-		if (P.Role == EZSGunPartRole::Reticle && Spec->ScopeFOV >= 0.7f)
+		if (P.Role == EZSGunPartRole::Reticle && bHolo)
+		{
+			Part.Offset = ToWeaponSpace * FTransform(Centre(P));
+			Part.MaterialOverride = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/ZS_Imported/Materials/M_ZS_Reticle.M_ZS_Reticle")));
+		}
+		else if (P.Role == EZSGunPartRole::Reticle && Spec->ScopeFOV >= 0.7f)
 		{
 			// Red-dot sights: the pack's dots are a couple of texels and vanish; a 3.5 mm glowing dot of our own instead.
 			Part.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Sphere.Sphere")));

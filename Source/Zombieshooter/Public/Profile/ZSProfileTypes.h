@@ -156,6 +156,28 @@ struct FZSRunResult
 	UPROPERTY(BlueprintReadOnly, Category = "Run") TArray<FText> Unlocks;
 };
 
+/** The SEAL raid (ZSSealMenus): what he wears and carries, what he has bought, and his record. (Money and level are the
+ *  profile's own.) */
+USTRUCT(BlueprintType)
+struct FZSSealState
+{
+	GENERATED_BODY()
+
+	/** 0..6, from ZSCharacterCatalog::SealBody. */
+	UPROPERTY(SaveGame) uint8 Outfit = 0;
+	UPROPERTY(SaveGame) TArray<uint8> OwnedOutfits;
+	/** A ZSWeaponCatalog id; none = the issue rifle. */
+	UPROPERTY(SaveGame) FName Primary;
+	UPROPERTY(SaveGame) TArray<FName> OwnedGuns;
+	UPROPERTY(SaveGame) int32 Runs = 0;
+	UPROPERTY(SaveGame) int32 Won = 0;
+	UPROPERTY(SaveGame) int32 AllHome = 0;
+	UPROPERTY(SaveGame) int32 Kills = 0;
+	UPROPERTY(SaveGame) int32 Intel = 0;
+	UPROPERTY(SaveGame) int32 BestPay = 0;
+	UPROPERTY(SaveGame) float Fastest = 0.f;
+};
+
 /**
  * 1947 (the war game, ZSWar): the side you fight for, the codex orbs you have brought home, who holds each territory
  * of the war map and how strong they are there, and the men who drop in with you. Never written by a test launch.

@@ -25,6 +25,7 @@ public:
 	float Speed = 0.f;
 	/** Crouched down, head low (afraid). */
 	bool bCower = false;
+	bool HandsUp() const { return bHandsUp; }
 	/** Which of the idles he stands in (any number: it wraps). */
 	int32 IdleVariant = 0;
 
@@ -50,6 +51,8 @@ private:
 	float IdleT = 0.f, WalkT = 0.f, RunT = 0.f, CowerT = 0.f, DeathT = 0.f;
 	bool bClipsTried = false;   // (one try: a missing pack is not looked for again every frame)
 	float IdleW = 1.f, WalkW = 0.f, RunW = 0.f, CowerW = 0.f, DeathW = 0.f;
+	bool bHandsUp = false;
+	float CowerDir = 1.f;
 };
 
 UENUM()

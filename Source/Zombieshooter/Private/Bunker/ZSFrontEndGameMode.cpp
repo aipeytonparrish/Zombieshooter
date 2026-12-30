@@ -34,6 +34,9 @@
 #include "TimerManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture.h"
+#include "Seal/ZSSealHelo.h"
+#include "Seal/ZSSealMap.h"
+#include "Seal/ZSSealMenus.h"
 
 static TAutoConsoleVariable<float> CVarFrontEndYaw(TEXT("zs.FrontEnd.Yaw"), 45.f,
 	TEXT("Military front end: the way the menu camera looks across the staging area (degrees from north; 45 = north-east, the low sun behind the camera lighting the team and the dunes; -80 = into the dusk with the compound on the horizon). Read when the front end opens."));
@@ -46,6 +49,20 @@ static TAutoConsoleVariable<FString> CVarFrontEndWarSpot(TEXT("zs.FrontEnd.WarSp
 static bool IsWarFront()
 {
 	return ZSBunkerMenus::IsMilitary() && ZSWar::IsOn();
+}
+
+static TAutoConsoleVariable<FString> CVarFrontEndSeal(TEXT("zs.FrontEnd.Seal"), TEXT("20:1900:250:58:300"),
+	TEXT("SEAL front end: the camera's facing (degrees from north), then the helicopter: cm behind the operator, cm to the right, its turn from the camera's facing; then the operator's own offset north of the landing zone, cm."));
+static float SealFront(int32 I)
+{
+	TArray<FString> N;
+	CVarFrontEndSeal.GetValueOnGameThread().ParseIntoArray(N, TEXT(":"));
+	return N.IsValidIndex(I) ? FCString::Atof(*N[I]) : 0.f;
+}
+// The SEAL game (zs.War 0): the menu stands on the raid's own landing zone, by the helicopter.
+static bool IsSealFront()
+{
+	return ZSBunkerMenus::IsMilitary() && !ZSWar::IsOn();
 }
 
 static TAutoConsoleVariable<int32> CVarFrontEndSquad(TEXT("zs.FrontEnd.Squad"), 1,
@@ -61,12 +78,18 @@ FVector AZSFrontEndGameMode::StagingSpot()
 		const FVector2D Off = N.Num() == 2 ? FVector2D(FCString::Atof(*N[0]), FCString::Atof(*N[1])) : FVector2D(300.f, 0.f);
 		return AZSRaidTerrain::OnGround(ZSWarLayout::DropZone + Off);
 	}
+	if (IsSealFront())
+	{
+		const FVector Lz = AZSSealMap::Layout().Point(TEXT("lz"));
+		return AZSRaidTerrain::OnGround(Lz.X + SealFront(4), Lz.Y);
+	}
 	// The landing zone where Mule picks the team up: dead level, 200 m east of the compound, open to the west.
 	return AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction + FVector2D(400.f, 600.f));
 }
 
 float AZSFrontEndGameMode::CameraYaw()
 {
+	if (IsSealFront()) { return SealFront(0); }
 	return IsWarFront() ? CVarFrontEndWarYaw.GetValueOnGameThread() : CVarFrontEndYaw.GetValueOnGameThread();
 }
 
@@ -103,6 +126,7 @@ void AZSFrontEndGameMode::InitGame(const FString& MapName, const FString& Option
 	// desert and compound.
 	const bool bWar = IsWarFront();
 	AZSRaidTerrain::SetWarTheatre(bWar);
+	AZSRaidTerrain::SetSealTheatre(IsSealFront());
 	AZSRaidTerrain::SetWarWeather(0);   // (the hero stands in the dusk whatever the last mission was)
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -117,6 +141,10 @@ void AZSFrontEndGameMode::InitGame(const FString& MapName, const FString& Option
 		{
 			Town->Build();
 		}
+	}
+	else if (IsSealFront())
+	{
+		if (AZSSealMap* Valley = World->SpawnActor<AZSSealMap>(AZSSealMap::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params)) { Valley->Build(); }
 	}
 	else
 	{
@@ -200,6 +228,78 @@ void AZSFrontEndGameMode::ShowWarOperator(uint8 InSide, int32 Tier, FName Gun, b
 	UE_LOG(LogZS, Log, TEXT("Front end: the operator is %s tier %d with %s."), *ZSWar::SideName(Side), Tier, *S->GunId.ToString());
 }
 
+void AZSFrontEndGameMode::ShowSealOperator(int32 Outfit, FName Gun)
+{
+	UWorld* World = GetWorld();
+	AZSStation* Locker = nullptr;
+	for (TActorIterator<AZSStation> It(World); It; ++It)
+	{
+		if (It->Type == EZSStationType::Character) { Locker = *It; break; }
+	}
+	USkeletalMeshComponent* Spot = Locker ? Locker->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+	const FString Key = FString::Printf(TEXT("seal/%d/%s"), Outfit, *Gun.ToString());
+	if (!Spot || (Operator && Key == OperatorKey)) { return; }
+	if (Operator) { Operator->Destroy(); Operator = nullptr; }
+	OperatorKey = Key;
+	Spot->SetHiddenInGame(true, true);
+	const FTransform T(FRotator(0.f, Spot->GetComponentRotation().Yaw + 90.f, 0.f), Spot->GetComponentLocation() + FVector(0.f, 0.f, 98.f));
+	AZSRaidSoldier* S = World->SpawnActorDeferred<AZSRaidSoldier>(AZSRaidSoldier::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!S) { return; }
+	S->Team = EZSRaidTeam::Seal;
+	S->BodyIndex = ZSCharacterCatalog::SealBody + FMath::Clamp(Outfit, 0, ZSCharacterCatalog::SealBodies - 1);
+	S->GunId = Gun;
+	S->CallSign = FText::FromString(TEXT("Kestrel One"));
+	S->FinishSpawning(T);
+	S->SetRiding(true);
+	S->SetMenuPose(1, 0.f);
+	Operator = S;
+}
+
+void AZSFrontEndGameMode::DressSealStaging()
+{
+	UWorld* World = GetWorld();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const float Yaw = CameraYaw();
+	Helo = World->SpawnActor<AZSSealHelo>(AZSSealHelo::StaticClass(), FTransform(FRotator(0.f, Yaw + SealFront(3), 0.f), Staging(SealFront(1), SealFront(2))), Params);
+	if (Helo && Helo->HasBody()) { Helo->Park(); }
+	else if (Helo) { Helo->Destroy(); Helo = nullptr; }
+	// The three who fly with him, in the raid's own outfits, waiting.
+	struct FMan { const TCHAR* Name; int32 Body; const TCHAR* Gun; float F, R, Face; int32 Pose; float Phase; };
+	static const FMan Men[] = { { TEXT("Mako"), 2, TEXT("SF_DMR"), 420.f, -110.f, 165.f, 2, 2.1f }, { TEXT("Brick"), 1, TEXT("SF_LMG"), 330.f, 330.f, 205.f, 4, 4.3f }, { TEXT("Doc"), 3, TEXT("SF_SCAR"), 700.f, 120.f, 190.f, 1, 5.7f } };
+	for (const FMan& M : Men)
+	{
+		const FTransform T(FRotator(0.f, Yaw + M.Face, 0.f), Staging(M.F, M.R, 96.f));
+		AZSRaidSoldier* S = World->SpawnActorDeferred<AZSRaidSoldier>(AZSRaidSoldier::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!S) { continue; }
+		S->Team = EZSRaidTeam::Seal;
+		S->BodyIndex = ZSCharacterCatalog::SealBody + M.Body;
+		S->GunId = M.Gun;
+		S->CallSign = FText::FromString(M.Name);
+		S->FinishSpawning(T);
+		S->SetRiding(true);
+		S->SetMenuPose(M.Pose, M.Phase);
+	}
+	auto Light = [World, &Params](const FVector& At, float Candelas, float Radius, const FLinearColor& Colour)
+	{
+		if (APointLight* L = World->SpawnActor<APointLight>(APointLight::StaticClass(), FTransform(At), Params))
+		{
+			UPointLightComponent* C = Cast<UPointLightComponent>(L->GetLightComponent());
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetIntensityUnits(ELightUnits::Candelas);
+			C->SetIntensity(Candelas);
+			C->SetAttenuationRadius(Radius);
+			C->SetLightColor(Colour);
+			C->SetSourceRadius(20.f);
+			C->SetCastShadows(false);
+		}
+	};
+	Light(Staging(-190.f, -260.f, 210.f), 10.f, 600.f, FLinearColor(1.f, 0.88f, 0.74f));
+	Light(Staging(150.f, 40.f, 230.f), 6.f, 700.f, FLinearColor(0.85f, 0.9f, 1.f));
+	ShowSealOperator(ZSSealMenus::Outfit(this), ZSSealMenus::Primary(this));
+	UE_LOG(LogZS, Log, TEXT("Front end: Kestrel is on the landing zone%s."), Helo ? TEXT(" with the helicopter") : TEXT(" (no helicopter model here)"));
+}
+
 AActor* AZSFrontEndGameMode::ChoosePlayerStart_Implementation(AController* Player)
 {
 	return Start ? Start.Get() : Super::ChoosePlayerStart_Implementation(Player);
@@ -256,7 +356,7 @@ void AZSFrontEndGameMode::BeginPlay()
 		}), 0.05f, false);
 		return;
 	}
-	DressStaging();
+	if (IsSealFront()) { DressSealStaging(); } else { DressStaging(); }
 	Wind = ZSRaidAudio::StartWindBed(this, 0.55f);   // (the menus' sounds play over it)
 	Super::BeginPlay();   // (opens the main menu a moment later)
 	// (The next mission's files, read while the menu is up.)

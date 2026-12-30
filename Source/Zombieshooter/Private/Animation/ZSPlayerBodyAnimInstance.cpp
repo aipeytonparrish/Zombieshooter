@@ -785,6 +785,21 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		PoseTime = FMath::Fmod(PoseTime + Dt, FMath::Max(0.1f, PoseClip->GetPlayLength()));
 	}
+	if (LoiterClip)
+	{
+		// (In at his own pace, out as fast as a startled man moves.)
+		LoiterW = FMath::FInterpConstantTo(LoiterW, bLoiterOn ? 1.f : 0.f, Dt, bLoiterOnce ? (bLoiterOn ? 9.f : 3.2f) : bLoiterOn ? 1.1f : 2.6f);
+		if (bLoiterOnce)
+		{
+			LoiterTime = FMath::Min(LoiterTime + Dt, LoiterClip->GetPlayLength() - 0.01f);
+			bLoiterOn = LoiterTime < LoiterClip->GetPlayLength() - 0.35f;
+			if (!bLoiterOn && LoiterW <= 0.f) { bLoiterOnce = false; }
+		}
+		else
+		{
+			LoiterTime = FMath::Fmod(LoiterTime + Dt, FMath::Max(0.1f, LoiterClip->GetPlayLength()));
+		}
+	}
 	// While a death clip plays, the hips' speed (the ragdoll takes it over, so a collapse does not stop dead mid-fall).
 	if (DeathClip)
 	{
@@ -1095,7 +1110,12 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	// (Eased: a whole-body clip - the roll, a vault - comes in and goes out on an S curve, not a straight ramp.)
 	const float ActW = FMath::Clamp(Action.Weight, 0.f, 1.f);
 	const float FullAction = (Action.Clip != INDEX_NONE && Action.bFullBody) ? ActW * ActW * (3.f - 2.f * ActW) * Live : 0.f;
-	const float Base = Live - FullAction;
+	const float Loiter = LoiterClip ? GetLoiter() * (Live - FullAction) : 0.f;
+	if (Loiter > 0.001f)
+	{
+		AddLayer(Out, LoiterClip, LoiterTime, Loiter, true);
+	}
+	const float Base = Live - FullAction - Loiter;
 	const float Ground = Base * (1.f - AirAlpha);
 	const float Prone = Ground * ProneW;
 	// (Round 4: the stopping steps take their share of the standing body.)

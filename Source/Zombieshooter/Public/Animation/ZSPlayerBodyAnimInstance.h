@@ -308,6 +308,21 @@ public:
 	/** A pose that takes the whole body, looping (the front end's men at ease, sat or knelt); none = the usual. */
 	void SetPoseClip(UAnimSequence* Clip, float StartTime = 0.f) { PoseClip = Clip; PoseTime = StartTime; }
 	bool HasPoseClip() const { return PoseClip != nullptr; }
+	/** A filmed idle over the standing body, looping, in and out on a blend (a bored guard, a smoke, the map on the table); none = out. */
+	void SetLoiterClip(UAnimSequence* Clip, float StartTime = 0.f)
+	{
+		if (Clip && !bLoiterOnce && (!LoiterClip || LoiterW < 0.01f)) { LoiterClip = Clip; LoiterTime = StartTime; }
+		if (bLoiterOnce) { return; }   // (a filmed one-shot is on)
+		bLoiterOn = Clip != nullptr;
+	}
+	/** A filmed clip for the whole body, once, quickly in and out (a man buckling as he is hit). */
+	void PlayOnce(UAnimSequence* Clip)
+	{
+		if (Clip) { LoiterClip = Clip; LoiterTime = 0.f; LoiterW = 0.f; bLoiterOnce = true; bLoiterOn = true; }
+	}
+	bool IsPlayingOnce() const { return bLoiterOnce; }
+	/** 0..1: how much of him the filmed idle has. */
+	float GetLoiter() const { return LoiterW * LoiterW * (3.f - 2.f * LoiterW); }
 
 	/** Round 4: the upper body's lean into speed changes (degrees: X forward, Y to the right), the weight's spring. */
 	FVector2D GetMoveLean() const { return MoveLean; }
@@ -401,6 +416,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> DeathClip;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> PoseClip;
 	float PoseTime = 0.f;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> LoiterClip;
+	float LoiterTime = 0.f;
+	float LoiterW = 0.f;
+	bool bLoiterOn = false;
+	bool bLoiterOnce = false;
 	/** Every death clip, loaded with the map (the first use of each hitched mid-fight). */
 	UPROPERTY(Transient) TArray<TObjectPtr<UAnimSequence>> DeathPreload;
 	float DeathTime = 0.f;

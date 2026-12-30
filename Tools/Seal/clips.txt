@@ -1,0 +1,23 @@
+DeathBack SK_ZS_Seal_Fighter_A --start 2.45 --end 4.5
+DeathDrop SK_ZS_Seal_Fighter_A --start 1.9 --end 3.6
+DeathFront SK_ZS_Seal_Fighter_A --start 2.6 --end 4.7
+DeathGut SK_ZS_Seal_Fighter_A --start 1.2 --end 4.3
+DeathKneel SK_ZS_Seal_Fighter_A --start 1.25 --end 3.4
+DeathTwist SK_ZS_Seal_Fighter_A --start 1.35 --end 3.6
+HitShoulder SK_ZS_Seal_Fighter_A --start 1.0 --end 2.7
+HitLeg SK_ZS_Seal_Fighter_A --start 1.3 --end 3.2
+HeloSit SK_ZS_Seal_Assault
+HeloOut SK_ZS_Seal_Assault
+HeloIn SK_ZS_Seal_Assault
+KneelScan SK_ZS_Seal_Assault --start 1.0
+TakeIntel SK_ZS_Seal_Assault
+SignalUp SK_ZS_Seal_Assault
+SignalHalt SK_ZS_Seal_Assault
+RadioCall SK_ZS_Seal_Assault
+CivCower SK_ZS_Seal_Fighter_A --start 3.1
+CivHandsUp SK_ZS_Seal_Fighter_A
+GuardBored SK_ZS_Seal_Fighter_A
+GuardSmoke SK_ZS_Seal_Fighter_A
+Commander SK_ZS_Seal_Fighter_A
+Wounded SK_ZS_Seal_Assault --ground 2
+KickDoor SK_ZS_Seal_Assault

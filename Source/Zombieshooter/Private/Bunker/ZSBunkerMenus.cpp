@@ -23,6 +23,8 @@
 #include "Rounds/ZSGameMode_Expedition.h"
 #include "TimerManager.h"
 #include "Core/ZSGameUserSettings.h"
+#include "Raid/ZSRaidTerrain.h"
+#include "Seal/ZSSealMenus.h"
 #include "Zombieshooter.h"
 
 namespace ZSBunkerMenus
@@ -1668,6 +1670,13 @@ namespace ZSBunkerMenus
 		PP.ColorSaturation = FVector4(0.82f, 0.82f, 0.82f, 1.f);
 		PP.bOverride_AutoExposureBias = true;
 		PP.AutoExposureBias = -0.45f;
+		if (AZSRaidTerrain::IsSealTheatre())
+		{
+			// (First light over the valley: the shot itself, not a dark backing for the words.)
+			PP.VignetteIntensity = 0.35f;
+			PP.ColorSaturation = FVector4(0.96f, 0.96f, 0.96f, 1.f);
+			PP.AutoExposureBias = 0.45f;
+		}
 		PP.bOverride_FilmGrainIntensity = true;
 		PP.FilmGrainIntensity = 0.25f;
 		C->PostProcessBlendWeight = 1.f;
@@ -1693,6 +1702,7 @@ namespace ZSBunkerMenus
 				C->SetFieldOfView(62.f);
 				C->SetConstraintAspectRatio(false);
 				GradeMenuCamera(C);
+				if (AZSRaidTerrain::IsSealTheatre()) { CamActor->SetActorRotation(CamActor->GetActorRotation() + FRotator(6.5f, 0.f, 0.f)); }   // (the ranges behind the helicopter, in the frame)
 				PC->FrontEndCamera = CamActor;
 				PC->SetViewTargetWithBlend(CamActor, 0.f);
 			}
@@ -1719,6 +1729,10 @@ namespace ZSBunkerMenus
 			{
 				// 1947: your side, the war map, the squad, the armoury.
 				ZSWarMenus::FillRoot(P, WeakPC);
+			}
+			else if (IsMilitary() && AZSRaidTerrain::IsSealTheatre())
+			{
+				ZSSealMenus::FillRoot(P, WeakPC);
 			}
 			else if (IsMilitary())
 			{

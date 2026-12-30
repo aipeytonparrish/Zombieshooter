@@ -288,3 +288,83 @@ class ZOMBIESHOOTER_API AZSWeapon_G41B : public AZSWeapon_Collection
 public:
 	AZSWeapon_G41B() { InitGun(TEXT("G41B")); }
 };
+
+/** The SEAL raid: the short 5.56 carbine. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFCQB : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFCQB() { InitGun(TEXT("SFCQB")); }
+};
+
+/** The SEAL raid: Battle Rifle. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFSCAR : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFSCAR() { InitGun(TEXT("SFSCAR")); }
+};
+
+/** The SEAL raid: Marksman Rifle. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFDMR : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFDMR() { InitGun(TEXT("SFDMR")); }
+};
+
+/** The SEAL raid: Squad Machine Gun. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFLMG : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFLMG() { InitGun(TEXT("SFLMG")); }
+};
+
+/** The SEAL raid: Breaching Shotgun. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFShot : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFShot() { InitGun(TEXT("SFShot")); }
+};
+
+/** The SEAL raid: Kalashnikov. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFAK : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFAK() { InitGun(TEXT("SFAK")); }
+};
+
+/** The SEAL raid: Belt-fed PK. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFPKM : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFPKM() { InitGun(TEXT("SFPKM")); }
+};
+
+/** The SEAL raid: Dragunov. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFSVD : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFSVD() { InitGun(TEXT("SFSVD")); }
+};

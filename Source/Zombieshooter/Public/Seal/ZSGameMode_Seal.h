@@ -1,0 +1,119 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Raid/ZSGameMode_Raid.h"
+#include "ZSGameMode_Seal.generated.h"
+
+class AZSSealMap;
+
+/** How far the raid has got. */
+enum class EZSSealStage : uint8
+{
+	/** Off the helicopter, up through the terraced fields. */
+	Fields,
+	/** Into the village, house by house, to the compound's gate. */
+	Village,
+	/** Inside the wall: the main house, and the man who runs it. */
+	Compound,
+	/** The intel is in hand: out by the east gate, their reinforcements coming, the helicopter on its way. */
+	Exfil,
+	/** The helicopter is down on the pickup zone. */
+	Board,
+	/** Aboard and away. */
+	Outro,
+	Over,
+};
+
+/**
+ * Operation COLD LANTERN: the SEAL raid into the Afghan valley ("?game=Seal" on /Game/ZS/Maps/L_Raid). In by helicopter,
+ * up through the fields and the village into the compound, the intel off the network's commander, and out by helicopter
+ * from the other side of the gully. One life. Built on the raid's own machinery (soldiers, squad, alarm, radio); the
+ * valley, its houses and everyone's place come from AZSSealMap's layout file.
+ */
+UCLASS()
+class ZOMBIESHOOTER_API AZSGameMode_Seal : public AZSGameMode_Raid
+{
+	GENERATED_BODY()
+
+public:
+	AZSGameMode_Seal();
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual void InitGameState() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual bool HandlePlayerDeath(class AZSPlayerCharacter* Player) override;
+	virtual TArray<FZSInventoryWeapon> GetLoadoutWeapons() const override;
+	virtual void NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Killer) override;
+	virtual void SkipInsertion() override;
+	EZSSealStage GetStage() const { return Stage; }
+	/** The debrief's lines: what was done, and what it paid. */
+	const TArray<TPair<FString, int32>>& GetPay() const { return Pay; }
+	int32 GetPayTotal() const;
+	/** The outfit the player chose, as an index into ZSCharacterCatalog::Bodies(). */
+	int32 GetPlayerBody() const;
+
+protected:
+	virtual void SpawnSquad() override;
+	virtual void SpawnGarrison() override;
+	virtual void SpawnCivilians() override;
+	virtual void TickGarrison(float DeltaSeconds) override;
+	virtual void StartMission() override;
+	virtual void TickMission(float DeltaSeconds) override;
+	virtual void TestEnd(bool bWon) override { Finish(bWon, bWon ? NSLOCTEXT("ZS", "SealTestWon", "The intel is out of the valley, and so are you.") : NSLOCTEXT("ZS", "SealTestLost", "Kestrel One is down.")); }
+	virtual FString MakeVerdict() const override;
+	virtual bool TickIntro(float DeltaSeconds) override;
+	virtual void BeginInsertion() override;
+	virtual FVector BotGoal() const override;
+	virtual FVector BotExfilGoal() const override;
+	virtual const TArray<FVector>& GetAmmoPoints() const override;
+
+private:
+	void SetStage(EZSSealStage New);
+	/** The helicopter, made ready (once). Null when its model is not on this PC. */
+	class AZSSealHelo* NeedHelo();
+	/** He sits in it: a double in his outfit, his own body out of sight, and the camera at the double's eyes. */
+	void RideAlong(class AZSPlayerCharacter* Me, bool bRide);
+	/** What he sees from the door: his to look round in, turned gently to what matters while he leaves it alone. */
+	void SeatCamera(float DeltaSeconds, bool bCut);
+	/** The helicopter from outside: a shot by number, following it. */
+	void OutsideCamera(int32 Shot, float T);
+	void LeaveHelo(class AZSPlayerCharacter* Me);
+	void BeginOutro(class AZSPlayerCharacter* Me);
+	void TickOutro();
+	void TickLoot(float DeltaSeconds, class AZSPlayerCharacter* Me, bool bAlive);
+	void SendWave(int32 Index, const FVector& Toward);
+	/** Out of what they can see of him: a place on the NavMesh near Around that he has no line to. */
+	bool HiddenSpot(const FVector& Around, float Radius, FVector& Out) const;
+	void Finish(bool bWon, const FText& Reason);
+	void WorkOutPay(bool bWon);
+	AZSRaidSoldier* SpawnFighter(const struct FZSSealPost& Post, bool bPatrol);
+	bool Hold(float DeltaSeconds, bool bThere, float Seconds, const TCHAR* Label);
+	FName FighterGun(const FString& Kind) const;
+
+	UPROPERTY(Transient) TObjectPtr<AZSSealMap> Map;
+	UPROPERTY(Transient) TObjectPtr<class AZSSealHelo> Helo;
+	/** The player as the others see him, riding. */
+	UPROPERTY(Transient) TObjectPtr<AZSRaidSoldier> Double;
+	TArray<TWeakObjectPtr<AActor>> HiddenWithHim;
+	FRotator Look = FRotator::ZeroRotator;
+	double LookedAt = -100.0;
+	int32 CameraShot = -1;
+	int32 TalkBeat = 0;
+	double DownAt = -1.0;
+	int32 OutroBeat = 0;
+	int32 SeatedHome = 0;
+	UPROPERTY(Transient) TArray<TObjectPtr<AActor>> LootActors;
+	TArray<int32> LootKinds;
+	EZSSealStage Stage = EZSSealStage::Fields;
+	double StageTime = 0.0;
+	int32 Beat = 0;
+	float WasStep = 0.f;
+	float WasRadius = 40.f;
+	int32 WavesSent = 0;
+	double NextWave = -1.0;
+	double HeloDue = -1.0;
+	int32 LootTaken = 0;
+	bool bCommanderCalled = false;
+	bool bAnyShot = false;
+	bool bWeaponsTight = false;
+	TArray<TPair<FString, int32>> Pay;
+};

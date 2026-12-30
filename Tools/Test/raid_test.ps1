@@ -41,7 +41,7 @@ $cvArg = ''
 if ($CVars) { $cvArg = "-dpcvars=$CVars" }
 $fpsArg = ''
 if ($MaxFPS -gt 0 -and $Extra -notmatch 'ZSAutoExec=') { $fpsArg = "-ZSAutoExec=t.MaxFPS+$MaxFPS -ZSAutoExecAt=1" }
-$argLine = "`"$Root\Zombieshooter.uproject`" `"$Map`" -game -windowed -ResX=$ResX -ResY=$ResY -nosplash -ZSNoSave -ZSAutoShot=$Shot -abslog=`"$Log`" $cvArg $fpsArg $Extra"
+$argLine = "`"$Root\Zombieshooter.uproject`" `"$Map`" -game -windowed -ForceRes -RenderOffscreen -ResX=$ResX -ResY=$ResY -nosplash -ZSNoSave -ZSAutoShot=$Shot -abslog=`"$Log`" $cvArg $fpsArg $Extra"
 $p = Start-Process -FilePath $Exe -ArgumentList $argLine -PassThru
 $limit = ($Shot + 75) * 1000
 $fail = 0

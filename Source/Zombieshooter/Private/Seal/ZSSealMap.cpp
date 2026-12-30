@@ -1,0 +1,456 @@
+#include "Seal/ZSSealMap.h"
+#include "Components/BoxComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Dom/JsonObject.h"
+#include "Engine/StaticMesh.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Zombieshooter.h"
+
+static TAutoConsoleVariable<float> CVarSealRoomFill(TEXT("zs.Seal.RoomFill"), 0.35f, TEXT("SEAL raid: the daylight in the rooms (as a lamp of so many candela would give at one metre; read when the level starts)."));
+static TAutoConsoleVariable<float> CVarSealLamps(TEXT("zs.Seal.Lamps"), 1.4f, TEXT("SEAL raid: how bright the lanterns and bulbs in the village burn (read when the level starts)."));
+
+namespace
+{
+	/** valley.hgt: the near grid at 1 m, the far one at 24 m, both rows going north and columns going east. */
+	struct FGrid
+	{
+		TArray<float> H;
+		int32 N = 0;
+		float Half = 0.f, Cell = 100.f;
+		bool Get(float X, float Y, float& Out) const
+		{
+			const float A = (X + Half) / Cell, B = (Y + Half) / Cell;
+			if (N < 2 || A < 0.f || B < 0.f || A > N - 1 || B > N - 1)
+			{
+				return false;
+			}
+			const int32 I = FMath::Min(int32(A), N - 2), J = FMath::Min(int32(B), N - 2);
+			const float U = A - I, V = B - J;
+			const float* R0 = &H[I * N + J];
+			const float* R1 = R0 + N;
+			// (The drawn ground's own two triangles per square would differ by a centimetre or two: not worth the test.)
+			Out = FMath::Lerp(FMath::Lerp(R0[0], R0[1], V), FMath::Lerp(R1[0], R1[1], V), U);
+			return true;
+		}
+	};
+	FGrid GNear, GFar;
+	bool GHeightsTried = false;
+	FZSSealLayout GLayout;
+	bool GLayoutTried = false;
+	TSharedPtr<FJsonObject> GLayoutJson;
+
+	FString SealFile(const TCHAR* Name) { return FPaths::ProjectContentDir() / TEXT("ZS/Seal") / Name; }
+
+	TArray<double> Numbers(const TArray<TSharedPtr<FJsonValue>>& In)
+	{
+		TArray<double> Out;
+		Out.Reserve(In.Num());
+		for (const TSharedPtr<FJsonValue>& V : In) { Out.Add(V->AsNumber()); }
+		return Out;
+	}
+	FVector Vec(const TArray<double>& N) { return FVector(N.Num() > 0 ? N[0] : 0.0, N.Num() > 1 ? N[1] : 0.0, N.Num() > 2 ? N[2] : 0.0); }
+}
+
+FVector FZSSealLayout::Point(const TCHAR* Name) const
+{
+	const TArray<double>* P = Points.Find(Name);
+	return P ? Vec(*P) : FVector::ZeroVector;
+}
+
+float FZSSealLayout::PointYaw(const TCHAR* Name) const
+{
+	const TArray<double>* P = Points.Find(Name);
+	return P && P->Num() > 3 ? float((*P)[3]) : 0.f;
+}
+
+AZSSealMap::AZSSealMap()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Root->SetMobility(EComponentMobility::Static);
+	SetRootComponent(Root);
+}
+
+FBox AZSSealMap::PlayArea()
+{
+	return FBox(FVector(-25500.f, -11500.f, -2500.f), FVector(17500.f, 23500.f, 5500.f));
+}
+
+void AZSSealMap::LoadHeights()
+{
+	if (GHeightsTried)
+	{
+		return;
+	}
+	GHeightsTried = true;
+	TArray<uint8> Raw;
+	if (!FFileHelper::LoadFileToArray(Raw, *SealFile(TEXT("valley.hgt"))))
+	{
+		UE_LOG(LogZS, Error, TEXT("Seal map: Content/ZS/Seal/valley.hgt is missing (Tools/Seal/make_valley.py)."));
+		return;
+	}
+	int64 At = 0;
+	auto Int = [&]() { int32 V = 0; if (At + 4 <= Raw.Num()) { FMemory::Memcpy(&V, Raw.GetData() + At, 4); } At += 4; return V; };
+	auto Read = [&](FGrid& G, int32 HalfM, int32 N)
+	{
+		const int64 Bytes = int64(N) * N * 4;
+		if (N < 2 || At + Bytes > Raw.Num())
+		{
+			return false;
+		}
+		G.H.SetNumUninitialized(N * N);
+		FMemory::Memcpy(G.H.GetData(), Raw.GetData() + At, Bytes);
+		At += Bytes;
+		G.N = N;
+		G.Half = HalfM * 100.f;
+		G.Cell = 2.f * G.Half / (N - 1);
+		return true;
+	};
+	const int32 I = Int(), N = Int();
+	bool bOk = Read(GNear, I, N);
+	const int32 S = Int();
+	Int();   // (the far grid's own size before it was thinned: what is there is what is left)
+	const int32 M = FMath::RoundToInt32(FMath::Sqrt(double(Raw.Num() - At) / 4.0));
+	bOk = bOk && Read(GFar, S, M);
+	UE_LOG(LogZS, Log, TEXT("Seal map: heights %s (near %d at %.0f cm, far %d at %.0f cm)."), bOk ? TEXT("read") : TEXT("BROKEN"), GNear.N, GNear.Cell, GFar.N, GFar.Cell);
+}
+
+float AZSSealMap::HeightAt(float X, float Y)
+{
+	LoadHeights();
+	float H = 0.f;
+	if (!GNear.Get(X, Y, H))
+	{
+		GFar.Get(X, Y, H);
+	}
+	return H;
+}
+
+const FZSSealLayout& AZSSealMap::Layout()
+{
+	if (GLayoutTried)
+	{
+		return GLayout;
+	}
+	GLayoutTried = true;
+	FString Text;
+	TSharedPtr<FJsonObject> J;
+	if (!FFileHelper::LoadFileToString(Text, *SealFile(TEXT("valley.json"))) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J)
+	{
+		UE_LOG(LogZS, Error, TEXT("Seal map: Content/ZS/Seal/valley.json is missing or broken (Tools/Seal/layout.py)."));
+		return GLayout;
+	}
+	GLayoutJson = J;
+	for (const auto& P : J->GetObjectField(TEXT("points"))->Values)
+	{
+		GLayout.Points.Add(FString(*P.Key), Numbers(P.Value->AsArray()));
+	}
+	for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("posts")))
+	{
+		const TSharedPtr<FJsonObject> O = V->AsObject();
+		FZSSealPost& P = GLayout.Posts.AddDefaulted_GetRef();
+		P.At = Vec(Numbers(O->GetArrayField(TEXT("p"))));
+		P.Yaw = O->GetNumberField(TEXT("yaw"));
+		P.Kind = O->GetStringField(TEXT("kind"));
+		P.Gun = O->GetStringField(TEXT("gun"));
+		P.Body = O->GetIntegerField(TEXT("body"));
+	}
+	for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("patrols")))
+	{
+		FZSSealPatrol& P = GLayout.Patrols.AddDefaulted_GetRef();
+		P.Men = V->AsObject()->GetIntegerField(TEXT("men"));
+		for (const TSharedPtr<FJsonValue>& Q : V->AsObject()->GetArrayField(TEXT("pts"))) { P.Points.Add(Vec(Numbers(Q->AsArray()))); }
+	}
+	for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("civs")))
+	{
+		const TSharedPtr<FJsonObject> O = V->AsObject();
+		FZSSealCivilian& C = GLayout.Civilians.AddDefaulted_GetRef();
+		C.Home = FVector2D(Vec(Numbers(O->GetArrayField(TEXT("home")))));
+		C.Shelter = FVector2D(Vec(Numbers(O->GetArrayField(TEXT("shelter")))));
+		C.Yaw = O->GetNumberField(TEXT("yaw"));
+		C.bStays = O->GetIntegerField(TEXT("stay")) != 0;
+		C.Look = O->GetIntegerField(TEXT("look"));
+	}
+	for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("ammo"))) { GLayout.Ammo.Add(Vec(Numbers(V->AsArray()))); }
+	for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("loot")))
+	{
+		GLayout.Loot.Add({ Vec(Numbers(V->AsObject()->GetArrayField(TEXT("p")))), V->AsObject()->GetStringField(TEXT("kind")) });
+	}
+	for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("waves")))
+	{
+		GLayout.Waves.Add({ Vec(Numbers(V->AsObject()->GetArrayField(TEXT("p")))), V->AsObject()->GetIntegerField(TEXT("n")) });
+	}
+	return GLayout;
+}
+
+UInstancedStaticMeshComponent* AZSSealMap::AddGroup(UStaticMesh* Mesh, bool bSolid, bool bShadow, int32 Cull)
+{
+	// (Nanite draws its own instances as they need; what is not Nanite - the grass - wants the tree of clusters.)
+	const bool bNanite = Mesh->IsNaniteEnabled();
+	UInstancedStaticMeshComponent* C = bNanite ? NewObject<UInstancedStaticMeshComponent>(this) : NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+	C->SetMobility(EComponentMobility::Static);
+	C->SetStaticMesh(Mesh);
+	C->SetupAttachment(Root);
+	C->SetCastShadow(bShadow);
+	C->SetCanEverAffectNavigation(bSolid);
+	C->bFillCollisionUnderneathForNavmesh = false;
+	if (bSolid)
+	{
+		C->SetCollisionProfileName(TEXT("BlockAll"));
+	}
+	else
+	{
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	if (Cull > 0)
+	{
+		C->SetCullDistances(int32(Cull * 0.7f), Cull);
+	}
+	return C;
+}
+
+void AZSSealMap::Build()
+{
+	if (bBuilt)
+	{
+		return;
+	}
+	bBuilt = true;
+	const double Began = FPlatformTime::Seconds();
+	Layout();
+	// ---- The ground: 36 pieces of the valley, 24 of the ranges round it ----
+	int32 Tiles = 0;
+	UMaterialInterface* GroundMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS_Imported/Seal/Tiles/MI_Ground.MI_Ground"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	for (int32 k = 0; k < 2; ++k)
+	{
+		const int32 N = k == 0 ? 6 : 5;
+		for (int32 a = 0; a < N; ++a)
+		{
+			for (int32 b = 0; b < N; ++b)
+			{
+				const FString Name = FString::Printf(TEXT("SM_%s_%d_%d"), k == 0 ? TEXT("Near") : TEXT("Far"), a, b);
+				UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/ZS_Imported/Seal/Valley/%s.%s"), *Name, *Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+				if (!Mesh)
+				{
+					++Missing;
+					continue;
+				}
+				UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+				C->SetMobility(EComponentMobility::Static);
+				C->SetStaticMesh(Mesh);
+				C->SetupAttachment(Root);
+				C->SetCollisionProfileName(TEXT("BlockAll"));
+				C->SetCanEverAffectNavigation(k == 0);
+				C->bCastFarShadow = true;
+				if (GroundMat) { C->SetMaterial(0, GroundMat); }
+				C->RegisterComponent();
+				++Tiles;
+			}
+		}
+	}
+	// ---- Everything on it ----
+	int32 Pieces = 0;
+	TSet<FString> Gone;
+	if (GLayoutJson)
+	{
+		for (const TSharedPtr<FJsonValue>& V : GLayoutJson->GetArrayField(TEXT("inst")))
+		{
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			const FString Path = O->GetStringField(TEXT("m"));
+			const FString Name = FPaths::GetBaseFilename(Path);
+			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (!Mesh)
+			{
+				if (!Gone.Contains(Name)) { Gone.Add(Name); ++Missing; }
+				continue;
+			}
+			UInstancedStaticMeshComponent* C = AddGroup(Mesh, O->GetIntegerField(TEXT("c")) != 0, O->GetIntegerField(TEXT("sh")) != 0, O->GetIntegerField(TEXT("cull")));
+			for (const auto& M : O->GetObjectField(TEXT("mats"))->Values)
+			{
+				const FString MatPath = M.Value->AsString();
+				UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *(MatPath + TEXT(".") + FPaths::GetBaseFilename(MatPath)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+				const int32 Slot = Mesh->GetMaterialIndex(FName(*M.Key));
+				if (Mat && Slot != INDEX_NONE) { C->SetMaterial(Slot, Mat); }
+			}
+			TArray<FTransform> Xf;
+			for (const TSharedPtr<FJsonValue>& T : O->GetArrayField(TEXT("t")))
+			{
+				const TArray<double> N = Numbers(T->AsArray());
+				if (N.Num() >= 9)
+				{
+					Xf.Emplace(FRotator(N[4], N[3], N[5]), FVector(N[0], N[1], N[2]), FVector(N[6], N[7], N[8]));
+				}
+			}
+			C->AddInstances(Xf, false);
+			C->RegisterComponent();
+			Pieces += Xf.Num();
+			Groups.Add(C);
+		}
+		// ---- A smooth way up every stair: men's bodies and the NavMesh go by it (the steps themselves are too steep for the
+		// NavMesh's cells); shots and eyes go through to the steps ----
+		const TArray<TSharedPtr<FJsonValue>>* Ramps = nullptr;
+		if (GLayoutJson->TryGetArrayField(TEXT("ramps"), Ramps))
+		{
+			for (const TSharedPtr<FJsonValue>& V : *Ramps)
+			{
+				const TArray<double> N = Numbers(V->AsArray());
+				if (N.Num() < 7) { continue; }
+				const FVector P0(N[0], N[1], N[2]), P1(N[3], N[4], N[5]);
+				const FRotator Rot = (P1 - P0).Rotation();
+				UBoxComponent* Ramp = NewObject<UBoxComponent>(this);
+				Ramp->SetMobility(EComponentMobility::Movable);
+				Ramp->SetupAttachment(Root);
+				Ramp->SetBoxExtent(FVector((P1 - P0).Size() * 0.5, N[6] * 0.5, 8.0));
+				Ramp->SetRelativeLocationAndRotation((P0 + P1) * 0.5 - Rot.RotateVector(FVector::UpVector) * 7.0, Rot);
+				Ramp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+				Ramp->SetCollisionObjectType(ECC_WorldStatic);
+				Ramp->SetCollisionResponseToAllChannels(ECR_Ignore);
+				Ramp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+				Ramp->SetCanEverAffectNavigation(true);
+				Ramp->RegisterComponent();
+			}
+		}
+		// ---- Daylight in the rooms ----
+		// (What comes in at a small window and off the walls: the computed bounce did not reach the far corners, and a room
+		// without a lantern was a black hole with a man in it nobody could see. No shadows, no highlights: next to free.)
+		if (const float Fill = CVarSealRoomFill.GetValueOnGameThread(); Fill > 0.f)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Rooms = nullptr;
+			if (GLayoutJson->TryGetArrayField(TEXT("rooms"), Rooms))
+			{
+				for (const TSharedPtr<FJsonValue>& V : *Rooms)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& R = V->AsArray();
+					if (R.Num() < 7) { continue; }
+					const float Long = float(FMath::Max(R[5]->AsNumber(), R[6]->AsNumber())) * 100.f, Short = float(FMath::Min(R[5]->AsNumber(), R[6]->AsNumber())) * 100.f;
+					UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+					L->SetMobility(EComponentMobility::Movable);
+					L->SetupAttachment(Root);
+					L->SetRelativeLocation(FVector(R[2]->AsNumber() * 100.0, R[3]->AsNumber() * 100.0, R[4]->AsNumber() * 100.0 + 150.0));
+					// (Even from wall to wall: falling off with the square of the distance it burnt a gun held near the middle white.)
+					L->SetUseInverseSquaredFalloff(false);
+					L->SetLightFalloffExponent(1.2f);
+					L->IntensityUnits = ELightUnits::Unitless;
+					L->SetIntensity(Fill * FMath::Clamp(Short / 400.f, 0.7f, 1.4f));
+					L->SetAttenuationRadius(Long * 0.62f + 130.f);
+					L->SetSourceRadius(60.f);
+					L->SetSpecularScale(0.f);
+					L->SetLightColor(FLinearColor(1.f, 0.90f, 0.76f));
+					L->SetCastShadows(false);
+					L->MaxDrawDistance = 4000.f;
+					L->MaxDistanceFadeRange = 1200.f;
+					L->RegisterComponent();
+				}
+			}
+		}
+		// ---- The lanterns and bulbs ----
+		const float LampsUp = FMath::Max(0.f, CVarSealLamps.GetValueOnGameThread());
+		for (const TSharedPtr<FJsonValue>& V : GLayoutJson->GetArrayField(TEXT("lights")))
+		{
+			const TArray<double> N = Numbers(V->AsArray());
+			if (N.Num() < 8 || LampsUp <= 0.f)
+			{
+				continue;
+			}
+			// (A lantern on a wall throws its light into the room: one shadow map, where a light that shines every way needs six -
+			// eleven of those had the big house at 30 frames a second. The wall behind it gets a small glow with no shadow.)
+			auto Make = [&](ULocalLightComponent* L, const FVector& At, float Radius, float Power, bool bShadow)
+			{
+				L->SetMobility(EComponentMobility::Movable);
+				L->SetupAttachment(Root);
+				L->SetRelativeLocation(At);
+				L->SetIntensity(0.f);
+				L->SetAttenuationRadius(Radius);
+				L->SetLightColor(FLinearColor(N[5], N[6], N[7]));
+				L->SetCastShadows(bShadow);
+				L->SetVisibility(false);
+				L->MaxDrawDistance = 4200.f;
+				L->MaxDistanceFadeRange = 900.f;
+				Lamps.Add(L);
+				LampPower.Add(Power);
+				LampNow.Add(0.f);
+			};
+			if (N.Num() >= 9)
+			{
+				USpotLightComponent* L = NewObject<USpotLightComponent>(this);
+				L->IntensityUnits = ELightUnits::Candelas;
+				L->SetOuterConeAngle(80.f);
+				L->SetInnerConeAngle(52.f);
+				L->SetSourceRadius(7.f);
+				Make(L, Vec(N), N[3], N[4] * LampsUp, true);
+				L->SetRelativeRotation(FRotator(-14.f, N[8], 0.f));
+				L->RegisterComponent();
+				UPointLightComponent* G = NewObject<UPointLightComponent>(this);
+				G->IntensityUnits = ELightUnits::Candelas;
+				G->SetSourceRadius(7.f);
+				Make(G, Vec(N) + FRotator(0.f, N[8], 0.f).Vector() * 24.f, 150.f, N[4] * LampsUp * 0.035f, false);
+				G->RegisterComponent();
+			}
+			else
+			{
+				UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+				L->IntensityUnits = ELightUnits::Candelas;
+				L->SetSourceRadius(9.f);
+				Make(L, Vec(N), N[3], N[4] * LampsUp, true);
+				L->RegisterComponent();
+			}
+		}
+	}
+	FString What;
+	for (const FString& G : Gone) { What += G + TEXT(" "); }
+	UE_LOG(LogZS, Log, TEXT("Seal map: %d ground pieces, %d things in %d groups, built in %.1f s; %d missing %s"), Tiles, Pieces, Groups.Num(), FPlatformTime::Seconds() - Began, Missing, *What);
+}
+
+static TAutoConsoleVariable<int32> CVarSealLampsLit(TEXT("zs.Seal.LampsLit"), 5,
+	TEXT("SEAL raid: how many lanterns burn at once, the nearest ones. (Each one throws shadows every way: with every lamp of the big house lit it ran at 30 frames a second.)"));
+
+void AZSSealMap::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (!Cam || Lamps.Num() == 0) { return; }
+	LampCheckIn -= DeltaSeconds;
+	if (LampCheckIn <= 0.f)
+	{
+		LampCheckIn = 0.2f;
+		const FVector Eye = Cam->GetCameraLocation(), Fwd = Cam->GetCameraRotation().Vector();
+		TArray<TPair<float, int32>> Near;
+		for (int32 i = 0; i < Lamps.Num(); ++i)
+		{
+			const FVector To = Lamps[i] ? Lamps[i]->GetComponentLocation() - Eye : FVector(1.e6f);
+			// (A lamp on another floor counts as further off; so does one behind him, once it is out of the room.)
+			float D = To.Size2D() + 2.5f * FMath::Max(0.f, FMath::Abs(To.Z) - 180.f);
+			if (D > 450.f && FVector::DotProduct(To, Fwd) < 0.f) { D *= 1.6f; }
+			if (LampsOn.Contains(i)) { D *= 0.85f; }   // (no flicker between two as far off)
+			if (D < 3200.f) { Near.Emplace(D, i); }
+		}
+		Near.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+		LampsOn.Reset();
+		// (A glow without a shadow costs next to nothing: it goes with its lantern, the next one in the list.)
+		int32 Lit = 0;
+		for (const TPair<float, int32>& L : Near)
+		{
+			if (!Lamps[L.Value] || !Lamps[L.Value]->CastShadows) { continue; }
+			if (++Lit > CVarSealLampsLit.GetValueOnGameThread()) { break; }
+			LampsOn.Add(L.Value);
+			if (Lamps.IsValidIndex(L.Value + 1) && Lamps[L.Value + 1] && !Lamps[L.Value + 1]->CastShadows) { LampsOn.Add(L.Value + 1); }
+		}
+	}
+	for (int32 i = 0; i < Lamps.Num(); ++i)
+	{
+		const float Want = LampsOn.Contains(i) ? 1.f : 0.f;
+		if (LampNow[i] == Want || !Lamps[i]) { continue; }
+		LampNow[i] = FMath::FInterpConstantTo(LampNow[i], Want, DeltaSeconds, 2.5f);
+		Lamps[i]->SetIntensity(LampPower[i] * LampNow[i]);
+		Lamps[i]->SetVisibility(LampNow[i] > 0.f);
+	}
+}

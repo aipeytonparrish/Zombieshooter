@@ -322,3 +322,13 @@ from the owner's own downloads before opening the project from a clone:
 - `/Game/ZS_Imported` stays ignored as before. It holds the owner's Meshy models and copies made from licensed packs.
 - What is pushed: the C++ source, configs, docs, Tools scripts (Blender and import), and our own `/Game/ZS` assets
   (materials and the weapon icons rendered in the Icon Studio).
+
+## SEALs in Afghanistan (29-30 December 2026)
+
+- **Made on the owner's own Meshy and Higgsfield accounts** for this mode: people, guns, helicopter, props, distant
+  houses, textures and 23 filmed motion clips. Sources are in `SourceArt/ThirdParty/SealAfghan`, imports in
+  `/Game/ZS_Imported/Seal`, `/Game/ZS_Imported/Meshy` and `/Game/ZS_Imported/Animations/Seal`. All of these folders are
+  git-ignored until the owner says they may be public.
+- **In the repository:** our own code, tools, materials (`/Game/ZS/Materials/M_ZS_Seal*`), the computed terrain and layout
+  (`Content/ZS/Seal`) and `dust.uasset`, which our own `Tools/Seal/make_dust.py` draws.
+- Stand-ins from existing packs are listed in `Docs/SealAfghanistan.md`, section 5.

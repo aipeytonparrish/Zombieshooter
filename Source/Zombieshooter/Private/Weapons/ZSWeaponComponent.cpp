@@ -1231,7 +1231,7 @@ bool UZSWeaponComponent::UsesGunVoice() const
 	if (!Voice) { Voice = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Gun.Voice")); }
 	const AZSWeaponBase* W = GetCurrentWeapon();
 	const AZSPlayerCharacter* Char = GetCharacter();
-	return W && Char && Char->IsFirstPerson() && Voice && Voice->GetInt() != 0 && W->ItemId.ToString().StartsWith(TEXT("WW_")) && ZSRaidGunFX::SoundsOn(this);
+	return W && Char && Char->IsFirstPerson() && Voice && Voice->GetInt() != 0 && (W->ItemId.ToString().StartsWith(TEXT("WW_")) || W->ItemId.ToString().StartsWith(TEXT("SF_"))) && ZSRaidGunFX::SoundsOn(this);
 }
 
 void UZSWeaponComponent::BeginReload()

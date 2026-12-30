@@ -34,7 +34,7 @@ public class Zombieshooter : ModuleRules
 			"OnlineSubsystemUtils",
 			"RenderCore",
 			"ImageCore", "RHI",
-			"Landscape"
+			"Landscape", "Json"
 		});
 
 		// OnlineSubsystemSteam is enabled as a plugin in Zombieshooter.uproject and configured in

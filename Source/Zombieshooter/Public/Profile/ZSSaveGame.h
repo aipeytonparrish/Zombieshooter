@@ -68,4 +68,7 @@ public:
 
 	// ---- 1947: the war (ZSWar) ----
 	UPROPERTY(SaveGame) FZSWarState War;
+
+	// ---- The SEAL raid (ZSSealMenus) ----
+	UPROPERTY(SaveGame) FZSSealState Seal;
 };

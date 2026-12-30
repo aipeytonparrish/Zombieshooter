@@ -70,6 +70,15 @@ namespace
 		{ TEXT("WW_MP40"),     TEXT("SMG"), TEXT("SMGPP2000"), TEXT("SMGPP2000"), 1.0f, CrackLight, 4, 0.65f, 0.06f, 1.08f, 1.14f, 1.04f, 1.25f, 0.60f, 0.9f, 1.15f, 0.98f, 1.08f },
 		{ TEXT("WW_G41"),      TEXT("DMR"), TEXT("DMRSVD"),    TEXT("DMRSVD"),    1.0f, CrackSharp, 5, 1.00f, 0.08f, 1.10f, 0.96f, 1.03f, 1.10f, 0.85f, 0.9f, 1.10f, 0.94f, 1.05f },
 		{ TEXT("WW_MG42"),     TEXT("MG"),  TEXT("MGPKP"),     TEXT("MGPKP"),     1.4f, CrackSharp, 5, 0.90f, 0.045f, 1.20f, 1.08f, 1.09f, 1.30f, 0.75f, 1.1f, 1.30f, 0.95f, 0.97f },
+		// The SEAL raid. The carbine: short barrel, a hard flat crack and not much under it.
+		{ TEXT("SF_CQB"),      TEXT("AR"),  TEXT("ARM4"),      TEXT("ARM4"),      1.4f, CrackSharp, 5, 1.00f, 0.07f, 1.12f, 1.04f, 1.05f, 1.15f, 0.90f, 1.0f, 1.12f, 0.92f, 1.05f },
+		{ TEXT("SF_SCAR"),     TEXT("AR"),  TEXT("ARSCAR"),    TEXT("ARSCAR"),    1.4f, CrackHeavy, 5, 0.95f, 0.09f, 1.02f, 1.08f, 0.96f, 0.95f, 1.15f, 1.0f, 0.95f, 0.94f, 0.95f },
+		{ TEXT("SF_DMR"),      TEXT("DMR"), TEXT("DMRMK12"),   TEXT("DMRMK12"),   1.6f, CrackSharp, 5, 0.70f, 0.08f, 0.98f, 1.02f, 0.98f, 0.95f, 1.00f, 1.0f, 1.00f, 0.95f, 1.00f },
+		{ TEXT("SF_LMG"),      TEXT("MG"),  TEXT("MGM249"),    TEXT("MGM249"),    1.4f, CrackSharp, 5, 0.90f, 0.07f, 1.05f, 1.06f, 1.00f, 1.05f, 1.05f, 1.1f, 1.00f, 0.92f, 1.00f },
+		{ TEXT("SF_SHOT"),     TEXT("SG"),  TEXT("SGM1014"),   TEXT("SGM1014"),   1.4f, CrackHeavy, 5, 0.90f, 0.12f, 0.85f, 1.10f, 0.95f, 0.80f, 1.30f, 0.9f, 0.90f, 0.95f, 0.95f },
+		{ TEXT("SF_AK"),       TEXT("AR"),  TEXT("ARAK47"),    TEXT("ARAK47"),    1.4f, CrackHeavy, 5, 0.90f, 0.09f, 1.00f, 1.05f, 0.97f, 0.92f, 1.10f, 1.1f, 0.90f, 0.93f, 0.95f },
+		{ TEXT("SF_PKM"),      TEXT("MG"),  TEXT("MGPKP"),     TEXT("MGPKP"),     1.4f, CrackHeavy, 5, 0.95f, 0.08f, 1.00f, 1.08f, 0.96f, 0.92f, 1.15f, 1.1f, 0.90f, 0.92f, 0.95f },
+		{ TEXT("SF_SVD"),      TEXT("DMR"), TEXT("DMRSVD"),    TEXT("DMRSVD"),    1.2f, CrackSharp, 5, 1.00f, 0.10f, 1.00f, 1.05f, 0.98f, 0.95f, 1.10f, 1.0f, 0.95f, 0.95f, 1.00f },
 	};
 
 	const FGun* Find(FName ItemId)

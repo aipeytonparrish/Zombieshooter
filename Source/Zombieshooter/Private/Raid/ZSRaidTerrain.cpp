@@ -1,6 +1,7 @@
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSRaidLayout.h"
 #include "War/ZSWarLayout.h"
+#include "Seal/ZSSealMap.h"
 #include "ProceduralMeshComponent.h"
 #include "KismetProceduralMeshLibrary.h"
 #include "Components/DirectionalLightComponent.h"
@@ -40,6 +41,20 @@ static float WarWaterLevel(int32 Weather)
 }
 
 bool AZSRaidTerrain::bWarTheatre = false;
+bool AZSRaidTerrain::bSealTheatre = false;
+
+// The Afghan valley's light: a little after sunrise, the sun over the valley's east end, dust hanging in the air.
+static TAutoConsoleVariable<float> CVarSealSunPitch(TEXT("zs.Seal.SunPitch"), 15.f, TEXT("SEAL raid: the sun's height (degrees)."));
+static TAutoConsoleVariable<float> CVarSealSunYaw(TEXT("zs.Seal.SunYaw"), 305.f, TEXT("SEAL raid: the way the sunlight travels (degrees; 0 = north, 270 = west)."));
+static TAutoConsoleVariable<float> CVarSealSunLux(TEXT("zs.Seal.SunLux"), 11.f, TEXT("SEAL raid: the sun's strength (lux, before the air dims it)."));
+static TAutoConsoleVariable<float> CVarSealSkyLight(TEXT("zs.Seal.SkyLight"), 1.15f, TEXT("SEAL raid: how much the sky fills the shade."));
+static TAutoConsoleVariable<float> CVarSealHaze(TEXT("zs.Seal.Haze"), 0.007f, TEXT("SEAL raid: the dust haze."));
+static TAutoConsoleVariable<float> CVarSealSkyUp(TEXT("zs.Seal.SkyUp"), 2.f, TEXT("SEAL raid: how bright the sky itself is drawn (1 = as the air gives it: darker than the ground under a low sun, a grey lid)."));
+static TAutoConsoleVariable<float> CVarSealGrit(TEXT("zs.Seal.Grit"), 0.35f, TEXT("SEAL raid: the hard, grey film look (zs.Raid.Grit), here less of it: clear mountain air."));
+static TAutoConsoleVariable<float> CVarSealWhite(TEXT("zs.Seal.WhiteTemp"), 5900.f, TEXT("SEAL raid: the white the camera is set to (K)."));
+static TAutoConsoleVariable<float> CVarSealSat(TEXT("zs.Seal.Saturation"), 1.02f, TEXT("SEAL raid: colour."));
+static TAutoConsoleVariable<float> CVarSealExposure(TEXT("zs.Seal.Exposure"), 0.6f, TEXT("SEAL raid: exposure bias (stops)."));
+static TAutoConsoleVariable<float> CVarSealIndoorFloor(TEXT("zs.Seal.IndoorFloor"), -2.f, TEXT("SEAL raid: the darkest the eye adapts to (EV100): rooms stay dimmer than the yard."));
 int32 AZSRaidTerrain::WarWeather = 0;
 
 static TAutoConsoleVariable<int32> CVarWarWeather(TEXT("zs.War.Weather"), -1,
@@ -295,6 +310,10 @@ float AZSRaidTerrain::WarHeightAt(float X, float Y)
 
 float AZSRaidTerrain::HeightAt(float X, float Y)
 {
+	if (bSealTheatre)
+	{
+		return AZSSealMap::HeightAt(X, Y);
+	}
 	if (bWarTheatre)
 	{
 		return WarHeightAt(X, Y);
@@ -345,6 +364,12 @@ void AZSRaidTerrain::Build()
 		return;
 	}
 	bBuilt = true;
+	if (bSealTheatre)
+	{
+		SetUpSealLight();
+		ApplyLight();
+		return;   // (the ground is AZSSealMap's)
+	}
 	using namespace ZSRaidLayout;
 
 	const bool bWar = bWarTheatre;
@@ -464,6 +489,36 @@ void AZSRaidTerrain::Build()
 	ApplyLight();
 }
 
+void AZSRaidTerrain::SetUpSealLight()
+{
+	Sun->SetLightColor(FLinearColor(1.f, 0.86f, 0.70f));
+	Sun->SetIntensity(CVarSealSunLux.GetValueOnGameThread());
+	Sun->DynamicShadowDistanceMovableLight = 22000.f;
+	Sun->DynamicShadowCascades = 4;
+	Sun->CascadeDistributionExponent = 3.4f;
+	Sun->FarShadowCascadeCount = 2;        // (the ranges' own shadows across the valley)
+	Sun->FarShadowDistance = 260000.f;
+	Sun->LightSourceAngle = 0.6f;
+	Sun->bCastCloudShadows = false;
+	Sun->bEnableLightShaftBloom = true;
+	Sun->BloomScale = 0.06f;
+	Sun->BloomThreshold = 1.5f;
+	Sun->BloomMaxBrightness = 4.f;
+	Sun->BloomTint = FColor(255, 205, 150);
+	Sun->MarkRenderStateDirty();
+	Haze->FogHeightFalloff = 0.012f;
+	Haze->SetRelativeLocation(FVector(0.f, 0.f, -800.f));
+	Haze->StartDistance = 1500.f;
+	Haze->FogMaxOpacity = 0.92f;
+	Haze->FogInscatteringLuminance = FLinearColor(0.42f, 0.44f, 0.47f);
+	Haze->DirectionalInscatteringExponent = 7.f;
+	Haze->DirectionalInscatteringStartDistance = 4000.f;
+	Haze->DirectionalInscatteringLuminance = FLinearColor(0.95f, 0.62f, 0.34f);
+	Haze->VolumetricFogAlbedo = FColor(255, 240, 220);
+	Haze->MarkRenderStateDirty();
+	SkyLight->LowerHemisphereColor = FLinearColor(0.10f, 0.08f, 0.055f);
+}
+
 FVector AZSRaidTerrain::ToSunDir = FVector::ZeroVector;
 
 void AZSRaidTerrain::ApplyLight()
@@ -480,6 +535,16 @@ void AZSRaidTerrain::ApplyLight()
 	const float GroundBright = FMath::Clamp(bWar ? CVarWarGroundBright.GetValueOnGameThread() : CVarRaidGroundBright.GetValueOnGameThread(), 0.3f, 3.f);
 	const float Khaki = bWar ? 0.f : FMath::Clamp(CVarRaidGroundKhaki.GetValueOnGameThread(), 0.f, 1.5f);
 	const int32 WeatherNow = bWar ? GetWarWeather() : 0;
+	if (bSealTheatre)
+	{
+		Pitch = FMath::Clamp(CVarSealSunPitch.GetValueOnGameThread(), 0.5f, 89.f);
+		Yaw = CVarSealSunYaw.GetValueOnGameThread();
+		Lux = FMath::Max(0.f, CVarSealSunLux.GetValueOnGameThread());
+		SkyAmt = FMath::Max(0.f, CVarSealSkyLight.GetValueOnGameThread());
+		HazeAmt = FMath::Max(0.f, CVarSealHaze.GetValueOnGameThread());
+		Exposure = CVarSealExposure.GetValueOnGameThread();
+		MinEV = CVarSealIndoorFloor.GetValueOnGameThread();
+	}
 	if (bWar)
 	{
 		// The territory's hour and weather over the dusk the CVars describe.
@@ -493,7 +558,10 @@ void AZSRaidTerrain::ApplyLight()
 		MinEV = W.MinEV > -50.f ? W.MinEV : MinEV;   // (night: the eye opens only so far - it stays night)
 	}
 	const float Now[11] = { Pitch, Yaw, Lux, SkyAmt, HazeAmt, bClouds ? 1.f : 0.f, Exposure, MinEV, GroundBright, Khaki, float(WeatherNow) };
-	if (bLightApplied && FMemory::Memcmp(Now, Applied, sizeof(Now)) == 0)
+	static float GSkyUpWas = -1.f;
+	const bool bSkyUp = bSealTheatre && GSkyUpWas != CVarSealSkyUp.GetValueOnGameThread();
+	GSkyUpWas = CVarSealSkyUp.GetValueOnGameThread();
+	if (bLightApplied && !bSkyUp && FMemory::Memcmp(Now, Applied, sizeof(Now)) == 0)
 	{
 		return;
 	}
@@ -534,6 +602,19 @@ void AZSRaidTerrain::ApplyLight()
 	ToSunDir = -Sun->GetForwardVector();
 	Sun->SetIntensity(Lux);
 	SkyLight->SetIntensity(SkyAmt);
+	if (bSealTheatre)
+	{
+		// (Live, like the rest: zs.Seal.SkyUp.)
+		static TWeakObjectPtr<USkyAtmosphereComponent> GSkySet;
+		static float GSkySent = -1.f;
+		const float Up = FMath::Clamp(CVarSealSkyUp.GetValueOnGameThread(), 0.2f, 5.f);
+		if (GSkySet.Get() != Sky || GSkySent != Up)
+		{
+			GSkySet = Sky;
+			GSkySent = Up;
+			Sky->SetSkyLuminanceFactor(FLinearColor(0.96f * Up, Up, 1.05f * Up));
+		}
+	}
 	Haze->SetFogDensity(HazeAmt);
 	Haze->SetVisibility(HazeAmt > 0.f);
 	Clouds->SetVisibility(bClouds);
@@ -558,6 +639,8 @@ void AZSRaidTerrain::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
+static TAutoConsoleVariable<float> CVarSealSunGlare(TEXT("zs.Seal.SunGlare"), -0.5f,
+	TEXT("SEAL raid: as zs.Raid.SunGlare. Below 0 the eye opens instead: the sun alone took the whole way to the pickup down to dusk."));
 static TAutoConsoleVariable<float> CVarRaidSunGlare(TEXT("zs.Raid.SunGlare"), 1.2f,
 	TEXT("Raid: stops taken off the exposure while you look into the low sun (full within 20 degrees of it, none past 45), so the sky does not burn half the frame white. 0 = off."));
 
@@ -598,12 +681,12 @@ void AZSRaidTerrain::Tick(float DeltaSeconds)
 		// (1947: less of it - looking up the street into the dusk sun left every wall and man in it black, and none
 		// under rain or at night, where there is no sun to see.)
 		const float GlareScale = !bWarTheatre ? 1.f : (GetWarWeather() == 1 || GetWarWeather() == 3) ? 0.f : 0.6f;
-		Want = -GlareScale * FMath::Max(0.f, CVarRaidSunGlare.GetValueOnGameThread()) * (FMath::GetMappedRangeValueClamped(FVector2D(0.707f, 0.94f), FVector2D(0.f, 1.f), Facing)
+		Want = -GlareScale * (bSealTheatre ? CVarSealSunGlare.GetValueOnGameThread() : FMath::Max(0.f, CVarRaidSunGlare.GetValueOnGameThread())) * (FMath::GetMappedRangeValueClamped(FVector2D(0.707f, 0.94f), FVector2D(0.f, 1.f), Facing)
 			+ 0.5f * FMath::GetMappedRangeValueClamped(FVector2D(0.94f, 0.985f), FVector2D(0.f, 1.f), Facing));   // (half again within 10 degrees of it)
 		// (Only with the sky actually there: indoors, facing the sun's side, a dark room lost another 0.6 stops. Looked
 		// at a few times a second.)
 		SunCheckIn -= DeltaSeconds;
-		if (Want < 0.f && SunCheckIn <= 0.f)
+		if (Want != 0.f && SunCheckIn <= 0.f)
 		{
 			SunCheckIn = 0.2f;
 			FHitResult Hit;
@@ -660,9 +743,14 @@ UTexture2D* AZSRaidTerrain::MakeAnamorphicKernel()
 
 void AZSRaidTerrain::ApplyGrade()
 {
-	const float Now[5] = { FMath::Clamp(CVarRaidGrit.GetValueOnGameThread(), 0.f, 2.f), FMath::Clamp(CVarRaidAnamorphic.GetValueOnGameThread(), 0.f, 2.f),
+	float Now[5] = { FMath::Clamp(CVarRaidGrit.GetValueOnGameThread(), 0.f, 2.f), FMath::Clamp(CVarRaidAnamorphic.GetValueOnGameThread(), 0.f, 2.f),
 		FMath::Clamp(CVarRaidSharpen.GetValueOnGameThread(), 0.f, 2.f), FMath::Clamp(CVarRaidLensBoost.GetValueOnGameThread(), 0.f, 30.f),
 		FMath::Clamp(CVarRaidWhiteTemp.GetValueOnGameThread(), 1500.f, 15000.f) };
+	if (bSealTheatre)
+	{
+		Now[0] = FMath::Clamp(CVarSealGrit.GetValueOnGameThread(), 0.f, 2.f);
+		Now[4] = FMath::Clamp(CVarSealWhite.GetValueOnGameThread(), 1500.f, 15000.f);
+	}
 	if (FMemory::Memcmp(Now, GradeApplied, sizeof(Now)) == 0)
 	{
 		return;
@@ -688,7 +776,13 @@ void AZSRaidTerrain::ApplyGrade()
 	PP.bOverride_ColorGainHighlights = true;
 	PP.ColorGainHighlights = FVector4(1.f + 0.04f * G, 1.f, 1.f - 0.05f * G, 1.f);
 	// (A review of the frames: the corners went near black, and the fringe split colours well inside the picture.)
-	PP.VignetteIntensity = 0.36f + 0.04f * G;
+	PP.VignetteIntensity = bSealTheatre ? 0.22f : 0.36f + 0.04f * G;
+	if (bSealTheatre)
+	{
+		const float S = CVarSealSat.GetValueOnGameThread();
+		PP.ColorSaturation = FVector4(S, S, S, 1.f);
+		PP.ColorContrast = FVector4(1.08f, 1.08f, 1.08f, 1.f);
+	}
 	PP.bOverride_SceneFringeIntensity = G > 0.f;
 	PP.SceneFringeIntensity = 0.012f * G;   // (0.05 left rainbow edges on every hood and wall corner in a review's frames; 0.025 still split the buildings at the frame's edges for the next)
 	// (Only toward the edges of the frame: it split One's hood and rifle, near the middle, into rainbows when he fired.)

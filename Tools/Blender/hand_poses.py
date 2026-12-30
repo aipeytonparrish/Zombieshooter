@@ -36,7 +36,9 @@ os.makedirs(HANDS_OUT, exist_ok=True)
 
 # The trigger's front face in weapon space (X toward the muzzle, Z up; cm), read off each gun's grid_side.png.
 TRIGGER = {"Garand": (-20.0, -3.0), "Thompson": (-10.3, 6.3), "BAR": (-22.3, 1.6), "MP40": (-9.3, 3.7), "MG42": (-24.4, 1.8),
-           "G41": (-21.0, -1.7), "G41B": (-20.6, -2.3)}
+           "G41": (-21.0, -1.7), "G41B": (-20.6, -2.3),
+           "SFCQB": (-13.1, 0.6), "SFSCAR": (-12.6, -1.2), "SFDMR": (-21.0, -2.2), "SFLMG": (-11.9, -2.0), "SFShot": (-13.8, 0.3), "SFAK": (-11.8, 2.8),
+           "SFPKM": (-22.1, 2.6), "SFSVD": (-27.8, -4.6)}
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 R_FINGER, R_TIP = 0.85, 0.7     # a finger's half thickness, cm
 
@@ -281,7 +283,7 @@ for gname in GUNLIST:
         if _my["render"] == "1":
             for view in ("rhand", "rhandf", "lhand", "lhandf", "side"):
                 shoot2(view, OUT + "%s_%s_%s.png" % (gname, row, view))
-json.dump(table, open(HANDS_OUT + "hand_table.json", "w"), indent=1)
+json.dump(table, open(HANDS_OUT + ("hand_table_seal.json" if all(g in SEAL_GUNS for g in GUNLIST) else "hand_table.json"), "w"), indent=1)
 
 # ---------------------------------------------------------------- the clips: finger bones only, frame 1 carry, frame 2 aimed
 for o in gun_obj.values(): o.hide_render = True
@@ -315,7 +317,8 @@ def bar5(gname):
     if "grip_r5" not in GUNS[gname]: return (0.0, 0.0, 0.0, 0.0)
     G = grip_bar(*GUNS[gname]["grip_r5"])
     return (G["fr"].x, G["fr"].z, G["to"].x, G["to"].z)
-if _my["inl"] == "1" and len(GUNLIST) == 7:
+SEAL = all(g in SEAL_GUNS for g in GUNLIST)   # (the raid's guns have a table of their own: --guns SFCQB,SFSCAR,...)
+if _my["inl"] == "1" and (len(GUNLIST) == 7 or (SEAL and len(GUNLIST) == len(SEAL_GUNS))):
     L = ["// The per-gun hold table (round 5): made by Tools/Blender/hand_poses.py from the game's soldier and gun meshes. Do not",
          "// edit by hand: run the script again. Per gun: the carry (the grip from the right collarbone's root - forward, right, up",
          "// cm at a 58.3 cm arm - and the gun's pitch, yaw, roll); degrees each hand turns about its palm at the carry and aimed",
@@ -335,5 +338,5 @@ if _my["inl"] == "1" and len(GUNLIST) == 7:
             gname, c[0] * k, c[1] * k, c[2] * k, pyr[0], pyr[1], pyr[2],
             i["hand_turn_deg"]["r"], a["hand_turn_deg"]["r"], i["hand_turn_deg"]["l"], a["hand_turn_deg"]["l"],
             (i["fit"].get("reach_adj_r", 0) + a["fit"].get("reach_adj_r", 0)) * 0.5, (i["fit"].get("reach_adj_l", 0) + a["fit"].get("reach_adj_l", 0)) * 0.5, back, RIGHT_UP.get(gname, 0.0)) + bar5(gname) + tuple(GUNS[gname].get("left_r5", (0.0, 0.0, 0.0, 0.0, 0.0)))))
-    open(ROOT + "/Source/Zombieshooter/Private/Weapons/ZSGunHoldTable.inl", "w", newline="\n").write("\n".join(L) + "\n")
+    open(ROOT + "/Source/Zombieshooter/Private/Weapons/" + ("ZSGunHoldTableSeal.inl" if SEAL else "ZSGunHoldTable.inl"), "w", newline="\n").write("\n".join(L) + "\n")
 log("done", HANDS_OUT)

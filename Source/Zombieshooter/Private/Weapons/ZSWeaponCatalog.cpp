@@ -88,6 +88,23 @@ namespace ZSWeaponCatalog
 				NSLOCTEXT("ZS", "Cat_WWG41D", "Semi-automatic 7.92 mm rifle, a red-lit barrel and a reflex sight."));
 			Gun(TEXT("WW_MG42"), AZSWeapon_MG42::StaticClass(), NSLOCTEXT("ZS", "Cat_WWMG42", "MG 42/47"), false, 2400, 1,
 				NSLOCTEXT("ZS", "Cat_WWMG42D", "The buzz-saw on a 75-round drum. Pins a squad down at any range."));
+			// The SEAL raid's own (Tools/Seal): issued by the raid, not sold in the zombie modes' market.
+			Gun(TEXT("SF_CQB"), AZSWeapon_SFCQB::StaticClass(), NSLOCTEXT("ZS", "Cat_SFCQB", "CQB Carbine"), false, 1800, 1,
+				NSLOCTEXT("ZS", "Cat_SFCQBD", "Short 5.56 carbine under a holographic sight. Made for doorways; still honest at a hundred metres."));
+			Gun(TEXT("SF_SCAR"), AZSWeapon_SFSCAR::StaticClass(), NSLOCTEXT("ZS", "Cat_SFSCAR", "Battle Rifle"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFSCARD", "Full-power 7.62 in twenties. It goes through the door, the man and the wall behind him."));
+			Gun(TEXT("SF_DMR"), AZSWeapon_SFDMR::StaticClass(), NSLOCTEXT("ZS", "Cat_SFDMR", "Marksman Rifle"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFDMRD", "A long, quiet barrel under a real scope. One round a man, if you wait for it."));
+			Gun(TEXT("SF_LMG"), AZSWeapon_SFLMG::StaticClass(), NSLOCTEXT("ZS", "Cat_SFLMG", "Squad Machine Gun"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFLMGD", "A hundred linked rounds in a soft pouch. Heavy, slow to the shoulder, and nobody looks up while it talks."));
+			Gun(TEXT("SF_SHOT"), AZSWeapon_SFShot::StaticClass(), NSLOCTEXT("ZS", "Cat_SFShot", "Breaching Shotgun"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFShotD", "Seven shells for the far side of a door."));
+			Gun(TEXT("SF_AK"), AZSWeapon_SFAK::StaticClass(), NSLOCTEXT("ZS", "Cat_SFAK", "Kalashnikov"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFAKD", "Taken off the valley's men: old wood, worn steel, still hits hard."));
+			Gun(TEXT("SF_PKM"), AZSWeapon_SFPKM::StaticClass(), NSLOCTEXT("ZS", "Cat_SFPKM", "Belt-fed PK"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFPKMD", "Their belt-fed gun, and the reason you do not cross open ground."));
+			Gun(TEXT("SF_SVD"), AZSWeapon_SFSVD::StaticClass(), NSLOCTEXT("ZS", "Cat_SFSVD", "Dragunov"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFSVDD", "Their marksman's rifle: ten rounds and an old glass."));
 			// Every gun takes the three loads (the ammo slot).
 			for (FEntry& X : E)
 			{

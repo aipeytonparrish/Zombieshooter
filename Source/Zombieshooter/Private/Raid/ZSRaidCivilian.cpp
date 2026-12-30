@@ -1,4 +1,5 @@
 #include "Raid/ZSRaidCivilian.h"
+#include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Animation/ZSPlayerBodyAnimInstance.h"
 #include "Zombieshooter.h"
@@ -67,6 +68,16 @@ void UZSCivilianAnimInstance::LoadClips()
 	Walk = Move(TEXT("WalkFwdLoop"));
 	Run = Move(TEXT("RunFwdLoop"));
 	Cower = Move(TEXT("Crouch_Idle"));
+	if (AZSRaidTerrain::IsSealTheatre())
+	{
+		// (Filmed for the SEAL raid: crouched, both hands over the head, shaking.)
+		if (UAnimSequence* A = Load(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_CivCower.A_ZS_Seal_CivCower"))) { Cower = A; }
+		// (Every other one stands with his hands up instead.)
+		if (FMath::RandBool())
+		{
+			if (UAnimSequence* A = Load(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_CivHandsUp.A_ZS_Seal_CivHandsUp"))) { Cower = A; bHandsUp = true; }
+		}
+	}
 	IdleT = FMath::FRandRange(0.f, 4.f);
 }
 
@@ -127,7 +138,18 @@ void UZSCivilianAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	RunW = FMath::FInterpTo(RunW, WantRun, DeltaSeconds, Rate);
 	CowerW = FMath::FInterpTo(CowerW, WantCower, DeltaSeconds, 4.f);
 	IdleT += DeltaSeconds;
-	CowerT += DeltaSeconds;
+	if (bHandsUp && Cower)
+	{
+		// (Up once, then held: the middle of the clip there and back, so the hands never drop at a loop's seam.)
+		const float Len = Cower->GetPlayLength(), From = Len * 0.45f, To = Len * 0.8f;
+		CowerT = WantCower > 0.f ? CowerT + DeltaSeconds * CowerDir : 0.f;
+		if (CowerT > To) { CowerDir = -1.f; }
+		else if (CowerT < From) { CowerDir = 1.f; }
+	}
+	else
+	{
+		CowerT += DeltaSeconds;
+	}
 	WalkT += DeltaSeconds * FMath::Clamp(Speed / 140.f, 0.6f, 1.4f);
 	RunT += DeltaSeconds * FMath::Clamp(Speed / 360.f, 0.75f, 1.25f);
 }
@@ -222,6 +244,18 @@ void AZSRaidCivilian::Dress()
 	{
 		return;
 	}
+	if (AZSRaidTerrain::IsSealTheatre())
+	{
+		// (The Afghan village's own people, made for it: nothing to put on them.)
+		if (USkeletalMesh* Villager = ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::VillagerBody + (Look & 1)))
+		{
+			Body->SetSkeletalMeshAsset(Villager);
+			Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			Body->SetAnimInstanceClass(UZSCivilianAnimInstance::StaticClass());
+			BodyAnim = Cast<UZSCivilianAnimInstance>(Body->GetAnimInstance());
+			return;
+		}
+	}
 	Body->SetSkeletalMeshAsset(Plain);
 	// Plain clothes, no pouches, no rifle, no radio: rust and drab work clothes, head cloths.
 	FZSCharacterLook L;
@@ -250,7 +284,7 @@ void AZSRaidCivilian::Dress()
 
 FVector AZSRaidCivilian::GetChestLocation() const
 {
-	const bool bLow = State == EZSCivState::Cower;
+	const bool bLow = State == EZSCivState::Cower && !(BodyAnim && BodyAnim->HandsUp());
 	return GetActorLocation() + FVector(0.f, 0.f, bLow ? -10.f : 40.f);
 }
 

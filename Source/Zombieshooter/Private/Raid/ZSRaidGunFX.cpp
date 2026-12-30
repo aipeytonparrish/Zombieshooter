@@ -118,7 +118,11 @@ namespace
 		if (Id == TEXT("AR_AKS74T")) { return TEXT("ARAK74U"); }
 		if (Id == TEXT("AR_AKS74") || Id == TEXT("AR_MK47")) { return (Seed % 10) < 3 ? TEXT("ARAK74U") : TEXT("ARAK47"); }
 		if (Id == TEXT("AR_RD704")) { return (Seed % 10) < 7 ? TEXT("ARAEK971") : TEXT("ARAK47"); }
-		if (Id == TEXT("AR_M4")) { return TEXT("ARM4"); }
+		if (Id == TEXT("AR_M4") || Id == TEXT("SF_CQB")) { return TEXT("ARM4"); }
+		if (Id == TEXT("SF_SCAR")) { return TEXT("ARSCAR"); }
+		if (Id == TEXT("SF_AK")) { return TEXT("ARAK47"); }
+		if (Id == TEXT("SF_PKM")) { return TEXT("MGPKP"); }
+		if (Id == TEXT("SF_SVD")) { return TEXT("DMRSVD"); }
 		if (Id == TEXT("AR_A15")) { return TEXT("ARM16"); }
 		if (Id == TEXT("AR_T21")) { return TEXT("ARFAMAS"); }
 		if (Id == TEXT("SMG_MP5")) { return TEXT("SMGPP2000"); }
@@ -553,8 +557,10 @@ void ZSRaidGunFX::StartEffects(const UObject* WorldContext)
 				Keep<UNiagaraSystem>(Asset(FString::Printf(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/%s"), S), Name));
 			}
 		}
-		for (const EZSWeaponClass C : { EZSWeaponClass::AssaultRifle, EZSWeaponClass::Pistol })
+		for (const EZSWeaponClass C : { EZSWeaponClass::AssaultRifle, EZSWeaponClass::Pistol, EZSWeaponClass::Marksman })
 		{
+			// (The marksmen in the valley: their flash loaded on the first shot.)
+			if (C == EZSWeaponClass::Marksman && !AZSRaidTerrain::IsSealTheatre()) { continue; }
 			int32 Variants = 3;
 			const TCHAR* Folder = MuzzleFolder(C, Variants);
 			for (int32 i = 1; i <= Variants && !bWarFlash; ++i)
@@ -566,8 +572,9 @@ void ZSRaidGunFX::StartEffects(const UObject* WorldContext)
 	}
 	if (FXOn(WorldContext))
 	{
-		for (const TCHAR* Kind : { TEXT("AR"), TEXT("HandGun"), TEXT("SMG"), TEXT("SG"), TEXT("SR") })
+		for (const TCHAR* Kind : { TEXT("AR"), TEXT("HandGun"), TEXT("SMG"), TEXT("SG"), TEXT("SR"), TEXT("MG") })
 		{
+			if (FCString::Strcmp(Kind, TEXT("MG")) == 0 && !AZSRaidTerrain::IsSealTheatre()) { continue; }
 			if (bWar && FCString::Strcmp(Kind, TEXT("SG")) == 0) { continue; }
 			Keep<UNiagaraSystem>(Asset(TEXT("/Game/GunFX/NiagaraSystem/Ejections/SingleBurst"), FString::Printf(TEXT("NS_Ejection_%s_SingleBurst"), Kind)));
 		}
@@ -578,7 +585,7 @@ void ZSRaidGunFX::StartEffects(const UObject* WorldContext)
 		// (All of them started, then waited for in Warm: one after another they were 6 of the mission's 12 loading seconds.)
 		for (TObjectIterator<UNiagaraSystem> It; It; ++It)
 		{
-			if (It->GetPathName().StartsWith(TEXT("/Game/GunFX/"))) { It->PollForCompilationComplete(true); }
+			if (It->GetPathName().StartsWith(TEXT("/Game/GunFX/")) || It->GetPathName().StartsWith(TEXT("/Game/RealisticBlood/"))) { It->PollForCompilationComplete(true); }
 		}
 	}
 #endif
@@ -643,7 +650,7 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 		TArray<UNiagaraSystem*> Systems;
 		for (TObjectIterator<UNiagaraSystem> It; It; ++It)
 		{
-			if (It->GetPathName().StartsWith(TEXT("/Game/GunFX/")))
+			if (It->GetPathName().StartsWith(TEXT("/Game/GunFX/")) || It->GetPathName().StartsWith(TEXT("/Game/RealisticBlood/")))
 			{
 				Systems.Add(*It);
 			}
@@ -681,8 +688,9 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 			Keep<UNiagaraSystem>(Fx);
 #endif
 		}
-		for (const TCHAR* Kind : { TEXT("AR"), TEXT("HandGun"), TEXT("SMG"), TEXT("SG"), TEXT("SR") })
+		for (const TCHAR* Kind : { TEXT("AR"), TEXT("HandGun"), TEXT("SMG"), TEXT("SG"), TEXT("SR"), TEXT("MG") })
 		{
+			if (FCString::Strcmp(Kind, TEXT("MG")) == 0 && !AZSRaidTerrain::IsSealTheatre()) { continue; }
 			if (bWar && FCString::Strcmp(Kind, TEXT("SG")) == 0) { continue; }
 			UNiagaraSystem* Sys = Keep<UNiagaraSystem>(Asset(TEXT("/Game/GunFX/NiagaraSystem/Ejections/SingleBurst"), FString::Printf(TEXT("NS_Ejection_%s_SingleBurst"), Kind)));
 #if WITH_EDITOR

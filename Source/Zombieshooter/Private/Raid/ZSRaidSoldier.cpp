@@ -41,6 +41,10 @@
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 
+static TAutoConsoleVariable<float> CVarSoldierLoiter(TEXT("zs.Soldier.Loiter"), 0.45f,
+	TEXT("SEAL raid: how many of the guards at their posts stand bored or smoke with the gun slung (0..1), until something wakes them. 0 = none."));
+static TAutoConsoleVariable<FString> CVarSoldierSling(TEXT("zs.Soldier.Sling"), TEXT("-13:13:2:-68:24:90"),
+	TEXT("SEAL raid: the slung gun, F:R:U from his chest (cm) and Pitch:Yaw:Roll from the way he faces."));
 static TAutoConsoleVariable<int32> CVarRaidPickups(TEXT("zs.Raid.Pickups"), 0,
 	TEXT("Raid: 1 = a dead fighter's rifle can be taken (Interact over it swaps it for the gun in your hands, for this mission only). Round 6: 0 by default (the owner: \"we shouldn't be able to pick up any guns on the battlefield\" - you fight with the gun you brought; ammunition is unlimited, zs.Ammo.Unlimited)."));
 static TAutoConsoleVariable<float> CVarSoldierGunGlow(TEXT("zs.Soldier.GunGlow"), 0.08f,
@@ -94,17 +98,20 @@ namespace ZSDeath6
 	// (Tools/Blender/make_deaths_r6.py writes these numbers to Saved/Blender/Deaths_r6/deaths_r6_table.txt: the moment the
 	// ragdoll takes over, and how fast the clip blends in.)
 	struct FClip { const TCHAR* Name; float Limp; float BlendIn; };
-	enum { HeadBack, HeadFwd, ChestBack, GutFold, LegL, LegR, ShoulderL, ShoulderR, BackArch, RunTumble, KneelSlump, SideL, SideR, Num };
+	enum { HeadBack, HeadFwd, ChestBack, GutFold, LegL, LegR, ShoulderL, ShoulderR, BackArch, RunTumble, KneelSlump, SideL, SideR, SBack, SDrop, SFront, SGut, SKneel, STwist, SRun, Num };
 	const FClip Clips[Num] = {
 		{ TEXT("HeadBack"), 0.27f, 0.06f }, { TEXT("HeadFwd"), 0.28f, 0.06f }, { TEXT("ChestBack"), 0.40f, 0.06f }, { TEXT("GutFold"), 0.46f, 0.06f },
 		{ TEXT("LegL"), 0.36f, 0.06f }, { TEXT("LegR"), 0.36f, 0.06f }, { TEXT("ShoulderL"), 0.40f, 0.06f }, { TEXT("ShoulderR"), 0.40f, 0.06f },
 		{ TEXT("BackArch"), 0.42f, 0.06f }, { TEXT("RunTumble"), 0.24f, 0.10f }, { TEXT("KneelSlump"), 0.30f, 0.14f }, { TEXT("SideL"), 0.40f, 0.06f },
 		{ TEXT("SideR"), 0.40f, 0.06f },
+		// (The SEAL raid's own, from filmed falls: longer, and the ragdoll only settles a man who is already down.)
+		{ TEXT("DeathBack"), 0.95f, 0.10f }, { TEXT("DeathDrop"), 0.80f, 0.10f }, { TEXT("DeathFront"), 1.05f, 0.10f }, { TEXT("DeathGut"), 2.35f, 0.14f },
+		{ TEXT("DeathKneel"), 0.95f, 0.14f }, { TEXT("DeathTwist"), 1.30f, 0.10f }, { TEXT("DeathRun"), 0.75f, 0.10f },
 	};
 	int32 LastClip = -1;
 	UAnimSequence* Load(int32 K)
 	{
-		const FString Path = FString::Printf(TEXT("/Game/ZS_Imported/Animations/Deaths_r6/A_ZS_D6_%s.A_ZS_D6_%s"), Clips[K].Name, Clips[K].Name);
+		const FString Path = K >= SBack ? FString::Printf(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_%s.A_ZS_Seal_%s"), Clips[K].Name, Clips[K].Name) : FString::Printf(TEXT("/Game/ZS_Imported/Animations/Deaths_r6/A_ZS_D6_%s.A_ZS_D6_%s"), Clips[K].Name, Clips[K].Name);
 		return LoadObject<UAnimSequence>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 }
@@ -193,6 +200,8 @@ static TAutoConsoleVariable<int32> CVarSoldierIdles(TEXT("zs.Soldier.Idles"), 1,
 	TEXT("Round 5: 1 = waiting, a soldier shifts his weight, scans his arc and checks his gun now and then."));
 static TAutoConsoleVariable<float> CVarSoldierWounded(TEXT("zs.Soldier.Wounded"), 0.45f,
 	TEXT("Round 5: below this share of his health a soldier is hurt: slower, bent over and limping. 0 = never."));
+static TAutoConsoleVariable<float> CVarSealWardrobe(TEXT("zs.Seal.Wardrobe"), 1.f, TEXT("SEAL raid: how much the fighters' clothes differ from man to man (0 = as made). Read as they spawn."));
+static TAutoConsoleVariable<float> CVarSealSquadHealth(TEXT("zs.Seal.SquadHealth"), 190.f, TEXT("SEAL raid: a team mate's health. Read as he spawns."));
 static TAutoConsoleVariable<float> CVarSoldierStagger(TEXT("zs.Soldier.Stagger"), 0.5f,
 	TEXT("Round 5: seconds a heavy hit (a fifth of his health or more) puts him back a step or two, his move broken off. 0 = none. Never a tier 4."));
 static TAutoConsoleVariable<int32> CVarSoldierTiers(TEXT("zs.Soldier.Tiers"), 1,
@@ -303,7 +312,7 @@ void AZSRaidSoldier::BeginPlay()
 		if (Team == EZSRaidTeam::Seal)
 		{
 			// The partners: better shots than the guards, quicker to react, and hard to put down.
-			MaxHealth = 320.f;
+			MaxHealth = AZSRaidTerrain::IsSealTheatre() ? CVarSealSquadHealth.GetValueOnGameThread() : 320.f;   // (Afghanistan: they go down, and somebody has to go and get them)
 			BaseHitChance = 0.5f;
 			SightRange = AlertSightRange = 9000.f;
 			SightHalfAngle = 100.f;
@@ -329,13 +338,14 @@ void AZSRaidSoldier::BeginPlay()
 	// The body, animated by the player's own rifle set.
 	USkeletalMeshComponent* Body = GetMesh();
 	static IConsoleVariable* KitVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.SealKit"));
-	const bool bFieldKit = Team == EZSRaidTeam::Seal && (!KitVar || KitVar->GetInt() != 0)
+	const bool bOwnBody = BodyIndex >= ZSCharacterCatalog::SealBody;   // (the SEAL raid's people: dressed as they were made)
+	const bool bFieldKit = !bOwnBody && Team == EZSRaidTeam::Seal && (!KitVar || KitVar->GetInt() != 0)
 		&& (CallSign.ToString() == TEXT("Mako") || CallSign.ToString() == TEXT("Brick") || CallSign.ToString() == TEXT("Doc"));
 	static IConsoleVariable* MilitiaVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.MilitiaKit"));
 	// (1947's soldiers wear their own bodies: the militia's clothes are the desert mission's.)
 	const AZSGameMode_Raid* Mode = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>();
 	const bool bWarGame = Mode && Mode->IsWar();
-	const bool bMilitia = !bWarGame && Team == EZSRaidTeam::Hostile && (!MilitiaVar || MilitiaVar->GetInt() != 0) && ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::ModularBody);
+	const bool bMilitia = !bWarGame && !bOwnBody && Team == EZSRaidTeam::Hostile && (!MilitiaVar || MilitiaVar->GetInt() != 0) && ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::ModularBody);
 	if (bFieldKit || bMilitia)
 	{
 		BodyIndex = ZSCharacterCatalog::ModularBody;   // (no gas masks or hazmat hoods: soldiers and fighters, not survivors)
@@ -359,6 +369,24 @@ void AZSRaidSoldier::BeginPlay()
 		}
 		// 1947, round 4: a Reich man whose own model is not imported yet wears a US one, dressed as theirs in code.
 		ZSCharacterCatalog::ApplyWarGrade(Body, BodyIndex);
+		if (bOwnBody && Team == EZSRaidTeam::Hostile && !bLeader && CVarSealWardrobe.GetValueOnGameThread() > 0.f)
+		{
+			// (Four bodies for fifty men: no two in the same cloth - washed out, dyed darker, more or less of the road on them.)
+			static const FLinearColor Cloth[] = { FLinearColor(1.f, 1.f, 1.f), FLinearColor(0.72f, 0.74f, 0.80f), FLinearColor(1.12f, 1.02f, 0.86f), FLinearColor(0.80f, 0.86f, 0.74f),
+				FLinearColor(0.62f, 0.58f, 0.55f), FLinearColor(1.18f, 1.14f, 1.08f), FLinearColor(0.95f, 0.80f, 0.68f) };
+			const float K = FMath::Clamp(CVarSealWardrobe.GetValueOnGameThread(), 0.f, 1.f);
+			const FLinearColor C = FMath::Lerp(FLinearColor::White, Cloth[FMath::RandRange(0, int32(UE_ARRAY_COUNT(Cloth)) - 1)] * FMath::FRandRange(0.9f, 1.1f), K);
+			const float Sat = FMath::Lerp(1.f, FMath::FRandRange(0.78f, 1.1f), K), Dust = FMath::FRandRange(0.f, 0.07f) * K;
+			for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
+			{
+				if (UMaterialInstanceDynamic* MID = Body->CreateAndSetMaterialInstanceDynamic(i))
+				{
+					MID->SetVectorParameterValue(TEXT("Tint"), C);
+					MID->SetScalarParameterValue(TEXT("Saturation"), Sat);
+					MID->SetScalarParameterValue(TEXT("Dust"), Dust);
+				}
+			}
+		}
 		if (Body->DoesSocketExist(TEXT("spine_02")))
 		{
 			AimBody->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("spine_02"));
@@ -1046,6 +1074,19 @@ void AZSRaidSoldier::HandleDamaged(UZSHealthComponent* HealthComp, float Damage,
 		{
 			StaggerUntil = Now + FMath::Clamp(StaggerFor, 0.1f, 1.5f) * FMath::FRandRange(0.85f, 1.15f);
 			StopMoving();
+			// (Filmed for the SEAL raid: he folds over the shoulder or the leg that was hit, and is out of the fight for a moment.)
+			if (AZSRaidTerrain::IsSealTheatre() && BodyAnim && !bIsCrouched && !BodyAnim->IsPlayingOnce())
+			{
+				const FString Bone = LastHitBone.ToString();
+				const bool bLeg = Bone.StartsWith(TEXT("thigh")) || Bone.StartsWith(TEXT("calf")) || Bone.StartsWith(TEXT("foot")) || Bone == TEXT("pelvis");
+				if (UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, bLeg ? TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HitLeg.A_ZS_Seal_HitLeg")
+					: TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HitShoulder.A_ZS_Seal_HitShoulder"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+				{
+					BodyAnim->PlayOnce(Clip);
+					NextShotTime = FMath::Max(NextShotTime, Now + Clip->GetPlayLength() * 0.75f);
+					NextBurstTime = FMath::Max(NextBurstTime, NextShotTime);
+				}
+			}
 		}
 	}
 	// Shot: he knows which way it came from.
@@ -1299,6 +1340,18 @@ bool AZSRaidSoldier::StartHitDeath(bool bHead)
 		{
 			K = K == ChestBack ? (FMath::RandBool() ? GutFold : Turn) : ChestBack;
 		}
+	}
+	if (BodyIndex >= ZSCharacterCatalog::SealBody && Load(SBack))
+	{
+		int32 Picks[3] = { SBack, STwist, SDrop };
+		if (bLow) { Picks[0] = Picks[1] = Picks[2] = SKneel; }
+		else if (bWasRunning) { Picks[0] = Picks[1] = SRun; Picks[2] = SFront; }
+		else if (Zone == ZHead) { Picks[0] = Picks[1] = Picks[2] = SDrop; }
+		else if (bFromBehind) { Picks[0] = Picks[1] = SFront; Picks[2] = SDrop; }
+		else if (Zone == ZGut || Zone == ZLeg) { Picks[0] = SGut; Picks[1] = SGut; Picks[2] = STwist; }
+		else if (bFromSide || Zone == ZArm) { Picks[0] = Picks[1] = STwist; Picks[2] = SDrop; }
+		K = Picks[FMath::RandRange(0, 2)];
+		if (K == LastClip) { K = Picks[FMath::RandRange(0, 2)]; }
 	}
 	if (const int32 Forced = CVarDeathClip.GetValueOnGameThread(); Forced >= 0 && Forced < Num)
 	{
@@ -3366,6 +3419,26 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 	{
 		MotionGunOffset(Anchor, Final, Dt);   // (round 5: the reload, a gun check, a hand signal)
 	}
+	const float Slung = UpdateLoiter(Dt);
+	if (Slung > 0.f)
+	{
+		// On its sling behind his right hip, muzzle down, going with his chest; it swings up into his hands as the idle goes out.
+		static FString LastSling;
+		static float SL[6] = { -13.f, 13.f, 2.f, -68.f, 24.f, 90.f };
+		const FString Sling = CVarSoldierSling.GetValueOnGameThread();
+		if (Sling != LastSling)
+		{
+			LastSling = Sling;
+			TArray<FString> P;
+			Sling.Replace(TEXT(","), TEXT(":")).ParseIntoArray(P, TEXT(":"));
+			for (int32 i = 0; i < 6 && i < P.Num(); ++i) { SL[i] = FCString::Atof(*P[i]); }
+		}
+		const FVector Chest = Body->GetSocketLocation(TEXT("spine_03"));
+		const FQuat SlungQ = FRotator(SL[3], Yaw + SL[4], SL[5]).Quaternion();
+		const FVector SlungAt = Chest + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(SL[0], SL[1], SL[2]));
+		Anchor = FMath::Lerp(Anchor, SlungAt, Slung);
+		Final = FQuat::Slerp(Final, SlungQ, Slung);
+	}
 	const FTransform WeaponToWorld(Final, Anchor - Final.RotateVector(Gun->TPEyeAnchor));
 	Gun->SetActorTransform(WeaponToWorld);
 
@@ -3382,8 +3455,43 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 		{
 			MotionHands(IK, BodyXf);   // (round 5: the left hand to the belt for a magazine, or a signal)
 		}
+		IK.RightAlpha *= 1.f - FMath::SmoothStep(0.05f, 0.6f, Slung);
+		IK.LeftAlpha *= 1.f - FMath::SmoothStep(0.05f, 0.6f, Slung);
 		BodyAnim->SetHandIK(IK);
 	}
+}
+
+// What a guard does with himself while nothing is happening (the filmed idles). 0..1 comes back: how far his gun is on its sling.
+float AZSRaidSoldier::UpdateLoiter(float Dt)
+{
+	if (!BodyAnim || LoiterKind == 0)
+	{
+		return 0.f;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (LoiterKind < 0)
+	{
+		// Decided once: the leader has his map; four men in ten stand bored or smoke; the rest keep their guns in their hands.
+		const float Roll = FMath::FRand();
+		const float Share = CVarSoldierLoiter.GetValueOnGameThread();
+		LoiterKind = (Team != EZSRaidTeam::Hostile || !AZSRaidTerrain::IsSealTheatre() || Share <= 0.f || bLookout) ? 0
+			: bLeader ? 3 : Roll < Share * 0.55f ? 1 : Roll < Share ? 2 : 0;
+		if (LoiterKind > 0)
+		{
+			static const TCHAR* Clips[] = { nullptr, TEXT("GuardBored"), TEXT("GuardSmoke"), TEXT("Commander") };
+			const FString Path = FString::Printf(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_%s.A_ZS_Seal_%s"), Clips[LoiterKind], Clips[LoiterKind]);
+			LoiterSeq = LoadObject<UAnimSequence>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			LoiterKind = LoiterSeq ? LoiterKind : 0;
+		}
+		LoiterFrom = Now + FMath::FRandRange(0.5f, 6.f);
+	}
+	const bool bIdle = LoiterKind > 0 && State == EZSRaidState::Guard && IsFit() && !bIsCrouched && AimAlpha < 0.05f && GetVelocity().Size2D() < 12.f;
+	if (!bIdle)
+	{
+		LoiterFrom = Now + 5.0;
+	}
+	BodyAnim->SetLoiterClip(bIdle && Now >= LoiterFrom ? LoiterSeq.Get() : nullptr, LoiterSeq ? FMath::FRand() * LoiterSeq->GetPlayLength() : 0.f);
+	return BodyAnim->IsPlayingOnce() ? 0.f : BodyAnim->GetLoiter();
 }
 
 // The front end's relaxed holds: where the gun's cheek point sits (cm forward, right and up from the feet) and how
@@ -3401,6 +3509,12 @@ static TAutoConsoleVariable<FString> CVarMenuHold3(TEXT("zs.Menu.HoldSit"), TEXT
 static TAutoConsoleVariable<FString> CVarMenuHold4(TEXT("zs.Menu.HoldKneel"), TEXT("24:10:80:-22:-30:-14"),
 	TEXT("Front end: the gun on one knee (across his left thigh, muzzle down ahead), F:R:U:Pitch:Yaw:Roll."));
 
+static TAutoConsoleVariable<FString> CVarSealHoldSit(TEXT("zs.Seal.HoldSit"), TEXT("16:4:78:-34:-38:-12"),
+	TEXT("SEAL raid: the gun of a man sitting in the helicopter (across his lap, muzzle down and out), F:R:U:Pitch:Yaw:Roll."));
+
+static TAutoConsoleVariable<FString> CVarSealHoldOut(TEXT("zs.Seal.HoldOut"), TEXT("20:6:4:-30:-34:-12"),
+	TEXT("SEAL raid: the gun of a man on his way out of the helicopter (before his chest, muzzle down and out), F:R:U from his breastbone:Pitch:Yaw:Roll."));
+
 bool AZSRaidSoldier::UpdateMenuPose()
 {
 	USkeletalMeshComponent* Body = GetMesh();
@@ -3410,8 +3524,9 @@ bool AZSRaidSoldier::UpdateMenuPose()
 	}
 	static const TCHAR* Clips[] = { nullptr,
 		TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_AtEase.A_ZS_Menu_AtEase"), TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_AtEaseB.A_ZS_Menu_AtEaseB"),
-		TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_Sit.A_ZS_Menu_Sit"), TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_Kneel.A_ZS_Menu_Kneel") };
-	const int32 P = FMath::Clamp(MenuPose, 1, 4);
+		TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_Sit.A_ZS_Menu_Sit"), TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_Kneel.A_ZS_Menu_Kneel"),
+		TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HeloSit.A_ZS_Seal_HeloSit"), TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HeloOut.A_ZS_Seal_HeloOut") };
+	const int32 P = FMath::Clamp(MenuPose, 1, 6);
 	if (!bMenuPoseOn)
 	{
 		UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, Clips[P], nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -3427,7 +3542,7 @@ bool AZSRaidSoldier::UpdateMenuPose()
 	const bool bByClass = CVarMenuHoldByClass.GetValueOnGameThread() != 0 && P <= 2;
 	const bool bPort = bByClass && (HoldClass == EZSWeaponClass::Marksman || HoldClass == EZSWeaponClass::AssaultRifle);
 	const bool bHip = bByClass && HoldClass == EZSWeaponClass::LMG;
-	const FString Spec = (P == 3 ? CVarMenuHold3 : P == 4 ? CVarMenuHold4 : bPort ? CVarMenuHoldPort : bHip ? CVarMenuHoldHip : CVarMenuHold1).GetValueOnGameThread();
+	const FString Spec = (P == 6 ? CVarSealHoldOut : P == 5 ? CVarSealHoldSit : P == 3 ? CVarMenuHold3 : P == 4 ? CVarMenuHold4 : bPort ? CVarMenuHoldPort : bHip ? CVarMenuHoldHip : CVarMenuHold1).GetValueOnGameThread();
 	TArray<FString> N;
 	Spec.Replace(TEXT(","), TEXT(":")).Replace(TEXT("_"), TEXT(":")).ParseIntoArray(N, TEXT(":"));
 	float V[6] = { 22.f, 6.f, 120.f, -24.f, -58.f, -38.f };
@@ -3435,7 +3550,8 @@ bool AZSRaidSoldier::UpdateMenuPose()
 	const float Yaw = GetActorRotation().Yaw;
 	const FRotator Facing(0.f, Yaw, 0.f);
 	const float Half = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 96.f * BodyScale;
-	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, Half);
+	// (Climbing out he leaves his own feet behind, as filmed: the gun goes with his chest.)
+	const FVector Feet = P == 6 ? Body->GetBoneLocation(TEXT("spine_03")) : GetActorLocation() - FVector(0.f, 0.f, Half);
 	const FVector Anchor = Feet + Facing.RotateVector(FVector(V[0], V[1], V[2]) * BodyScale);
 	const FQuat Q = FRotator(V[3], Yaw + V[4], V[5]).Quaternion();
 	const FTransform WeaponToWorld(Q, Anchor - Q.RotateVector(Gun->TPEyeAnchor));

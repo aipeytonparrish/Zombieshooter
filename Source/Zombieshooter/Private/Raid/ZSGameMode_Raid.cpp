@@ -806,6 +806,16 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		}
 		UE_LOG(LogZS, Log, TEXT("Raid tp: %s facing %.0f."), *Char->GetActorLocation().ToCompactString(), C);
 	}
+	else if (What == TEXT("lift"))
+	{
+		// "ZSRaid lift 3.4": that many metres up from where he stands (tests: the floor above).
+		Char->SetActorLocation(Char->GetActorLocation() + FVector(0.f, 0.f, A * 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	else if (What == TEXT("end"))
+	{
+		// "ZSRaid end 1": over, won (0: lost) - for the debrief's pictures.
+		TestEnd(A > 0.5f);
+	}
 	else if (What == TEXT("ff"))
 	{
 		// One of your rifle rounds into a partner (0-2): the friendly-fire rule.
@@ -1057,6 +1067,42 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		const UZSHealthComponent* Mine = Char->GetHealthComponent();
 		UE_LOG(LogZS, Log, TEXT("Raid count: %d guards and %d of the squad fit; you: hp %.0f dead %d"), CountFit(EZSRaidTeam::Hostile), CountFit(EZSRaidTeam::Seal),
 			Mine ? Mine->GetHealth() : 0.f, Mine && Mine->IsDead() ? 1 : 0);
+	}
+	else if (What == TEXT("floors"))
+	{
+		// Where can they walk near the goal? A picture in the log, half a metre a letter: the height of the NavMesh over the
+		// goal's own ground floor in half metres (0..9, a..), '.' none; then the way there from here.
+		UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+		// (ZSRaid floors 3.3: round him, that many metres up.)
+		const FVector Goal = A > 0.f ? Char->GetNavAgentLocation() + FVector(0.f, 0.f, A * 100.f) : BotGoal();
+		if (Nav)
+		{
+			for (float X = Goal.X + 900.f; X >= Goal.X - 1100.f; X -= 40.f)
+			{
+				FString Row;
+				for (float Y = Goal.Y - 700.f; Y <= Goal.Y + 1500.f; Y += 40.f)
+				{
+					TCHAR C = TEXT('.');
+					for (float Z = Goal.Z + 60.f; Z > Goal.Z - 420.f && C == TEXT('.'); Z -= 40.f)
+					{
+						FNavLocation On;
+						if (Nav->ProjectPointToNavigation(FVector(X, Y, Z), On, FVector(12.f, 12.f, 22.f)))
+						{
+							const int32 H = FMath::Clamp(FMath::RoundToInt32((On.Location.Z - Goal.Z + 330.f) / 40.f), 0, 15);
+							C = H < 10 ? TEXT('0') + H : TEXT('a') + (H - 10);
+						}
+					}
+					Row.AppendChar(C);
+				}
+				UE_LOG(LogZS, Log, TEXT("Seal nav %6.0f %s"), X, *Row);
+			}
+			if (const UNavigationPath* Way = UNavigationSystemV1::FindPathToLocationSynchronously(this, Char->GetActorLocation(), Goal))
+			{
+				FString Pts;
+				for (const FVector& V : Way->PathPoints) { Pts += FString::Printf(TEXT(" (%.0f,%.0f,%.0f)"), V.X, V.Y, V.Z); }
+				UE_LOG(LogZS, Log, TEXT("Seal nav: way to %s %s%s"), *Goal.ToCompactString(), Way->IsPartial() ? TEXT("PARTIAL") : TEXT("whole"), *Pts);
+			}
+		}
 	}
 	else if (What == TEXT("bot"))
 	{

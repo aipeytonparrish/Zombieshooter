@@ -54,6 +54,26 @@ GUNS = {
     "G41B":     dict(grip=((-27, -1.6, -4), (-18, 1.6, 2)), grip_r5=((-38.3, -1.6, -3.5), (-21.7, 1.6, -1.0)), guard=((2, -2.2, 2), (35, 2.2, 7)), sight=(-9.5, 11.5), relief=17,
                      left=(9 + 16, 0.5), body=((-56.5, -3.7, -15.65), (56.5, 3.7, 15.65)), butt=(-55, -4.0)),
 }
+# The SEAL raid's guns (Tools/Seal/guns.json has the same places). CQB: the support hand round its vertical grip.
+SEAL_GUNS = {
+    "SFCQB":  dict(grip=((-24, -1.6, -8.6), (-16, 1.6, 2)), guard=((-0.5, -2.6, 4.2), (23.5, 2.6, 10.5)), sight=(-11, 14.3), relief=17,
+                   housing=((8.8, -1.6, -5.9), (12.6, 1.6, 4.2)), left_r5=(10.7, 0.6, 1.5, 1.7, 0.0), body=((-42, -3.6, -13.8), (42, 3.6, 13.8)), butt=(-41.5, 3.0)),
+    "SFSCAR": dict(grip=((-25.3, -1.6, -9.5), (-16.1, 1.6, 0.8)), guard=((-0.8, -2.4, 3.8), (18.0, 2.4, 10.4)), sight=(-11, 14.3), relief=17,
+                   left=(12, 5.0), left_r5=(10.0, 4.6, 2.4, 4.2, 62.0), body=((-44.5, -3.3, -10.6), (44.5, 3.3, 10.6)), butt=(-44, 0.0)),
+    "SFDMR":  dict(grip=((-31.9, -1.6, -9.7), (-23.8, 1.6, -2.3)), guard=((-11.2, -2.4, 1.5), (20.0, 2.4, 6.3)), sight=(-29.2, 10.2), relief=8,
+                   left=(6, 3.0), body=((-50, -3.3, -13.7), (50, 3.3, 13.7)), butt=(-49.5, -1.0)),
+    "SFLMG":  dict(grip=((-24.0, -1.6, -12.6), (-15.6, 1.6, 1.2)), guard=((6.7, -2.6, -1.5), (32.9, 2.6, 6.0)), sight=(-9, 16.4), relief=17,
+                   left=(20, 2.0), carry_back=9.0, body=((-51.5, -4, -14.9), (51.5, 4, 14.9)), butt=(-51, 1.5)),
+    "SFShot": dict(grip=((-25.5, -1.6, -10.0), (-18.1, 1.6, 2.1)), guard=((13.8, -2.2, 0.9), (31.0, 2.2, 6.0)), sight=(-9, 14.0), relief=17,
+                   left=(24, 3.0), body=((-50, -2.8, -10), (50, 2.8, 10.5)), butt=(-49.5, 0.0)),
+    "SFAK":   dict(grip=((-20.9, -1.6, -5.5), (-14.1, 1.6, 3.9)), guard=((5.6, -2.3, 5.4), (22.0, 2.3, 10.0)), sight=(2.6, 12.4), relief=30,
+                   left=(15, 6.0), body=((-44, -3, -12.5), (44, 3, 13)), butt=(-43.5, 4.0)),
+    "SFPKM":  dict(grip=((-31.8, -1.6, -5.2), (-24.6, 1.6, 5.6)), guard=((2.7, -2.4, 5.6), (20.0, 2.4, 11.0)), sight=(-26.7, 15.9), relief=17,
+                   left=(12, 6.0), carry_back=5.0, body=((-59.5, -4, -18.5), (59.5, 4, 18.5)), butt=(-59, 5.5)),
+    "SFSVD":  dict(grip=((-39.5, -1.6, -11.1), (-30.5, 1.6, -1.7)), guard=((-6.3, -2.4, -1.7), (22.1, 2.4, 5.3)), sight=(-37.8, 8.3), relief=8,
+                   left=(8, 0.0), body=((-61, -3, -12.2), (61, 3, 12)), butt=(-60.5, -4.0)),
+}
+GUNS.update(SEAL_GUNS)
 RIGHT_DOWN, STOCK_WRIST, RIGHT_TILT, RIGHT_ALONG = 3.6, 1.0, 8.0, 0.72
 GUARD_ANGLE, GUARD_TILT, LEFT_ALONG, LEFT_BACK, PALM_GAP = 45.0, 12.0, 0.72, 10.0, 0.14
 
@@ -269,6 +289,11 @@ CARRY = {   #           ub  uo  fd  fi   pitch  yaw  roll
     "BAR":      dict(arm=(14, 10, 36, 14), gun=(-3, -20, -6)),   # low port, lower and heavier: the weight straightens the arms
     "MG42":     dict(arm=(16, 6, 10, 38), gun=(2, -46, -4)),      # across the belt, the grip at the centre line, the muzzle well left: the only carry on this rig where the left hand reaches the bipod without sliding back into the drum (round 5; it was 8 4 20 26 / 0 -34 -4, 10 cm short)
 }
+CARRY.update({   # the raid: a patrol ready - butt high by the shoulder's front, the muzzle down and across; the machine guns at the belt
+    "SFCQB": dict(arm=(26, 8, 26, 24), gun=(-14, -34, -6)), "SFSCAR": dict(arm=(24, 8, 26, 24), gun=(-14, -32, -6)),
+    "SFDMR": dict(arm=(14, 11, 20, 20), gun=(-8, -28, -8)), "SFLMG": dict(arm=(14, 10, 32, 14), gun=(-6, -22, -6)),
+    "SFShot": dict(arm=(16, 10, 22, 16), gun=(-10, -24, -6)), "SFAK": dict(arm=(18, 10, 26, 14), gun=(-10, -20, -4)),
+    "SFPKM": dict(arm=(14, 10, 36, 14), gun=(-3, -20, -6)), "SFSVD": dict(arm=(12, 12, 16, 22), gun=(-4, -28, -8))})
 SPRINT = dict(ub=-6, fd=-8, pitch=0)   # held tighter, a little higher, against the lean
 # (--carry "Gun:ub,uo,fd,fi,pitch,yaw,roll;Gun:...": try other carries without editing the table)
 for e in [x for x in A.get("carry", "").split(";") if ":" in x]:

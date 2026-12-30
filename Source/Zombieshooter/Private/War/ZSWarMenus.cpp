@@ -215,6 +215,12 @@ namespace ZSWarMenus
 			LOCTEXT("MmOptionsD", "SETTINGS\nField of view, look speed, aim assist and the rest."));
 		Opt.Icon = B47Icon(TEXT("T_B47_Icon_Settings"));
 		Opt.bGapBefore = true;
+		P.Items.Emplace(LOCTEXT("MmToSeal", "AFGHANISTAN"), [PC]()
+		{
+			if (!PC.IsValid()) { return; }
+			if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.War"))) { V->Set(0, ECVF_SetByConsole); }
+			UGameplayStatics::OpenLevel(PC.Get(), FName(TEXT("/Game/ZS/Maps/L_Raid")), true, TEXT("game=FrontEnd"));
+		}, FText::GetEmpty(), LOCTEXT("MmToSealD", "BACK TO KESTREL\nThe SEAL team's raids. The war waits here as you leave it."));
 	}
 
 	// ---- Choosing a side -----------------------------------------------------------------------------------------

@@ -9,7 +9,7 @@
 import os
 import unreal
 OUT = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "Blender", "Hands").replace("\\", "/") + "/"
-GUNS = ["Garand", "Thompson", "BAR", "MP40", "MG42", "G41", "G41B"]
+GUNS = ["Garand", "Thompson", "BAR", "MP40", "MG42", "G41", "G41B", "SFCQB", "SFSCAR", "SFDMR", "SFLMG", "SFShot", "SFAK", "SFPKM", "SFSVD"]
 DEST = "/Game/ZS_Imported/Animations/Hands"
 log = open(OUT + "import_log.txt", "w")
 def say(s):

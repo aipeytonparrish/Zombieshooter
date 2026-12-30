@@ -43,11 +43,14 @@ public:
 	 *  when one of them changes; the locker's own mannequin is hidden). */
 	/** bHero: you (the campaign's one hero, on the US side) in your fitted gear, or Head / Chest tried on (market previews). */
 	void ShowWarOperator(uint8 Side, int32 Tier, FName Gun, bool bHero = false, FName Head = NAME_None, FName Chest = NAME_None);
+	/** The SEAL game: the operator is a posed SEAL in that outfit (0..6), holding that gun. */
+	void ShowSealOperator(int32 Outfit, FName Gun);
 	/** 1947: after a tier-up at the market, the posed man on the sand whose tier changed is put in his new body. */
 	void RefreshWarSquad();
 
 private:
 	void DressStaging();
+	void DressSealStaging();
 	class AZSRaidSoldier* SpawnSquadMan(int32 Slot);
 	AZSStation* SpawnStation(int32 Type, const FVector& Where, float Yaw);
 
@@ -57,6 +60,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> Wind;
 	UPROPERTY(Transient) TObjectPtr<class AZSRaidSoldier> Operator;
 	FString OperatorKey;
+	UPROPERTY(Transient) TObjectPtr<class AZSSealHelo> Helo;
 	/** The three posed men on the staging ground (by slot) and the tier each was dressed at. */
 	UPROPERTY(Transient) TArray<TObjectPtr<class AZSRaidSoldier>> Posed;
 	TArray<int32> PosedTier;

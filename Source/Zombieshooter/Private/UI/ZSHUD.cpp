@@ -1,5 +1,6 @@
 #include "UI/ZSHUD.h"
 #include "Raid/ZSGameMode_Raid.h"
+#include "Profile/ZSSaveGame.h"
 #include "UI/ZSIcons.h"
 #include "Profile/ZSLoot.h"
 #include "Weapons/ZSWeaponComponent.h"
@@ -4903,7 +4904,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		for (int32 i = 0; i < Strips; ++i)
 		{
 			const float T = static_cast<float>(i) / Strips;
-			const float A = (bStudioView ? 0.62f : 1.f) * (T < 0.45f ? 0.9f : 0.9f * FMath::Pow(1.f - (T - 0.45f) / 0.55f, 1.4f));
+			const float A = (bStudioView ? 0.62f : (bFront && AZSRaidTerrain::IsSealTheatre()) ? 0.68f : 1.f) * (T < 0.45f ? 0.9f : 0.9f * FMath::Pow(1.f - (T - 0.45f) / 0.55f, 1.4f));
 			const float XA = FMath::FloorToFloat(static_cast<float>(i) / Strips * Reach), XB = FMath::FloorToFloat(static_cast<float>(i + 1) / Strips * Reach);
 			DrawRect(FLinearColor(Ink.R, Ink.G, Ink.B, A), XA, 0.f, XB - XA, H);
 		}
@@ -4996,7 +4997,7 @@ void AZSHUD::DrawPauseMenu(float Scale)
 				WarSub = FString::Printf(TEXT("%s  /  %d OF %d HELD  /  %d ORBS"), *ZSWar::SquadName(WarSide), Held, ZSWar::Territories().Num(), WarNow->Orbs);
 			}
 		}
-		FString Sub = bRoot ? Spaced(bWarGame ? WarSub : bMil ? TEXT("TASK UNIT KESTREL  /  SOUTHWEST ASIA") : TEXT("ASHFORD QUARANTINE ZONE")) : Page->Subtitle.ToString().TrimStartAndEnd();
+		FString Sub = bRoot ? Spaced(bWarGame ? WarSub : bMil ? TEXT("TASK UNIT KESTREL  /  EASTERN AFGHANISTAN") : TEXT("ASHFORD QUARANTINE ZONE")) : Page->Subtitle.ToString().TrimStartAndEnd();
 		Sub.ReplaceInline(TEXT("     "), TEXT("   "));
 		if (!Sub.IsEmpty())
 		{
@@ -6781,10 +6782,10 @@ void AZSHUD::DrawPauseMenu(float Scale)
 		else
 		{
 		DrawText(bMil ? TEXT("FUNDS") : TEXT("CASH"), WithA(Grey, In), PX + Pad, Y2, Cond, SmallS);
-		DrawText(bMil ? TEXT("ARSENAL") : TEXT("STASH VALUE"), WithA(Grey, In), Col2, Y2, Cond, SmallS);
+		DrawText(bMil ? (AZSRaidTerrain::IsSealTheatre() ? TEXT("RAIDS WON") : TEXT("ARSENAL")) : TEXT("STASH VALUE"), WithA(Grey, In), Col2, Y2, Cond, SmallS);
 		Y2 += SmallH;
 		DrawText(FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetCash()).ToString()), WithA(Bone, In), PX + Pad, Y2, Cond, BigS);
-		DrawText(bMil ? FString::Printf(TEXT("%d WEAPONS"), Profile->GetWeapons().Num()) : FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetStashValue()).ToString()),
+		DrawText(bMil ? (AZSRaidTerrain::IsSealTheatre() && Profile->GetSave() ? FString::Printf(TEXT("%d"), Profile->GetSave()->Seal.Won) : FString::Printf(TEXT("%d WEAPONS"), Profile->GetWeapons().Num())) : FString::Printf(TEXT("$%s"), *FText::AsNumber(Profile->GetStashValue()).ToString()),
 			WithA(bMil ? Bone : Gold, In), Col2, Y2, Cond, BigS);
 		}
 

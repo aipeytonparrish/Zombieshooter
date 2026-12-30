@@ -11,8 +11,8 @@
 #include "Misc/Parse.h"
 #include "Zombieshooter.h"
 
-static TAutoConsoleVariable<int32> CVarZSWar(TEXT("zs.War"), 1,
-	TEXT("1947 (the default): the front end, PLAY and the mission are the futuristic Second World War's. 0 = the SEAL game's menus and mission. Read when the menu opens."));
+static TAutoConsoleVariable<int32> CVarZSWar(TEXT("zs.War"), 0,
+	TEXT("0 (the default since 29 Dec 2026): the front end is the SEAL game's. 1 = 1947: the futuristic Second World War's menus and missions (OTHER CAMPAIGNS sets it). Read when the menu opens."));
 // (20 December: zs.War.TakeRate - 0.6% a kill, 12% a win - is gone. A mission now moves the map by a fixed step either
 // way, and the kills go into the soldier's experience instead.)
 static TAutoConsoleVariable<float> CVarZSWarWinTake(TEXT("zs.War.WinTake"), 30.f,

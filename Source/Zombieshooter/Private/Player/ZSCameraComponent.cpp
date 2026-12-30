@@ -1,4 +1,5 @@
 #include "Player/ZSCameraComponent.h"
+#include "Raid/ZSRaidTerrain.h"
 #include "Player/ZSCoverComponent.h"
 #include "Movement/ZSMovementComponent.h"
 #include "Core/ZSGameUserSettings.h"
@@ -326,7 +327,7 @@ void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desire
 		PP.SceneFringeIntensity = FMath::Max(PP.bOverride_SceneFringeIntensity ? PP.SceneFringeIntensity : 0.f, FMath::Min(0.02f * K, 0.05f));
 		PP.bOverride_SceneFringeIntensity = true;
 		// (Never less than what low health / aiming / dread already asked for.)
-		PP.VignetteIntensity = FMath::Max(PP.bOverride_VignetteIntensity ? PP.VignetteIntensity : 0.f, FMath::Min(0.42f + 0.16f * K, 0.8f));
+		PP.VignetteIntensity = FMath::Max(PP.bOverride_VignetteIntensity ? PP.VignetteIntensity : 0.f, FMath::Min(0.42f + 0.16f * K, 0.8f) * (AZSRaidTerrain::IsSealTheatre() ? 0.3f : 1.f));
 		PP.bOverride_VignetteIntensity = true;
 	}
 	// The sight view: the eye goes from over the shoulder down onto the gun's own sights (the gun is placed there by the

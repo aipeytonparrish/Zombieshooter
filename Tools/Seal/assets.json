@@ -1,0 +1,659 @@
+{
+ "chars": {
+  "SK_ZS_Seal_Assault": {},
+  "SK_ZS_Seal_Breacher": {
+   "src": "seal_breacher",
+   "height": 1.88
+  },
+  "SK_ZS_Seal_Recon": {
+   "src": "seal_recon",
+   "height": 1.8
+  },
+  "SK_ZS_Seal_Medic": {
+   "src": "seal_medic",
+   "height": 1.82
+  },
+  "SK_ZS_Seal_Night": {
+   "src": "seal_night",
+   "height": 1.84
+  },
+  "SK_ZS_Seal_Desert": {
+   "src": "seal_desert",
+   "height": 1.83
+  },
+  "SK_ZS_Seal_Mountain": {
+   "src": "seal_mountain",
+   "height": 1.84
+  },
+  "SK_ZS_Seal_Fighter_A": {
+   "src": "fighter_a",
+   "height": 1.76
+  },
+  "SK_ZS_Seal_Fighter_B": {
+   "src": "fighter_b",
+   "height": 1.8
+  },
+  "SK_ZS_Seal_Fighter_C": {
+   "src": "fighter_c",
+   "height": 1.86
+  },
+  "SK_ZS_Seal_Fighter_D": {
+   "src": "fighter_d",
+   "height": 1.74
+  },
+  "SK_ZS_Seal_Commander": {
+   "src": "commander",
+   "height": 1.82
+  },
+  "SK_ZS_Seal_Civ_Man": {
+   "src": "civ_man",
+   "height": 1.72
+  },
+  "SK_ZS_Seal_Civ_Woman": {
+   "src": "civ_woman",
+   "height": 1.65
+  },
+  "SK_ZS_Seal_Aircrew": {
+   "src": "aircrew",
+   "height": 1.8
+  }
+ },
+ "guns": {
+  "SM_ZS_SFCQB": "SFCQB",
+  "SM_ZS_SFSCAR": "SFSCAR",
+  "SM_ZS_SFDMR": "SFDMR",
+  "SM_ZS_SFLMG": "SFLMG",
+  "SM_ZS_SFPistol": "SFPistol",
+  "SM_ZS_SFShot": "SFShot",
+  "SM_ZS_SFAK": "SFAK",
+  "SM_ZS_SFPKM": "SFPKM",
+  "SM_ZS_SFSVD": "SFSVD",
+  "SM_ZS_SFRPG": "SFRPG",
+  "SM_ZS_SFHolo": "SFHolo",
+  "SM_ZS_SFLPVO": "SFLPVO",
+  "SM_ZS_SFSupp": "SFSupp",
+  "SM_ZS_SFNVG": "SFNVG"
+ },
+ "props": {
+  "mudwall_01": {
+   "axis": "z",
+   "cm": 260
+  },
+  "rock_01": {
+   "axis": "z",
+   "cm": 220
+  },
+  "door_wood": {
+   "axis": "z",
+   "cm": 226,
+   "tris": 40000,
+   "tex": 2048
+  },
+  "gate_metal": {
+   "axis": "z",
+   "cm": 330,
+   "tris": 40000,
+   "tex": 4096
+  },
+  "window_wood": {
+   "axis": "z",
+   "cm": 102,
+   "tris": 20000,
+   "tex": 2048
+  },
+  "rock_boulder": {
+   "axis": "z",
+   "cm": 190,
+   "tris": 250000
+  },
+  "rock_slab": {
+   "axis": "x",
+   "cm": 260,
+   "tris": 250000
+  },
+  "rock_outcrop": {
+   "axis": "z",
+   "cm": 1100,
+   "tris": 300000,
+   "tex": 8192
+  },
+  "rock_cliff": {
+   "axis": "z",
+   "cm": 1700,
+   "tris": 350000,
+   "tex": 8192
+  },
+  "rock_small": {
+   "axis": "x",
+   "cm": 170,
+   "tris": 30000,
+   "tex": 2048,
+   "vectors": {
+    "Tint": [
+     1.15,
+     1.38,
+     1.65
+    ]
+   }
+  },
+  "wall_plain": {
+   "axis": "z",
+   "cm": 240,
+   "tris": 80000
+  },
+  "wall_broken": {
+   "axis": "z",
+   "cm": 220,
+   "tris": 120000
+  },
+  "house_far": {
+   "axis": "z",
+   "cm": 700,
+   "tris": 300000
+  },
+  "house_low": {
+   "axis": "z",
+   "cm": 380,
+   "tris": 300000
+  },
+  "tower_mud": {
+   "axis": "z",
+   "cm": 1150,
+   "tris": 250000
+  },
+  "truck_pickup": {
+   "axis": "z",
+   "cm": 245,
+   "tris": 250000,
+   "tex": 4096
+  },
+  "truck_cargo": {
+   "axis": "z",
+   "cm": 330,
+   "tris": 250000,
+   "tex": 4096
+  },
+  "car_wreck": {
+   "axis": "z",
+   "cm": 128,
+   "tris": 100000,
+   "tex": 4096
+  },
+  "motorbike": {
+   "axis": "z",
+   "cm": 112,
+   "tris": 120000,
+   "tex": 4096
+  },
+  "tractor": {
+   "axis": "z",
+   "cm": 190,
+   "tris": 150000,
+   "tex": 4096
+  },
+  "generator": {
+   "axis": "z",
+   "cm": 78,
+   "tris": 60000,
+   "tex": 2048
+  },
+  "drum_fuel": {
+   "axis": "z",
+   "cm": 88,
+   "tris": 15000,
+   "tex": 2048
+  },
+  "jerrycans": {
+   "axis": "z",
+   "cm": 47,
+   "tris": 20000,
+   "tex": 2048
+  },
+  "crate_ammo": {
+   "axis": "z",
+   "cm": 55,
+   "tris": 40000,
+   "tex": 2048
+  },
+  "crate_stack": {
+   "axis": "z",
+   "cm": 128,
+   "tris": 60000,
+   "tex": 4096
+  },
+  "rockets_crate": {
+   "axis": "z",
+   "cm": 46,
+   "tris": 50000,
+   "tex": 2048
+  },
+  "sandbags": {
+   "axis": "z",
+   "cm": 98,
+   "tris": 80000
+  },
+  "sacks": {
+   "axis": "z",
+   "cm": 95,
+   "tris": 60000,
+   "tex": 2048
+  },
+  "pots": {
+   "axis": "z",
+   "cm": 62,
+   "tris": 40000,
+   "tex": 2048
+  },
+  "oven": {
+   "axis": "z",
+   "cm": 92,
+   "tris": 40000,
+   "tex": 2048
+  },
+  "well": {
+   "axis": "z",
+   "cm": 190,
+   "tris": 80000,
+   "tex": 2048
+  },
+  "cart": {
+   "axis": "z",
+   "cm": 125,
+   "tris": 80000,
+   "tex": 2048
+  },
+  "hay": {
+   "axis": "z",
+   "cm": 165,
+   "tris": 100000,
+   "tex": 2048
+  },
+  "firewood": {
+   "axis": "z",
+   "cm": 105,
+   "tris": 100000,
+   "tex": 2048
+  },
+  "bed_rope": {
+   "axis": "z",
+   "cm": 56,
+   "tris": 60000,
+   "tex": 2048
+  },
+  "cushions": {
+   "axis": "z",
+   "cm": 42,
+   "tris": 40000,
+   "tex": 2048
+  },
+  "table_low": {
+   "axis": "z",
+   "cm": 52,
+   "tris": 60000,
+   "tex": 2048
+  },
+  "radio_desk": {
+   "axis": "z",
+   "cm": 142,
+   "tris": 150000,
+   "tex": 4096
+  },
+  "laptop": {
+   "axis": "z",
+   "cm": 27,
+   "tris": 30000,
+   "tex": 2048
+  },
+  "documents": {
+   "axis": "x",
+   "cm": 55,
+   "tris": 40000,
+   "tex": 2048
+  },
+  "weapon_rack": {
+   "axis": "z",
+   "cm": 118,
+   "tris": 80000,
+   "tex": 2048
+  },
+  "antenna": {
+   "axis": "z",
+   "cm": 780,
+   "tris": 60000,
+   "tex": 2048
+  },
+  "lantern": {
+   "axis": "z",
+   "cm": 34,
+   "tris": 25000,
+   "tex": 2048
+  },
+  "tree_mulberry": {
+   "axis": "z",
+   "cm": 560,
+   "tris": 300000,
+   "tex": 4096
+  },
+  "bush_dry": {
+   "axis": "z",
+   "cm": 85,
+   "tris": 60000,
+   "tex": 2048
+  },
+  "satdish": {
+   "axis": "z",
+   "cm": 165,
+   "tris": 30000,
+   "tex": 2048
+  },
+  "awning": {
+   "axis": "z",
+   "cm": 250,
+   "tris": 60000,
+   "tex": 2048
+  },
+  "goat_pen": {
+   "axis": "z",
+   "cm": 125,
+   "tris": 120000,
+   "tex": 2048
+  },
+  "helo_seat": {
+   "axis": "z",
+   "cm": 98,
+   "tris": 80000,
+   "tex": 4096
+  },
+  "helo_minigun": {
+   "axis": "z",
+   "cm": 120,
+   "tris": 120000,
+   "tex": 4096
+  }
+ },
+ "tiles": {
+  "ground_01": {
+   "bump": 3.0
+  },
+  "mudplaster": {
+   "src": "tile_mudplaster",
+   "crop": 0.0,
+   "bump": 2.2,
+   "rough": 0.92
+  },
+  "mudbrick": {
+   "src": "tile_mudbrick",
+   "crop": 0.0,
+   "bump": 4,
+   "rough": 0.93,
+   "edge": 0.1
+  },
+  "plasterpaint": {
+   "src": "tile_plasterpaint",
+   "crop": 0.0,
+   "bump": 2,
+   "rough": 0.8
+  },
+  "plasterwhite": {
+   "src": "tile_plasterwhite",
+   "crop": 0.0,
+   "bump": 2,
+   "rough": 0.85
+  },
+  "dirtfloor": {
+   "src": "tile_dirtfloor",
+   "crop": 0.0,
+   "bump": 2,
+   "rough": 0.95
+  },
+  "dirt": {
+   "src": "tile_dirt",
+   "crop": 0.0,
+   "bump": 2.4,
+   "rough": 0.95
+  },
+  "cliff": {
+   "src": "tile_cliff",
+   "crop": 0.0,
+   "bump": 5,
+   "rough": 0.88
+  },
+  "roofmud": {
+   "src": "tile_roofmud",
+   "crop": 0.0,
+   "bump": 3,
+   "rough": 0.95
+  },
+  "rug": {
+   "src": "tile_rug",
+   "crop": 0.0,
+   "bump": 1.5,
+   "rough": 0.95,
+   "edge": 0.04,
+   "flat": 0.3
+  },
+  "stonewall": {
+   "src": "tile_stonewall",
+   "crop": 0.0,
+   "bump": 5,
+   "rough": 0.88,
+   "edge": 0.12
+  },
+  "gravel": {
+   "src": "tile_gravel",
+   "crop": 0.0,
+   "bump": 5,
+   "rough": 0.8
+  },
+  "scree": {
+   "src": "tile_scree",
+   "crop": 0.0,
+   "bump": 4,
+   "rough": 0.92
+  },
+  "field": {
+   "src": "tile_field",
+   "crop": 0.0,
+   "bump": 4,
+   "rough": 0.95
+  },
+  "grass": {
+   "src": "tile_grass",
+   "crop": 0.0,
+   "bump": 3,
+   "rough": 0.95
+  },
+  "planks": {
+   "src": "tile_planks",
+   "crop": 0.0,
+   "bump": 3.5,
+   "rough": 0.85,
+   "edge": 0.05,
+   "flat": 0.4
+  },
+  "blanket": {
+   "src": "tile_blanket",
+   "crop": 0.0,
+   "bump": 1.5,
+   "rough": 0.95,
+   "edge": 0.04,
+   "flat": 0.3
+  },
+  "ceiling": {
+   "src": "tile_ceiling",
+   "crop": 0.0,
+   "bump": 4,
+   "rough": 0.85,
+   "edge": 0.04,
+   "flat": 0.4
+  }
+ },
+ "anims": [
+  "A_ZS_Seal_DeathRun",
+  "A_ZS_Seal_DeathBack",
+  "A_ZS_Seal_DeathDrop",
+  "A_ZS_Seal_DeathFront",
+  "A_ZS_Seal_DeathGut",
+  "A_ZS_Seal_DeathKneel",
+  "A_ZS_Seal_DeathTwist",
+  "A_ZS_Seal_HitShoulder",
+  "A_ZS_Seal_HitLeg",
+  "A_ZS_Seal_HeloSit",
+  "A_ZS_Seal_HeloOut",
+  "A_ZS_Seal_HeloIn",
+  "A_ZS_Seal_KneelScan",
+  "A_ZS_Seal_TakeIntel",
+  "A_ZS_Seal_SignalUp",
+  "A_ZS_Seal_SignalHalt",
+  "A_ZS_Seal_RadioCall",
+  "A_ZS_Seal_CivCower",
+  "A_ZS_Seal_CivHandsUp",
+  "A_ZS_Seal_GuardBored",
+  "A_ZS_Seal_GuardSmoke",
+  "A_ZS_Seal_Commander",
+  "A_ZS_Seal_Wounded",
+  "A_ZS_Seal_KickDoor"
+ ],
+ "meshes": {
+  "h_one": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InMud"
+   }
+  },
+  "h_main": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "h_tower": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "h_wall_hi_a": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "h_yard": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InMud"
+   }
+  },
+  "h_tall": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InBlue"
+   }
+  },
+  "h_two": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InBlue"
+   }
+  },
+  "h_shed": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InMud"
+   }
+  },
+  "h_ruin": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InMud"
+   }
+  },
+  "h_barracks": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "h_store": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InMud"
+   }
+  },
+  "h_wall_hi_b": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "h_wall_hi_c": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "h_wall_mid_a": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "h_wall_mid_b": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "h_wall_low_a": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "h_wall_low_b": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "h_gate": {
+   "mats": {
+    "InWall": "/Game/ZS_Imported/Seal/Tiles/MI_InWhite"
+   }
+  },
+  "door_leaf": {
+   "mats": {
+    "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  },
+  "door_leaf_big": {
+   "mats": {
+    "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  },
+  "door_frame": {
+   "mats": {
+    "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  },
+  "door_frame_big": {
+   "mats": {
+    "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  },
+  "win_open": {
+   "mats": {
+    "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  },
+  "rug_red": {
+   "mats": {
+    "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  },
+  "rug_stripe": {
+   "mats": {
+    "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  },
+  "curtain": {
+   "mats": {
+    "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  },
+  "ladder": {
+   "mats": {
+    "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  },
+  "bricks": {
+   "mats": {
+    "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  }
+ }
+}

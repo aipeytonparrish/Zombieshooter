@@ -54,6 +54,7 @@
 #include "Raid/ZSGameMode_Raid.h"
 #include "Raid/ZSRaidSoldier.h"
 #include "Raid/ZSRaidTerrain.h"
+#include "Seal/ZSGameMode_Seal.h"
 #include "Bunker/ZSBunkerMenus.h"
 #include "War/ZSWar.h"
 #include "War/ZSWarCampaign.h"
@@ -128,6 +129,8 @@ static TAutoConsoleVariable<FString> CVarFPKey(TEXT("zs.FP.Key"), TEXT("1 0.75 0
 	TEXT("First person in the missions: the light that models the gun and the hands - the key from the upper left and the rim from the right (candelas), the share of both left down the sights, and in the shade (0 0 = none, near-black against the sun as it was)."));
 static TAutoConsoleVariable<FString> CVarFPArms(TEXT("zs.FP.Arms"), TEXT("0 2 0.05 0.052 0.028"),
 	TEXT("1947, first person: which arms the hero shows (0-10), their tint (0 = as made: black sleeves; 2 = olive) and, after a tint, the cloth's own colour, red green blue - the olive drab of his uniform. Read when he is dressed."));
+static TAutoConsoleVariable<FString> CVarSealFPArms(TEXT("zs.Seal.FPArms"), TEXT("0 2 0.24 0.19 0.13"),
+	TEXT("SEAL raid, first person: arms, tint and cloth colour (as zs.FP.Arms): a tan combat shirt and tactical gloves."));
 static TAutoConsoleVariable<float> CVarFPDodgeDip(TEXT("zs.FP.DodgeDip"), 42.f,
 	TEXT("First person in the missions: how far the eye goes down in the dodge (cm, at its middle)."));
 static TAutoConsoleVariable<int32> CVarRaidFirstPerson(TEXT("zs.Raid.FirstPerson"), 1,
@@ -485,6 +488,12 @@ void AZSPlayerCharacter::ApplyLook()
 		Look.Body = ZSWar::PlayerSide(this) == EZSWarSide::US ? ZSCharacterCatalog::WarHeroBody
 			: ZSWar::BodyFor(ZSWar::PlayerSide(this), War ? FMath::Clamp<int32>(War->Tier, 1, ZSWar::MaxTier) : 1);
 	}
+	else if (const AZSGameMode_Seal* SealRaid = Cast<AZSGameMode_Seal>(LookRaid))
+	{
+		// Afghanistan: the outfit he chose, whole (his shadow, his body when he falls).
+		Look = FZSCharacterLook();
+		Look.Body = SealRaid->GetPlayerBody();
+	}
 	else if (LookRaid)
 	{
 		// The SEAL mission: the team issue, as at base, until OWN LOOK is picked (ZSBunkerMenus::WornLook; it adds no armor).
@@ -572,11 +581,11 @@ void AZSPlayerCharacter::ApplyLook()
 	int32 ArmsIndex = ZSCharacterCatalog::ResolveArms(Look);
 	int32 Tint = ZSCharacterCatalog::ResolveTint(Look);
 	FLinearColor Cloth(0.f, 0.f, 0.f, 0.f);
-	if (LookRaid && LookRaid->IsWar())
+	if (LookRaid && (LookRaid->IsWar() || AZSRaidTerrain::IsSealTheatre()))
 	{
-		// (1947: the hero's own sleeves in first person, zs.FP.Arms "arms tint".)
+		// (1947: the hero's own sleeves in first person, zs.FP.Arms "arms tint". The SEAL raid: tan combat shirt.)
 		TArray<FString> V;
-		CVarFPArms.GetValueOnGameThread().Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(V);
+		(LookRaid->IsWar() ? CVarFPArms : CVarSealFPArms).GetValueOnGameThread().Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(V);
 		if (V.Num() > 0) { ArmsIndex = FMath::Clamp(FCString::Atoi(*V[0]), 0, ZSCharacterCatalog::Arms().Num() - 1); }
 		if (V.Num() > 1) { Tint = FMath::Clamp(FCString::Atoi(*V[1]), 0, ZSCharacterCatalog::Tints().Num() - 1); }
 		if (V.Num() > 4 && Tint > 0) { Cloth = FLinearColor(FCString::Atof(*V[2]), FCString::Atof(*V[3]), FCString::Atof(*V[4]), 1.f); }
@@ -2047,6 +2056,11 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 		const float AdsVignette = FMath::Lerp(0.4f, 0.75f, Ads);
 		PP.bOverride_VignetteIntensity = LowHealthSaturation < 0.995f || Ads > 0.01f || DreadAlpha > 0.02f;
 		PP.VignetteIntensity = FMath::Max3(FMath::Lerp(0.9f, 0.4f, LowHealthSaturation), AdsVignette, FMath::Lerp(0.4f, 0.88f, DreadAlpha));
+		if (AZSRaidTerrain::IsSealTheatre())
+		{
+			// (The raid's picture is clear: under fire and hurt the corners still close, less. With the war's numbers the whole fight was seen down a tube.)
+			PP.VignetteIntensity = 0.22f + 0.5f * (PP.VignetteIntensity - 0.4f);
+		}
 
 		// And a heartbeat in your ears, louder and quicker the closer you are to going down.
 		const float Danger = HC->IsDead() ? 0.f : FMath::Max(FMath::Clamp((1.f - LowHealthSaturation) / 0.85f, 0.f, 1.f), 0.5f * DreadAlpha);

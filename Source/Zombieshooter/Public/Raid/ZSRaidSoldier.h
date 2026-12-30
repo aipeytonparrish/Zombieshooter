@@ -152,6 +152,7 @@ public:
 	/** The front end: a relaxed pose held with the gun in both hands - 1 at ease, 2 at ease on the other leg, 3 sat on
 	 *  a crate (46 cm), 4 down on one knee; 0 = none. Phase = seconds into the breathing loop (so no two match). */
 	void SetMenuPose(int32 Pose, float Phase = 0.f) { MenuPose = Pose; MenuPhase = Phase; bMenuPoseOn = false; bRiding = bRiding || Pose > 0; }
+	int32 GetMenuPose() const { return MenuPose; }
 	/** A man sent after the team (the patrol on the way out): he goes where he is told they are, however far. */
 	void SetHunter(bool bNowHunter) { bHunter = bNowHunter; }
 	bool IsHunter() const { return bHunter; }
@@ -477,6 +478,10 @@ protected:
 	void UpdateMotionInput(FZSBodyAnimInput& In, float Dt);
 	/** Each frame: the gun's place for the reload, a gun check and a hand signal - offsets on the hold (world). */
 	void MotionGunOffset(FVector& Anchor, FQuat& Rot, float Dt);
+	float UpdateLoiter(float Dt);
+	int32 LoiterKind = -1;
+	double LoiterFrom = 0.0;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> LoiterSeq;
 	/** Each frame: the left hand off the gun for the reload (to the belt and back) or a hand signal. */
 	void MotionHands(FZSBodyHandIK& IK, const FTransform& BodyXf);
 	/** zs.Soldier.Cam: a dev camera on one soldier for pictures; zs.Soldier.Demo makes him act (once a frame, any soldier). */

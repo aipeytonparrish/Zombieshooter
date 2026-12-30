@@ -558,6 +558,7 @@ protected:
 	void LogFrameRate(const TCHAR* What);
 	uint64 TallyHitFrame = 0;
 	uint64 TallyOwnFrame = 0;
+	virtual void TestEnd(bool bWon) {}
 	virtual FString MakeVerdict() const;
 	double BreachStageSince = 0.0;
 	double PadOrderDown = 0.0;

@@ -197,6 +197,8 @@ private:
 public:
 	/** Loads the mission's pack blood now (the briefing), not on the first hit of the first firefight. */
 	void WarmPackBlood() { PackBlood(true); }
+	/** The rich blood too (the owner's decals, the pack's sprays): loaded now, not on the first hit. */
+	void WarmRichBlood() { EnsureRich(); }
 private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> HoleMaterial;
 	UPROPERTY(Transient) TMap<uint8, TObjectPtr<USoundBase>> ImpactSounds;

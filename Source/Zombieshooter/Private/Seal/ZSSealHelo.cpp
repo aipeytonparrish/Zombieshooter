@@ -1,0 +1,450 @@
+#include "Seal/ZSSealHelo.h"
+#include "Seal/ZSSealDust.h"
+#include "Seal/ZSSealMap.h"
+#include "Raid/ZSGameMode_Raid.h"
+#include "Raid/ZSRaidSoldier.h"
+#include "Raid/ZSRaidGunFX.h"
+#include "Core/ZSCharacterCatalog.h"
+#include "Combat/ZSTracerSubsystem.h"
+#include "Animation/AnimSequence.h"
+#include "Components/AudioComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "Engine/DamageEvents.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Sound/SoundAttenuation.h"
+#include "Zombieshooter.h"
+
+static TAutoConsoleVariable<float> CVarHeloDust(TEXT("zs.Seal.HeloDust"), 2.2f, TEXT("SEAL raid: how much dust the helicopter's wash throws up near the ground (0 = none)."));
+static TAutoConsoleVariable<float> CVarHeloVolume(TEXT("zs.Seal.HeloVolume"), 0.85f, TEXT("SEAL raid: the helicopter's loudness."));
+static TAutoConsoleVariable<float> CVarHeloEye(TEXT("zs.Seal.HeloEye"), -4.f, TEXT("SEAL raid: how far out of the door his eye is on the ride (cm from the seat)."));
+static TAutoConsoleVariable<FString> CVarHeloSeat(TEXT("zs.Seal.HeloSeat"), TEXT("0:0:0"), TEXT("SEAL raid, tests: moves every seated man in the helicopter, X:Y:Z cm in its own space."));
+
+namespace
+{
+	const FVector HubAt(0.f, 0.f, 460.f);
+	const FVector TailAt(-1028.f, 32.f, 416.f);
+	const float CabinFloor = 102.f;
+	const float ShaftSpeed = 258.f * 6.f;   // (degrees a second)
+
+	struct FSeatPlace { FVector At; float Yaw; float Lift; };
+	// (Feet of the sitting pose: its seat is 45 cm over them. On the door's edge that puts the feet out in the air.)
+	const FSeatPlace Seats[AZSSealHelo::SeatNum] = {
+		{ FVector(62.f, 108.f, CabinFloor - 42.f), 90.f, 0.f },
+		{ FVector(-38.f, 108.f, CabinFloor - 42.f), 90.f, 0.f },
+		{ FVector(10.f, -108.f, CabinFloor - 42.f), -90.f, 0.f },
+		{ FVector(-92.f, -42.f, CabinFloor), 0.f, 0.f },
+	};
+
+	UStaticMesh* Piece(const TCHAR* Folder, const TCHAR* Name)
+	{
+		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/ZS_Imported/Seal/%s/%s.%s"), Folder, Name, Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+}
+
+const TMap<FString, TArray<AZSSealHelo::FKey>>& AZSSealHelo::Flights()
+{
+	static TMap<FString, TArray<FKey>> All;
+	if (All.Num() > 0)
+	{
+		return All;
+	}
+	FString Text;
+	TSharedPtr<FJsonObject> Json;
+	if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectContentDir() / TEXT("ZS/Seal/flights.json"))) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Json) || !Json.IsValid())
+	{
+		UE_LOG(LogZS, Error, TEXT("Seal helicopter: Content/ZS/Seal/flights.json is missing or broken (Tools/Seal/flight.py)."));
+		return All;
+	}
+	for (const auto& Pair : Json->Values)
+	{
+		TArray<FKey>& Out = All.Add(FString(*Pair.Key));
+		for (const TSharedPtr<FJsonValue>& V : Pair.Value->AsArray())
+		{
+			const TArray<TSharedPtr<FJsonValue>>& N = V->AsArray();
+			if (N.Num() < 5) { continue; }
+			FKey K;
+			K.T = float(N[0]->AsNumber());
+			K.P = FVector(N[1]->AsNumber(), N[2]->AsNumber(), N[3]->AsNumber());
+			K.Yaw = float(N[4]->AsNumber());
+			K.bYaw = K.Yaw > -900.f;
+			Out.Add(K);
+		}
+	}
+	return All;
+}
+
+AZSSealHelo::AZSSealHelo()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PrePhysics;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	SetRootComponent(Root);
+	auto Make = [this](const TCHAR* Name, const TCHAR* Mesh, const FVector& At)
+	{
+		UStaticMeshComponent* C = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		C->SetupAttachment(Root);
+		C->SetRelativeLocation(At);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCanEverAffectNavigation(false);
+		C->SetStaticMesh(Piece(TEXT("Helo"), Mesh));
+		return C;
+	};
+	Body = Make(TEXT("Body"), TEXT("SM_helo_body"), FVector::ZeroVector);
+	Rotor = Make(TEXT("Rotor"), TEXT("SM_helo_rotor"), HubAt);
+	TailRotor = Make(TEXT("TailRotor"), TEXT("SM_helo_tailrotor"), TailAt);
+	Disc = Make(TEXT("Disc"), TEXT("SM_helo_disc"), HubAt);
+	Disc->SetCastShadow(false);
+}
+
+void AZSSealHelo::BeginPlay()
+{
+	Super::BeginPlay();
+	bHasBody = Body->GetStaticMesh() && Rotor->GetStaticMesh();
+	if (!bHasBody)
+	{
+		UE_LOG(LogZS, Warning, TEXT("Seal helicopter: its model is not on this PC (Tools/Seal/import_seal.py)."));
+		return;
+	}
+	// The door guns, and the crew: two up front, one at each gun.
+	if (UStaticMesh* Mini = Piece(TEXT("Props"), TEXT("SM_helo_minigun")))
+	{
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+			C->SetStaticMesh(Mini);
+			C->SetupAttachment(Root);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCanEverAffectNavigation(false);
+			C->SetRelativeLocationAndRotation(FVector(196.f, Side * 128.f, CabinFloor), FRotator(0.f, Side * 90.f + 90.f, 0.f));
+			C->SetRelativeScale3D(FVector(0.85f));
+			C->RegisterComponent();
+			Fittings.Add(C);
+			Guns.Add(C);
+		}
+	}
+	USkeletalMesh* Crew = ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::AircrewBody);
+	UAnimSequence* Sit = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HeloSit.A_ZS_Seal_HeloSit"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (Crew && Sit)
+	{
+		const FTransform Places[] = { FTransform(FRotator(0.f, 0.f, 0.f), FVector(330.f, 48.f, 126.f)), FTransform(FRotator(0.f, 0.f, 0.f), FVector(330.f, -48.f, 126.f)),
+			FTransform(FRotator(0.f, 90.f, 0.f), FVector(196.f, 34.f, CabinFloor)), FTransform(FRotator(0.f, -90.f, 0.f), FVector(196.f, -34.f, CabinFloor)) };
+		for (const FTransform& Where : Places)
+		{
+			USkeletalMeshComponent* M = NewObject<USkeletalMeshComponent>(this);
+			M->SetSkeletalMesh(Crew);
+			M->SetupAttachment(Root);
+			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			// (The skeleton looks along its +Y: a quarter turn back, as every body in the game.)
+			M->SetRelativeLocationAndRotation(Where.GetLocation(), FRotator(0.f, Where.Rotator().Yaw - 90.f, 0.f));
+			M->RegisterComponent();
+			M->PlayAnimation(Sit, true);
+			M->SetPosition(FMath::FRandRange(0.f, Sit->GetPlayLength()), false);
+			M->SetPlayRate(FMath::FRandRange(0.8f, 1.05f));
+			Fittings.Add(M);
+		}
+	}
+	if (USoundBase* Loop = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Expedition/ZS_Helicopter.ZS_Helicopter"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		Sound = NewObject<UAudioComponent>(this);
+		Sound->SetupAttachment(Root);
+		Sound->SetSound(Loop);
+		Sound->bAutoActivate = false;
+		Sound->bAllowSpatialization = true;
+		Sound->bOverrideAttenuation = true;
+		FSoundAttenuationSettings& A = Sound->AttenuationOverrides;
+		A.bAttenuate = true;
+		A.bSpatialize = true;
+		A.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
+		A.dBAttenuationAtMax = -42.f;
+		A.AttenuationShapeExtents = FVector(1400.f);
+		A.FalloffDistance = 90000.f;
+		A.bAttenuateWithLPF = true;
+		A.LPFRadiusMin = 6000.f;
+		A.LPFRadiusMax = 80000.f;
+		A.LPFFrequencyAtMin = 20000.f;
+		A.LPFFrequencyAtMax = 900.f;
+		Sound->RegisterComponent();
+		Sound->SetVolumeMultiplier(CVarHeloVolume.GetValueOnGameThread());
+		Sound->Play();
+	}
+	DustCloud = NewObject<UZSSealDust>(this);
+	DustCloud->RegisterComponent();
+
+}
+
+bool AZSSealHelo::Fly(const TCHAR* Flight, float From)
+{
+	const TArray<FKey>* F = Flights().Find(Flight);
+	if (!F || F->Num() < 2 || !bHasBody)
+	{
+		return false;
+	}
+	Keys = *F;
+	FlightTime = From;
+	bEndsDown = FCString::Stricmp(Flight, TEXT("in")) == 0 || FCString::Stricmp(Flight, TEXT("pickup")) == 0;
+	bSnap = true;
+	Heading = Keys[0].bYaw ? Keys[0].Yaw : float((At(From + 0.5f) - At(From)).Rotation().Yaw);
+	SetActorHiddenInGame(false);
+	Place(0.f);
+	return true;
+}
+
+FVector AZSSealHelo::At(float T) const
+{
+	const int32 N = Keys.Num();
+	if (N == 0) { return GetActorLocation(); }
+	if (T <= Keys[0].T) { return Keys[0].P; }
+	if (T >= Keys[N - 1].T) { return Keys[N - 1].P; }
+	int32 i = 0;
+	while (i < N - 2 && Keys[i + 1].T < T) { ++i; }
+	const float H = Keys[i + 1].T - Keys[i].T;
+	auto Slope = [this, N](int32 K) -> FVector
+	{
+		if (K > 0 && K < N - 1) { return (Keys[K + 1].P - Keys[K - 1].P) / (Keys[K + 1].T - Keys[K - 1].T); }
+		const int32 A = K == 0 ? 0 : N - 2;
+		// (Coming to rest, or starting from it.)
+		return FVector::Dist2D(Keys[A].P, Keys[A + 1].P) < 6000.0 ? FVector::ZeroVector : (Keys[A + 1].P - Keys[A].P) / (Keys[A + 1].T - Keys[A].T);
+	};
+	return FMath::CubicInterp(Keys[i].P, Slope(i) * H, Keys[i + 1].P, Slope(i + 1) * H, (T - Keys[i].T) / H);
+}
+
+void AZSSealHelo::Place(float Dt)
+{
+	const float D = 0.2f;
+	const FVector P = At(FlightTime), B = At(FlightTime - D), F = At(FlightTime + D);
+	Velocity = (F - B) / (2.f * D);
+	const FVector Acc = (F - 2.f * P + B) / (D * D);
+	const float End = GetFlightLength();
+	// The heading: the way it is going, giving over to the keys' own as it slows.
+	float Want = Heading;
+	const float Speed = Velocity.Size2D();
+	int32 i = 0;
+	while (i < Keys.Num() - 2 && Keys[i + 1].T < FlightTime) { ++i; }
+	if (Keys.Num() >= 2)
+	{
+		const float Course = Speed > 300.f ? float(Velocity.Rotation().Yaw) : Heading;
+		const float Ya = Keys[i].bYaw ? Keys[i].Yaw : Course, Yb = Keys[i + 1].bYaw ? Keys[i + 1].Yaw : Course;
+		const float S = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((FlightTime - Keys[i].T) / FMath::Max(Keys[i + 1].T - Keys[i].T, 0.01f), 0.f, 1.f));
+		Want = Ya + FMath::FindDeltaAngleDegrees(Ya, Yb) * S;
+	}
+	Heading = bSnap ? Want : Heading + FMath::FindDeltaAngleDegrees(Heading, Want) * FMath::Clamp(Dt * 2.2f, 0.f, 1.f);
+	// The nose down to go, up to stop; banked into the turn; flat on the ground.
+	const FRotator Facing(0.f, Heading, 0.f);
+	const FVector Local = Facing.UnrotateVector(Acc), LocalV = Facing.UnrotateVector(Velocity);
+	const float Height = P.Z - AZSSealMap::HeightAt(P.X, P.Y);
+	const float Free = FMath::SmoothStep(10.f, 700.f, Height);
+	const float Time = GetWorld()->GetTimeSeconds();
+	FRotator Tilt;
+	Tilt.Pitch = FMath::Clamp(float(-Local.X) / 981.f * 40.f - float(LocalV.X) / 6000.f * 5.f, -16.f, 15.f) * Free + 0.35f * Free * FMath::Sin(Time * 1.1f);
+	Tilt.Roll = FMath::Clamp(float(Local.Y) / 981.f * 46.f, -32.f, 32.f) * Free + 0.6f * Free * FMath::Sin(Time * 0.8f + 1.f);
+	Tilt.Yaw = Heading;
+	const FQuat Q = Tilt.Quaternion();
+	Attitude = bSnap ? Q : FQuat::Slerp(Attitude, Q, FMath::Clamp(Dt * 2.6f, 0.f, 1.f));
+	bSnap = false;
+	// (The airframe shivers with the rotor: a few millimetres.)
+	const FVector Shiver = FVector(0.f, FMath::Sin(Time * 53.f), FMath::Sin(Time * 71.f)) * 0.25f;
+	SetActorLocationAndRotation(P + Shiver, Attitude);
+	if (bHideWhenDone && FlightTime >= End)
+	{
+		SetActorHiddenInGame(true);
+		if (Sound) { Sound->FadeOut(1.5f, 0.f); }
+		SetActorTickEnabled(false);
+	}
+}
+
+void AZSSealHelo::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bHasBody) { return; }
+	if (Keys.Num() > 0)
+	{
+		FlightTime += DeltaSeconds;
+		Place(DeltaSeconds);
+	}
+	Spin = FMath::Fmod(Spin + ShaftSpeed * DeltaSeconds, 360.f);
+	Rotor->SetRelativeRotation(FRotator(0.f, -Spin, 0.f));
+	Disc->SetRelativeRotation(FRotator(0.f, -Spin, 0.f));
+	TailRotor->SetRelativeRotation(FRotator(FMath::Fmod(Spin * 4.6f, 360.f), 0.f, 0.f));
+	Dust(DeltaSeconds);
+	if (bGunner) { TickGunner(DeltaSeconds); }
+}
+
+void AZSSealHelo::Dust(float Dt)
+{
+	const float Amount = CVarHeloDust.GetValueOnGameThread();
+	if (Amount <= 0.f || !DustCloud || IsHidden()) { return; }
+	const FVector P = GetActorLocation();
+	const float Height = P.Z - AZSSealMap::HeightAt(P.X, P.Y);
+	float Strong = 1.f - FMath::SmoothStep(300.f, 2600.f, Height);
+	// (Standing on the ground with the blades flat it throws up much less: men have to see to get out.)
+	if (IsDown()) { Strong *= 0.3f; }
+	if (Strong <= 0.02f) { return; }
+	DustTimer -= Dt;
+	while (DustTimer <= 0.f)
+	{
+		DustTimer += FMath::Lerp(0.16f, 0.034f, Strong) / Amount;
+		// (The wash hits the ground under it and rolls out: puffs in a ring that leans outward.)
+		const float R = FMath::FRandRange(500.f, 1250.f + Height * 0.3f);
+		const FVector Out = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
+		FVector G = P + Out * R;
+		G.Z = AZSSealMap::HeightAt(G.X, G.Y) + 60.f;
+		DustCloud->Puff(G, Out * FMath::FRandRange(700.f, 1500.f) * (0.4f + 0.6f * Strong) + FVector(0.f, 0.f, FMath::FRandRange(20.f, 160.f)), FMath::FRandRange(260.f, 420.f), FMath::FRandRange(1000.f, 1900.f),
+			FMath::FRandRange(2.2f, 4.2f), FMath::FRandRange(0.9f, 1.7f) * (0.45f + 0.55f * Strong));
+	}
+}
+
+void AZSSealHelo::SetInside(bool bNowInside)
+{
+	bInside = bNowInside;
+	if (Sound)
+	{
+		Sound->SetLowPassFilterEnabled(bInside);
+		Sound->SetLowPassFilterFrequency(2600.f);
+		Sound->AdjustVolume(0.4f, CVarHeloVolume.GetValueOnGameThread() * (bInside ? 0.62f : 1.f));
+	}
+}
+
+FVector AZSSealHelo::GetSeatEye(int32 Where) const
+{
+	const FSeatPlace& S = Seats[FMath::Clamp(Where, 0, SeatNum - 1)];
+	return S.At + FRotator(0.f, S.Yaw, 0.f).RotateVector(FVector(CVarHeloEye.GetValueOnGameThread(), 0.f, 122.f));   // (14 cm out he was leaning out of the door: no door in his picture)
+}
+
+float AZSSealHelo::GetSeatYaw(int32 Where) const
+{
+	return Seats[FMath::Clamp(Where, 0, SeatNum - 1)].Yaw;
+}
+
+FVector AZSSealHelo::GetDoor() const
+{
+	FVector P = GetActorTransform().TransformPosition(FVector(20.f, 210.f, 0.f));
+	P.Z = AZSSealMap::HeightAt(P.X, P.Y);
+	return P;
+}
+
+void AZSSealHelo::Seat(AZSRaidSoldier* Who, int32 Where)
+{
+	if (!Who) { return; }
+	const FSeatPlace& S = Seats[FMath::Clamp(Where, 0, SeatNum - 1)];
+	UCapsuleComponent* Capsule = Who->GetCapsuleComponent();
+	if (AActor* Was = Who->GetAttachParentActor()) { Who->RemoveTickPrerequisiteActor(Was); }
+	Who->GetCharacterMovement()->StopMovementImmediately();
+	Who->GetCharacterMovement()->bWantsToCrouch = false;
+	Who->UnCrouch();
+	Who->GetCharacterMovement()->DisableMovement();
+	Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Who->AttachToComponent(Root, FAttachmentTransformRules::KeepWorldTransform);
+	Who->AddTickPrerequisiteActor(this);
+	TArray<FString> N;
+	CVarHeloSeat.GetValueOnGameThread().Replace(TEXT(","), TEXT(":")).ParseIntoArray(N, TEXT(":"));
+	const FVector Off = N.Num() >= 3 ? FVector(FCString::Atof(*N[0]), FCString::Atof(*N[1]), FCString::Atof(*N[2])) : FVector::ZeroVector;
+	Who->SetActorRelativeLocation(S.At + Off + FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight()));
+	Who->SetActorRelativeRotation(FRotator(0.f, S.Yaw, 0.f));
+	Who->SetMenuPose(5, FMath::FRand());
+	Who->SetRiding(true);
+}
+
+void AZSSealHelo::Unseat(AZSRaidSoldier* Who, const FVector& Feet, float Yaw)
+{
+	if (!Who) { return; }
+	UCapsuleComponent* Capsule = Who->GetCapsuleComponent();
+	if (AActor* Was = Who->GetAttachParentActor()) { Who->RemoveTickPrerequisiteActor(Was); }
+	Who->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	Capsule->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Who->SetActorLocationAndRotation(Feet + FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight() + 4.f), FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	Who->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	Who->SetMenuPose(0);
+	Who->SetRiding(false);
+}
+
+bool AZSSealHelo::ClimbOut(AZSRaidSoldier* Who, int32 Where, float T)
+{
+	if (!Who || !Who->GetAttachParentActor()) { return true; }
+	if (T < 0.f) { return false; }
+	// (The film from just before he pushes off: 0.3 s of that, half a second in the air, half a second low as his boots land.)
+	constexpr float FilmFrom = 1.1f, Push = 0.3f, Air = 0.5f, Length = 1.35f;
+	if (Who->GetMenuPose() != 6) { Who->SetMenuPose(6, FilmFrom); }
+	FSeatPlace S = Seats[FMath::Clamp(Where, 0, SeatNum - 1)];
+	if (Where == Bench) { S = { FVector(-105.f, 108.f, CabinFloor - 42.f), 90.f, 0.f }; }   // (he comes across the cabin to the same door)
+	const FTransform At = GetActorTransform();
+	const FVector Out = FRotator(0.f, S.Yaw, 0.f).RotateVector(FVector::ForwardVector);
+	const FVector From = At.TransformPosition(S.At);
+	FVector To = At.TransformPosition(FVector(S.At.X, S.At.Y, 0.f) + Out * 45.f);   // (the film itself carries him the rest)
+	To.Z = AZSSealMap::HeightAt(To.X, To.Y);
+	const float K = FMath::Clamp((T - Push) / Air, 0.f, 1.f);
+	FVector Feet = FMath::Lerp(From, To, K);
+	Feet.Z = FMath::Lerp(From.Z, To.Z, K * K);   // (he falls, he is not lowered)
+	const float Half = Who->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float Yaw = GetActorRotation().Yaw + S.Yaw;
+	Who->SetActorLocationAndRotation(Feet + FVector(0.f, 0.f, Half), FRotator(0.f, Yaw, 0.f));
+	if (T < Length) { return false; }
+	// He stands up where the film has brought him, not where he sat.
+	const FVector Hips = Who->GetMesh()->GetBoneLocation(TEXT("pelvis"));
+	To.X = Hips.X;
+	To.Y = Hips.Y;
+	To.Z = AZSSealMap::HeightAt(To.X, To.Y);
+	Unseat(Who, To, Yaw);
+	return true;
+}
+
+void AZSSealHelo::TickGunner(float Dt)
+{
+	// Bursts from the right door's gun at whoever is nearest the pickup and in its sight: most go wide, some do not.
+	GunnerTimer -= Dt;
+	if (GunnerTimer > 0.f || !Raid.IsValid() || Guns.Num() < 2) { return; }
+	const FVector Muzzle = GetActorTransform().TransformPosition(FVector(196.f, 235.f, 200.f));
+	if (GunnerBurst <= 0)
+	{
+		GunnerAt = nullptr;
+		float Best = FMath::Square(11000.f);
+		const FVector Side = GetActorRightVector();
+		for (AZSRaidSoldier* S : Raid->GetSoldiers())
+		{
+			if (!IsValid(S) || S->Team != EZSRaidTeam::Hostile || !S->IsFit()) { continue; }
+			const FVector To = S->GetActorLocation() - Muzzle;
+			if (To.SizeSquared() > Best || FVector::DotProduct(To.GetSafeNormal(), Side) < 0.3f) { continue; }
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSSealGunner), false, this);
+			Q.AddIgnoredActor(S);
+			if (GetWorld()->LineTraceSingleByChannel(Hit, Muzzle, S->GetActorLocation() + FVector(0.f, 0.f, 40.f), ECC_Visibility, Q)) { continue; }
+			Best = To.SizeSquared();
+			GunnerAt = S;
+		}
+		if (!GunnerAt.IsValid()) { GunnerTimer = 0.6f; return; }
+		GunnerBurst = FMath::RandRange(16, 30);
+	}
+	AZSRaidSoldier* S = GunnerAt.Get();
+	--GunnerBurst;
+	GunnerTimer = GunnerBurst > 0 ? 0.05f : FMath::FRandRange(1.4f, 2.6f);
+	if (!S || !S->IsFit()) { GunnerBurst = 0; GunnerTimer = 0.8f; return; }
+	const FVector Aim = S->GetActorLocation() + FMath::VRand() * FMath::FRandRange(40.f, 170.f);
+	const FVector Dir = (Aim - Muzzle).GetSafeNormal();
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSSealGunnerShot), false, this);
+	const FVector End = Muzzle + Dir * 15000.f;
+	const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Muzzle, End, ECC_Visibility, Q);
+	if (UZSTracerSubsystem* T = GetWorld()->GetSubsystem<UZSTracerSubsystem>(); T && GunnerBurst % 2 == 0) { T->Fire(Muzzle, bHit ? Hit.ImpactPoint : End, false, 32000.f, 160.f); }
+	ZSRaidGunFX::Muzzle(this, EZSWeaponClass::LMG, Muzzle, Dir);
+	ZSRaidGunFX::PlayRecordedShot(this, EZSWeaponClass::LMG, TEXT("SF_LMG"), Muzzle, false, false, 0.8f);
+	if (bHit) { ZSRaidGunFX::Impact(this, Hit, Dir); }
+	if (FMath::FRand() < 0.05f)
+	{
+		FPointDamageEvent Ev(70.f, Hit, Dir, nullptr);
+		S->TakeDamage(70.f, Ev, nullptr, this);
+		GunnerKills += S->IsFit() ? 0 : 1;
+	}
+}

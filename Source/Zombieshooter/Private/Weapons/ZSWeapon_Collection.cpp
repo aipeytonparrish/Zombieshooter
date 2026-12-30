@@ -26,7 +26,7 @@ static TAutoConsoleVariable<float> CVarZSAimIronUp(TEXT("zs.Aim.IronUp"), 2.8f,
 	TEXT("The sight view on an iron-sighted 1947 gun: the eye this far (cm) over the rear sight's top (1.8 before 20 Dec: the Thompson's rear block hid the front post and the point of aim). Read when the gun is made."));
 static TAutoConsoleVariable<FString> CVarZSAimIronEye(TEXT("zs.Aim.IronEye"), TEXT("Thompson:,2.6 BAR:,0.55"),
 	TEXT("Round 5: iron sights lined up, per gun \"Gun:eye,zero\" (or \"Gun:eye/zero\") - the eye's height (weapon space, cm) behind the rear sight (empty: zs.Aim.IronUp's) and the gun's zero (degrees nose-up, turned about the eye) that puts the front post's tip on the point of aim. Measured in the sight view: the Thompson's rear block stands over its post (the post was hidden behind it, the tip 3.2 degrees under the aim), the BAR's post sat 0.55 degrees under it. Unlisted guns keep zs.Aim.IronUp and no zero. Read when the gun is made."));
-static TAutoConsoleVariable<FString> CVarZSOpticMount(TEXT("zs.Optic.Mount"), TEXT("G41B:US4x G41:DE4x Garand:US2x"),
+static TAutoConsoleVariable<FString> CVarZSOpticMount(TEXT("zs.Optic.Mount"), TEXT("G41B:US4x G41:DE4x Garand:US2x SFSCAR:LPVO"),
 	TEXT("Round 5: the owner's 3D scopes mounted on 1947 guns as parts of their own, \"Gun:Optic Gun:Optic\" (optics US4x, DE4x, US2x, DE2x; guns G41B, G41, Garand - the ones whose moulded sight is cut off in SM_<Gun>_BodyBare; empty = none, the guns' old sights). Read when the gun is made."));
 static TAutoConsoleVariable<int32> CVarZSOpticPIP(TEXT("zs.Optic.PIP"), 1,
 	TEXT("Round 5: the sight view of a mounted 3D scope. 1 = looked INTO - the eye behind the eyepiece, the scope and the gun in view, the magnified picture (a scene capture, only while on the sights) drawn in the eyepiece's glass; 0 = the round-4 full-screen scope (the gun hidden, the whole view zoomed by the scope's power). Read when the gun is made."));
@@ -133,6 +133,7 @@ namespace
 		{ TEXT("SFAK"), ZS_PARTS(SFAK), TEXT("Kalashnikov"), EZSWeaponClass::AssaultRifle, 44.f, 600.f, 30, 0.86f, TEXT("WeaponARifle003/Combined_Cues/Cue_WpnARifle003_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("SFPKM"), ZS_PARTS(SFPKM), TEXT("Belt-fed PK"), EZSWeaponClass::LMG, 46.f, 680.f, 100, 0.86f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("SFSVD"), ZS_PARTS(SFSVD), TEXT("Dragunov"), EZSWeaponClass::Marksman, 80.f, 220.f, 10, 0.32f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
+		{ TEXT("SFRPG"), ZS_PARTS(SFRPG), TEXT("Rocket Launcher"), EZSWeaponClass::AssaultRifle, 90.f, 60.f, 5, 0.86f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector, FVector(17.f, -3.f, -1.f) },
 	};
 #undef ZS_PARTS
 
@@ -219,6 +220,9 @@ namespace
 		// (The US 2x's eyepiece is its big end - the flared eyecup; its slim end wears a lens cap.)
 		{ TEXT("US2x"), TEXT("/Game/ZS_Imported/Meshy/Props/SM_ZS_US2x.SM_ZS_US2x"), 2.f, false, FVector(-7.f, -0.42f, 0.99f), 1.65f, FVector(7.f, -0.6f, 1.34f), -4.44f, 1.2f, 0, 10.f },
 		{ TEXT("DE2x"), TEXT("/Game/ZS_Imported/Meshy/Props/SM_ZS_DE2x.SM_ZS_DE2x"), 2.f, true, FVector(7.f, -0.4f, 1.68f), 1.05f, FVector(-7.f, -0.36f, 1.5f), -4.49f, 1.2f, 1, 6.5f },
+		// The SEAL raid's variable scope, turned up to 4 (its big end is the eyepiece; the scan wears its lens caps shut, so
+		// both ends get a dark glass of their own - AddGlass).
+		{ TEXT("LPVO"), TEXT("/Game/ZS_Imported/Weapons/Collection/SFLPVO/SM_SFLPVO_Body.SM_SFLPVO_Body"), 4.f, false, FVector(-13.5f, 0.f, 0.72f), 2.05f, FVector(13.5f, 0.f, 0.68f), -4.28f, 0.35f, 0, 9.5f },
 	};
 
 	/** Where a scope sits on each gun that takes one (weapon space, cm): the top of the receiver where its own sight was cut
@@ -229,7 +233,18 @@ namespace
 		{ TEXT("G41B"), 8.0f, -19.f },
 		{ TEXT("G41"), 8.6f, -25.f },
 		{ TEXT("Garand"), 7.9f, -16.5f },
+		{ TEXT("SFSCAR"), 10.4f, -21.5f },
 	};
+
+	/** The suppressor of the SEAL raid's rifles (SFSupp, modelled with its thread end toward the muzzle: turned round): where
+	 *  its back edge sits on the barrel, and the bore's height. */
+	struct FSuppPlace { const TCHAR* Gun; float X; float BoreZ; bool bMoulded; };   // (moulded: the scan was made with one on)
+	const FSuppPlace SuppPlaces[] = { { TEXT("SFCQB"), 26.f, 7.05f, true }, { TEXT("SFSCAR"), 37.f, 6.0f, false }, { TEXT("SFDMR"), 34.f, 3.4f, true } };
+	const FSuppPlace* SuppPlace(const TCHAR* Gun)
+	{
+		for (const FSuppPlace& P : SuppPlaces) { if (FCString::Stricmp(P.Gun, Gun) == 0) { return &P; } }
+		return nullptr;
+	}
 
 	FVector OpticToGun(const FOpticModel& M, const FVector& P, const FVector& Origin)
 	{
@@ -261,14 +276,15 @@ namespace
 			}
 		}
 		const FString Bare = FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_BodyBare"), Gun, Gun);
-		if (!Model || !FPackageName::DoesPackageExist(Bare) || !FPackageName::DoesPackageExist(FSoftObjectPath(Model->Mesh).GetLongPackageName()))
+		const bool bOwnRail = FCString::Strncmp(Gun, TEXT("SF"), 2) == 0;   // (a flat rail with nothing moulded on it: no cut body)
+		if (!Model || (!bOwnRail && !FPackageName::DoesPackageExist(Bare)) || !FPackageName::DoesPackageExist(FSoftObjectPath(Model->Mesh).GetLongPackageName()))
 		{
 			return;   // (no scope wanted, or the cut body / the scope not imported here: the gun keeps its own sight)
 		}
 		// The body without its sight.
 		for (FZSWeaponPart& P : S.Parts)
 		{
-			if (P.Name == FName(TEXT("Body")))
+			if (!bOwnRail && P.Name == FName(TEXT("Body")))
 			{
 				P.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(Bare + TEXT(".SM_") + Gun + TEXT("_BodyBare")));
 			}
@@ -298,6 +314,23 @@ namespace
 		// (Modelled along +Y like the guns: yaw -90 puts its slim end toward the muzzle, +90 turns it round.)
 		Part.Offset = FTransform(FRotator(0.f, Model->bFlip ? 90.f : -90.f, 0.f), Origin);
 		Part.bNoCamo = true;
+		if (bOwnRail)
+		{
+			// (Instead of the holographic sight.)
+			S.Parts.RemoveAll([](const FZSWeaponPart& P) { return P.Mesh.ToSoftObjectPath().ToString().Contains(TEXT("/SFHolo/")) || P.Name == FName(TEXT("Reticle")); });
+			auto AddGlass = [&S](const TCHAR* Name, const FVector& At, float R)
+			{
+				FZSWeaponPart G;
+				G.Name = FName(Name);
+				G.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+				G.Offset = FTransform(FRotator(90.f, 0.f, 0.f), At, FVector(R * 0.02f, R * 0.02f, 0.002f));
+				G.MaterialOverride = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/ZS/Materials/M_ZS_SealGlass.M_ZS_SealGlass")));
+				G.bNoCamo = true;
+				S.Parts.Add(G);
+			};
+			AddGlass(TEXT("GlassRear"), OpticToGun(*Model, Model->Eyepiece, Origin), Model->Glass);
+			AddGlass(TEXT("GlassFront"), OpticToGun(*Model, Model->Objective, Origin), 1.35f);
+		}
 		S.Parts.Add(Part);
 		S.OpticPower = Model->Power;
 		S.OpticEyepiece = OpticToGun(*Model, Model->Eyepiece, Origin);
@@ -493,6 +526,7 @@ TArray<FName> AZSWeapon_Collection::AttachmentsFor(const TCHAR* Gun)
 			bBrake |= S.Parts[i].Role == EZSGunPartRole::Brake;
 			bGrip |= S.Parts[i].Role == EZSGunPartRole::Vgrip;
 		}
+		bSupp |= SuppPlace(Gun) != nullptr;
 		if (bSupp) { Out.Add(TEXT("MUZ_SUPPRESSOR")); }
 		if (bBrake) { Out.Add(TEXT("MUZ_BRAKE")); }
 		if (bGrip) { Out.Add(TEXT("UB_VGRIP")); }
@@ -669,6 +703,11 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	{
 		Use.Add({ Spec->Parts[i], Gun, FVector::ZeroVector });
 	}
+	if (const FSuppPlace* Can = SuppPlace(Gun); Can && !Can->bMoulded)
+	{
+		const FVector At(Can->X + 8.5f, 0.f, Can->BoreZ);
+		Use.Add({ { TEXT("Body"), EZSGunPartRole::Suppressor, At - FVector(8.5f, 1.95f, 1.95f), At + FVector(8.5f, 1.95f, 1.95f) }, TEXT("SFSupp"), At });
+	}
 	if (FCString::Strcmp(Gun, TEXT("MPX")) == 0)
 	{
 		// The MPX's flip-up irons are modelled folded down (the rear one sat right over the target): it carries the MP9's
@@ -737,6 +776,11 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 		Part.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_%s.SM_%s_%s"),
 			MeshGun, MeshGun, P.Name, MeshGun, P.Name)));
 		Part.Offset = ToWeaponSpace * FTransform(Use[i].Shift);
+		if (FCString::Strcmp(MeshGun, TEXT("SFSupp")) == 0)
+		{
+			Part.Name = FName(TEXT("Suppressor"));
+			Part.Offset = FTransform(FRotator(0.f, 90.f, 0.f), Use[i].Shift);
+		}
 		Part.RequiredAttachment = Requires;
 		Part.bNoCamo = P.Role == EZSGunPartRole::Reticle;
 		Part.bFactoryOptic = TakesOptics(*Spec) && (P.Role == EZSGunPartRole::Optic || P.Role == EZSGunPartRole::Reticle || P.Role == EZSGunPartRole::Mount);
@@ -980,10 +1024,16 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 		// (Round 6: real iron sights on a gun that wears no scope.)
 		if (S.OpticPower <= 0.f) { MountIrons(S, Gun); }
 	}
+	else { MountOptic(S, Gun); }   // (the SEAL raid's rifle with the variable scope)
 	// Muzzle: the bore line where the suppressor mounts (exact), else the front of the barrel / receiver.
 	if (Supp)
 	{
-		S.MuzzlePoint = FVector(Supp->Min.X + 1.f, 0.f, Centre(*Supp).Z);
+		// (The attachment itself moves the muzzle 16 cm on. The raid's rifles are drawn bare: their own muzzle is the barrel's end.)
+		S.MuzzlePoint = FVector(SuppPlace(Gun) && Barrel ? Barrel->Max.X : Supp->Min.X + 1.f, 0.f, Centre(*Supp).Z);
+	}
+	else if (const FSuppPlace* Can = SuppPlace(Gun); Can && Barrel)
+	{
+		S.MuzzlePoint = FVector(Barrel->Max.X - 16.f, 0.f, Can->BoreZ);   // (the attachment puts the 16 back)
 	}
 	else if (Brake)
 	{

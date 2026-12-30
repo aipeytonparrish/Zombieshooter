@@ -15,6 +15,9 @@ namespace ZSWeaponCatalog
 			E.Add({ TEXT("PST_P9"), AZSWeapon_Pistol::StaticClass(), NSLOCTEXT("ZS", "Cat_P9", "P9 Sidearm"), true, false, 250, 1,
 				{ TEXT("MUZ_SUPPRESSOR"), TEXT("MAG_EXT") },
 				NSLOCTEXT("ZS", "Cat_P9D", "Reliable semi-auto sidearm. Cheap to replace, 12 rounds, fast handling.") });
+			E.Add({ TEXT("SF_PISTOL"), AZSWeapon_SFPistol::StaticClass(), NSLOCTEXT("ZS", "Cat_SFPistol", "Service Pistol"), false, false, 250, 1,
+				{ TEXT("MAG_EXT") },
+				NSLOCTEXT("ZS", "Cat_SFPistolD", "The team's sidearm: fifteen rounds of 9 mm and a light under the barrel.") });
 			E.Add({ TEXT("AR_M4"), AZSWeapon_TacticalAR::StaticClass(), NSLOCTEXT("ZS", "Cat_M4", "M4 Tactical"), true, true, 900, 1,
 				{ TEXT("OPT_REDDOT"), TEXT("MUZ_SUPPRESSOR"), TEXT("MUZ_BRAKE"), TEXT("UB_VGRIP"), TEXT("MAG_EXT"), TEXT("STK_LIGHT") },
 				NSLOCTEXT("ZS", "Cat_M4D", "Versatile 5.56 rifle. Auto / burst / semi, 30 rounds, controllable recoil.") });
@@ -105,6 +108,8 @@ namespace ZSWeaponCatalog
 				NSLOCTEXT("ZS", "Cat_SFPKMD", "Their belt-fed gun, and the reason you do not cross open ground."));
 			Gun(TEXT("SF_SVD"), AZSWeapon_SFSVD::StaticClass(), NSLOCTEXT("ZS", "Cat_SFSVD", "Dragunov"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFSVDD", "Their marksman's rifle: ten rounds and an old glass."));
+			Gun(TEXT("SF_RPG"), AZSWeapon_SFRPG::StaticClass(), NSLOCTEXT("ZS", "Cat_SFRPG", "Rocket Launcher"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFRPGD", "One round at a time, and everybody on the street hears somebody shout its name."));
 			// Every gun takes the three loads (the ammo slot).
 			for (FEntry& X : E)
 			{

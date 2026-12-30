@@ -51,3 +51,40 @@ chosen outfit; field walls stay sharp up close; the raid is harder; heavy hits f
 
 **Average 8.4. It is not a 9.5 yet.** What the scores need most is the owner playing it (feel, sound, difficulty), then more
 faces, enemies that flank, a fuller path to the pickup and sound made for this valley.
+
+## Round 3 (30 December 2026)
+
+Fixed since round 2: warmer light and readable doorways; walls, sandbags, a tractor and an orchard on the bare walk to
+the pickup; ten fighter bodies in place of four; men who go round your side, fire on where you last were and carry
+rockets; the radio mast, the arms store and the hold at the farm; our own pistol, scope and suppressors; the team dressed
+as one unit; the freezes at Deploy and at the first blast.
+
+Found by looking at full-size pictures, all there since round 1: **dark blotches on every face, hand and coat**, a scrap of
+the player's own collar standing in front of the view on the ride, a grid in the river bed from the air, and mud showing in
+teeth round the doors. All four are fixed. It means the round 1 and 2 scores for the men and the ride were too kind, and so
+was round 2's 9.0 for light.
+
+| Category | Score | Evidence | What keeps it from 9.5 |
+|---|---|---|---|
+| Insertion scene | 9.0 | `ride7`, `flow11`: sharp faces and cloth beside you, the valley, the village, the gun run, landing | The cabin behind you is nearly black; nothing else flies or drives in the valley |
+| Map and environment | 9.0 | `flow10`, `flow11`: fields, village, compound, rooms, farm | Grass is a stand-in; some village houses are sealed; plain sand round the farm |
+| Lighting and atmosphere | 9.0 | `flow10`, `flow11`: low sun, haze, blue shade, rooms you can read | The shaded side of walls close by goes flat; one time of day, one weather |
+| SEALs and outfits | 9.0 | `skin1`, `skin2`, `fe6`: faces and camouflage clean at 2 m, one unit, whole bodies from front and back | Fingers are coarse; faces do not move when they talk |
+| Enemies | 9.0 | `skin1`, `skin2`, `flow11`: ten bodies, own faces, clothes and guns | Ten bodies for about 75 men; faces do not move |
+| Guns: look | 8.8 | `flow10`: carbine, sight, suppressor, reload with the magazine in hand | The arms are a pack's; the gun is dull in shade |
+| Guns: feel | 8.0 (provisional) | Unchanged since round 1 | The owner has not played it |
+| Sound | 7.0 (provisional) | Shots now slap indoors and roll back off the hills, birds, a generator, duller through walls | All from packs, no voices recorded for it, not judged by ear |
+| Animation | 8.5 | Filmed deaths, door kick, intel, signal, radio, boarding; hits and falls seen in runs | Walking, aiming and reloading come from packs |
+| Enemy and squad AI | 8.8 | 25-31 men went round the side in each full run; machine guns fire on where you were; the squad calls them out | Not yet fought by a person, who is harder to fool |
+| Mission flow and tension | 9.0 | `flow8`-`flow11`: four full runs from helicopter to debrief, 9.5-12.6 minutes on the ground, no dead end | One mission, and the same places each time |
+| Difficulty | 8.5 (provisional) | Real runs `r3real1`-`13`: **1 win in 13** for a test player that takes cover and heals. Lost in the fields 2, village and gate 7, main house 2, on the way out 1 | It may now be too hard; only a person can say |
+| HUD and menus | 9.0 | `fe6`, `flow10`: menus, objective, squad, debrief read well at 1080p | The camera clock and the ride's skip hint are small |
+| Rewards | 8.5 | Debrief $14,020-15,700 line by line, two optional jobs that pay, next unlock shown | Whether it keeps you playing needs many runs |
+| Performance | 9.4 | `perf_final`, the whole mission at 2560x1440, RTX 4090, other programs using a third of the processor: 65-100 frames a second in every 8-second stretch, longest stop in play 0.1 s | The village runs at 65-80; one stop of 0.5-0.8 s as the mission starts |
+| Stability | 8.8 | About 140 launches since the change of setting, one crash (in the engine's drawing of the sun's light); 1947 war and the older raid still run; save unchanged | The crash is worked round, not proven gone; no long session by a person |
+
+"Full run" above is the test player with no damage: it proves the mission can be finished, nothing more.
+
+**Average 8.7. It is not a 9.5 yet, and no category is.** What needs the owner: playing it (gun feel, sound by ear, difficulty), and a
+yes or no on spending credits on sound. What can still be done without the owner: a lighter cabin, more open houses, faces that
+move, more bodies, finer hands, a second time of day.

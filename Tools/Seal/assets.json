@@ -1,61 +1,269 @@
 {
  "chars": {
-  "SK_ZS_Seal_Assault": {},
+  "SK_ZS_Seal_Assault": {
+   "vectors": {
+    "Tint": [
+     0.686,
+     0.736,
+     0.78
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
+  },
   "SK_ZS_Seal_Breacher": {
    "src": "seal_breacher",
-   "height": 1.88
+   "height": 1.88,
+   "vectors": {
+    "Tint": [
+     0.877,
+     0.918,
+     1.066
+    ]
+   },
+   "scalars": {
+    "Saturation": 0.95
+   }
   },
   "SK_ZS_Seal_Recon": {
    "src": "seal_recon",
-   "height": 1.8
+   "height": 1.8,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
   },
   "SK_ZS_Seal_Medic": {
    "src": "seal_medic",
-   "height": 1.82
+   "height": 1.82,
+   "vectors": {
+    "Tint": [
+     1.107,
+     1.189,
+     1.435
+    ]
+   },
+   "scalars": {
+    "Saturation": 0.8
+   }
   },
   "SK_ZS_Seal_Night": {
    "src": "seal_night",
-   "height": 1.84
+   "height": 1.84,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
   },
   "SK_ZS_Seal_Desert": {
    "src": "seal_desert",
-   "height": 1.83
+   "height": 1.83,
+   "vectors": {
+    "Tint": [
+     0.697,
+     0.697,
+     0.697
+    ]
+   }
   },
   "SK_ZS_Seal_Mountain": {
    "src": "seal_mountain",
-   "height": 1.84
+   "height": 1.84,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
   },
   "SK_ZS_Seal_Fighter_A": {
    "src": "fighter_a",
-   "height": 1.76
+   "height": 1.76,
+   "vectors": {
+    "Tint": [
+     1.189,
+     1.189,
+     1.164
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
   },
   "SK_ZS_Seal_Fighter_B": {
    "src": "fighter_b",
-   "height": 1.8
+   "height": 1.8,
+   "vectors": {
+    "Tint": [
+     1.025,
+     1.0,
+     0.984
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
   },
   "SK_ZS_Seal_Fighter_C": {
    "src": "fighter_c",
-   "height": 1.86
+   "height": 1.86,
+   "vectors": {
+    "Tint": [
+     1.435,
+     1.435,
+     1.394
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.1
+   }
   },
   "SK_ZS_Seal_Fighter_D": {
    "src": "fighter_d",
-   "height": 1.74
+   "height": 1.74,
+   "vectors": {
+    "Tint": [
+     1.148,
+     1.148,
+     1.148
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
   },
   "SK_ZS_Seal_Commander": {
    "src": "commander",
-   "height": 1.82
+   "height": 1.82,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
   },
   "SK_ZS_Seal_Civ_Man": {
    "src": "civ_man",
-   "height": 1.72
+   "height": 1.72,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
   },
   "SK_ZS_Seal_Civ_Woman": {
    "src": "civ_woman",
-   "height": 1.65
+   "height": 1.65,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
   },
   "SK_ZS_Seal_Aircrew": {
    "src": "aircrew",
-   "height": 1.8
+   "height": 1.8,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
+  },
+  "SK_ZS_Seal_Marksman": {
+   "src": "seal_marksman",
+   "height": 1.81,
+   "vectors": {
+    "Tint": [
+     0.754,
+     0.779,
+     0.943
+    ]
+   },
+   "scalars": {
+    "Saturation": 0.95
+   }
+  },
+  "SK_ZS_Seal_Corpsman": {
+   "src": "seal_corpsman",
+   "height": 1.82,
+   "vectors": {
+    "Tint": [
+     0.968,
+     1.066,
+     1.312
+    ]
+   },
+   "scalars": {
+    "Saturation": 0.78
+   }
+  },
+  "SK_ZS_Seal_Fighter_E": {
+   "src": "fighter_e",
+   "height": 1.78,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
+  },
+  "SK_ZS_Seal_Fighter_F": {
+   "src": "fighter_f",
+   "height": 1.75,
+   "vectors": {
+    "Tint": [
+     1.025,
+     1.0,
+     0.968
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
+  },
+  "SK_ZS_Seal_Fighter_G": {
+   "src": "fighter_g",
+   "height": 1.83,
+   "vectors": {
+    "Tint": [
+     1.148,
+     1.132,
+     1.115
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.05
+   }
+  },
+  "SK_ZS_Seal_Fighter_H": {
+   "src": "fighter_h",
+   "height": 1.8,
+   "vectors": {
+    "Tint": [
+     0.943,
+     0.927,
+     0.902
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
   }
  },
  "guns": {
@@ -416,7 +624,8 @@
    "src": "tile_cliff",
    "crop": 0.0,
    "bump": 5,
-   "rough": 0.88
+   "rough": 0.88,
+   "soft": 2.5
   },
   "roofmud": {
    "src": "tile_roofmud",
@@ -435,21 +644,24 @@
   "stonewall": {
    "src": "tile_stonewall",
    "crop": 0.0,
-   "bump": 5,
+   "bump": 2.6,
    "rough": 0.88,
-   "edge": 0.12
+   "edge": 0.12,
+   "soft": 3.5
   },
   "gravel": {
    "src": "tile_gravel",
    "crop": 0.0,
-   "bump": 5,
-   "rough": 0.8
+   "bump": 3.0,
+   "rough": 0.8,
+   "soft": 2.5
   },
   "scree": {
    "src": "tile_scree",
    "crop": 0.0,
    "bump": 4,
-   "rough": 0.92
+   "rough": 0.92,
+   "soft": 2.0
   },
   "field": {
    "src": "tile_field",

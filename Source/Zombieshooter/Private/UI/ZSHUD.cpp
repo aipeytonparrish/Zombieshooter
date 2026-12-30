@@ -3443,6 +3443,8 @@ void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const F
 		P.Y = FMath::Max(P.Y, MTop);
 		bEdge = true;
 	}
+	// (Not over the raid's objective and squad panels in the top left corner: just under them.)
+	if (MarkChar && MarkChar->IsRaid() && P.X < 390.f * Scale && P.Y < 262.f * Scale) { P.Y = 262.f * Scale; }
 	const float D = 12.f * Scale;
 	// (The mission, as CoD does it: the marker fades back when you look straight at it - the crosshair's top tick cut
 	// through "GATE 25 m" every time you aimed toward the objective.)

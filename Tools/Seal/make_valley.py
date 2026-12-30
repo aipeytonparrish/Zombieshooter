@@ -131,6 +131,8 @@ h = h + step * 0.3 * ss(40, 300, away) * ss(-0.1, 0.4, noise(X, Y, 420, 15, 3)) 
 # the scree and the fans at the foot of the slopes, and the river
 foot = nd.gaussian_filter(h, 4); h = h + (foot - h) * 0.8 * (1 - ss(20, 110, away)) * (1 - wf)
 h = h * (1 + 0.75 * ss(250, 1500, away))
+# (the last cells before the edge of the map stood up as flat blue towers on the horizon: the ranges run down before it)
+h = h * (1 - 0.72 * ss(S - 700, S - 90, np.maximum(np.abs(X), np.abs(Y))))
 bed, bz = river(X, Y); h = h * (1 - bed) + bz * bed
 OF, OB = wf * (1 - bed * 0), bed
 print("mountains %.0f..%.0f m, %.0f s" % (h.min(), h.max(), time.time() - T0))
@@ -154,6 +156,7 @@ bed, bz = river(x, y); g = g * (1 - bed) + bz * bed
 gd, gt = P.seg_dist(x, y, P.GULLY, np); gd = gd + noise(x, y, 14, 29, 3) * 2.4
 gz = np.interp(gt, [0, 1], [2.6, 1.2]); cut = 1 - ss(2.2, 7.5, gd); g = g - cut * gz * (1 - bed)
 out = rock * (1 - w) + g * w
+dd, _ = P.seg_dist(x, y, P.DITCH, np); ditch = 1 - ss(0.7, 2.3, dd + noise(x, y, 9, 45, 2) * 0.5)      # (the farm's irrigation ditch: waist deep, dry)
 # paths worn in, a little hollow
 path = np.zeros_like(x)
 for hw, pts in P.PATHS:
@@ -163,7 +166,7 @@ sm = nd.gaussian_filter(out, 3.2); out = out + (sm - 0.10 - out) * path * (1 - b
 # landing grounds and pads: level
 for (cx, cy), r in ((P.LZ, 17), (P.EXTRACT, 26)):
     d = np.hypot(x - cx, y - cy); zc = float(out[(d < r)].mean()); out = out + (zc + noise(x, y, 9, 33, 2) * 0.05 - out) * (1 - ss(r, r + 16, d))
-pads = {}
+out = out - ditch * 1.05; pads = {}
 x0, x1, y0, y1 = P.COMPOUND
 def pad(cx, cy, hx, hy, soft, z=None):
     global out

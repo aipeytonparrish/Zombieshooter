@@ -182,7 +182,8 @@ float m1 = n.F(p * 0.05), m2 = n.F(p * 0.31 + 9), m3 = n.F(p * 1.3 + 4);
 float ridge = saturate(VC.b * 5.5) * (1 - VC.a) * saturate((dist - 150) / 120), m0 = n.F(p * 0.011 + 3); float wC = smoothstep(0.20, 0.36, slope + ridge * 0.30 + (m2 - 0.5) * 0.20 + (m3 - 0.5) * 0.10 + (m1 - 0.5) * 0.14 + (m0 - 0.5) * 0.18 * saturate(dist / 200)), wS = smoothstep(0.07, 0.17, slope + (m1 - 0.5) * 0.12) * (1 - VC.a * 0.6);
 float wG = saturate((VC.g - 0.25 + (m3 - 0.5) * 0.5) * 2.4), wF = saturate((VC.b - 0.35 + (m3 - 0.5) * 0.3) * 4), wP = saturate((VC.r - 0.3 + (m3 - 0.5) * 0.45) * 2.2), wR = saturate((m1 - 0.5 + (m2 - 0.5) * 0.8) * 3.5) * 0.85 * VC.a;
 float3 col = 0; float2 nr = 0; float ro = 0; float hb = 0;
-#define LAYER(T, TN, k, w, r) { float h0 = 0; if ((w) > 0.004) { float3 c = TG(T, p * (k), (k)).rgb; float3 cf = TG(T, float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * (k) * 0.171 + 0.37, (k) * 0.171).rgb; float2 nn = UnpackNormalMap(TG(TN, p * (k), (k))).xy; c = lerp(c, cf, 0.3 + far * 0.5); if (vf > 0) { float2 pv = float2(p.x * 0.82 - p.y * 0.57, p.x * 0.57 + p.y * 0.82); c = lerp(c, TG(T, pv * (k) * 0.031, (k) * 0.031).rgb, vf * 0.85); } float l = dot(c, float3(0.4, 0.4, 0.2)); float a = saturate(((w) * 2 - 1 + (l - hb) * 1.1 * (1 - abs((w) * 2 - 1))) * 1.9 * 0.5 + 0.5); a = (w) >= 0.999 ? 1 : a; col = lerp(col, c, a); nr = lerp(nr, nn, a); ro = lerp(ro, r, a); hb = lerp(hb, l, a); } }
+float vk = n.F(p * 0.031 + 21) * 9, vi = floor(vk), vb = smoothstep(0.25, 0.75, vk - vi); float2 vo0 = sin(float2(3, 7) * vi) * 3.7, vo1 = sin(float2(3, 7) * (vi + 1)) * 3.7;   // (which part of the picture lies here changes from place to place: from the air the river bed showed a grid)
+#define LAYER(T, TN, k, w, r) { float h0 = 0; if ((w) > 0.004) { float3 c = TG(T, p * (k), (k)).rgb; float2 uf = float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * (k) * 0.171 + 0.37; float3 cf = lerp(TG(T, uf + vo0, (k) * 0.171).rgb, TG(T, uf + vo1, (k) * 0.171).rgb, vb); float2 nn = UnpackNormalMap(TG(TN, p * (k), (k))).xy; c = lerp(c, cf, 0.3 + far * 0.5); if (vf > 0) { float2 pv = float2(p.x * 0.82 - p.y * 0.57, p.x * 0.57 + p.y * 0.82); c = lerp(c, TG(T, pv * (k) * 0.031, (k) * 0.031).rgb, vf * 0.85); } float l = dot(c, float3(0.4, 0.4, 0.2)); float a = saturate(((w) * 2 - 1 + (l - hb) * 1.1 * (1 - abs((w) * 2 - 1))) * 1.9 * 0.5 + 0.5); a = (w) >= 0.999 ? 1 : a; col = lerp(col, c, a); nr = lerp(nr, nn, a); ro = lerp(ro, r, a); hb = lerp(hb, l, a); } }
 LAYER(A, AN, 0.31, 1.0, 0.93)
 LAYER(GR, GRN, 0.42, wR * (1 - wP), 0.95)
 { float gl = dot(col, float3(0.3, 0.59, 0.11)); col = lerp(col, gl * float3(1.12, 1.0, 0.80), 0.55 * wR); }
@@ -333,8 +334,18 @@ def tile_tex(n_, k):
     p = TD + n_ + k; return unreal.load_asset(p) if eal.does_asset_exist(p) else None
 
 
-for nm, a_, b_, sc, ve in (("Adobe", "mudplaster", "mudbrick", {}, {"Tint": (0.90, 1.09, 1.50)}), ("AdobeGrey", "mudplaster", "mudbrick", {"Macro": 0.38}, {"Tint": (0.76, 0.95, 1.38)}), ("AdobePale", "mudplaster", "mudbrick", {}, {"Tint": (1.06, 1.30, 1.75)}),
-        ("InWhite", "plasterwhite", "mudplaster", {"FootAmount": 0.45}, {"Tint": (0.92, 0.88, 0.80)}), ("InBlue", "plasterpaint", "mudplaster", {"FootAmount": 0.45}, {"Tint": (0.85, 0.85, 0.82)}), ("InMud", "mudplaster", "mudbrick", {"FootAmount": 0.4}, {"Tint": (0.86, 1.02, 1.32)}),
+# What the surfaces are in daylight, set on the textures themselves: the generated soil threw back 53-60 % of the light (dry
+# soil: 25-30 %), so it burnt white through every door, and the plaster had four times as much red as blue in it.
+#                 brightness, saturation
+GRADE = {"mudplaster": (1.0, 0.56), "mudbrick": (0.92, 0.60), "ground_01": (0.50, 0.86), "dirt": (0.56, 0.80), "gravel": (0.66, 1.0), "grass": (0.62, 0.76), "field": (0.95, 0.80), "ceiling": (1.1, 0.70),
+         "roofmud": (1.0, 0.80), "plasterwhite": (0.86, 1.0), "scree": (1.05, 0.9)}
+for n_, (br, sa) in GRADE.items():
+    t = tile_tex(n_, "_C")
+    if t and (abs(t.get_editor_property("adjust_brightness") - br) > 0.001 or abs(t.get_editor_property("adjust_saturation") - sa) > 0.001):
+        t.set_editor_property("adjust_brightness", br); t.set_editor_property("adjust_saturation", sa); eal.save_loaded_asset(t); log("graded " + n_)
+
+for nm, a_, b_, sc, ve in (("Adobe", "mudplaster", "mudbrick", {}, {"Tint": (0.86, 0.87, 0.90)}), ("AdobeGrey", "mudplaster", "mudbrick", {"Macro": 0.38}, {"Tint": (0.66, 0.70, 0.77)}), ("AdobePale", "mudplaster", "mudbrick", {}, {"Tint": (1.05, 1.09, 1.13)}),
+        ("InWhite", "plasterwhite", "mudplaster", {"FootAmount": 0.45}, {"Tint": (0.92, 0.88, 0.80)}), ("InBlue", "plasterpaint", "mudplaster", {"FootAmount": 0.45}, {"Tint": (0.85, 0.85, 0.82)}), ("InMud", "mudplaster", "mudbrick", {"FootAmount": 0.4}, {"Tint": (0.84, 0.86, 0.90)}),
         ("Floor", "dirtfloor", "dirt", {"Macro": 0.35}, {}), ("Roof", "roofmud", "mudplaster", {"FootAmount": 0.0}, {"Tint": (1.05, 0.98, 0.88)}), ("Wood", "planks", "planks", {"ScaleA": 0.8, "Fallen": 0.0, "FootAmount": 0.0}, {"Tint": (0.75, 0.6, 0.48)}), ("Ceil", "ceiling", "ceiling", {"ScaleA": 0.9, "Fallen": 0.0, "FootAmount": 0.0}, {"Tint": (0.7, 0.66, 0.6)}),
         ("Iron", "roofmud", "roofmud", {"ScaleA": 1.5, "Fallen": 0.0, "FootAmount": 0.0}, {"Tint": (0.25, 0.25, 0.27)}),
         ("Stone", "stonewall", "stonewall", {"ScaleA": 0.5, "Fallen": 0.0}, {})):
@@ -390,7 +401,8 @@ for name, gun in SPEC.get("guns", {}).items():     # the body, the body without 
     t = {"BaseColor": texture(src + name + "_BaseColor.png", dest, "color"), "Normal": texture(src + name + "_Normal.png", dest, "normal"),
          "Roughness": texture(src + name + "_Roughness.png", dest, "gray"), "Metallic": texture(src + name + "_Metallic.png", dest, "gray"), "AO": texture(src + name + "_AO.png", dest, "gray")}
     mi = instance(dest + "/MI_" + name, GUNM, t)
-    for part, fbx in (("Body", src + name + ".fbx"), ("NM", MAGS + name + "_NM.fbx"), ("Mag", MAGS + name + "_Mag.fbx"), ("Reticle", PREP + "holo_ring.fbx" if gun == "SFHolo" else "")):
+    for part, fbx in (("Body", src + name + ".fbx"), ("NM", MAGS + name + "_NM.fbx"), ("Mag", MAGS + name + "_Mag.fbx"), ("Reticle", PREP + "holo_ring.fbx" if gun == "SFHolo" else ""),
+                      ("Slide", PREP + "pistol_Slide.fbx" if gun == "SFPistol" else ""), ("Frame", PREP + "pistol_Frame.fbx" if gun == "SFPistol" else "")):
         if not os.path.exists(fbx):
             continue
         objs = zs.import_files([fbx], dest + "/tmp", zs.static_mesh_fbx_options())
@@ -418,6 +430,17 @@ def dust_material():
     a = g.op("Multiply", g.op("Multiply", g.op("Multiply", (t, "G"), amount), near), g.s("Amount", 1.0))
     df = g.n("DepthFade", fade_distance_default=220.0); g.link(g.op("Saturate", a), df, "Opacity")
     g.out(df, "OPACITY"); g.out(g.op("Multiply", g.op("Multiply", g.v("Colour", 0.60, 0.47, 0.33), (t, "R")), g.op("Multiply", lit, g.s("Light", 1.6))), "EMISSIVE_COLOR"); return g.done()
+
+
+def glass_material():
+    # a coated lens: nearly black, a breath of green-violet at a slant, sharp reflections (the rifle scope's two ends)
+    g = G("/Game/ZS/Materials/M_ZS_SealGlass", used_with_instanced_static_meshes=True)
+    f = g.n("Fresnel", exponent=2.5, base_reflect_fraction=0.0)
+    g.out(g.op("LinearInterpolate", g.v("Deep", 0.006, 0.009, 0.012), g.v("Coat", 0.05, 0.07, 0.11), f), "BASE_COLOR")
+    g.out(g.s("Roughness", 0.07), "ROUGHNESS"); g.out(g.s("Specular", 0.9), "SPECULAR"); return g.done()
+
+
+if "glass" in ONLY or not eal.does_asset_exist("/Game/ZS/Materials/M_ZS_SealGlass"): glass_material(); log("scope glass")
 
 
 def disc_material():
@@ -451,6 +474,10 @@ if any(need("helo", "/Game/ZS_Imported/Seal/Helo/SM_" + n_, PREP + n_ + ".fbx") 
 skel = unreal.load_asset("/Game/RifleAnimsetPro/UE4_Mannequin/Mesh/UE4_Mannequin_Skeleton")
 for name, s in SPEC.get("chars", {}).items():
     dest = "/Game/ZS_Imported/Meshy/" + name; src = CHAR + name + "/"
+    if "coats" in ONLY:      # (only the colour of what they wear)
+        instance(dest + "/MI_" + name, PROP, {}, s.get("scalars"), s.get("vectors")); log("coat " + name); continue
+    if "ao" in ONLY:         # (only the shading map: Tools/Seal/rebake_ao.py)
+        instance(dest + "/MI_" + name, PROP, {"AO": texture(src + name + "_AO.png", dest, "gray")}); log("shading " + name); continue
     if not need(name, dest + "/" + name, src + name + ".fbx"):
         continue
     t = {"BaseColor": texture(src + name + "_BaseColor.png", dest, "color", cap=s.get("tex", 8192)), "Normal": texture(src + name + "_Normal.png", dest, "normal"),
@@ -506,6 +533,15 @@ if "sharp" in ONLY:
         if isinstance(t, unreal.Texture2D) and not t.get_editor_property("never_stream"):
             t.set_editor_property("never_stream", True); eal.save_loaded_asset(t); n += 1
     log("sharp: %d textures always whole" % n)
+if "tints" in ONLY:
+    # (Props whose picture came out louder than the valley: straw and awning cloth, toned down.)
+    for n_, sat_, v_ in (("SM_hay", 0.5, (0.82, 0.80, 0.78)), ("SM_awning", 0.62, (0.85, 0.86, 0.88))):
+        m_ = unreal.load_asset("/Game/ZS_Imported/Seal/Props/" + n_); mi_ = m_.get_material(0) if m_ else None
+        if isinstance(mi_, unreal.MaterialInstanceConstant):
+            mel.set_material_instance_scalar_parameter_value(mi_, "Saturation", sat_); mel.set_material_instance_vector_parameter_value(mi_, "Tint", unreal.LinearColor(v_[0], v_[1], v_[2], 1))
+            eal.save_loaded_asset(mi_); log("tint %s: %s" % (n_, mi_.get_name()))
+        else:
+            log("FAILED tint " + n_)
 if "lighten" in ONLY:
     for p_ in eal.list_assets("/Game/ZS_Imported/Seal", True, False):
         a = p_.split(".")[0]; n_ = a.rsplit("/", 1)[-1]

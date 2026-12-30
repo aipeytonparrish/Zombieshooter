@@ -44,17 +44,23 @@ bool AZSRaidTerrain::bWarTheatre = false;
 bool AZSRaidTerrain::bSealTheatre = false;
 
 // The Afghan valley's light: a little after sunrise, the sun over the valley's east end, dust hanging in the air.
-static TAutoConsoleVariable<float> CVarSealSunPitch(TEXT("zs.Seal.SunPitch"), 15.f, TEXT("SEAL raid: the sun's height (degrees)."));
+static TAutoConsoleVariable<float> CVarSealSunPitch(TEXT("zs.Seal.SunPitch"), 19.f, TEXT("SEAL raid: the sun's height (degrees)."));
 static TAutoConsoleVariable<float> CVarSealSunYaw(TEXT("zs.Seal.SunYaw"), 305.f, TEXT("SEAL raid: the way the sunlight travels (degrees; 0 = north, 270 = west)."));
 static TAutoConsoleVariable<float> CVarSealSunLux(TEXT("zs.Seal.SunLux"), 11.f, TEXT("SEAL raid: the sun's strength (lux, before the air dims it)."));
-static TAutoConsoleVariable<float> CVarSealSkyLight(TEXT("zs.Seal.SkyLight"), 1.15f, TEXT("SEAL raid: how much the sky fills the shade."));
-static TAutoConsoleVariable<float> CVarSealHaze(TEXT("zs.Seal.Haze"), 0.007f, TEXT("SEAL raid: the dust haze."));
+static TAutoConsoleVariable<float> CVarSealSkyLight(TEXT("zs.Seal.SkyLight"), 0.9f, TEXT("SEAL raid: how much the sky fills the shade."));
+static TAutoConsoleVariable<float> CVarSealHaze(TEXT("zs.Seal.Haze"), 0.0035f, TEXT("SEAL raid: the dust haze."));
 static TAutoConsoleVariable<float> CVarSealSkyUp(TEXT("zs.Seal.SkyUp"), 2.f, TEXT("SEAL raid: how bright the sky itself is drawn (1 = as the air gives it: darker than the ground under a low sun, a grey lid)."));
 static TAutoConsoleVariable<float> CVarSealGrit(TEXT("zs.Seal.Grit"), 0.35f, TEXT("SEAL raid: the hard, grey film look (zs.Raid.Grit), here less of it: clear mountain air."));
-static TAutoConsoleVariable<float> CVarSealWhite(TEXT("zs.Seal.WhiteTemp"), 5900.f, TEXT("SEAL raid: the white the camera is set to (K)."));
-static TAutoConsoleVariable<float> CVarSealSat(TEXT("zs.Seal.Saturation"), 1.02f, TEXT("SEAL raid: colour."));
-static TAutoConsoleVariable<float> CVarSealExposure(TEXT("zs.Seal.Exposure"), 0.6f, TEXT("SEAL raid: exposure bias (stops)."));
-static TAutoConsoleVariable<float> CVarSealIndoorFloor(TEXT("zs.Seal.IndoorFloor"), -2.f, TEXT("SEAL raid: the darkest the eye adapts to (EV100): rooms stay dimmer than the yard."));
+static TAutoConsoleVariable<float> CVarSealWhite(TEXT("zs.Seal.WhiteTemp"), 6000.f, TEXT("SEAL raid: the white the camera is set to (K)."));
+static TAutoConsoleVariable<float> CVarSealSat(TEXT("zs.Seal.Saturation"), 0.97f, TEXT("SEAL raid: colour."));
+static TAutoConsoleVariable<float> CVarSealExposure(TEXT("zs.Seal.Exposure"), 0.4f, TEXT("SEAL raid: exposure bias (stops)."));
+static TAutoConsoleVariable<float> CVarSealContrast(TEXT("zs.Seal.Contrast"), 1.2f, TEXT("SEAL raid: the film's contrast."));
+static TAutoConsoleVariable<float> CVarSealLocalHigh(TEXT("zs.Seal.LocalHigh"), 0.35f, TEXT("SEAL raid: how much of its brightness a bright part of the picture keeps (1 = all: a yard seen through a door burns white; 0.6 = the yard is there)."));
+static TAutoConsoleVariable<float> CVarSealLocalLow(TEXT("zs.Seal.LocalLow"), 1.f, TEXT("SEAL raid: the same for the dark parts (1 = as dark as they are)."));
+static TAutoConsoleVariable<float> CVarSealContact(TEXT("zs.Seal.Contact"), 0.03f, TEXT("SEAL raid: the sun's contact shadows, as a share of the screen (small stones, feet and window bars sit on the ground)."));
+static TAutoConsoleVariable<float> CVarSealShadeCool(TEXT("zs.Seal.ShadeCool"), 0.3f, TEXT("SEAL raid: how much cooler the shade is than the sunlight (0-1)."));
+static TAutoConsoleVariable<float> CVarSealSunWarm(TEXT("zs.Seal.SunWarm"), 0.75f, TEXT("SEAL raid: how much of the low sun's yellow is left in its light (1 = all the air gives it, 0 = made up for)."));
+static TAutoConsoleVariable<float> CVarSealIndoorFloor(TEXT("zs.Seal.IndoorFloor"), -1.2f, TEXT("SEAL raid: the darkest the eye adapts to (EV100): rooms stay dimmer than the yard."));
 int32 AZSRaidTerrain::WarWeather = 0;
 
 static TAutoConsoleVariable<int32> CVarWarWeather(TEXT("zs.War.Weather"), -1,
@@ -559,8 +565,9 @@ void AZSRaidTerrain::ApplyLight()
 	}
 	const float Now[11] = { Pitch, Yaw, Lux, SkyAmt, HazeAmt, bClouds ? 1.f : 0.f, Exposure, MinEV, GroundBright, Khaki, float(WeatherNow) };
 	static float GSkyUpWas = -1.f;
-	const bool bSkyUp = bSealTheatre && GSkyUpWas != CVarSealSkyUp.GetValueOnGameThread();
-	GSkyUpWas = CVarSealSkyUp.GetValueOnGameThread();
+	const float SkyUpNow = CVarSealSkyUp.GetValueOnGameThread() + 100.f * CVarSealSunWarm.GetValueOnGameThread();
+	const bool bSkyUp = bSealTheatre && GSkyUpWas != SkyUpNow;
+	GSkyUpWas = SkyUpNow;
 	if (bLightApplied && !bSkyUp && FMemory::Memcmp(Now, Applied, sizeof(Now)) == 0)
 	{
 		return;
@@ -604,6 +611,9 @@ void AZSRaidTerrain::ApplyLight()
 	SkyLight->SetIntensity(SkyAmt);
 	if (bSealTheatre)
 	{
+		// (What the air takes out of the low sun's blue, given back in part: the whole valley was one mustard.)
+		const float Warm = FMath::Clamp(CVarSealSunWarm.GetValueOnGameThread(), 0.f, 1.f);
+		Sun->SetLightColor(FMath::Lerp(FLinearColor(0.86f, 0.95f, 1.2f), FLinearColor(1.f, 0.86f, 0.70f), Warm));
 		// (Live, like the rest: zs.Seal.SkyUp.)
 		static TWeakObjectPtr<USkyAtmosphereComponent> GSkySet;
 		static float GSkySent = -1.f;
@@ -751,10 +761,18 @@ void AZSRaidTerrain::ApplyGrade()
 		Now[0] = FMath::Clamp(CVarSealGrit.GetValueOnGameThread(), 0.f, 2.f);
 		Now[4] = FMath::Clamp(CVarSealWhite.GetValueOnGameThread(), 1500.f, 15000.f);
 	}
-	if (FMemory::Memcmp(Now, GradeApplied, sizeof(Now)) == 0)
+	// (The raid's own, live as well.)
+	const float SealNow[6] = { CVarSealContrast.GetValueOnGameThread(), CVarSealLocalHigh.GetValueOnGameThread(), CVarSealLocalLow.GetValueOnGameThread(),
+		CVarSealShadeCool.GetValueOnGameThread(), CVarSealSat.GetValueOnGameThread(), CVarSealContact.GetValueOnGameThread() };
+	static float GSealSent[6] = { -1.f, -1.f, -1.f, -1.f, -1.f, -1.f };
+	static TWeakObjectPtr<AZSRaidTerrain> GSealFor;
+	const bool bSealChanged = bSealTheatre && (GSealFor.Get() != this || FMemory::Memcmp(SealNow, GSealSent, sizeof(SealNow)) != 0);
+	if (!bSealChanged && FMemory::Memcmp(Now, GradeApplied, sizeof(Now)) == 0)
 	{
 		return;
 	}
+	GSealFor = this;
+	FMemory::Memcpy(GSealSent, SealNow, sizeof(SealNow));
 	FMemory::Memcpy(GradeApplied, Now, sizeof(Now));
 	const float G = Now[0], A = Now[1];
 	FPostProcessSettings& PP = Grade->Settings;
@@ -781,7 +799,17 @@ void AZSRaidTerrain::ApplyGrade()
 	{
 		const float S = CVarSealSat.GetValueOnGameThread();
 		PP.ColorSaturation = FVector4(S, S, S, 1.f);
-		PP.ColorContrast = FVector4(1.08f, 1.08f, 1.08f, 1.f);
+		const float C = FMath::Clamp(SealNow[0], 0.5f, 2.f), Cool = FMath::Clamp(SealNow[3], 0.f, 1.f);
+		PP.ColorContrast = FVector4(C, C, C, 1.f);
+		PP.ColorGainShadows = FVector4(1.f - 0.12f * Cool, 1.f - 0.01f * Cool, 1.f + 0.14f * Cool, 1.f);
+		PP.ColorGainHighlights = FVector4(1.f, 1.f, 1.f, 1.f);
+		PP.bOverride_LocalExposureMethod = true;
+		PP.LocalExposureMethod = ELocalExposureMethod::Bilateral;
+		PP.bOverride_LocalExposureHighlightContrastScale = true;
+		PP.LocalExposureHighlightContrastScale = FMath::Clamp(SealNow[1], 0.2f, 1.f);
+		PP.bOverride_LocalExposureShadowContrastScale = true;
+		PP.LocalExposureShadowContrastScale = FMath::Clamp(SealNow[2], 0.2f, 1.f);
+		if (Sun) { Sun->ContactShadowLength = FMath::Clamp(SealNow[5], 0.f, 0.2f); Sun->MarkRenderStateDirty(); }
 	}
 	PP.bOverride_SceneFringeIntensity = G > 0.f;
 	PP.SceneFringeIntensity = 0.012f * G;   // (0.05 left rainbow edges on every hood and wall corner in a review's frames; 0.025 still split the buildings at the frame's edges for the next)

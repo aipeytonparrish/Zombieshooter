@@ -33,7 +33,7 @@ def free(x, y, r):
 def light(x, y, z, r, power, col, yaw=None): out["lights"].append([round(v * 100, 1) for v in (x, y, z)] + [r * 100, power] + col + ([round(yaw % 360, 1)] if yaw is not None else []))
 
 
-OPEN = {"A", "B", "D", "E", "F", "H", "J", "K", "P", "MAIN", "BARR", "STORE", "GUEST"}      # houses a man can go into
+OPEN = {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "P", "V3", "V7", "MAIN", "BARR", "STORE", "GUEST"}      # houses a man can go into
 FURN = {"room": 1, "front": 1, "back": 2, "hall": 1, "sleep": 2, "kitchen": 3, "ground": 1, "upper": 2, "bunks": 4, "armoury": 5, "cache": 5, "study": 6, "landing": 1, "bedroom": 2, "guards": 4, "stairs": 0, "store": 3, "shed": 0, "ruin": 0}
 CLOTH = {"D", "F", "K"}
 
@@ -90,6 +90,7 @@ for h in P.HOUSES:
     skin = R.choice(({}, {}, {"Adobe": MI + "AdobeGrey"}, {"Adobe": MI + "AdobePale"})) if nm not in ("MAIN", "BARR", "STORE", "GUEST", "GARAGE") else {}
     if ds in ("one", "two", "tall", "yard") and R.random() < 0.5: skin = {**skin, "InWall": MI + R.choice(("InWhite", "InBlue", "InMud"))}
     put("h_" + ds, hx, hy, base, hyaw, mats=skin)
+    if ds in ("shed", "garage"): light(cx, cy, base + 1.7, 7.5, 7.0, [1.0, 0.86, 0.70])      # (the daylight that comes in off the ground: without it they were black inside)
     dxy = [(d[0], d[1]) for d in g["doors"]]
     for d in g["doors"]:
         x, y, z, yw, w_, h_, leaf = d; a, b = turn(x, y, hyaw); a += hx; b += hy; big = w_ > 1.3; tall_ = h_ > 2.4; yaw = hyaw + yw + 180      # (a leaf's face looks along its -x)
@@ -100,6 +101,8 @@ for h in P.HOUSES:
         if live:
             put("door_frame" + sfx, a, b, base + z, yaw, solid=False)
             if nm in CLOTH and not big and R.random() < 0.6: put("curtain", a, b, base + z, yaw, solid=False)
+            elif nm == "MAIN" and big and z < 2 and "frontdoor" not in out["points"]:      # shut: the raid kicks it in
+                o = turn(0.05, -(w_ / 2 - 0.1), yaw); out["points"]["frontdoor"] = [(a + o[0]) * 100, (b + o[1]) * 100, (base + z) * 100, yaw, -96.0]
             else:      # thrown open, inwards
                 o = turn(0.05, -(w_ / 2 - 0.1), yaw); put("door_leaf" + sfx, a + o[0], b + o[1], base + z, yaw - R.uniform(82, 108), solid=False)
         else: put("door_wood", a, b, base + z - 0.02, hyaw + yw + 90, s=[w_ / 1.72, 1.15, h_ / 2.0])
@@ -162,9 +165,43 @@ for y in np.arange(P.FIELDS[2] + 3, P.FIELDS[3] - 1, 4.7):
         put(R.choice(("h_wall_low_a", "h_wall_low_b")), x, y, gz(x + 1.6, y) - 0.72, yw + R.choice((0, 180)), s=[1.25, 0.99, R.uniform(0.92, 1.08)], mats={"Adobe": MI + "Stone"}); n += 1
 # ---- things in the open: cover on the way in ----
 for m, x, y, yw in (("car_wreck", -193, -4, 70), ("tractor", -140, 8, 200), ("cart", -96, 2, 40), ("hay", -100, -26, 0), ("hay", -103, -24, 60), ("hay", -92, 34, 0), ("hay", -146, 44, 30), ("well", -70, 14, 0), ("car_wreck", 26, 24, 160), ("truck_pickup", -38, -58, 60), ("cart", 0, 12, 100), ("goat_pen", -8, 58, 0), ("goat_pen", -118, -66, 20), ("oven", -51, 14, 0), ("awning", 24, 2, 90), ("sacks", 24, 1, 0), ("pots", 25, 3.4, 0), ("motorbike", -20, 1.5, 100),
-                     ("sandbags", -68, -4.5, 180 + 90), ("sandbags", 58, 1.5, 90), ("sandbags", 60, -6, 100), ("drum_fuel", 57, -4.5, 0), ("truck_cargo", 66, 78, 130), ("hay", 20, 140, 0), ("hay", 22, 144, 50), ("hay", 46, 158, 20), ("cart", 48, 180, 210), ("tractor", 12, 176, 320), ("rock_boulder", 58, 170, 0), ("rock_slab", 30, 190, 0), ("sandbags", 90, 74, 60)):
+                     ("sandbags", -68, -4.5, 180 + 90), ("sandbags", 58, 1.5, 90), ("sandbags", 60, -6, 100), ("drum_fuel", 57, -4.5, 0), ("truck_cargo", 66, 78, 130), ("sandbags", 90, 74, 60)):
     put(m, x, y, None, yw); blocked.append((x, y, 1.5, 1.5))
 put("house_low", -30, -120, None, 60); put("house_far", 30, -128, None, 200); put("house_far", -70, 140, None, 330); put("tower_mud", 152, 78, None, 20, sink=0.4); put("house_low", -20, 160, None, 280); put("tower_mud", -40, -160, None, 0, sink=0.3); put("house_far", 0, 232, None, 80); blocked += [(-30, -120, 9, 9), (30, -128, 8, 8), (-70, 140, 8, 8), (152, 78, 4, 4), (-20, 160, 9, 9), (0, 232, 8, 8)]
+
+# ---- the two helicopter grounds: places, not flat fields ----
+def crag(x, y, big, n=4):      # an outcrop with its own broken stones round it: something to be behind, and to steer by
+    yw = R.uniform(0, 360); put("rock_outcrop", x, y, None, yw, s=[big, big * R.uniform(0.85, 1.3), big * R.uniform(0.85, 1.15)], sink=4.0 * big); blocked.append((x, y, 3.4 * big + 0.6, 3.4 * big + 0.6))
+    for i in range(n):
+        a = math.radians(yw + 360 / n * i + R.uniform(-25, 25)); d = 7.5 * big * R.uniform(0.8, 1.35) + 0.8; u, v = x + d * math.cos(a), y + d * math.sin(a)
+        put(R.choice(("rock_01", "rock_01", "rock_slab")), u, v, None, R.uniform(0, 360), s=R.uniform(0.35, 1.0), pitch=R.uniform(-14, 14), sink=0.3); blocked.append((u, v, 0.9, 0.9))
+def stand(things):
+    for m, x, y, yw in things: put(m, x, y, None, yw); blocked.append((x, y, 1.3, 1.3))
+def grove(x0, x1, y0, y1, gap, s0=0.7, s1=1.15):      # planted in rows, a few missing
+    x = x0
+    while x <= x1:
+        y = y0
+        while y <= y1:
+            u, v = x + R.uniform(-.7, .7), y + R.uniform(-.7, .7)
+            if R.random() > 0.14 and free(u, v, 1.2) and pathd(u, v) > 0.5: put("tree_mulberry", u, v, None, R.uniform(0, 360), s=R.uniform(s0, s1), sink=0.12); blocked.append((u, v, 0.5, 0.5))
+            y += gap
+        x += gap
+LOW = ("h_wall_low_a", "h_wall_low_b"); ST = {"Adobe": MI + "Stone"}
+# The river bar: crags down both banks, a lorry the river took, and the post on the valley track that watches the ford.
+for x, y, b in ((-206, -52, .42), (-201, -31, .34), (-210, -6, .40), (-204, 16, .5), (-222, 4, .30), (-246, -8, .5), (-252, -40, .62), (-240, -66, .45), (-215, -72, .5), (-196, -74, .36), (-198, 36, .45), (-228, 34, .4)): crag(x, y, b)
+stand([("truck_cargo", -231, -1, 24), ("rock_slab", -212, -44, 30), ("rock_01", -213.5, -16, 0), ("rock_slab", -209, -20, 110), ("rock_01", -205, -41, 60),
+       ("awning", -181, -20, 0), ("table_low", -181, -20, 15), ("sandbags", -185.5, -17.5, 90), ("sandbags", -185.5, -23, 90), ("drum_fuel", -183, -13.5, 0), ("drum_fuel", -182.3, -14.2, 40), ("jerrycans", -182, -15.2, 0), ("motorbike", -178.5, -24, 60), ("crate_ammo", -180.4, -17.6, 10),
+       ("wall_broken", -192, 12, 90), ("wall_plain", -190.5, 17, 96), ("hay", -176, 22, 15), ("cart", -179, 18, 110)])
+lane([(-196, -10), (-196, -26)], LOW, 4.8, 0.2, ST); lane([(-193, 2), (-194, 34)], LOW, 4.8, 0.25, ST)
+# The orchard under the west wall: the quiet way round to the farm.
+grove(-181, -138, -84, -56, 6.4); lane([(-186, -52), (-160, -51), (-137, -53)], ("h_wall_mid_a", "h_wall_low_a"), 5.2, 0.15); lane([(-187, -56), (-188, -86), (-160, -89), (-136, -86)], LOW, 4.8, 0.2, ST)
+# The threshing farm, where Longbow comes back: a roofless house and its yard wall on the near side, ricks and an orchard round the floor.
+put("h_ruin", 14, 153, gz(14, 153) - 0.1, 12, mats={"Adobe": MI + "AdobeGrey"}); blocked.append((14, 153, 5.6, 4.6)); put("h_ruin", 60, 158, gz(60, 158) - 0.1, 196, mats={"Adobe": MI + "AdobePale"}); blocked.append((60, 158, 5.4, 4.6))
+MID = ("h_wall_mid_a", "h_wall_mid_b"); lane([(18, 146), (30, 143.5)], MID, 5.8, 0.0); lane([(39, 143), (53, 146)], MID, 5.8, 0.0); lane([(13, 161), (12, 176), (18, 188)], MID, 5.8, 0.2); lane([(57, 164), (58, 180)], LOW, 4.8, 0.1, ST); lane([(50, 189), (30, 191)], LOW, 4.8, 0.1, ST); lane([(17, 157), (24, 163)], LOW, 4.0, 0.0, ST); lane([(48, 150), (50, 160)], LOW, 4.4, 0.0, ST)
+stand([("sandbags", 22, 156, 330), ("sandbags", 47, 153, 30), ("hay", 24, 150, 10), ("hay", 26, 148.6, 70), ("hay", 25, 149.4, 200), ("hay", 50, 177, 0), ("hay", 51.6, 178.8, 50), ("hay", 50.8, 180.8, 100), ("hay", 17, 172, 30), ("hay", 16.4, 174.4, 80), ("cart", 45, 185, 210), ("tractor", 21, 183, 320), ("sandbags", 36, 151.5, 0), ("sandbags", 52, 170, 90), ("crate_stack", 24.5, 160.5, 20), ("hay", 43, 150.5, 20), ("awning", 20, 178, 30), ("sacks", 20, 178, 0), ("pots", 21.4, 176.6, 0), ("goat_pen", 6, 170, 0), ("firewood", 47, 187, 80),
+       ("well", 53, 168, 0), ("rock_01", 20, 188, 0), ("firewood", 19, 157, 12), ("drum_fuel", 47.5, 156, 0), ("sacks", 21, 151, 40)])
+grove(70, 96, 146, 188, 6.4); grove(-20, -6, 150, 192, 6.8); grove(26, 60, 200, 214, 6.8)
+for x, y, b in ((74, 118, .42), (60, 124, .30), (44, 128, .36), (92, 100, .44), (28, 130, .32), (80, 134, .5), (56, 134, .26), (20, 122, .4), (4, 134, .36), (104, 128, .55)): crag(x, y, b)
 
 # ---- rocks, trees and scrub ----
 def near_path():
@@ -182,9 +219,8 @@ lz = lambda x, y, r: math.hypot(x - P.LZ[0], y - P.LZ[1]) > r and math.hypot(x -
 inF = lambda x, y: P.FIELDS[0] - 3 < x < P.FIELDS[1] + 3 and P.FIELDS[2] - 3 < y < P.FIELDS[3] + 3
 village = lambda x, y: -80 < x < 140 and -70 < y < 75; river = lambda x, y: RGB[int(x + I), int(y + I), 1] > 0.6 and x < -190
 steep = lambda x, y, a, b: a < slope(x, y) < b
-scatter("rock_cliff", 26, lambda x, y: steep(x, y, 0.42, 2) and x > 60 and x > 150 - abs(y) * 0.2, 0.5, 1.3, sink=3.0, rad=9, clear=9, cull=0); scatter("rock_cliff", 14, lambda x, y: steep(x, y, 0.4, 2) and x < -275, 0.4, 1.0, sink=3.0, rad=9, clear=6)
-scatter("rock_outcrop", 34, lambda x, y: steep(x, y, 0.3, 2), 0.35, 1.0, sink=1.4, rad=5, clear=5); scatter("rock_01", 210, lambda x, y: steep(x, y, 0.12, 1.2) and lz(x, y, 30), 0.5, 2.6, sink=0.35, lay=1, rad=1.2)
-scatter("rock_boulder", 60, lambda x, y: (steep(x, y, 0.1, 1.0) or river(x, y)) and lz(x, y, 24) and not inF(x, y), 0.25, 0.75, sink=0.4, rad=1.1); scatter("rock_boulder", 40, lambda x, y: -200 < x < 170 and not village(x, y) and not inF(x, y) and lz(x, y, 28), 0.3, 0.7, sink=0.4, rad=1.1)
+scatter("rock_outcrop", 60, lambda x, y: steep(x, y, 0.3, 2), 0.30, 1.1, sink=3.0, rad=5, clear=5); scatter("rock_01", 210, lambda x, y: steep(x, y, 0.12, 1.2) and lz(x, y, 30), 0.5, 2.6, sink=0.35, lay=1, rad=1.2)
+scatter("rock_01", 60, lambda x, y: (steep(x, y, 0.1, 1.0) or river(x, y)) and lz(x, y, 24) and not inF(x, y), 0.25, 0.75, sink=0.4, rad=1.1); scatter("rock_01", 40, lambda x, y: -200 < x < 170 and not village(x, y) and not inF(x, y) and lz(x, y, 28), 0.3, 0.7, sink=0.4, rad=1.1)
 scatter("rock_slab", 190, lambda x, y: (steep(x, y, 0.1, 0.9) or river(x, y)) and lz(x, y, 22) and not inF(x, y), 0.4, 1.8, sink=0.1, lay=1, rad=1)
 scatter("rock_small", 3200, lambda x, y: (steep(x, y, 0.08, 0.9) or river(x, y) or R.random() < 0.25) and not inF(x, y) and lz(x, y, 8), 0.4, 1.5, sink=0.13, lay=1, lim=40, solid=False, cull=9000, path=0.6, shadow=True)
 scatter("bricks", 60, village, 0.6, 1.3, sink=0.02, solid=False, cull=7000, path=0.2)
@@ -207,13 +243,20 @@ scatter("bricks", 90, lambda x, y: village(x, y) and pathd(x, y) < 12, 0.35, 0.9
 # ---- who is where ----
 def post(x, y, yaw, kind="", z=None, gun="ak", body=None, floor=None):
     """kind: h holds his post, r a roof or tower, l a lookout, b in the reserve, g at the gate, i the commander's own, s asleep to noise (inside)."""
-    out["posts"].append(dict(p=[x * 100, y * 100, (gz(x, y) if z is None else z) * 100 + 30], yaw=yaw, kind=kind, gun=gun, body=body if body is not None else R.randrange(4)))
+    out["posts"].append(dict(p=[x * 100, y * 100, (gz(x, y) if z is None else z) * 100 + 30], yaw=yaw, kind=kind, gun=gun, body=body if body is not None else R.randrange(8)))
 def roof(nm, dx, dy, z, yaw, kind="hr", gun="ak"):
     h = [q for q in P.HOUSES if q[0] == nm][0]; a, b = turn(dx, dy, h[4]); post(h[2] + a, h[3] + b, yaw, kind, gz(h[2], h[3]) + z, gun)
+def window(nm, i, gun="ak", kind="hw"):      # at a window, looking out of it
+    h = [q for q in P.HOUSES if q[0] == nm][0]; w = H[h[1]]["windows"][i]; a = math.radians(w[3]); x, y = w[0] - 0.75 * math.cos(a), w[1] - 0.75 * math.sin(a); u, v = turn(x, y, h[4]); post(h[2] + u, h[3] + v, h[4] + w[3], kind, gz(h[2], h[3]) + (3.06 if w[2] > 3 else 0.06), gun)
 def inside(nm, room, yaw, kind="h", gun="ak", dx=0, dy=0):
     r = [q for q in rooms_w if q[0] == nm and q[1] == room][0]; post(r[2] + dx, r[3] + dy, yaw, kind, r[4], gun)
-roof("P", 4, 3, 3.1, 180, gun="svd"); post(-129, -48, 200); inside("P", "kitchen", 200, "")
+roof("P", 4, 3, 3.1, 180, gun="svd"); post(-129, -48, 200); inside("P", "kitchen", 200, "", dy=0.75, dx=0.5)
 roof("A", 2.5, 0, 3.1, 180, gun="pkm"); post(-70, -1, 180, "h"); inside("B", "hall", 180, ""); inside("A", "back", 180, ""); roof("D", -2.2, 0, 3.1, 200); inside("D", "upper", 200, "h"); post(-22, 5, 190); inside("E", "front", 180, ""); roof("E", 2, 0, 3.1, 190, gun="rpg"); post(-2, 8, 180); inside("F", "sleep", 200, ""); inside("H", "ground", 200, ""); roof("H", -2.2, 0, 3.1, 190); post(22, 5, 185); roof("K", 2, 0, 3.1, 190, gun="svd"); inside("J", "hall", 200, ""); post(45, -8, 180); inside("K", "front", 190, "")
+# (the men at windows: the lanes are watched from inside)
+window("A", 0); window("C", 0); window("D", 4); window("E", 1); window("G", 0); window("I", 0); window("H", 3, "svd"); window("K", 1); window("L", 0); window("V7", 1); inside("V3", "front", 200, "")
+# the post at the ford, and the farm across the gully: held by men who were told a helicopter might come
+post(-184.2, -20.2, 185, "ht"); post(-181, -16.5, 200, "ht"); post(-187, -13, 190, "ht"); post(-178, 14, 200, "")
+post(56, 121, 210, "hx", gun="pkm"); post(72, 121, 215, "hx"); post(41, 131, 200, "x"); post(20, 148.5, 200, "hx"); post(47, 149, 200, "x"); post(60, 154, 200, "hx", gun="svd"); inside("R", "shed", 180, "x") if any(q[0] == "R" for q in rooms_w) else post(56, 100, 200, "x")
 post(60, -4, 180, "hg", gun="pkm"); post(63, 5, 180, "hg"); post(76.5, 0, 180, "g"); post(78, 8.5, 180, "g")
 for (x, y), yw, gn in (((x0, y0), 200, "ak"), ((x0, y1), 170, "pkm"), ((x1, y0), 270, "ak"), ((x1, y1), 90, "svd")): post(x + (-0.9 if yw in (200, 170) else 0), y, yw, "hrl", cz + 4.8, gn)
 post(84, -4, 180); post(88, 20, 200); post(99, -13, 180); post(106, 11, 190, "h"); post(110, 26, 200); inside("BARR", "bunks", 180, "b", dx=1); inside("BARR", "bunks", 180, "b", dx=-1); inside("BARR", "armoury", 180, "b"); inside("STORE", "cache", 200, "b", dx=1); inside("GUEST", "front", 180, "b")
@@ -227,7 +270,10 @@ pts = out["points"]; pts["lz"] = [P.LZ[0] * 100, P.LZ[1] * 100, gz(*P.LZ) * 100,
 pts["gate"] = [gx * 100, gy * 100, cz * 100]; pts["house"] = [109 * 100, 0.4 * 100, cz * 100]; pts["village"] = [-60 * 100, -2 * 100, gz(-60, -2) * 100]; pts["compound"] = [x0 * 100, x1 * 100, y0 * 100, y1 * 100]; pts["eastgate"] = [105 * 100, 44 * 100, gz(105, 44) * 100]
 extra = [q for q in rooms_w if (q[0], q[1]) in (("BARR", "armoury"), ("K", "back"), ("P", "sleep"))]; out["loot"] = [dict(p=[q[2] * 100, q[3] * 100, q[4] * 100], kind=k) for q, k in zip(extra, ("phone", "drive", "maps"))]
 # where the counter-attack comes from: up the valley track in trucks, out of the gully, over the east shoulder
-out["waves"] = [dict(p=pt([w_])[0], n=c) for w_, c in (((150, 116), 5), ((-60, 190), 5), ((20, 262), 5), ((100, 200), 5), ((-20, 20), 4))]
+out["waves"] = [dict(p=pt([w_])[0], n=c) for w_, c in (((150, 116), 5), ((-60, 190), 5), ((20, 262), 5), ((100, 200), 5), ((-20, 20), 4),
+                (((40, 92)), 5), ((112, 168), 5), ((-34, 146), 5), ((30, 236), 6))]      # (from the sixth: the four sides of the farm)
+pts["mark"] = [27 * 100, 158 * 100, gz(27, 158) * 100, 200]; pts["radio"] = [129.2 * 100, -12 * 100, gz(129.2, -12) * 100]; pts["farm"] = [34 * 100, 165 * 100, 34 * 100]
+cr = [q for q in rooms_w if q[0] == "STORE" and q[1] == "cache"][0]; pts["cache"] = [cr[2] * 100, cr[3] * 100, cr[4] * 100]
 out["inst"] = [dict(m=k[0], c=int(k[1]), mats=json.loads(k[2]), cull=k[3], sh=int(k[4]), t=v) for k, v in inst.items()]; out["rooms"] = rooms_w
 json.dump(out, open(ROOT + "/Content/ZS/Seal/valley.json", "w"), separators=(",", ":"))
 print("groups", len(inst), "pieces", sum(map(len, inst.values())), "terrace walls", n, "posts", len(out["posts"]), "+", sum(p["men"] for p in out["patrols"]), "rooms", len(rooms_w)); print({k[0].rsplit("_", 0)[0].split("/")[-1]: len(v) for k, v in inst.items() if len(v) > 20})

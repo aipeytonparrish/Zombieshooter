@@ -36,7 +36,7 @@ def tile(name, t):
     src = ART + "ref/%s.png" % t.get("src", name); out = ROOT + "/Saved/Blender/Seal/" + name
     if not os.path.exists(src) or newer(out + "_C.png", src): return
     a = []
-    for k in ("bump", "rough", "edge", "flat", "crop", "size"):
+    for k in ("bump", "rough", "edge", "flat", "crop", "size", "soft"):
         if k in t: a += ["--" + k, str(t[k])]
     run("tile " + name, PY, "-I", TOOLS + "make_tiling.py", src, out, *a)
 

@@ -135,6 +135,9 @@ public:
 	/** The truck on the way out: seconds until it is at the point (while rolling), and there. */
 	float MuleEta = -1.f;
 	bool bMuleWaiting = false;
+	/** Jobs nobody ordered (the SEAL raid): small marks on the HUD while they are near and not done. */
+	struct FSideJob { FVector At = FVector::ZeroVector; FString Label; bool bOn = false; };
+	TArray<FSideJob> SideJobs;
 	/** When the team got in the truck (the mission's last picture). */
 	float OutroTime = -100.f;
 	/** The last thing said on the radio, and when (world seconds). */
@@ -303,6 +306,11 @@ public:
 
 	// ---- The squad as a team (ZSRaidSquad.cpp) ----
 	/** Where this partner belongs right now, and the way he watches when the team has stopped. False: not placed. */
+	/** The man sent to open a shut door for the leader: his place is at the door, whatever the order (AZSGameMode_Seal::TickDoor). */
+	bool IsDoorMan(const AZSRaidSoldier* Soldier) const { return Soldier && DoorMan.Get() == Soldier; }
+	TWeakObjectPtr<AZSRaidSoldier> DoorMan;
+	FVector DoorManAt = FVector::ZeroVector;
+	float DoorManYaw = 0.f;
 	bool GetSquadSlot(const AZSRaidSoldier* Soldier, FVector& OutSlot, float& OutFaceYaw, bool* bOutGood = nullptr) const;
 	/** The team leader is crouch-walking: so do they. */
 	bool IsLeaderLow() const { return bSquadLeaderLow; }
@@ -458,6 +466,7 @@ protected:
 	void TickAudio(float DeltaSeconds);
 	void AudioRadio(const FString& Line);
 	void LogAudio() const;
+	double LastLoudShot = -1000.0, LastEchoAt = -1.0, NextBirdAt = -1.0;   // (the valley: its echo and its birds)
 	TSharedPtr<struct FZSRaidSynth, ESPMode::ThreadSafe> Synth;
 	int32 ShotsVoiced = 0;
 	UPROPERTY(Transient) TObjectPtr<class USoundWaveProcedural> RaidWave;
@@ -479,6 +488,12 @@ protected:
 	float MuzzleOnTime = 0.f;
 	float MuzzleCheck = 0.f;
 	double LastFlankTime = -100.0;
+	/** The mission's own flanking (below 0: zs.Raid.FlankAfter and FlankGap), how far off a man may still start one (cm), and
+	 *  how many have gone. */
+	float FlankAfterHere = -1.f;
+	float FlankGapHere = -1.f;
+	float FlankFarHere = 2700.f;
+	int32 FlanksRun = 0;
 	FVector CampAnchor = FVector::ZeroVector;
 	double CampSince = 0.0;
 	double LastMuzzleWarning = -100.0;
@@ -715,9 +730,22 @@ protected:
 	/** Where the test bot heads once the mission is on its way out (the raid: the truck, or the pickup point). */
 	virtual FVector BotExfilGoal() const;
 	/** Something is about to go off beside the test bot: true, and where to run to (it stops shooting and goes). */
+	/** The test bot: at its goal it stays and fights at any range (the SEAL raid's farm). */
+	virtual bool BotHolds() const { return false; }
 	virtual bool BotFlee(const FVector& From, FVector& Out) const { return false; }
 	/** Tests: the nearest walkable spot none of theirs can see (his own first). False when there is none within 14 m. */
 	bool BotCover(const class AZSPlayerCharacter* Char, FVector& Out) const;
+	/** The test player's fighting from cover (ZSRaidBotFight.cpp): 0 = nothing of its own to do, 1 = it has the controls, 2 = on the
+	 *  way to BotSpot. */
+	int32 TickBotFight(class AZSPlayerCharacter* Char, const AZSRaidSoldier* Best, const FVector& BestAt, float BestD, float DeltaSeconds);
+	bool BotFightSpot(const class AZSPlayerCharacter* Char, const AZSRaidSoldier* At, FVector& Out) const;
+	bool BotWaitsForSquad(const class AZSPlayerCharacter* Char) const;
+	void BotCrouch(class AZSPlayerCharacter* Char, bool bDown);
+	int32 BotFight = 0;
+	bool bBotSpot = false, bBotUp = true, bBotDown = false;
+	FVector BotSpot = FVector::ZeroVector;
+	double BotFightSince = 0.0, BotPhaseSince = 0.0, BotPhaseUntil = 0.0, BotContactAt = -100.0, BotWaitSince = -1.0;
+	float BotHpWas = 1.f;
 	bool bBotHurt = false;
 	bool bBotHide = false;
 	double BotHideNext = 0.0;

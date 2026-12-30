@@ -35,6 +35,7 @@ PATHS = [   # (half width m, points)
 ]
 RIVER = [(-262, -354), (-246, -260), (-236, -170), (-232, -90), (-229, -30), (-234, 40), (-244, 120), (-250, 220), (-252, 354)]
 GULLY = [(176, 96), (140, 92), (112, 100), (84, 112), (44, 116), (4, 124), (-60, 118), (-120, 128), (-180, 132), (-240, 128)]
+DITCH = [(-8, 204), (0, 180), (1, 150), (8, 138.5), (30, 137), (58, 138.5), (66, 148), (67, 172), (72, 196)]      # round the threshing farm: the way they come at it, and something to be down in
 FIELDS = (-184, -82, -112, 96)     # x0, x1, y0, y1: the terraces between the river track and the village
 
 

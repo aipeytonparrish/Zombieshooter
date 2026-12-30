@@ -17,6 +17,8 @@ enum class EZSSealStage : uint8
 	Compound,
 	/** The intel is in hand: out by the east gate, their reinforcements coming, the helicopter on its way. */
 	Exfil,
+	/** At the farm, the pad marked: held until the helicopter is down. */
+	Hold,
 	/** The helicopter is down on the pickup zone. */
 	Board,
 	/** Aboard and away. */
@@ -68,6 +70,12 @@ protected:
 
 private:
 	void SetStage(EZSSealStage New);
+	/** While he reads the briefing: everybody's guns off the disk, one at a time. (All at once they stopped the game for a
+	 *  second at the push of the button.) */
+	void WarmNextGun(double Now);
+	int32 GunsWarmed = 0;
+	double WarmGunAt = 0.8;
+	UPROPERTY(Transient) TObjectPtr<class AZSWeaponBase> WarmGun;
 	/** The helicopter, made ready (once). Null when its model is not on this PC. */
 	class AZSSealHelo* NeedHelo();
 	/** He sits in it: a double in his outfit, his own body out of sight, and the camera at the double's eyes. */
@@ -79,6 +87,15 @@ private:
 	void LeaveHelo(class AZSPlayerCharacter* Me);
 	void BeginOutro(class AZSPlayerCharacter* Me);
 	void TickOutro();
+	/** The two jobs nobody ordered: the radio mast (fewer men come after you) and the arms store (none of them with the
+	 *  heavy guns). */
+	void TickJobs(float DeltaSeconds, class AZSPlayerCharacter* Me, bool bAlive);
+	int32 WaveMen(int32 Full) const;
+	virtual bool BotHolds() const override { return Stage == EZSSealStage::Hold; }
+	/** The main house's front door: shut, till the first man to it puts his boot to it. */
+	void TickDoor(class AZSPlayerCharacter* Me, bool bAlive, float DeltaSeconds);
+	/** The nearest man of the squad with nothing better to do makes one of the filmed moves. */
+	AZSRaidSoldier* Film(const TCHAR* Clip, int32 Hands, const FVector& Near, float Within, float From = 0.f, const FVector* Face = nullptr);
 	void TickLoot(float DeltaSeconds, class AZSPlayerCharacter* Me, bool bAlive);
 	void SendWave(int32 Index, const FVector& Toward);
 	/** Out of what they can see of him: a place on the NavMesh near Around that he has no line to. */
@@ -101,6 +118,7 @@ private:
 	double DownAt = -1.0;
 	int32 OutroBeat = 0;
 	int32 SeatedHome = 0;
+	UPROPERTY(Transient) TObjectPtr<AZSRaidSoldier> LastAboard;
 	UPROPERTY(Transient) TArray<TObjectPtr<AActor>> LootActors;
 	TArray<int32> LootKinds;
 	EZSSealStage Stage = EZSSealStage::Fields;
@@ -113,7 +131,23 @@ private:
 	double HeloDue = -1.0;
 	int32 LootTaken = 0;
 	bool bCommanderCalled = false;
+	UPROPERTY(Transient) TObjectPtr<class AStaticMeshActor> FrontDoor;
+	float DoorShut = 0.f, DoorOpen = 0.f, DoorTime = -1.f;
+	double DoorAt = -1.0, DoorManSince = 0.0;
+	bool bFilmedIntel = false;
+	UPROPERTY(Transient) TObjectPtr<class AZSSealSmoke> Marker;
+	int32 RolesSent[3] = { 0, 0, 0 };
+	bool bRadioCut = false;
+	bool bCacheSet = false;
+	bool bCacheBlown = false;
+	bool bQuietIn = false;
+	double CacheAt = -1.0;
+	double RadioAt = -1.0;
+	float JobHeld = 0.f;
+	int32 HoldAttacks = 0;
 	bool bAnyShot = false;
 	bool bWeaponsTight = false;
 	TArray<TPair<FString, int32>> Pay;
+	/** The men at the ford, whom the door gun deals with on the way in. */
+	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> TrackPost;
 };

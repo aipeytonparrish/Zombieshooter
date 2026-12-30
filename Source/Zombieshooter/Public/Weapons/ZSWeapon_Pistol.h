@@ -16,3 +16,16 @@ class ZOMBIESHOOTER_API AZSWeapon_Pistol : public AZSWeaponBase
 public:
 	AZSWeapon_Pistol();
 };
+
+/** The SEAL raid's sidearm (Tools/Seal: one scan cut into slide and frame), on the P9's hands and handling. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFPistol : public AZSWeapon_Pistol
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFPistol();
+
+protected:
+	virtual void DressRig() override;
+};

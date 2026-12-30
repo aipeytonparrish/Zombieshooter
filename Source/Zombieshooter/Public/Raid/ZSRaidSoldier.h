@@ -155,6 +155,11 @@ public:
 	int32 GetMenuPose() const { return MenuPose; }
 	/** A man sent after the team (the patrol on the way out): he goes where he is told they are, however far. */
 	void SetHunter(bool bNowHunter) { bHunter = bNowHunter; }
+	/** One of the filmed moves (A_ZS_Seal_<Clip>), once, from that second of it: a signal, the radio, papers off a table, a door
+	 *  kicked in. Hands: how many of them the film has (0 = both stay on the gun, 1 = the left, 2 = both, the gun on its sling).
+	 *  False when he is busy (moving, fighting, down) or the film is not on this PC. */
+	int32 GetPinRounds() const { return PinRounds; }
+	bool PlayFilm(const TCHAR* Clip, int32 Hands, float From = 0.f, bool bAnyway = false);
 	bool IsHunter() const { return bHunter; }
 	/** Sent for one in particular (Paris: you, or the President): he counts as this much nearer (cm) when this man picks whom to
 	 *  shoot at. He still fights whoever is in his face. */
@@ -514,6 +519,19 @@ protected:
 	double BlindUntil = 0.0;
 	double NextBlindTry = 0.0;
 	bool bBlindShot = false;
+	/** The SEAL raid: a machine gunner keeps his gun on the place he last saw a man; one with a launcher shoulders it, is seen
+	 *  to, and fires a round slow enough to run from. */
+	bool IsMachineGunner() const;
+	bool IsRocketMan() const;
+	/** His launcher put down, a rifle in his hands. */
+	void DropLauncher();
+	bool FireRocket(AActor* Enemy);
+	bool bPinShot = false;
+	int32 FilmHands = -1;
+	bool bFilmFirst = false;   // (the move he is making comes before the men he sees: a boot through a door)
+	double RocketAimFrom = -1.0;
+	int32 RocketsLeft = 3;
+	int32 PinRounds = 0;
 	float BlindW = 0.f;
 
 	// ---- Round 9 (motion-r9): motion matching (ZSRaidSoldierMatch.cpp) ----

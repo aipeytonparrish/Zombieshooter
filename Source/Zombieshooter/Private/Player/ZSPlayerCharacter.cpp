@@ -672,6 +672,7 @@ void AZSPlayerCharacter::UpdateBodyAnim()
 		// Round 5 (motion-r5): the mission's player gets the omni movement (warp, turn in place, starts, pivots); the
 		// stick in his own frame.
 		In.bPlayerMotion = bRaid;
+		In.bUpright = bRaid && AZSRaidTerrain::IsSealTheatre();
 		// (Round a corner of cover he is carried on a curve, not walked: the legs are given its speed so they step it.)
 		if (Cover && Cover->IsTurningCorner())
 		{

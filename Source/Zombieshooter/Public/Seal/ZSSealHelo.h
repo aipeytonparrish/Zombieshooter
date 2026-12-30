@@ -47,6 +47,8 @@ public:
 	static void Unseat(AZSRaidSoldier* Who, const FVector& Feet, float Yaw);
 	/** One seated man off the door's edge (filmed), T seconds after his turn came; true once he stands on the ground on his own. */
 	bool ClimbOut(AZSRaidSoldier* Who, int32 Where, float T);
+	/** The other way: running in and swinging himself up onto the door's edge (filmed); true once he sits there. */
+	bool ClimbIn(AZSRaidSoldier* Who, int32 Where, float T);
 	/** Where the eyes of a man in that seat are, in the helicopter's space, and the way he faces. */
 	FVector GetSeatEye(int32 Where) const;
 	float GetSeatYaw(int32 Where) const;
@@ -56,6 +58,8 @@ public:
 	/** The door gunner works over whoever is out there (the pickup). */
 	void SetGunner(bool bFire, class AZSGameMode_Raid* InRaid) { bGunner = bFire; Raid = InRaid; }
 	int32 GetGunnerKills() const { return GunnerKills; }
+	/** Whom the gunner may shoot at (empty: anyone of theirs). */
+	TArray<TWeakObjectPtr<AZSRaidSoldier>> OnlyThese;
 
 	virtual void BeginPlay() override;
 
@@ -75,6 +79,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<USceneComponent>> Fittings;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Guns;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Sound;
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> CabinFill;
 	UPROPERTY(Transient) TObjectPtr<class UZSSealDust> DustCloud;
 	TArray<FKey> Keys;
 	float FlightTime = 0.f;
@@ -88,6 +93,7 @@ private:
 	float Heading = 0.f;
 	float Spin = 0.f;
 	float DustTimer = 0.f;
+	FVector ClimbOff = FVector::ZeroVector;
 	bool bGunner = false;
 	TWeakObjectPtr<class AZSGameMode_Raid> Raid;
 	TWeakObjectPtr<AZSRaidSoldier> GunnerAt;

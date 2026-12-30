@@ -1203,14 +1203,14 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	if (const UZSHealthComponent* HC = Char->GetHealthComponent(); bMission && HC && !bFlee && GS->Phase <= EZSRaidPhase::Exfil)
 	{
 		const float Hp = HC->GetHealth() / FMath::Max(1.f, HC->MaxHealth);
-		if (!bBotHurt && Hp < 0.5f)
+		if (!bBotHurt && Hp < (AZSRaidTerrain::IsSealTheatre() ? 0.6f : 0.5f))
 		{
 			bBotHurt = true;
 			BotHurtSince = Now;
 			BotHideNext = 0.0;
 			UE_LOG(LogZS, Log, TEXT("Raid bot: hurt (%.0f) - getting behind something."), HC->GetHealth());
 		}
-		else if (bBotHurt && (Hp > 0.92f || Now - BotHurtSince > 25.0))
+		else if (bBotHurt && (Hp > (AZSRaidTerrain::IsSealTheatre() ? 0.85f : 0.92f) || Now - BotHurtSince > (AZSRaidTerrain::IsSealTheatre() ? 34.0 : 25.0)))
 		{
 			bBotHurt = false;
 		}
@@ -1221,8 +1221,10 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 				BotHideNext = Now + 1.0;
 				bBotHide = BotCover(Char, BotHideAt);
 			}
-			if (bBotHide && !(Best && BestD < 700.f))
+			// (Already down behind something of his own: he stays there and lets it close.)
+			if (bBotHide && !(Best && BestD < 700.f) && !(AZSRaidTerrain::IsSealTheatre() && BotFight == 2 && bBotSpot))
 			{
+				BotFight = 0;
 				bHide = true;
 				Best = nullptr;
 				BossBest = nullptr;
@@ -1258,14 +1260,14 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	}
 	// (Going for the ship, only what is close stops him: in the last mission the drops kept coming and he stood in the
 	// square shooting at men 30 m off till the test ran out.)
-	if (bMission && Best && GS->Phase >= EZSRaidPhase::Exfil && BestD > 1500.f)
+	if (bMission && Best && GS->Phase >= EZSRaidPhase::Exfil && BestD > 1500.f && !BotHolds())
 	{
 		Best = nullptr;
 	}
 	// (And the close ones only for a while: holding for the lift a whole-mission test stood 262 m off the landing zone for
 	// five minutes, putting down man after man as they came - 20 Dec. After 8 s of standing to fight on the way out, he
 	// walks on for 5 s past whoever is there.)
-	if (bMission && GS->Phase >= EZSRaidPhase::Exfil)
+	if (bMission && GS->Phase >= EZSRaidPhase::Exfil && !BotHolds())
 	{
 		if (Now < BotWalkOnUntil)
 		{
@@ -1356,6 +1358,29 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		}
 		return;
 	}
+	bool bToSpot = false;
+	if (bMission && AZSRaidTerrain::IsSealTheatre() && !bFlee && !bHide && !bDry)
+	{
+		// (The SEAL raid: he fights the way a careful man would - ZSRaidBotFight.cpp.)
+		const int32 What = TickBotFight(Char, Best, BestAt, BestD, DeltaSeconds);
+		if (What == 1) { return; }
+		bToSpot = What == 2;
+		Best = nullptr;
+		if (What == 0 && GS->Phase < EZSRaidPhase::Exfil && BotWaitsForSquad(Char))
+		{
+			if (BotWaitSince < 0.0) { BotWaitSince = Now; }
+			if (Now - BotWaitSince < 6.0)
+			{
+				BotCrouch(Char, true);
+				Weapons->SetTriggerHeld(false);
+				Weapons->SetADSHeld(false);
+				BotWatchSince = BotStuckSince = -1.0;
+				return;
+			}
+		}
+		else { BotWaitSince = -1.0; }
+	}
+	if (!(bHide && FVector::Dist2D(Char->GetActorLocation(), BotHideAt) < 70.f)) { if (!bToSpot || BotFight == 1) { BotCrouch(Char, false); } }
 	if (Best)
 	{
 		// One man at a time; if he cannot be put down in a few seconds (a wall's edge in the way), leave him for now.
@@ -1420,12 +1445,37 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	{
 		Goal = FleeTo;
 	}
+	if (bToSpot) { Goal = BotSpot; }
+	else if (!bHide && !bFlee && bMission && AZSRaidTerrain::IsSealTheatre() && Now - BotContactAt > 2.5 && !bBotHurt)
+	{
+		// (A man of his down within reach and nobody shooting: he goes and gets him up - three seconds beside him.)
+		const AZSRaidSoldier* Lies = nullptr;
+		float Near = 4500.f;
+		for (const AZSRaidSoldier* S : Squad)
+		{
+			const float D = S && S->IsDown() ? FVector::Dist2D(S->GetDownLocation(), Char->GetActorLocation()) : 1.e9f;
+			if (D < Near) { Near = D; Lies = S; }
+		}
+		if (Lies)
+		{
+			if (Near < 190.f)
+			{
+				BotCrouch(Char, true);
+				Weapons->SetTriggerHeld(false);
+				Weapons->SetADSHeld(false);
+				BotWatchSince = BotStuckSince = -1.0;
+				return;
+			}
+			Goal = Lies->GetDownLocation();
+		}
+	}
 	if (bHide)
 	{
 		Goal = BotHideAt;
 		if (FVector::Dist2D(Char->GetActorLocation(), BotHideAt) < 70.f)
 		{
 			if (Move) { Move->SetSprintInput(false); }
+			if (AZSRaidTerrain::IsSealTheatre()) { BotCrouch(Char, true); }
 			BotWatchSince = -1.0;   // (waiting on purpose: neither of the stuck checks is to move him)
 			BotStuckSince = -1.0;
 			BotStuckAt = FVector(1.e9f, 1.e9f, 0.f);
@@ -1469,7 +1519,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	// point itself, the test stood on the Broker and pressed the camera into the armour.)
 	// (On the same floor: with the Broker dead upstairs, stopping under him on the floor below stalled the run.)
 	const bool bShort = (GS->Phase == EZSRaidPhase::Confirm && FVector::Dist2D(Feet, Goal) < 170.f && FMath::Abs(Char->GetActorLocation().Z - Goal.Z) < 200.f)
-		|| (GS->Phase == EZSRaidPhase::Exfil && GS->bMuleWaiting && FVector::Dist2D(Feet, Goal) < 450.f);
+		|| (GS->Phase == EZSRaidPhase::Exfil && GS->bMuleWaiting && !bToSpot && FVector::Dist2D(Feet, Goal) < (AZSRaidTerrain::IsSealTheatre() ? 190.f : 450.f));
 	if (bShort)
 	{
 		Step = FVector::ZeroVector;
@@ -1595,7 +1645,9 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	{
 		Step.Normalize();
 		Char->AddMovementInput(Step, 1.f);
-		if (Move) { Move->SetSprintInput(FVector::Dist2D(Feet, Goal) > 1500.f); }
+		// (In the valley he goes at his team's pace, looking, and runs only for cover or with the drive in his pocket.)
+		const bool bRun = AZSRaidTerrain::IsSealTheatre() ? bToSpot || bHide || (GS->Phase == EZSRaidPhase::Exfil && FVector::Dist2D(Feet, Goal) > 1500.f && Now - BotContactAt > 8.0) : FVector::Dist2D(Feet, Goal) > 1500.f;
+		if (Move) { Move->SetSprintInput(bRun); }
 		const FRotator Want(0.f, Step.Rotation().Yaw, 0.f);
 		PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, DeltaSeconds, 6.f));
 	}

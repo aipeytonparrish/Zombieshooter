@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 a = sys.argv[1:]; src, out = a[0], a[1]
-o = {"size": 2048, "bump": 3.0, "rough": 0.85, "edge": 0.2, "flat": 0.85, "crop": 0.075}
+o = {"size": 2048, "bump": 3.0, "rough": 0.85, "edge": 0.2, "flat": 0.85, "crop": 0.075, "soft": 0.0}
 for i in range(2, len(a) - 1, 2):
     o[a[i][2:]] = float(a[i + 1])
 N = int(o["size"])
@@ -39,6 +39,7 @@ def seam(C, ax):
     return np.clip(Lc * soft + Ls * (1 - soft) + (C - Lc) * w + (sh - Ls) * (1 - w), 0, 1)
 C = seam(seam(C, 0), 1)
 g = C.mean(-1)
+if o["soft"]: g = nd.gaussian_filter(g, o["soft"] * N / 2048, mode="wrap")      # (the picture's own grain is not relief: at full strength a stone up close was leopard skin)
 H = 0.55 * (g - gauss(g, 3, mode="wrap")) + 0.9 * (gauss(g, 2, mode="wrap") - gauss(g, 20, mode="wrap")) + 0.7 * (gauss(g, 12, mode="wrap") - gauss(g, 90, mode="wrap"))
 gx = (np.roll(H, -1, 1) - np.roll(H, 1, 1)) * o["bump"] * N / 512; gy = (np.roll(H, -1, 0) - np.roll(H, 1, 0)) * o["bump"] * N / 512
 nz = 1 / np.sqrt(gx * gx + gy * gy + 1); nrm = np.stack([-gx * nz, -gy * nz, nz], -1)      # (DirectX: green down, as Unreal reads it)

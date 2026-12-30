@@ -368,3 +368,13 @@ class ZOMBIESHOOTER_API AZSWeapon_SFSVD : public AZSWeapon_Collection
 public:
 	AZSWeapon_SFSVD() { InitGun(TEXT("SFSVD")); }
 };
+
+/** The SEAL raid: their rocket launcher. Never the player's: the man who carries it fires AZSSealRocket from it. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFRPG : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFRPG() { InitGun(TEXT("SFRPG")); }
+};

@@ -34,7 +34,8 @@ for name in want:
     zlo = lo[2] + vox * 1.6; ok = cen[:, 2] > zlo; T, fn, cen = T[ok], fn[ok], cen[ok]
     slot = np.zeros(len(T), int); slot[(fn[:, 2] > 0.75) & (cen[:, 2] > 1.9)] = 4
     for x0, x1, y0, y1, z0, z1 in Z["rooms"]:
-        r = (cen[:, 0] > x0 - 0.12) & (cen[:, 0] < x1 + 0.12) & (cen[:, 1] > y0 - 0.12) & (cen[:, 1] < y1 + 0.12) & (cen[:, 2] > z0 - 0.2) & (cen[:, 2] < z1 + 0.12)
+        # (a room's plaster goes to the middle of the wall, where the door frame hides the edge: short of it, mud showed in teeth)
+        r = (cen[:, 0] > x0 - 0.205) & (cen[:, 0] < x1 + 0.205) & (cen[:, 1] > y0 - 0.205) & (cen[:, 1] < y1 + 0.205) & (cen[:, 2] > z0 - 0.2) & (cen[:, 2] < z1 + 0.12)
         slot[r] = 1; slot[r & (fn[:, 2] > 0.7)] = 2; slot[r & (fn[:, 2] < -0.7) & (cen[:, 2] > z1 - 0.3)] = 3
     # box-mapped UVs, metres; each face its own corner UVs
     axm = np.argmax(np.abs(fn) * np.array([1, 1, 1.15]), 1); C3 = V[T]; UV = np.where((axm == 0)[:, None, None], C3[..., [1, 2]] * [1, -1], np.where((axm == 1)[:, None, None], C3[..., [0, 2]] * [1, -1], C3[..., [1, 0]]))

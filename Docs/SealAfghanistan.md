@@ -14,11 +14,17 @@ valley, takes the intel from a walled compound and flies out. In the code the mo
    team jump off beside you, and you follow them out with control.
 3. **The fields and the village (GRANITE).** Patrols, men on roofs and in houses, and seven civilians. Hurting a
    civilian fails the mission.
-4. **The gate and the compound (COPPER).** A walled yard, towers, a barracks, a store and the main house.
+4. **The gate and the compound (COPPER).** A walled yard, towers, a barracks, a store and the main house. Two jobs here
+   are yours to take or leave, and both pay: pull down the **radio mast** (fewer men are sent after you) and blow the
+   **arms store**. A squad mate kicks the main house's door in for you.
 5. **The study.** The Quartermaster is upstairs in the main house with his guards. Take him down, take the records.
-6. **Extraction.** Call the helicopter and cross the gully to the pickup zone. It takes 85 seconds
-   (`zs.Seal.HeloEta`), and men keep coming for you until the door gunner covers you out.
+6. **The way out.** Cross the gully to the farm, mark the pad with violet smoke and **hold the farm** while the helicopter
+   flies in (`zs.Seal.HeloEta`). They come from every side in three roles: some keep you pinned, some rush, some go
+   round. When it is down, get aboard; the last of the team climbs in after you.
 7. **Debrief.** What you earned, line by line, the team's numbers, your level and what you unlock next.
+
+How they fight: a man may go round the side of you or of a team mate (one every 9 seconds at most), machine gunners
+fire on where you last were, and a few carry rocket launchers. The debrief's log line counts all three.
 
 Names: **Kestrel** is the team, **Anchor** is command, **Longbow** is the helicopter. The enemy is an arms ring led by
 the Quartermaster. No real group, nationality or faith is named for them.
@@ -47,13 +53,13 @@ ignored). From a clone the mode starts, but without its art.
 
 ## 4. Credits used
 
-| Account | Start | Read 29 Dec | Used |
-|---|---|---|---|
-| Meshy | 13,804 | 8,942 | 4,862 |
-| Higgsfield | 2,118.9 | 1,883.9 | 235 |
+| Account | Start | Used in rounds 1-2 | Used in round 3 | This mode in all | Balance, 30 Dec |
+|---|---|---|---|---|---|
+| Meshy | 13,804 | 4,862 | 352 (six more fighter bodies) | 5,214 | 7,825 |
+| Higgsfield | 2,118.9 | 235 | 0 | 235 | 1,721.65 |
 
-The balances are the record. My own list of jobs comes to about 250 Meshy and 50 Higgsfield credits less, which I
-could not trace job by job. No credits were bought and no plan was changed.
+The balances fell by more than this mode used: other work on the same accounts took about 765 Meshy and 162 Higgsfield
+credits on the night of 29-30 December. No credits were bought and no plan was changed. ElevenLabs was not used.
 
 ## 5. What is still a stand-in
 
@@ -61,21 +67,36 @@ could not trace job by job. No credits were bought and no plan was changed.
 |---|---|---|
 | Grass and field crops | Meadow grass from `/Game/FC_CS_Nature` | Meshy makes solid objects, not thin blades by the thousand |
 | Your own arms and gloves | The first-person arms pack, recoloured | The Meshy characters' hands are too coarse this close to the eye |
-| Pistol | The P9 already in the game | The Meshy pistol is imported but has no moving slide |
 | Gun, helicopter and ambient sounds | Existing packs | Meshy and Higgsfield do not make game sound; no other account was approved |
 | Muzzle flash, sparks, blood, smoke | Existing effect packs | Same |
+| The magazine in the pistol, the soft smoke | Made of simple shapes in code | Small and seldom seen |
 | Men's walking, running, aiming, reloading | Existing motion packs | Filmed clips cover deaths, hits, guards, civilians and the ride |
 | Front end poses | Existing menu poses | Same |
 
-Imported but not used in play yet: the rocket launcher, the magnified scope, the separate suppressor, the night vision
-goggles, and the filmed kneel, signal, radio, door kick, intel, wounded and boarding clips.
+In play since round 3: our own pistol with a moving slide, the battle rifle's magnified scope, suppressors, night vision
+goggles on the team's helmets, the enemy's rocket launcher, and the filmed door kick, intel, signal, radio and boarding
+moves. Still unused: the filmed kneel and wounded clips (the packs' versions join up better with the men's other moves).
 
 ## 6. Testing
 
 - `Tools/Test/build.ps1` builds, `Tools/Test/seal.ps1` runs one launch with pictures, `Tools/Test/perf.ps1` measures
   the frame rate at 2560x1440 and `Tools/Test/sheet.py` puts the pictures of a run on one sheet.
-- `ZSRaid+bot+2` lets a simple test player do the whole mission. It takes no cover, so it says little about how hard
-  the raid is for a person. With `-ZSAutoGod` it cannot be hurt, and a win only proves the mission can be finished.
+- `ZSRaid+bot+2` lets a test player do the whole mission (`ZSRaidBotFight.cpp`). It moves at the team's pace, gets behind
+  cover, reloads down there, waits for a wound to close and helps men up. It is still no person: it does not listen, plan
+  or throw grenades. With `-ZSAutoGod` it cannot be hurt, and a win only proves the mission can be finished.
+- `ZSRaid+parade+0|1|2` stands the team, the fighters or the outfits in a row, `ZSRaid+bring` puts the squad behind you.
 - Rendering rules: virtual shadow maps off, `r.Lumen.AsyncCompute=0`, no Nanite tessellation, render scale 100%.
 - Light: a lantern on a wall is one spot light with one shadow map and a small glow, and only the nearest five burn
   (`zs.Seal.LampsLit`). When each lantern shone every way, the main house ran at 30 frames a second.
+  A lantern throws shadows only while you are within 9.5 m of it (`zs.Seal.LampShadows`).
+- `r.RDG.ParallelExecute=0`: one run in about ninety ended in a crash inside the engine's own parallel drawing of the
+  sun's light. Drawing in order costs nothing we could measure. It has not come back, but once in ninety cannot be
+  called fixed.
+- Blast effects are loaded and compiled before the raid starts, and the guns load one by one while you read the briefing.
+  Both used to stop the picture in the middle of play.
+- Close other heavy programs before measuring the frame rate. With Unity, Roblox Studio, Blender and a video encoder
+  working at the same time, the same raid fell from 85 frames a second to 55, and once to 30.
+- Look at faces at full size, not on a contact sheet. Until 30 December every body wore dark blotches on its skin and
+  clothes, because the shading map had been baked with two copies of the body on top of each other.
+  `Tools/Seal/rebake_ao.py` made the maps again, `clean_ao.py` takes the cracks off the seams, and `import.sh ao` brings
+  them in. A body made with `rig_char.py` needs `clean_ao.py` too.

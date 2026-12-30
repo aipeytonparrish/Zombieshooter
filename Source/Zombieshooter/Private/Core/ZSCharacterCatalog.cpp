@@ -21,8 +21,50 @@ static TAutoConsoleVariable<int32> CVarZSBodyGloves(TEXT("zs.BodyGloves"), 1,
 	TEXT("1 = the survivor's body wears the gloves you picked (third person, the locker, the menu). 0 = first-person arms only. ")
 	TEXT("The modular body (the SEAL team issue) keeps its own tactical gloves either way: bought gloves do not sit on its hands."));
 
+static TAutoConsoleVariable<FString> CVarSealGoggles(TEXT("zs.Seal.Goggles"), TEXT("15 19 95 0.95"),
+	TEXT("SEAL raid: the night goggles folded up on the team's helmets: \"forward up pitch size\" - cm from the head bone in the body's reference pose, degrees folded back, scale (size 0 = none). Read as each man spawns."));
+
 namespace ZSCharacterCatalog
 {
+	/** Night goggles (the scan SFNVG: lenses along +X, its helmet plate behind and above) on the helmets that have the bracket for them. */
+	static void FitGoggles(USkeletalMeshComponent* Body, int32 Index)
+	{
+		AActor* Owner = Body->GetOwner();
+		UStaticMeshComponent* Pair = nullptr;
+		TInlineComponentArray<UStaticMeshComponent*> Parts(Owner);
+		for (UStaticMeshComponent* P : Parts) { if (P->ComponentHasTag(TEXT("ZSGoggles"))) { Pair = P; break; } }
+		TArray<FString> V;
+		CVarSealGoggles.GetValueOnGameThread().ParseIntoArray(V, TEXT(" "));
+		const bool bWant = (Index == SealBody || Index == SealBody + 1 || Index == MarksmanBody) && V.Num() > 3 && FCString::Atof(*V[3]) > 0.f && Body->GetSkinnedAsset();
+		UStaticMesh* Mesh = bWant ? LoadObject<UStaticMesh>(nullptr, TEXT("/Game/ZS_Imported/Weapons/Collection/SFNVG/SM_SFNVG_Body.SM_SFNVG_Body"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+		const FReferenceSkeleton* Ref = Mesh ? &Body->GetSkinnedAsset()->GetRefSkeleton() : nullptr;
+		const int32 Bone = Ref ? Ref->FindBoneIndex(TEXT("head")) : INDEX_NONE;
+		if (Bone == INDEX_NONE)
+		{
+			if (Pair) { Pair->SetVisibility(false); }
+			return;
+		}
+		if (!Pair)
+		{
+			Pair = NewObject<UStaticMeshComponent>(Owner, TEXT("Goggles"));
+			Pair->ComponentTags.Add(TEXT("ZSGoggles"));
+			Pair->SetStaticMesh(Mesh);
+			Pair->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Pair->SetGenerateOverlapEvents(false);
+			Pair->SetCullDistance(4500.f);
+			Pair->SetupAttachment(Body, TEXT("head"));
+			Pair->RegisterComponent();
+		}
+		FTransform HeadCS = FTransform::Identity;
+		for (int32 b = Bone; b != INDEX_NONE; b = Ref->GetParentIndex(b)) { HeadCS = HeadCS * Ref->GetRefBonePose()[b]; }
+		// (The body faces +Y in its own space.)
+		const FTransform InBody(FRotator(FCString::Atof(*V[2]), 90.f, 0.f), HeadCS.GetLocation() + FVector(0.f, FCString::Atof(*V[0]), FCString::Atof(*V[1])), FVector(FCString::Atof(*V[3])));
+		HeadCS.SetScale3D(FVector::OneVector);
+		Pair->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("head"));
+		Pair->SetRelativeTransform(InBody.GetRelativeTransform(HeadCS));
+		Pair->SetVisibility(Body->IsVisible());
+	}
+
 	static const TCHAR* WarIdle = TEXT("/Game/RifleAnimsetPro/Animations/InPlace/Rifle_Idle.Rifle_Idle");
 	static const TCHAR* WarRun = TEXT("/Game/RifleAnimsetPro/Animations/InPlace/Rifle_RunFwdLoop.Rifle_RunFwdLoop");
 
@@ -102,6 +144,19 @@ namespace ZSCharacterCatalog
 				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_A/SK_ZS_Seal_Fighter_A.SK_ZS_Seal_Fighter_A") },
 			{ NSLOCTEXT("ZS", "BodyAircrew", "Aircrew"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Aircrew/SK_ZS_Seal_Aircrew.SK_ZS_Seal_Aircrew"), WarIdle, WarRun, 0, 0, 1,
 				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Assault/SK_ZS_Seal_Assault.SK_ZS_Seal_Assault") },
+			// Round 3 (30 Dec): two more of the team in the same camouflage, and four more faces among the fighters.
+			{ NSLOCTEXT("ZS", "BodySealMarksman", "Marksman"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Marksman/SK_ZS_Seal_Marksman.SK_ZS_Seal_Marksman"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Assault/SK_ZS_Seal_Assault.SK_ZS_Seal_Assault") },
+			{ NSLOCTEXT("ZS", "BodySealCorps", "Corpsman"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Corpsman/SK_ZS_Seal_Corpsman.SK_ZS_Seal_Corpsman"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Assault/SK_ZS_Seal_Assault.SK_ZS_Seal_Assault") },
+			{ NSLOCTEXT("ZS", "BodyFighterE", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_E/SK_ZS_Seal_Fighter_E.SK_ZS_Seal_Fighter_E"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_A/SK_ZS_Seal_Fighter_A.SK_ZS_Seal_Fighter_A") },
+			{ NSLOCTEXT("ZS", "BodyFighterF", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_F/SK_ZS_Seal_Fighter_F.SK_ZS_Seal_Fighter_F"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_B/SK_ZS_Seal_Fighter_B.SK_ZS_Seal_Fighter_B") },
+			{ NSLOCTEXT("ZS", "BodyFighterG", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_G/SK_ZS_Seal_Fighter_G.SK_ZS_Seal_Fighter_G"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_C/SK_ZS_Seal_Fighter_C.SK_ZS_Seal_Fighter_C") },
+			{ NSLOCTEXT("ZS", "BodyFighterH", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_H/SK_ZS_Seal_Fighter_H.SK_ZS_Seal_Fighter_H"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_D/SK_ZS_Seal_Fighter_D.SK_ZS_Seal_Fighter_D") },
 		};
 		return List;
 	}
@@ -211,6 +266,7 @@ namespace ZSCharacterCatalog
 		{
 			return;
 		}
+		FitGoggles(Body, Index);
 		UStaticMeshComponent* Eye = nullptr;
 		{
 			TInlineComponentArray<UStaticMeshComponent*> Parts(Owner);

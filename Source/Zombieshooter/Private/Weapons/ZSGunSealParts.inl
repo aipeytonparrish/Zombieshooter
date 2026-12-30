@@ -76,6 +76,14 @@ ZS_GUN_PART(SFSVD, TEXT("~Optic"), EZSGunPartRole::Optic, FVector(-38.9f, -2.6f,
 ZS_GUN_PART(SFSVD, TEXT("~Reticle"), EZSGunPartRole::Reticle, FVector(-37.9f, -0.05f, 8.2f), FVector(-37.7f, 0.05f, 8.4f))
 ZS_GUN_END(SFSVD)
 
+ZS_GUN_BEGIN(SFRPG)
+ZS_GUN_PART(SFRPG, TEXT("Body"), EZSGunPartRole::Receiver, FVector(-49.f, -4.8f, -12.2f), FVector(49.f, 4.8f, 12.2f))
+ZS_GUN_PART(SFRPG, TEXT("~Grip"), EZSGunPartRole::Grip, FVector(2.9f, -1.6f, -12.1f), FVector(7.6f, 1.6f, -2.6f))
+ZS_GUN_PART(SFRPG, TEXT("~Handguard"), EZSGunPartRole::Handguard, FVector(-8.8f, -2.4f, -9.5f), FVector(-4.2f, 2.4f, -1.8f))
+ZS_GUN_PART(SFRPG, TEXT("~Barrel"), EZSGunPartRole::Barrel, FVector(21.1f, -1.6f, -1.8f), FVector(49.f, 1.6f, 4.1f))
+ZS_GUN_PART(SFRPG, TEXT("~Ironsight"), EZSGunPartRole::Ironsight, FVector(-11.8f, -0.8f, 10.9f), FVector(-6.8f, 0.8f, 11.7f))
+ZS_GUN_END(SFRPG)
+
 // The holographic sight on their rails: hollow, so the eye looks through it. Its rail groove's roof is at Z -2.38.
 ZS_GUN_BEGIN(SFHolo)
 ZS_GUN_PART(SFHolo, TEXT("Body"), EZSGunPartRole::Optic, FVector(-4.8f, -2.1f, -2.38f), FVector(4.8f, 2.1f, 2.93f))

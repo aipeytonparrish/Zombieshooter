@@ -409,6 +409,12 @@ private:
 
 	/** Rig magazines: the main bone (the magazine in the gun) and the reserve bone (the fresh one the hand brings). */
 	void SetupRigMags(const TArray<UStaticMeshComponent*>& MainMags);
+protected:
+	/** An animated gun's rig is up: a gun with a body of its own hangs it on the rig's bones here (the rig's own mesh then hidden). */
+	virtual void DressRig() {}
+	/** One piece of such a body, on a bone of the rig: Place is in the rig mesh's own space, as it lies in its reference pose. */
+	UStaticMeshComponent* HangOnRig(const TCHAR* Mesh, FName Bone, const FTransform& Place, UMaterialInterface* Material = nullptr);
+private:
 	FName RigMainMagBone;
 	FName RigReserveMagBone;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> RigMainMags;

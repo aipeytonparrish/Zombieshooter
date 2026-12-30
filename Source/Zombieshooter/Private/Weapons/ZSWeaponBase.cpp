@@ -236,6 +236,7 @@ void AZSWeaponBase::BuildVisuals()
 		{
 			MuzzleLight->SetRelativeLocation(AnimSet.MuzzleOffset);
 		}
+		DressRig();
 		return;
 	}
 	WeaponMesh->SetVisibility(false);
@@ -1434,6 +1435,29 @@ bool AZSWeaponBase::TryBuildAnimated()
 		SetupRigMags(TArray<UStaticMeshComponent*>());
 	}
 	return true;
+}
+
+UStaticMeshComponent* AZSWeaponBase::HangOnRig(const TCHAR* MeshPath, FName Bone, const FTransform& Place, UMaterialInterface* Material)
+{
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, MeshPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Mesh || !WeaponMesh || !WeaponMesh->GetSkinnedAsset()) { return nullptr; }
+	const FReferenceSkeleton& RS = WeaponMesh->GetSkinnedAsset()->GetRefSkeleton();
+	const int32 At = RS.FindBoneIndex(Bone);
+	if (At == INDEX_NONE) { return nullptr; }
+	FTransform BoneCS = FTransform::Identity;
+	for (int32 b = At; b != INDEX_NONE; b = RS.GetParentIndex(b)) { BoneCS = BoneCS * RS.GetRefBonePose()[b]; }
+	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+	C->SetStaticMesh(Mesh);
+	if (Material) { C->SetMaterial(0, Material); }
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C->SetCastShadow(WeaponMesh->CastShadow);
+	C->SetOnlyOwnerSee(WeaponMesh->bOnlyOwnerSee);
+	C->SetFirstPersonPrimitiveType(WeaponMesh->FirstPersonPrimitiveType);
+	C->SetupAttachment(WeaponMesh, Bone);
+	C->RegisterComponent();
+	C->SetRelativeTransform(Place.GetRelativeTransform(BoneCS));
+	PartComponents.Add(C);
+	return C;
 }
 
 void AZSWeaponBase::SetupRigMags(const TArray<UStaticMeshComponent*>& MainMags)

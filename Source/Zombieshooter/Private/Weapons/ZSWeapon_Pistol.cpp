@@ -149,3 +149,30 @@ AZSWeapon_Pistol::AZSWeapon_Pistol()
 	S.Parts.Add(MakeBoxPart(TEXT("RearSight"), FVector(-3.5f, -1.f, 6.5f), FVector(-2.5f, 1.f, 7.3f), Sight));
 	S.Parts.Add(MakeBoxPart(TEXT("FrontSight"), FVector(13.5f, -0.25f, 6.5f), FVector(14.5f, 0.25f, 7.3f), Sight));
 }
+
+static TAutoConsoleVariable<FString> CVarSealPistol(TEXT("zs.Seal.Pistol"), TEXT("-3.0 -0.9 1.08"),
+	TEXT("SEAL raid: how the sidearm's scan sits on the pack pistol's rig: \"forward up size\" (cm, cm, times). Read when the gun is made."));
+
+AZSWeapon_SFPistol::AZSWeapon_SFPistol()
+{
+	Stats.DisplayName = NSLOCTEXT("ZS", "SFPistol", "Service Pistol");
+	Stats.Damage = 36.f;
+	Stats.MagSize = 15;
+	Stats.MaxReserve = 90;
+	AnimSet.MuzzleOffset = FVector(0.f, 7.f, 4.f);
+}
+
+void AZSWeapon_SFPistol::DressRig()
+{
+	TArray<FString> V;
+	CVarSealPistol.GetValueOnGameThread().ParseIntoArray(V, TEXT(" "));
+	const float K = V.Num() > 2 ? FMath::Clamp(FCString::Atof(*V[2]), 0.5f, 2.f) : 1.f;
+	const FTransform Place(FRotator::ZeroRotator, FVector(0.f, V.Num() > 0 ? FCString::Atof(*V[0]) : 0.f, V.Num() > 1 ? FCString::Atof(*V[1]) : 0.f), FVector(K));
+	UStaticMeshComponent* Frame = HangOnRig(TEXT("/Game/ZS_Imported/Weapons/Collection/SFPistol/SM_SFPistol_Frame.SM_SFPistol_Frame"), TEXT("Pistol"), Place);
+	if (!Frame) { return; }   // (not imported on this PC: the pack's own pistol shows)
+	HangOnRig(TEXT("/Game/ZS_Imported/Weapons/Collection/SFPistol/SM_SFPistol_Slide.SM_SFPistol_Slide"), TEXT("Pistol_Slider"), Place);
+	// The magazine, inside the grip until the reload draws it (raked as the grip is).
+	UMaterialInterface* Steel = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS_Imported/Materials/M_ZS_GunSteel.M_ZS_GunSteel"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	HangOnRig(TEXT("/Engine/BasicShapes/Cube.Cube"), TEXT("Pistol_Magazine"), FTransform(FRotator(0.f, 0.f, 14.f), FVector(0.f, -7.f, -1.6f), FVector(0.019f, 0.028f, 0.075f)) * Place, Steel);
+	WeaponMesh->SetVisibility(false, false);
+}

@@ -100,11 +100,16 @@ if A["bake"] == "1":
         scene.cycles.samples = samples
         im = bpy.data.images.new(kind, size, size, alpha=False); im.colorspace_settings.name = "Non-Color"
         n = img_node(lom, image=im); lom.node_tree.nodes.active = n
-        only(hi, lo, active=lo)
-        bpy.ops.object.bake(type=kind, use_selected_to_active=True, cage_extrusion=0.012, max_ray_distance=0.05, margin=16, **kw)
+        if kind == "AO":   # (the cut copy alone: with the scan over it the two shaded each other in zebra patches)
+            hi.hide_render = True; only(lo, active=lo)
+            bpy.ops.object.bake(type=kind, use_selected_to_active=False, margin=16)
+            hi.hide_render = False
+        else:
+            only(hi, lo, active=lo)
+            bpy.ops.object.bake(type=kind, use_selected_to_active=True, cage_extrusion=0.012, max_ray_distance=0.05, margin=16, **kw)
         im.filepath_raw = OUT + fname; im.file_format = "PNG"; im.save(); lom.node_tree.nodes.remove(n)
     bake("NORMAL", 4096, NAME + "_Normal.png", 4, normal_space="TANGENT")
-    scene.world = bpy.data.worlds.new("w"); scene.world.light_settings.distance = 0.25
+    scene.world = bpy.data.worlds.new("w"); scene.world.light_settings.distance = 0.18
     bake("AO", 2048, NAME + "_AO.png", 64)
     log("baked")
 # ---- the mannequin's bones moved onto the joints, each bone's twist kept

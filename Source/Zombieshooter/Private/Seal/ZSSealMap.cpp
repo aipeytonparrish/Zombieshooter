@@ -15,7 +15,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Zombieshooter.h"
 
-static TAutoConsoleVariable<float> CVarSealRoomFill(TEXT("zs.Seal.RoomFill"), 0.35f, TEXT("SEAL raid: the daylight in the rooms (as a lamp of so many candela would give at one metre; read when the level starts)."));
+static TAutoConsoleVariable<float> CVarSealRoomFill(TEXT("zs.Seal.RoomFill"), 0.6f, TEXT("SEAL raid: the daylight in the rooms (as a lamp of so many candela would give at one metre; read when the level starts)."));
 static TAutoConsoleVariable<float> CVarSealLamps(TEXT("zs.Seal.Lamps"), 1.4f, TEXT("SEAL raid: how bright the lanterns and bulbs in the village burn (read when the level starts)."));
 
 namespace
@@ -413,6 +413,9 @@ void AZSSealMap::Build()
 static TAutoConsoleVariable<int32> CVarSealLampsLit(TEXT("zs.Seal.LampsLit"), 5,
 	TEXT("SEAL raid: how many lanterns burn at once, the nearest ones. (Each one throws shadows every way: with every lamp of the big house lit it ran at 30 frames a second.)"));
 
+static TAutoConsoleVariable<float> CVarSealLampShadows(TEXT("zs.Seal.LampShadows"), 950.f,
+	TEXT("SEAL raid: a lantern throws shadows while he is this near to it, cm. (Out in the sun nobody sees them, and they were drawn again every frame: 3 ms in the middle of the village.)"));
+
 void AZSSealMap::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -437,12 +440,16 @@ void AZSSealMap::Tick(float DeltaSeconds)
 		LampsOn.Reset();
 		// (A glow without a shadow costs next to nothing: it goes with its lantern, the next one in the list.)
 		int32 Lit = 0;
+		auto IsLantern = [this](int32 i) { return Lamps.IsValidIndex(i) && Lamps[i] && Lamps[i]->AttenuationRadius > 200.f; };
 		for (const TPair<float, int32>& L : Near)
 		{
-			if (!Lamps[L.Value] || !Lamps[L.Value]->CastShadows) { continue; }
+			if (!IsLantern(L.Value)) { continue; }
 			if (++Lit > CVarSealLampsLit.GetValueOnGameThread()) { break; }
 			LampsOn.Add(L.Value);
-			if (Lamps.IsValidIndex(L.Value + 1) && Lamps[L.Value + 1] && !Lamps[L.Value + 1]->CastShadows) { LampsOn.Add(L.Value + 1); }
+			if (Lamps.IsValidIndex(L.Value + 1) && Lamps[L.Value + 1] && !IsLantern(L.Value + 1)) { LampsOn.Add(L.Value + 1); }
+			const float From = float((Lamps[L.Value]->GetComponentLocation() - Eye).Size2D());
+			const bool bShadow = From < CVarSealLampShadows.GetValueOnGameThread() * (Lamps[L.Value]->CastShadows ? 1.12f : 1.f);
+			if (bool(Lamps[L.Value]->CastShadows) != bShadow) { Lamps[L.Value]->SetCastShadows(bShadow); }
 		}
 	}
 	for (int32 i = 0; i < Lamps.Num(); ++i)

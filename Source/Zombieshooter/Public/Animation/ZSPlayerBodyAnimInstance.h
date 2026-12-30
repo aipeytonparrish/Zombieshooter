@@ -30,6 +30,8 @@ struct FZSBodyAnimInput
 	/** Control pitch (deg, + up) relative to the body; drives the aim offset. */
 	float AimPitch = 0.f;
 	/** 0 relaxed .. 1 weapon up (aiming, firing). */
+	/** Stands up straight when he stands still (the SEAL raid). */
+	bool bUpright = false;
 	float AimAlpha = 0.f;
 	/** Behind low cover (crouched pose) or high cover (gun lowered, back straight). */
 	bool bLowCover = false;
@@ -316,10 +318,11 @@ public:
 		bLoiterOn = Clip != nullptr;
 	}
 	/** A filmed clip for the whole body, once, quickly in and out (a man buckling as he is hit). */
-	void PlayOnce(UAnimSequence* Clip)
+	void PlayOnce(UAnimSequence* Clip, float From = 0.f, float In = 9.f)
 	{
-		if (Clip) { LoiterClip = Clip; LoiterTime = 0.f; LoiterW = 0.f; bLoiterOnce = true; bLoiterOn = true; }
+		if (Clip) { LoiterClip = Clip; LoiterTime = From; LoiterW = 0.f; LoiterIn = In; bLoiterOnce = true; bLoiterOn = true; }
 	}
+	void StopOnce() { if (bLoiterOnce && LoiterClip) { LoiterTime = 1.e6f; } }
 	bool IsPlayingOnce() const { return bLoiterOnce; }
 	/** 0..1: how much of him the filmed idle has. */
 	float GetLoiter() const { return LoiterW * LoiterW * (3.f - 2.f * LoiterW); }
@@ -416,7 +419,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> DeathClip;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> PoseClip;
 	float PoseTime = 0.f;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> UprightClip;
+	float UprightW = 0.f;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> LoiterClip;
+	float LoiterIn = 9.f;
 	float LoiterTime = 0.f;
 	float LoiterW = 0.f;
 	bool bLoiterOn = false;

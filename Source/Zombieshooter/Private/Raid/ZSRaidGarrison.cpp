@@ -268,23 +268,32 @@ float AZSGameMode_Raid::PlayerStillFor() const
 bool AZSGameMode_Raid::MayFlank(const AZSRaidSoldier* Who, const AActor* Target) const
 {
 	const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0);
-	if (CVarRaidFlanking.GetValueOnGameThread() == 0 || !Who || !Me || Target != Me || IsMissionOver())
+	// (In the valley a man will go round one of the leader's team as well: they fight as four, and are fought as four.)
+	const bool bMate = Target != Me && AZSRaidTerrain::IsSealTheatre() && Cast<AZSRaidSoldier>(Target) != nullptr;
+	if (CVarRaidFlanking.GetValueOnGameThread() == 0 || !Who || !Me || (Target != Me && !bMate) || IsMissionOver())
 	{
 		return false;
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (Now - LastFlankTime < FMath::Max(CVarRaidFlankGap.GetValueOnGameThread(), 3.f) || PlayerStillFor() < CVarRaidFlankAfter.GetValueOnGameThread())
+	if (bMate)
+	{
+		const float D = FVector::Dist2D(Who->GetActorLocation(), Target->GetActorLocation());
+		return Now - LastFlankTime >= FMath::Max(FlankGapHere, 3.f) && D > 1200.f && D < FlankFarHere;
+	}
+	if (Now - LastFlankTime < FMath::Max(FlankGapHere >= 0.f ? FlankGapHere : CVarRaidFlankGap.GetValueOnGameThread(), 3.f)
+		|| PlayerStillFor() < (FlankAfterHere >= 0.f ? FlankAfterHere : CVarRaidFlankAfter.GetValueOnGameThread()))
 	{
 		return false;
 	}
 	const float D = FVector::Dist2D(Who->GetActorLocation(), Me->GetActorLocation());
 	// (Past about 27 m no spot round the side passes the cover search's "not a run toward him" test: not worth asking.)
-	return D > 700.f && D < 2700.f;
+	return D > 700.f && D < FlankFarHere;
 }
 
 void AZSGameMode_Raid::NoteFlank(const AZSRaidSoldier* Who, const FVector& Spot)
 {
 	LastFlankTime = GetWorld()->GetTimeSeconds();
+	++FlanksRun;
 	EnemyShout(Who, EShout::Flank);
 	const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 	const APawn* Me = PC ? PC->GetPawn() : nullptr;

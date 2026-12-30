@@ -494,6 +494,13 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 
 bool AZSGameMode_Raid::GetSquadSlot(const AZSRaidSoldier* Soldier, FVector& OutSlot, float& OutFaceYaw, bool* bOutGood) const
 {
+	if (IsDoorMan(Soldier))
+	{
+		OutSlot = DoorManAt;
+		OutFaceYaw = DoorManYaw;
+		if (bOutGood) { *bOutGood = true; }
+		return true;
+	}
 	const int32 i = Squad.IndexOfByKey(Soldier);
 	if (!SquadSlots.IsValidIndex(i) || SquadSlots[i].IsZero())
 	{
@@ -1078,6 +1085,7 @@ bool AZSGameMode_Raid::InLeadersLine(const FVector& Point, FVector& OutSide, flo
 
 bool AZSGameMode_Raid::MakeWay(const AZSRaidSoldier* Soldier, FVector& OutStep) const
 {
+	if (IsDoorMan(Soldier)) { return false; }
 	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
 	if (!Me || !Soldier)
 	{

@@ -266,7 +266,7 @@ void AZSFrontEndGameMode::DressSealStaging()
 	else if (Helo) { Helo->Destroy(); Helo = nullptr; }
 	// The three who fly with him, in the raid's own outfits, waiting.
 	struct FMan { const TCHAR* Name; int32 Body; const TCHAR* Gun; float F, R, Face; int32 Pose; float Phase; };
-	static const FMan Men[] = { { TEXT("Mako"), 2, TEXT("SF_DMR"), 420.f, -110.f, 165.f, 2, 2.1f }, { TEXT("Brick"), 1, TEXT("SF_LMG"), 330.f, 330.f, 205.f, 4, 4.3f }, { TEXT("Doc"), 3, TEXT("SF_SCAR"), 700.f, 120.f, 190.f, 1, 5.7f } };
+	static const FMan Men[] = { { TEXT("Mako"), 15, TEXT("SF_DMR"), 420.f, -110.f, 165.f, 2, 2.1f }, { TEXT("Brick"), 1, TEXT("SF_LMG"), 330.f, 330.f, 205.f, 4, 4.3f }, { TEXT("Doc"), 16, TEXT("SF_SCAR"), 700.f, 120.f, 190.f, 1, 5.7f } };
 	for (const FMan& M : Men)
 	{
 		const FTransform T(FRotator(0.f, Yaw + M.Face, 0.f), Staging(M.F, M.R, 96.f));

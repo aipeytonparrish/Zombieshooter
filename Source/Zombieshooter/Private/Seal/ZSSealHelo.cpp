@@ -8,6 +8,7 @@
 #include "Combat/ZSTracerSubsystem.h"
 #include "Animation/AnimSequence.h"
 #include "Components/AudioComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -30,6 +31,7 @@
 static TAutoConsoleVariable<float> CVarHeloDust(TEXT("zs.Seal.HeloDust"), 2.2f, TEXT("SEAL raid: how much dust the helicopter's wash throws up near the ground (0 = none)."));
 static TAutoConsoleVariable<float> CVarHeloVolume(TEXT("zs.Seal.HeloVolume"), 0.85f, TEXT("SEAL raid: the helicopter's loudness."));
 static TAutoConsoleVariable<float> CVarHeloEye(TEXT("zs.Seal.HeloEye"), -4.f, TEXT("SEAL raid: how far out of the door his eye is on the ride (cm from the seat)."));
+static TAutoConsoleVariable<FString> CVarSeatEye(TEXT("zs.Seal.SeatEye"), TEXT("14:0:3"), TEXT("SEAL raid: your eyes in the helicopter's door, cm forward:right:up of where the head was (his own collar stood in the picture)."));
 static TAutoConsoleVariable<FString> CVarHeloSeat(TEXT("zs.Seal.HeloSeat"), TEXT("0:0:0"), TEXT("SEAL raid, tests: moves every seated man in the helicopter, X:Y:Z cm in its own space."));
 
 namespace
@@ -150,6 +152,7 @@ void AZSSealHelo::BeginPlay()
 			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			// (The skeleton looks along its +Y: a quarter turn back, as every body in the game.)
 			M->SetRelativeLocationAndRotation(Where.GetLocation(), FRotator(0.f, Where.Rotator().Yaw - 90.f, 0.f));
+			M->bForceMipStreaming = true;
 			M->RegisterComponent();
 			M->PlayAnimation(Sit, true);
 			M->SetPosition(FMath::FRandRange(0.f, Sit->GetPlayLength()), false);
@@ -307,9 +310,30 @@ void AZSSealHelo::Dust(float Dt)
 	}
 }
 
+static TAutoConsoleVariable<float> CVarCabinFill(TEXT("zs.Seal.CabinFill"), 3.f, TEXT("SEAL raid: the daylight thrown back inside the helicopter's cabin (0 = none: the man beside you is a black shape)."));
+
 void AZSSealHelo::SetInside(bool bNowInside)
 {
 	bInside = bNowInside;
+	if (!CabinFill)
+	{
+		// (No shadows, no highlights: what the floor and the walls would throw back.)
+		CabinFill = NewObject<UPointLightComponent>(this);
+		CabinFill->SetMobility(EComponentMobility::Movable);
+		CabinFill->SetupAttachment(Root);
+		CabinFill->SetRelativeLocation(FVector(90.f, 0.f, CabinFloor + 105.f));
+		CabinFill->SetUseInverseSquaredFalloff(false);
+		CabinFill->SetLightFalloffExponent(1.2f);
+		CabinFill->IntensityUnits = ELightUnits::Unitless;
+		CabinFill->SetAttenuationRadius(300.f);
+		CabinFill->SetSourceRadius(50.f);
+		CabinFill->SetSpecularScale(0.f);
+		CabinFill->SetLightColor(FLinearColor(1.f, 0.93f, 0.84f));
+		CabinFill->SetCastShadows(false);
+		CabinFill->RegisterComponent();
+	}
+	CabinFill->SetIntensity(FMath::Max(0.f, CVarCabinFill.GetValueOnGameThread()));
+	CabinFill->SetVisibility(bInside);
 	if (Sound)
 	{
 		Sound->SetLowPassFilterEnabled(bInside);
@@ -321,7 +345,10 @@ void AZSSealHelo::SetInside(bool bNowInside)
 FVector AZSSealHelo::GetSeatEye(int32 Where) const
 {
 	const FSeatPlace& S = Seats[FMath::Clamp(Where, 0, SeatNum - 1)];
-	return S.At + FRotator(0.f, S.Yaw, 0.f).RotateVector(FVector(CVarHeloEye.GetValueOnGameThread(), 0.f, 122.f));   // (14 cm out he was leaning out of the door: no door in his picture)
+	TArray<FString> E;
+	CVarSeatEye.GetValueOnGameThread().ParseIntoArray(E, TEXT(":"));
+	const FVector Lean(E.Num() == 3 ? FCString::Atof(*E[0]) : 0.f, E.Num() == 3 ? FCString::Atof(*E[1]) : 0.f, E.Num() == 3 ? FCString::Atof(*E[2]) : 0.f);
+	return S.At + FRotator(0.f, S.Yaw, 0.f).RotateVector(FVector(CVarHeloEye.GetValueOnGameThread(), 0.f, 122.f)) + FRotator(0.f, S.Yaw, 0.f).RotateVector(Lean);   // (14 cm out he was leaning out of the door: no door in his picture)
 }
 
 float AZSSealHelo::GetSeatYaw(int32 Where) const
@@ -371,6 +398,45 @@ void AZSSealHelo::Unseat(AZSRaidSoldier* Who, const FVector& Feet, float Yaw)
 	Who->SetRiding(false);
 }
 
+bool AZSSealHelo::ClimbIn(AZSRaidSoldier* Who, int32 Where, float T)
+{
+	if (!Who || !Who->IsFit()) { return true; }
+	constexpr float FilmFrom = 0.85f, FilmTo = 3.75f, Up0 = 2.15f, Up1 = 2.95f;
+	const FSeatPlace& S = Seats[FMath::Clamp(Where, 0, SeatNum - 1)];
+	if (T < 0.f) { return false; }
+	if (Who->GetMenuPose() != 7)
+	{
+		UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HeloIn.A_ZS_Seal_HeloIn"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		const int32 Pelvis = Clip && Clip->GetSkeleton() ? Clip->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(TEXT("pelvis")) : INDEX_NONE;
+		if (Pelvis == INDEX_NONE) { Seat(Who, Where); return true; }
+		// Where the film has his hips by the time he sits: the door's edge has to be there.
+		FTransform Root0, Hip;
+		const FAnimExtractContext Ctx(double(FilmTo), false);
+		Clip->GetBoneTransform(Root0, FSkeletonPoseBoneIndex(0), Ctx, false);
+		Clip->GetBoneTransform(Hip, FSkeletonPoseBoneIndex(Pelvis), Ctx, false);
+		const FVector Own = Who->GetMesh()->GetRelativeTransform().TransformPosition((Hip * Root0).GetLocation());
+		ClimbOff = FVector(Own.X, Own.Y, 0.f);
+		Who->GetCharacterMovement()->StopMovementImmediately();
+		Who->GetCharacterMovement()->DisableMovement();
+		Who->UnCrouch();
+		Who->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Who->SetRiding(true);
+		Who->SetMenuPose(7, FilmFrom);
+		UE_LOG(LogZS, Log, TEXT("Seal: %s climbs aboard (his hips end %s from where he starts)."), *Who->CallSign.ToString(), *Own.ToCompactString());
+	}
+	const float Film = FilmFrom + T;
+	const float Yaw = GetActorRotation().Yaw + S.Yaw + 180.f;   // (he runs in, then turns and sits facing out)
+	const FTransform Here = GetActorTransform();
+	FVector Sit = Here.TransformPosition(S.At + FRotator(0.f, S.Yaw, 0.f).RotateVector(FVector(-8.f, 0.f, 0.f)));
+	FVector P = Sit - FRotator(0.f, Yaw, 0.f).RotateVector(ClimbOff);
+	const float Ground = AZSSealMap::HeightAt(P.X, P.Y);
+	P.Z = FMath::Lerp(Ground, float(Sit.Z), FMath::SmoothStep(Up0, Up1, Film));
+	Who->SetActorLocationAndRotation(P + FVector(0.f, 0.f, Who->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator(0.f, Yaw, 0.f));
+	if (Film < FilmTo) { return false; }
+	Seat(Who, Where);
+	return true;
+}
+
 bool AZSSealHelo::ClimbOut(AZSRaidSoldier* Who, int32 Where, float T)
 {
 	if (!Who || !Who->GetAttachParentActor()) { return true; }
@@ -416,7 +482,7 @@ void AZSSealHelo::TickGunner(float Dt)
 		{
 			if (!IsValid(S) || S->Team != EZSRaidTeam::Hostile || !S->IsFit()) { continue; }
 			const FVector To = S->GetActorLocation() - Muzzle;
-			if (To.SizeSquared() > Best || FVector::DotProduct(To.GetSafeNormal(), Side) < 0.3f) { continue; }
+			if (To.SizeSquared() > Best || FVector::DotProduct(To.GetSafeNormal(), Side) < 0.3f || (OnlyThese.Num() > 0 && !OnlyThese.Contains(S))) { continue; }
 			FHitResult Hit;
 			FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSSealGunner), false, this);
 			Q.AddIgnoredActor(S);
@@ -441,7 +507,7 @@ void AZSSealHelo::TickGunner(float Dt)
 	ZSRaidGunFX::Muzzle(this, EZSWeaponClass::LMG, Muzzle, Dir);
 	ZSRaidGunFX::PlayRecordedShot(this, EZSWeaponClass::LMG, TEXT("SF_LMG"), Muzzle, false, false, 0.8f);
 	if (bHit) { ZSRaidGunFX::Impact(this, Hit, Dir); }
-	if (FMath::FRand() < 0.05f)
+	if (FMath::FRand() < (OnlyThese.Num() > 0 ? 0.13f : 0.05f))
 	{
 		FPointDamageEvent Ev(70.f, Hit, Dir, nullptr);
 		S->TakeDamage(70.f, Ev, nullptr, this);

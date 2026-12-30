@@ -1,6 +1,7 @@
 #include "Combat/ZSBloodSubsystem.h"
 #include "Combat/ZSGoreSubsystem.h"
 #include "Raid/ZSRaidGunFX.h"
+#include "Raid/ZSRaidTerrain.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/DecalComponent.h"
@@ -54,6 +55,8 @@ static TAutoConsoleVariable<int32> CVarBloodLog(TEXT("zs.Blood.Log"), 0,
 	TEXT("Tests: 1 = log each rich blood hit (who, bone, power, splats placed) and each pool."));
 static TAutoConsoleVariable<FString> CVarBloodPoolLook(TEXT("zs.Blood.PoolLook"), TEXT("0.5_1.5_1"),
 	TEXT("Round 4: the pack's blood pools - times their own shine (SpecularValue), darkness (Darkness) and refraction (DistortIntensity). Live. Spaces or underscores between."));
+static TAutoConsoleVariable<float> CVarBloodDust(TEXT("zs.Blood.Dust"), 0.5f,
+	TEXT("SEAL raid: the colour of blood on dry ground (1 = as it is in the 1947 missions, 0.15 = near black). Read when the level starts."));
 static TAutoConsoleVariable<int32> CVarBloodGallery(TEXT("zs.Blood.Gallery"), 0,
 	TEXT("Tests: 1 lays every blood decal (the owner's 20, the pack's splatters and puddles) in rows on the ground ahead, left to right; 2 sprays the pack's hit sprays sideways, X-axis on the left, Z-axis on the right, for 4 s. Resets to 0."));
 
@@ -596,7 +599,7 @@ void UZSBloodSubsystem::SpawnPool(const FVector& Location)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSBloodPool), false);
 	if (GetWorld()->LineTraceSingleByChannel(Hit, Location + FVector(0.f, 0.f, 50.f), Location - FVector(0.f, 0.f, 200.f), ECC_Visibility, Params))
 	{
-		UMaterialInterface* Wet = PackBlood(true);
+		UMaterialInterface* Wet = DustPool ? DustPool.Get() : PackBlood(true);
 		if (FDecalSlot* Slot = NextSlot(BloodDecals, NextBlood, MaxBloodDecals, Wet ? Wet : (PoolMaterial ? PoolMaterial.Get() : SplatMaterial.Get())))
 		{
 			FRotator Rot = (-Hit.ImpactNormal).Rotation();
@@ -636,7 +639,7 @@ UZSBloodSubsystem::FDecalSlot* UZSBloodSubsystem::NextSlot(TArray<FDecalSlot>& P
 	// The pack's blood is drawn as saved (nothing of it is set per splat): put it straight on, so a firefight does not
 	// make a new material instance every hit. (Round 4: the owner's blood decals and the oil, the same.)
 	const bool bPack = PackPools.Contains(Material) || PackSplats.Contains(Material) || OwnerSplats.Contains(Material) || OilSplats.Contains(Material)
-		|| (OilPool && Material == OilPool.Get());
+		|| (OilPool && Material == OilPool.Get()) || DustSplats.Contains(Material) || (DustPool && Material == DustPool.Get());   // (an instance of an instance is refused: the ground showed squares of the engine's default)
 	Slot->Aspect = 1.f;
 	if (bPack)
 	{
@@ -1074,6 +1077,31 @@ void UZSBloodSubsystem::EnsureRich()
 			OwnerSplats.Add(M);
 		}
 	}
+	// The valley: blood in dust. Our own splat and pool, dark, and soaked in rather than lying wet (the packs' read as red paint in the sun).
+	if (AZSRaidTerrain::IsSealTheatre())
+	{
+		const FLinearColor Dry(CVarBloodDust.GetValueOnGameThread(), CVarBloodDust.GetValueOnGameThread() * 0.62f, CVarBloodDust.GetValueOnGameThread() * 0.55f, 1.f);
+		if (UMaterialInterface* Splat = LoadMat(TEXT("MI_ZS_BloodSplat")))
+		{
+			for (int32 f = 0; f < 4; ++f)
+			{
+				UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Splat, this);
+				M->SetScalarParameterValue(TEXT("Frame"), float(f));
+				M->SetVectorParameterValue(TEXT("Tint"), Dry);
+				M->SetScalarParameterValue(TEXT("RoughThin"), 0.9f);
+				M->SetScalarParameterValue(TEXT("RoughThick"), 0.55f);
+				DustSplats.Add(M);
+			}
+		}
+		if (UMaterialInterface* Pool = LoadMat(TEXT("MI_ZS_BloodPool")))
+		{
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Pool, this);
+			M->SetVectorParameterValue(TEXT("Tint"), Dry);
+			M->SetScalarParameterValue(TEXT("RoughThin"), 0.85f);
+			M->SetScalarParameterValue(TEXT("RoughThick"), 0.4f);
+			DustPool = M;
+		}
+	}
 	// Oil for the converted men: our splat and pool, near black and glossy.
 	if (UMaterialInterface* Splat = LoadMat(TEXT("MI_ZS_BloodSplat")))
 	{
@@ -1143,6 +1171,7 @@ UMaterialInterface* UZSBloodSubsystem::SplatterDecal(bool bOil)
 	{
 		return OilSplats[FMath::RandRange(0, OilSplats.Num() - 1)].Get();
 	}
+	if (DustSplats.Num() > 0) { return DustSplats[FMath::RandRange(0, DustSplats.Num() - 1)].Get(); }
 	// Mostly the owner's wet splatters, now and then the pack's.
 	if (OwnerSplats.Num() > 0 && (FMath::FRand() < 0.75f || PackSplats.Num() == 0))
 	{
@@ -1187,7 +1216,8 @@ void UZSBloodSubsystem::PlaceSplat(const FVector& Location, const FVector& Norma
 
 void UZSBloodSubsystem::PlacePool(const FVector& Ground, const FVector& Normal, float Size, bool bOil, float GrowRate)
 {
-	UMaterialInterface* Wet = bOil ? OilPool.Get() : PackBlood(true);
+	UMaterialInterface* Wet = bOil ? OilPool.Get() : DustPool ? DustPool.Get() : PackBlood(true);
+	if (DustPool) { Size *= 0.72f; }
 	if (!Wet)
 	{
 		Wet = PoolMaterial ? PoolMaterial.Get() : SplatMaterial.Get();

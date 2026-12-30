@@ -1,4 +1,5 @@
 #include "Raid/ZSGameMode_Raid.h"
+#include "Core/ZSCharacterCatalog.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "RenderTimer.h"
@@ -619,6 +620,27 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 				bSeal ? FName(TEXT("AR_M4")) : FName(i % 3 == 2 ? TEXT("AR_AKS74T") : TEXT("AR_AKS74")), FText::FromString(FString::Printf(TEXT("%s %d"), bSeal ? TEXT("Test SEAL") : TEXT("Test guard"), i + 1)));
 		}
 	}
+	else if (What == TEXT("parade"))
+	{
+		// "parade 0|1|2 [turn] [metres]": the SEAL team, the eight fighters or the seven outfits in a row in front of you, each
+		// turned that far from facing you (tests: every pose and coat from every side). The last row goes.
+		static TArray<TWeakObjectPtr<AZSRaidSoldier>> Row;
+		for (const TWeakObjectPtr<AZSRaidSoldier>& R : Row) { if (R.IsValid()) { R->Destroy(); } }
+		Row.Reset();
+		static const TCHAR* Guns[] = { TEXT("SF_AK"), TEXT("SF_AK"), TEXT("SF_PKM"), TEXT("SF_AK"), TEXT("SF_SVD"), TEXT("SF_AK"), TEXT("SF_AK"), TEXT("SF_RPG") };
+		const int32 Kind = FMath::RoundToInt32(A), Count = Kind == 0 ? 4 : Kind == 1 ? ZSCharacterCatalog::FighterBodies : ZSCharacterCatalog::SealBodies;
+		const FRotator Yaw(0.f, PC->GetControlRotation().Yaw, 0.f);
+		const FVector Fwd = Yaw.Vector(), Right = FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y);
+		for (int32 i = 0; i < Count; ++i)
+		{
+			static const int32 Team[] = { ZSCharacterCatalog::SealBody, ZSCharacterCatalog::MarksmanBody, ZSCharacterCatalog::SealBody + 1, ZSCharacterCatalog::CorpsmanBody };
+			static const TCHAR* TeamGuns[] = { TEXT("SF_CQB"), TEXT("SF_DMR"), TEXT("SF_LMG"), TEXT("SF_SCAR") };
+			const FVector P = Char->GetActorLocation() + Fwd * (C > 0.f ? C : 5.f) * 100.f + Right * (i - (Count - 1) * 0.5f) * (Count > 4 ? 115.f : 150.f);
+			AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Seal, FVector(P.X, P.Y, AZSRaidTerrain::HeightAt(P.X, P.Y) + 50.f), Yaw.Yaw + 180.f + B,
+				Kind == 0 ? Team[i] : Kind == 1 ? ZSCharacterCatalog::Fighter(i) : ZSCharacterCatalog::SealBody + i, Kind == 0 ? FName(TeamGuns[i]) : Kind == 1 ? FName(Guns[i]) : FName(TEXT("SF_CQB")), FText::FromString(TEXT("Row")));
+			if (S) { S->SetRiding(true); Row.Add(S); }
+		}
+	}
 	else if (What == TEXT("at"))
 	{
 		// Stand at (A, B) on the floor at height C (tests: inside a building, where ZSWarp would land on its roof).
@@ -805,6 +827,17 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			PC->PlayerCameraManager->SetGameCameraCutThisFrame();   // (no motion blur smeared across the jump)
 		}
 		UE_LOG(LogZS, Log, TEXT("Raid tp: %s facing %.0f."), *Char->GetActorLocation().ToCompactString(), C);
+	}
+	else if (What == TEXT("bring"))
+	{
+		// "ZSRaid bring": the squad, to a few metres behind you (tests: pictures of what they do at a place you were put down).
+		const FVector Back = -FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector(), Side = FVector::CrossProduct(FVector::UpVector, Back);
+		for (int32 i = 0; i < Squad.Num(); ++i)
+		{
+			if (!IsValid(Squad[i]) || !Squad[i]->IsFit()) { continue; }
+			const FVector P = Char->GetActorLocation() + Back * (250.f + 90.f * i) + Side * (i - 1) * 190.f;
+			Squad[i]->TeleportTo(FVector(P.X, P.Y, Char->GetActorLocation().Z + 25.f), Char->GetActorRotation(), false, true);
+		}
 	}
 	else if (What == TEXT("lift"))
 	{

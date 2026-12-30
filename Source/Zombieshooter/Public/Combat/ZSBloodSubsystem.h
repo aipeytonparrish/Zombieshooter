@@ -164,6 +164,10 @@ private:
 	TArray<double> SprayTimes;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> OwnerSplats;   // /Game/blooddecals (normal-mapped, wet)
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> OilSplats;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInterface>> DustSplats;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> DustPool;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> OilPool;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> WoundBase;
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<class UNiagaraSystem>> Sprays;

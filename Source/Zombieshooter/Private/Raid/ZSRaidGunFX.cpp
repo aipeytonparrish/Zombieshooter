@@ -123,6 +123,7 @@ namespace
 		if (Id == TEXT("SF_AK")) { return TEXT("ARAK47"); }
 		if (Id == TEXT("SF_PKM")) { return TEXT("MGPKP"); }
 		if (Id == TEXT("SF_SVD")) { return TEXT("DMRSVD"); }
+		if (Id == TEXT("SF_RPG")) { return TEXT("DMRM82"); }
 		if (Id == TEXT("AR_A15")) { return TEXT("ARM16"); }
 		if (Id == TEXT("AR_T21")) { return TEXT("ARFAMAS"); }
 		if (Id == TEXT("SMG_MP5")) { return TEXT("SMGPP2000"); }

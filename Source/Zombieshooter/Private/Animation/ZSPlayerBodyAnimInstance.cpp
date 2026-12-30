@@ -17,6 +17,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Movement/ZSMovementComponent.h"
 
+static TAutoConsoleVariable<FString> CVarZSUpright(TEXT("zs.Body.Upright"), TEXT("0.9 0.5"),
+	TEXT("SEAL raid: how much of a man standing still stands straight, with his gun down and with it up (0 0 = the rifle set's own bent knees)."));
 static TAutoConsoleVariable<int32> CVarZSBodyGrip(TEXT("zs.BodyGrip"), 1,
 	TEXT("Third-person hands on the gun: 1 = palms turned to the grip and fingers wrapped round it, 0 = the clip's own hands."));
 static TAutoConsoleVariable<float> CVarZSSlidePose(TEXT("zs.Slide.Pose"), 2.f,
@@ -331,6 +333,7 @@ void UZSPlayerBodyAnimInstance::LoadClips()
 		return;
 	}
 	IdleLowered = LoadRifle(TEXT("InPlace/Rifle_Idle_GunDown"));
+	UprightClip = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_AtEase.A_ZS_Menu_AtEase"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 #if WITH_EDITOR   // (the animation data model is editor-only: a packaged game logs nothing here)
 	{
 		static bool bLogged = false;
@@ -788,7 +791,7 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	if (LoiterClip)
 	{
 		// (In at his own pace, out as fast as a startled man moves.)
-		LoiterW = FMath::FInterpConstantTo(LoiterW, bLoiterOn ? 1.f : 0.f, Dt, bLoiterOnce ? (bLoiterOn ? 9.f : 3.2f) : bLoiterOn ? 1.1f : 2.6f);
+		LoiterW = FMath::FInterpConstantTo(LoiterW, bLoiterOn ? 1.f : 0.f, Dt, bLoiterOnce ? (bLoiterOn ? LoiterIn : 3.2f) : bLoiterOn ? 1.1f : 2.6f);
 		if (bLoiterOnce)
 		{
 			LoiterTime = FMath::Min(LoiterTime + Dt, LoiterClip->GetPlayLength() - 0.01f);
@@ -904,6 +907,11 @@ void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	LoweredAlpha = FMath::FInterpTo(LoweredAlpha, Input.bHighCover && Input.AimAlpha < 0.5f ? 1.f : 0.f, Dt, 6.f);
 	const float MoveTarget = (Input.bSliding ? 0.f : FMath::GetMappedRangeValueClamped(ProneMode == 2 ? FVector2D(4.f, 30.f) : FVector2D(20.f, 90.f), FVector2D(0.f, 1.f), Speed));
 	MoveAlpha = FMath::FInterpTo(MoveAlpha, MoveTarget, Dt, 10.f);
+	{
+		const FVector2D Stand = ZSParse2(CVarZSUpright.GetValueOnGameThread(), FVector2D(0.9f, 0.5f));
+		const bool bUp = Input.bUpright && Speed < 25.f && FMath::Abs(Input.YawRate) < 40.f && !bAir;
+		UprightW = FMath::FInterpTo(UprightW, bUp ? FMath::Clamp(FMath::Lerp(Stand.X, Stand.Y, Input.AimAlpha), 0.f, 1.f) : 0.f, Dt, bUp ? 3.5f : 9.f);
+	}
 	// (Round 4: the run cycle from a lower speed - longer, slower strides at the jog: zs.Anim.RunBand.)
 	const FVector2D RunBand = ZSParse2(CVarZSAnimRunBand.GetValueOnGameThread(), FVector2D(130.f, 300.f));
 	RunAlpha = FMath::FInterpTo(RunAlpha, FMath::GetMappedRangeValueClamped(FVector2D(RunBand.X, FMath::Max(RunBand.Y, RunBand.X + 10.f)), FVector2D(0.f, 1.f), Speed), Dt, 8.f);
@@ -1119,7 +1127,11 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	const float Ground = Base * (1.f - AirAlpha);
 	const float Prone = Ground * ProneW;
 	// (Round 4: the stopping steps take their share of the standing body.)
-	const float StandAll = Ground * (1.f - CrouchAlpha) * (1.f - ProneW);
+	// (The SEAL raid: the rifle set's idle is a fighter's half squat, and every man resting in it looked broken. Standing still he
+	// stands up: nearly all of it with the gun down, part of it at the aim. Any step, turn or fall and it is gone.)
+	const float Up = UprightClip ? Ground * (1.f - CrouchAlpha) * (1.f - ProneW) * UprightW : 0.f;
+	AddLayer(Out, UprightClip, IdleTime, Up, true);
+	const float StandAll = Ground * (1.f - CrouchAlpha) * (1.f - ProneW) - Up;
 	// (Round 9: the soldiers' matched clip takes the whole of the standing body, and the crouched one with bMatchCrouch;
 	// what is under it here is only for the blend in and out.)
 	const float Matched = MatchState.Weight;

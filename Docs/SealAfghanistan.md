@@ -8,12 +8,12 @@ valley, takes the intel from a walled compound and flies out. In the code the mo
 ## 1. The run
 
 1. **Front end.** The team stands by the helicopter on the pad: you, Mako, Brick and Doc. You choose your outfit, your
-   guns and their looks, and deploy.
+   guns and their looks, and the hour: first light, or the end of the day (`zs.Seal.Hour`). Then you deploy.
 2. **Insertion.** About 37 seconds: the helicopter comes over the last ridge, then you sit in its open door next to a
    team mate, with the valley and the village below. You can look around. It lands in the dry river bed, two of the
    team jump off beside you, and you follow them out with control.
 3. **The fields and the village (GRANITE).** Patrols, men on roofs and in houses, and seven civilians. Hurting a
-   civilian fails the mission.
+   civilian fails the mission. The compound and the houses along the way are open and furnished, 59 rooms in all.
 4. **The gate and the compound (COPPER).** A walled yard, towers, a barracks, a store and the main house. Two jobs here
    are yours to take or leave, and both pay: pull down the **radio mast** (fewer men are sent after you) and blow the
    **arms store**. A squad mate kicks the main house's door in for you.
@@ -44,6 +44,15 @@ nothing from the earlier modes is lost. Tests always run with `-ZSNoSave`.
   from a plan (`Tools/Seal/houses.py`) and wear the Meshy textures. Meshy's own houses stand in the distance.
 - **Terrain.** Meshy cannot make kilometres of ground. The valley is computed (`make_valley.py`, `valley_mesh.py`) and
   wears the Meshy textures.
+- **Trees and leaves** (round 4). Meshy makes a tree as one solid lump. The poplars, fruit trees and bushes are grown in
+  Blender (`Tools/Seal/trees.py`): trunk, branches, and leaf cards that stir in the wind near you. The leaves are cut from
+  flat pictures made with Higgsfield (`leaf_sheet.py`), because Meshy's picture tool cuts the background away.
+- **The ground** wears four surfaces laid by a painted map (`ground_mask.py`): packed lanes with ruts, straw, green by the
+  water, plain dust.
+- **The helicopter's cabin** (`helo_cabin.py`): lining, floor, straps, pouches, instrument panel and seats, made in Blender
+  to fit inside Meshy's hull. The aircrew's suits were dyed green (`flightsuit.py`).
+- **Faces** (`faces.py`): every head has a talking, a blinking and a scowling shape, set by hand-measured mouths and eyes.
+  The game moves them (`ZSFaces.cpp`). Men behind glasses, goggles or a visor do not blink.
 - **Motion.** Higgsfield filmed 23 clips of single performers (`kling_4_0_flash`, 720p). Meshy `video_to_motion` turned
   them into motion, and `Tools/Seal/retarget.py` put them on the game's skeleton.
 - **Import.** `sh Tools/Seal/import.sh` rebuilds everything in the project from `SourceArt/ThirdParty/SealAfghan`.
@@ -53,13 +62,13 @@ ignored). From a clone the mode starts, but without its art.
 
 ## 4. Credits used
 
-| Account | Start | Used in rounds 1-2 | Used in round 3 | This mode in all | Balance, 30 Dec |
-|---|---|---|---|---|---|
-| Meshy | 13,804 | 4,862 | 352 (six more fighter bodies) | 5,214 | 7,825 |
-| Higgsfield | 2,118.9 | 235 | 0 | 235 | 1,721.65 |
+| Account | Start | Used in rounds 1-2 | Used in round 3 | Used in round 4 | This mode in all | Balance, 30 Dec |
+|---|---|---|---|---|---|---|
+| Meshy | 13,804 | 4,862 | 352 (six more fighter bodies) | 267 (stall, goat, laundry, pump, threshing floor, tries for leaves) | 5,481 | 7,343 |
+| Higgsfield | 2,118.9 | 235 | 0 | 4.5 (flat pictures of leaves) | 239.5 | 1,681.15 |
 
-The balances fell by more than this mode used: other work on the same accounts took about 765 Meshy and 162 Higgsfield
-credits on the night of 29-30 December. No credits were bought and no plan was changed. ElevenLabs was not used.
+The balances fell by more than this mode used: other work on the same accounts took about 980 Meshy and 198 Higgsfield
+credits on 29 and 30 December. No credits were bought and no plan was changed. ElevenLabs was not used.
 
 ## 5. What is still a stand-in
 
@@ -94,6 +103,11 @@ moves. Still unused: the filmed kneel and wounded clips (the packs' versions joi
   called fixed.
 - Blast effects are loaded and compiled before the raid starts, and the guns load one by one while you read the briefing.
   Both used to stop the picture in the middle of play.
+- `au.ForceSyncAudioDecodes=1`: the sound thread unpacks its own sounds. Before that, a busy PC made the gunfire cut out
+  (28 times in one run, once for 2 seconds). Switched on and off through one raid it made no measurable difference to
+  the frame rate.
+- `ZSRaid+pinch+R` tries a person's body in every place within R metres and reports any it could not leave.
+- `zs.Raid.FacesTest=1|2|3` holds every face talking, wincing or with its eyes shut.
 - Close other heavy programs before measuring the frame rate. With Unity, Roblox Studio, Blender and a video encoder
   working at the same time, the same raid fell from 85 frames a second to 55, and once to 30.
 - Look at faces at full size, not on a contact sheet. Until 30 December every body wore dark blotches on its skin and

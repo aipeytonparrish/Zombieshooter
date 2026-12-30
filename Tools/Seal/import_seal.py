@@ -106,7 +106,7 @@ class G:
 
 
 def prop_master():
-    g = G("/Game/ZS/Materials/M_ZS_SealProp", used_with_nanite=True, used_with_instanced_static_meshes=True, used_with_skeletal_mesh=True)
+    g = G("/Game/ZS/Materials/M_ZS_SealProp", used_with_nanite=True, used_with_instanced_static_meshes=True, used_with_skeletal_mesh=True, used_with_morph_targets=True)
     c = g.tex("BaseColor", "color"); n = g.tex("Normal", "normal"); r = g.tex("Roughness", "gray"); m = g.tex("Metallic", "gray"); ao = g.tex("AO", "gray")
     lum = g.op("DotProduct", (c, "RGB"), g.n("Constant3Vector", constant=unreal.LinearColor(0.3, 0.59, 0.11, 1)))
     sat = g.op("Max", g.op("LinearInterpolate", lum, (c, "RGB"), g.s("Saturation", 1.0)), None, const_b=0.0)
@@ -191,6 +191,11 @@ LAYER(SC, SCN, 0.30, wS, 0.92)
 LAYER(GV, GVN, 0.62, wG, 0.80)
 LAYER(FD, FDN, 0.38, wF, 0.95)
 LAYER(PT, PTN, 0.37, wP, 0.94)
+float2 mu = p / 708.0 + 0.5; float3 mk = all(abs(p) < 353) ? Texture2DSampleGrad(MK, SMP, mu, DU / 708.0, DV / 708.0).rgb : float3(0, 0, 0.5); mk = lerp(mk, float3(0, 0, 0.5), smoothstep(0.30, 0.55, slope));
+float wT = saturate((mk.g - 0.28 + (m3 - 0.5) * 0.55 + (m2 - 0.5) * 0.35) * 2.3) * (1 - wG * 0.6), wW = saturate((mk.r - 0.34 + (m3 - 0.5) * 0.75 + (m2 - 0.5) * 0.55) * 2.0), gn = saturate((mk.b - 0.56) * 2.6 + (m3 - 0.5) * 0.7 * step(0.56, mk.b)), rd = saturate((0.46 - mk.b) * 2.2);
+LAYER(TD, TDN, 0.40, wT, 0.90)
+LAYER(SW, SWN, 0.50, wW, 0.95)
+col *= 1 - 0.42 * rd; ro -= 0.10 * rd; { float gl = dot(col, float3(0.3, 0.59, 0.11)); col = lerp(col, gl * float3(0.92, 1.0, 0.56), gn * 0.45); }
 float3 N = normalize(Nv + float3(nr * lerp(1.15, 0.6, far), 0));
 if (wC > 0.004) { float3 bw = pow(abs(Nv), 4); bw /= dot(bw, 1); float ks = 0.115; float3 q = WP * 0.01 * ks; float3 qx = DDXP * ks, qy = DDYP * ks; float3 c = 0; float3 na = 0;
  #define TP(T, uv, dx, dy) Texture2DSampleGrad(T, SMP, uv, dx, dy)
@@ -199,7 +204,7 @@ if (wC > 0.004) { float3 bw = pow(abs(Nv), 4); bw /= dot(bw, 1); float ks = 0.11
  if (bw.z > 0.02) { c += bw.z * TP(CL, q.xy, qx.xy, qy.xy).rgb; float2 nn = UnpackNormalMap(TP(CLN, q.xy, qx.xy, qy.xy)).xy; na += bw.z * float3(nn, 0); }
  float beds = n.F(float2(WP.z * 0.0019 + m1 * 2.4 + m2 * 0.7, 3.3)); if (dist > 40) { float gk = saturate((dist - 40) / 160) * lerp(1.0, 0.45, saturate((dist - 1500) / 3000)); float3 hv = 0; for (int gi = 0; gi < 3; ++gi) { float2 gp = p + float2(gi == 1 ? 1.6 : 0, gi == 2 ? 1.6 : 0); float2 gw = gp + 9 * float2(n.F(gp * 0.021), n.F(gp * 0.021 + 40)); hv[gi] = abs(n.F(gw * 0.045) - 0.5) * 9 + abs(n.F(gw * 0.12 + 7) - 0.5) * 3.4; } na += float3(hv.x - hv.y, hv.x - hv.z, 0) * 0.42 * gk; c *= lerp(1, 0.62 + 0.13 * hv.x, gk); }
  c = lerp(c, c * float3(1.25, 1.02, 0.80), 0.75) * lerp(0.72, 1.28, beds); col = lerp(col, c * RockTint.rgb, wC); N = normalize(lerp(N, normalize(Nv + na * 1.1 * (1 - vf * 0.65)), wC)); ro = lerp(ro, 0.88, wC); }
-col *= lerp(0.80, 1.18, m1) * lerp(0.92, 1.07, m2); float lum = dot(col, float3(0.3, 0.59, 0.11)); col = lerp(col, lum * float3(1.22, 1.0, 0.74), Dust * saturate(0.35 + far * 0.5) * (1 - wF * 0.7) * (1 - wG * 0.5));
+col *= lerp(0.80, 1.18, m1) * lerp(0.92, 1.07, m2); float lum = dot(col, float3(0.3, 0.59, 0.11)); col = lerp(col, lum * float3(1.22, 1.0, 0.74), Dust * saturate(0.35 + far * 0.5) * (1 - wF * 0.7) * (1 - wG * 0.5) * (1 - gn * 0.8) * (1 - max(wT, wW) * 0.55));
 Nrm = N; Rough = ro; Occ = saturate(0.55 + hb * 1.6); return col * Tint.rgb;"""
 
 
@@ -220,7 +225,7 @@ def ground_master():
     for nm, ty in (("Nrm", "FLOAT3"), ("Rough", "FLOAT1"), ("Occ", "FLOAT1")):
         o = unreal.CustomOutput(); o.set_editor_property("output_name", nm); o.set_editor_property("output_type", getattr(unreal.CustomMaterialOutputType, "CMOT_" + ty)); outs.append(o)
     wp = g.op("TruncateLWC", g.n("WorldPosition")); m = g.op("Multiply", wp, None, const_b=0.01); dx, dy = g.op("DDX", m), g.op("DDY", m)
-    custom(g, c, outs, [(a + b, k) for a in ("A", "GR", "SC", "GV", "FD", "PT", "CL") for b, k in (("", "color"), ("N", "normal"))],
+    custom(g, c, outs, [(a + b, k) for a in ("A", "GR", "SC", "GV", "FD", "PT", "TD", "SW", "CL") for b, k in (("", "color"), ("N", "normal"))] + [("MK", "mask")],
            [("WP", wp), ("DDXP", dx), ("DDYP", dy), ("DU", g.op("ComponentMask", dx, r=True, g=True, b=False, a=False)), ("DV", g.op("ComponentMask", dy, r=True, g=True, b=False, a=False)), ("VN", g.n("VertexNormalWS")), ("VC", vc4(g)), ("CP", g.op("TruncateLWC", g.n("CameraPositionWS"))),
             ("Tint", g.v("Tint", 1, 1, 1)), ("RockTint", g.v("RockTint", 1.0, 0.92, 0.82)), ("Dust", g.s("Dust", 0.55))])
     g.out(c, "BASE_COLOR"); g.out((c, "Nrm"), "NORMAL"); g.out((c, "Rough"), "ROUGHNESS"); g.out((c, "Occ"), "AMBIENT_OCCLUSION"); g.out(g.s("Specular", 0.22), "SPECULAR"); return g.done()
@@ -260,11 +265,13 @@ def instance(path, parent, texs, scalars=None, vectors=None):
 
 
 # What men walk and shoot against is the fallback mesh: a rock or a tree does not need 5,000 triangles of it, 200 times over.
-LIGHT = ("rock_", "tree_", "bush", "bricks", "sacks", "pots", "firewood", "drum_", "cart", "jerry", "satdish", "hay", "weapon_rack", "crate", "car_", "truck", "motorbike", "generator", "goat_pen", "rockets", "bed_", "cushions", "radio", "well")
+LIGHT = ("tr_", "goat", "stall", "laundry", "pump", "threshing", "rock_", "tree_", "bush", "bricks", "sacks", "pots", "firewood", "drum_", "cart", "jerry", "satdish", "hay", "weapon_rack", "crate", "car_", "truck", "motorbike", "generator", "goat_pen", "rockets", "bed_", "cushions", "radio", "well")
 
 
 def light(name):
-    n = name.lower().replace("sm_", ""); return 0.12 if any(n.startswith(k) for k in LIGHT) else 1.0
+    n = name.lower().replace("sm_", "")
+    if n.startswith("tr_") and (n.endswith("_l") or "straw" in n or "stubble" in n): return 1.0
+    return 0.12 if any(n.startswith(k) for k in LIGHT) else 1.0
 
 
 def solid(mesh, nanite=True):
@@ -273,6 +280,9 @@ def solid(mesh, nanite=True):
         s = mesh.get_editor_property("nanite_settings"); s.set_editor_property("enabled", True)
         for k, v in (("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES), ("fallback_percent_triangles", keep), ("keep_percent_triangles", 1.0)):
             s.set_editor_property(k, v)
+        if mesh.get_name().endswith("_l"):
+            try: s.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)
+            except Exception as e: log("no shape preservation: %s" % e)
         mesh.set_editor_property("nanite_settings", s)
     bs = mesh.get_editor_property("body_setup")
     if bs:
@@ -295,9 +305,38 @@ def mat(name, builder):
 
 
 PROP = mat("M_ZS_SealProp", prop_master)
+if not PROP.get_editor_property("used_with_morph_targets"):      # (without it a face that moves is drawn in the engine's plain black-grey)
+    PROP.set_editor_property("used_with_morph_targets", True); mel.recompile_material(PROP); eal.save_loaded_asset(PROP); log("prop material: morph targets on")
 TILE = mat("M_ZS_SealTile", tile_master)
 ADOBEM = mat("M_ZS_SealAdobe", adobe_master)
 GROUNDM = mat("M_ZS_SealGround", ground_master)
+
+
+def leaf_master():
+    """Leaves: cut out, lit through, no two trees quite one green, moved a little by the air."""
+    g = G("/Game/ZS/Materials/M_ZS_SealLeaf", blend_mode=unreal.BlendMode.BLEND_MASKED, shading_model=unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE, two_sided=True, used_with_nanite=True, used_with_instanced_static_meshes=True, opacity_mask_clip_value=0.4)
+    c = g.tex("Leaf", "color"); vc = g.n("VertexColor"); rnd = g.n("VertexInterpolator"); g.link(g.n("PerInstanceRandom"), rnd, "")
+    lum = g.op("DotProduct", (c, "RGB"), g.n("Constant3Vector", constant=unreal.LinearColor(0.3, 0.59, 0.11, 1)))
+    tone = g.op("LinearInterpolate", g.v("ToneA", 0.86, 1.0, 0.62), g.v("ToneB", 1.22, 1.04, 0.58), g.op("Saturate", g.op("Add", g.op("Multiply", rnd, None, const_b=0.6), g.op("Multiply", (vc, "G"), None, const_b=0.4))))
+    col = g.op("Multiply", g.op("LinearInterpolate", (c, "RGB"), g.op("Multiply", lum, tone), g.s("Tone", 0.55)), g.op("Multiply", g.s("Bright", 1.0), g.op("LinearInterpolate", None, None, (vc, "R"), const_a=0.55, const_b=1.05)))
+    g.out(col, "BASE_COLOR"); g.out(g.op("Multiply", col, g.v("Through", 0.75, 0.95, 0.35)), "SUBSURFACE_COLOR"); g.out((c, "A"), "OPACITY_MASK"); g.out(g.s("Roughness", 0.72), "ROUGHNESS"); g.out(g.s("Specular", 0.22), "SPECULAR"); g.out(g.op("LinearInterpolate", None, None, (vc, "R"), const_a=0.45, const_b=1.0), "AMBIENT_OCCLUSION")
+    side = g.n("TwoSidedSign"); g.out(g.op("AppendVector", g.n("Constant2Vector", r=0.0, g=0.0), side), "NORMAL")      # (the light is the crown's, whichever way a card is seen)
+    w = g.n("Custom", code="float3 w = WP * 0.01; float t = Tm; float gust = 0.55 + 0.45 * sin(t * 0.37 + dot(w.xy, float2(0.05, 0.03))); float3 o = float3(sin(t * 1.9 + dot(w, float3(1.7, 1.1, 0.9))), cos(t * 1.6 + dot(w, float3(1.2, 1.9, 0.7))), 0.6 * sin(t * 2.7 + dot(w, float3(2.3, 0.7, 1.9)))); return o * gust * Tip * Amount;", output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, description="air")
+    arr = []
+    for nm in ("WP", "Tm", "Tip", "Amount"):
+        i = unreal.CustomInput(); i.set_editor_property("input_name", nm); arr.append(i)
+    w.set_editor_property("inputs", arr)
+    for nm, e in (("WP", g.op("TruncateLWC", g.n("WorldPosition", world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS))), ("Tm", g.n("Time")), ("Tip", (vc, "B")), ("Amount", g.s("Air", 2.2))): g.link(e, w, nm)
+    g.out(w, "WORLD_POSITION_OFFSET"); return g.done()
+
+
+LEAFM = mat("M_ZS_SealLeaf", leaf_master)
+for nm in ("poplar", "mulberry"):
+    d_ = "/Game/ZS_Imported/Seal/Tiles"
+    if need("leaves", d_ + "/MI_leaf_" + nm, PREP + "leaf_%s_C.png" % nm):
+        t = texture(PREP + "leaf_%s_C.png" % nm, d_, "color")
+        t.set_editor_property("do_scale_mips_for_alpha_coverage", True); t.set_editor_property("alpha_coverage_thresholds", unreal.Vector4(0, 0, 0, 0.4)); eal.save_loaded_asset(t)
+        instance(d_ + "/MI_leaf_" + nm, LEAFM, {"Leaf": t}, {"Tone": 0.6, "Bright": 1.12}, {"ToneA": (0.74, 1.0, 0.46), "ToneB": (1.02, 1.04, 0.50)}); log("leaves " + nm)
 
 for name, s in SPEC.get("tiles", {}).items():
     dest = "/Game/ZS_Imported/Seal/Tiles"; b = PREP + name
@@ -338,7 +377,7 @@ def tile_tex(n_, k):
 # soil: 25-30 %), so it burnt white through every door, and the plaster had four times as much red as blue in it.
 #                 brightness, saturation
 GRADE = {"mudplaster": (1.0, 0.56), "mudbrick": (0.92, 0.60), "ground_01": (0.50, 0.86), "dirt": (0.56, 0.80), "gravel": (0.66, 1.0), "grass": (0.62, 0.76), "field": (0.95, 0.80), "ceiling": (1.1, 0.70),
-         "roofmud": (1.0, 0.80), "plasterwhite": (0.86, 1.0), "scree": (1.05, 0.9)}
+         "roofmud": (1.0, 0.80), "plasterwhite": (0.86, 1.0), "scree": (1.05, 0.9), "straw": (0.66, 0.92), "trampled": (0.86, 0.85), "barkpale": (0.62, 0.9), "barkdark": (0.80, 0.75)}
 for n_, (br, sa) in GRADE.items():
     t = tile_tex(n_, "_C")
     if t and (abs(t.get_editor_property("adjust_brightness") - br) > 0.001 or abs(t.get_editor_property("adjust_saturation") - sa) > 0.001):
@@ -348,13 +387,15 @@ for nm, a_, b_, sc, ve in (("Adobe", "mudplaster", "mudbrick", {}, {"Tint": (0.8
         ("InWhite", "plasterwhite", "mudplaster", {"FootAmount": 0.45}, {"Tint": (0.92, 0.88, 0.80)}), ("InBlue", "plasterpaint", "mudplaster", {"FootAmount": 0.45}, {"Tint": (0.85, 0.85, 0.82)}), ("InMud", "mudplaster", "mudbrick", {"FootAmount": 0.4}, {"Tint": (0.84, 0.86, 0.90)}),
         ("Floor", "dirtfloor", "dirt", {"Macro": 0.35}, {}), ("Roof", "roofmud", "mudplaster", {"FootAmount": 0.0}, {"Tint": (1.05, 0.98, 0.88)}), ("Wood", "planks", "planks", {"ScaleA": 0.8, "Fallen": 0.0, "FootAmount": 0.0}, {"Tint": (0.75, 0.6, 0.48)}), ("Ceil", "ceiling", "ceiling", {"ScaleA": 0.9, "Fallen": 0.0, "FootAmount": 0.0}, {"Tint": (0.7, 0.66, 0.6)}),
         ("Iron", "roofmud", "roofmud", {"ScaleA": 1.5, "Fallen": 0.0, "FootAmount": 0.0}, {"Tint": (0.25, 0.25, 0.27)}),
+        ("strawstalk", "straw", "straw", {"ScaleA": 1.0, "Fallen": 0.0, "FootAmount": 0.0, "Bump": 0.0}, {"Tint": (1.35, 1.34, 1.16)}),
         ("Stone", "stonewall", "stonewall", {"ScaleA": 0.5, "Fallen": 0.0}, {})):
     if (not eal.does_asset_exist(TD + "MI_" + nm) or "looks" in ONLY) and tile_tex(a_, "_C"):
         instance(TD + "MI_" + nm, ADOBEM, {"T_A": tile_tex(a_, "_C"), "T_AN": tile_tex(a_, "_N"), "T_AO": tile_tex(a_, "_ORH"), "T_B": tile_tex(b_, "_C"), "T_BN": tile_tex(b_, "_N"), "T_BO": tile_tex(b_, "_ORH")}, sc, ve); log("surface " + nm)
 if (not eal.does_asset_exist(TD + "MI_Ground") or "looks" in ONLY) and tile_tex("cliff", "_C"):
     t = {}
-    for k, n_ in (("A", "ground_01"), ("GR", "grass"), ("SC", "scree"), ("GV", "gravel"), ("FD", "field"), ("PT", "dirt"), ("CL", "cliff")):
+    for k, n_ in (("A", "ground_01"), ("GR", "grass"), ("SC", "scree"), ("GV", "gravel"), ("FD", "field"), ("PT", "dirt"), ("TD", "trampled"), ("SW", "straw"), ("CL", "cliff")):
         t["T_" + k] = tile_tex(n_, "_C"); t["T_" + k + "N"] = tile_tex(n_, "_N")
+    t["T_MK"] = texture(PREP + "ground_mask.png", TD[:-1], "gray")
     instance(TD + "MI_Ground", GROUNDM, t); log("surface Ground")
 VAL = PREP + "valley/"; VD = "/Game/ZS_Imported/Seal/Valley"
 for f in sorted(os.listdir(VAL)) if os.path.isdir(VAL) else []:
@@ -471,6 +512,31 @@ if any(need("helo", "/Game/ZS_Imported/Seal/Helo/SM_" + n_, PREP + n_ + ".fbx") 
             nm = str(sl.get_editor_property("imported_material_slot_name")); mesh.set_material(i, {"S": scan, "B": black, "D": blur}[nm[0]])
         solid(mesh, n_ != "helo_disc"); eal.save_loaded_asset(mesh); log("helo %s: %s" % (n_, zs.describe_mesh(mesh)))
 
+def trim_master():
+    # the cabin's lining (helo_cabin.py): colour from the corners (roots, squared here), their alpha = how much daylight gets there
+    g = G("/Game/ZS/Materials/M_ZS_SealTrim", used_with_nanite=True); v = g.n("VertexColor"); c = g.op("Multiply", (v, ""), (v, "")); a = g.op("Multiply", (v, "A"), (v, "A"))
+    uv = g.op("Multiply", g.n("TextureCoordinate"), None, const_b=7.0); t = g.tex("Detail", "color", uv)
+    k = g.op("Add", g.op("Multiply", (t, "G"), g.s("Wear", 1.2)), g.s("WearBase", 0.62))
+    g.out(g.op("Multiply", g.op("Multiply", c, k), g.s("Bright", 1.0)), "BASE_COLOR"); g.out(g.s("Rough", 0.9), "ROUGHNESS"); g.out(g.s("Metal", 0.0), "METALLIC"); g.out(g.s("Specular", 0.3), "SPECULAR")
+    g.out(a, "AMBIENT_OCCLUSION"); g.out(g.op("Multiply", c, g.s("Glow", 0.0)), "EMISSIVE_COLOR"); return g.done()
+
+
+if need("cabin", "/Game/ZS_Imported/Seal/Helo/SM_helo_cabin", PREP + "helo_cabin.fbx"):
+    dest = "/Game/ZS_Imported/Seal/Helo"; TRIM = mat("M_ZS_SealTrim", trim_master)
+    if not TRIM.get_editor_property("used_with_nanite"):
+        TRIM.set_editor_property("used_with_nanite", True); mel.recompile_material(TRIM); eal.save_loaded_asset(TRIM)
+    d_ = {"Detail": unreal.load_asset("/Game/ZS_Imported/Seal/Tiles/gravel_C")}
+    looks = {"Cloth": instance(dest + "/MI_cabin_cloth", TRIM, d_, {"Rough": 0.92, "Wear": 0.35, "WearBase": 0.86}), "Paint": instance(dest + "/MI_cabin_paint", TRIM, d_, {"Rough": 0.52, "Metal": 0.15, "Wear": 0.6, "WearBase": 0.75}),
+             "Glow": instance(dest + "/MI_cabin_glow", TRIM, d_, {"Rough": 0.2, "Glow": 2.2, "Wear": 0.0, "WearBase": 1.0})}
+    objs = zs.import_files([PREP + "helo_cabin.fbx"], dest + "/tmp", zs.static_mesh_fbx_options()); mesh = eal.load_asset(objs[0]) if objs else None
+    if mesh:
+        target = dest + "/SM_helo_cabin"
+        if eal.does_asset_exist(target): eal.delete_asset(target)
+        eal.rename_asset(mesh.get_path_name().split(".")[0], target); mesh = eal.load_asset(target)
+        for i, sl in enumerate(mesh.get_editor_property("static_materials")): mesh.set_material(i, looks[str(sl.get_editor_property("imported_material_slot_name"))])
+        solid(mesh); eal.save_loaded_asset(mesh); log("cabin: " + zs.describe_mesh(mesh))
+    else: log("FAILED cabin")
+
 skel = unreal.load_asset("/Game/RifleAnimsetPro/UE4_Mannequin/Mesh/UE4_Mannequin_Skeleton")
 for name, s in SPEC.get("chars", {}).items():
     dest = "/Game/ZS_Imported/Meshy/" + name; src = CHAR + name + "/"
@@ -478,16 +544,22 @@ for name, s in SPEC.get("chars", {}).items():
         instance(dest + "/MI_" + name, PROP, {}, s.get("scalars"), s.get("vectors")); log("coat " + name); continue
     if "ao" in ONLY:         # (only the shading map: Tools/Seal/rebake_ao.py)
         instance(dest + "/MI_" + name, PROP, {"AO": texture(src + name + "_AO.png", dest, "gray")}); log("shading " + name); continue
-    if not need(name, dest + "/" + name, src + name + ".fbx"):
+    shapes = "shapes" in ONLY      # (only the body again, with the shapes of its face: its pictures stay)
+    if shapes and len(ONLY) > 1 and name not in ONLY: continue
+    if not shapes and not need(name, dest + "/" + name, src + name + ".fbx"):
         continue
-    t = {"BaseColor": texture(src + name + "_BaseColor.png", dest, "color", cap=s.get("tex", 8192)), "Normal": texture(src + name + "_Normal.png", dest, "normal"),
+    t = {} if shapes else {"BaseColor": texture(src + name + "_BaseColor.png", dest, "color", cap=s.get("tex", 8192)), "Normal": texture(src + name + "_Normal.png", dest, "normal"),
          "Roughness": texture(src + name + "_Roughness.png", dest, "gray", cap=2048), "Metallic": texture(src + name + "_Metallic.png", dest, "gray", cap=2048), "AO": texture(src + name + "_AO.png", dest, "gray")}
     mi = instance(dest + "/MI_" + name, PROP, t, s.get("scalars"), s.get("vectors"))
     ui = unreal.FbxImportUI(); ui.import_mesh = True; ui.import_as_skeletal = True; ui.import_materials = False; ui.import_textures = False
     ui.import_animations = False; ui.create_physics_asset = False; ui.skeleton = skel; ui.mesh_type_to_import = unreal.FBXImportType.FBXIT_SKELETAL_MESH
     sk = ui.skeletal_mesh_import_data
-    sk.set_editor_property("convert_scene", True); sk.set_editor_property("import_morph_targets", False); sk.set_editor_property("use_t0_as_ref_pose", False)
-    objs = zs.import_files([src + name + ".fbx"], dest, ui)
+    faced = os.path.exists(src + name + "_face.fbx")      # (the same body with the three shapes of its face: faces.py)
+    sk.set_editor_property("convert_scene", True); sk.set_editor_property("import_morph_targets", faced); sk.set_editor_property("use_t0_as_ref_pose", False)
+    if faced:
+        import shutil
+        os.makedirs(PREP + "faced", exist_ok=True); shutil.copyfile(src + name + "_face.fbx", PREP + "faced/" + name + ".fbx")      # (the asset takes the file's name)
+    objs = zs.import_files([PREP + "faced/" + name + ".fbx" if faced else src + name + ".fbx"], dest, ui)
     mesh = next((a for a in (eal.load_asset(o) for o in objs) if isinstance(a, unreal.SkeletalMesh)), None)
     if not mesh:
         log("FAILED char %s %s" % (name, objs)); continue
@@ -501,7 +573,7 @@ for name, s in SPEC.get("chars", {}).items():
         sm = unreal.SkeletalMaterial(); sm.set_editor_property("material_interface", mi)
         sm.set_editor_property("material_slot_name", m.get_editor_property("material_slot_name")); new.append(sm)
     mesh.set_editor_property("materials", new); eal.save_loaded_asset(mesh)
-    log("char %s: bounds %s" % (name, str(mesh.get_bounds().box_extent)))
+    log("char %s: bounds %s; shapes %s" % (name, str(mesh.get_bounds().box_extent), [str(x) for x in mesh.get_all_morph_target_names()] if hasattr(mesh, "get_all_morph_target_names") else "?"))
 
 tasks = []
 for n in SPEC.get("anims", []):

@@ -3987,7 +3987,7 @@ int32 AZSHUD::TakeBloodMaterial()
 	{
 		bBloodPoolTried = true;
 		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_ScreenBlood.M_ZS_ScreenBlood"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		static const int32 Sets[] = { 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20 };
+		static const int32 Sets[] = { 2, 3, 4, 6, 10, 12, 13, 14 };   // (not 8, 15, 16, 17: boot prints and a hand - they hung in the sky; not 9, 19, 20: cut off along an edge)
 		TArray<TPair<UTexture*, UTexture*>> Tex;
 		for (const int32 N : Sets)
 		{

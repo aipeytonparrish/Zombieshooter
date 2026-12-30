@@ -39,6 +39,11 @@ public:
 	/** The SEAL raid's Afghan valley (AZSSealMap: real meshes, not this actor's): this actor is then only the light. Put back when it goes. */
 	static void SetSealTheatre(bool bSeal) { bSealTheatre = bSeal; }
 	static bool IsSealTheatre() { return bSealTheatre; }
+	/** The hour the SEALs fly in at, picked at the briefing: 0 = first light, 1 = the end of the day. */
+	static void SetSealHour(int32 Hour) { SealHour = Hour; }
+	static int32 GetSealHour();
+	/** Its first minute on the ground, in seconds after midnight. */
+	static int32 SealClock() { return GetSealHour() == 1 ? 17 * 3600 + 26 * 60 : 5 * 3600 + 54 * 60; }
 	/** 1947: the hour and the weather the mission is fought in - 0 dusk (the low amber sun), 1 rain under a grey sky,
 	 *  2 a misty dawn, 3 night - set from the territory by the war's game mode before the terrain is spawned
 	 *  (zs.War.Weather overrides it). */
@@ -65,6 +70,7 @@ public:
 private:
 	static bool bWarTheatre;
 	static bool bSealTheatre;
+	static int32 SealHour;
 	/** The valley's early morning: the sun over its east end, dust in the air. */
 	void SetUpSealLight();
 	static int32 WarWeather;

@@ -1166,6 +1166,15 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		// Look up (+) or down (-) A degrees, the same way (tests: the sky - the flyovers). ("look" is the gear report.)
 		PC->SetControlRotation(FRotator(A, PC->GetControlRotation().Yaw, 0.f));
 	}
+	else if (What == TEXT("pinch"))
+	{
+		TestPinch(Char, A > 0.f ? A : 8.f);
+	}
+	else if (What == TEXT("up"))
+	{
+		// "ZSRaid up Z": the same place with his feet at height Z in metres (tests: a floor upstairs, a desk).
+		Char->SetActorLocation(FVector(Char->GetActorLocation().X, Char->GetActorLocation().Y, A * 100.f + Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
 	else if (What == TEXT("walk"))
 	{
 		// Push the stick forward (1), back (-1) or let go (0) until told otherwise (tests: the prone crawl, a walk).

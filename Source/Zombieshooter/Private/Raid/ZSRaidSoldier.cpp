@@ -1,4 +1,5 @@
 #include "Raid/ZSRaidSoldier.h"
+#include "Raid/ZSFaces.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Zombieshooter.h"
 #include "Animation/ZSPlayerBodyAnimInstance.h"
@@ -1036,6 +1037,7 @@ float AZSRaidSoldier::TakeDamage(float Damage, const FDamageEvent& DamageEvent, 
 	{
 		Damage *= FMath::Clamp(CVarWarSquadTaken.GetValueOnGameThread(), 0.f, 2.f);
 	}
+	if (Damage > 0.f) { UZSFaces::Hurt(this); }
 	return Super::TakeDamage(Damage, DamageEvent, EventInstigator, DamageCauser);
 }
 

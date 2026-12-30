@@ -138,6 +138,21 @@ void AZSSealHelo::BeginPlay()
 			Guns.Add(C);
 		}
 	}
+	// The cabin's lining, its floor and the pilots' panel (Tools/Seal/helo_cabin.py), and the bench along its rear wall.
+	auto Fit = [this](UStaticMesh* Mesh, const FVector& At, float Yaw)
+	{
+		if (!Mesh) { return; }
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetStaticMesh(Mesh);
+		C->SetupAttachment(Root);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCanEverAffectNavigation(false);
+		C->SetRelativeLocationAndRotation(At, FRotator(0.f, Yaw, 0.f));
+		C->RegisterComponent();
+		Fittings.Add(C);
+	};
+	Fit(Piece(TEXT("Helo"), TEXT("SM_helo_cabin")), FVector::ZeroVector, 0.f);
+	Fit(Piece(TEXT("Props"), TEXT("SM_helo_seat")), FVector(-96.f, 0.f, CabinFloor), -90.f);
 	USkeletalMesh* Crew = ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::AircrewBody);
 	UAnimSequence* Sit = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HeloSit.A_ZS_Seal_HeloSit"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (Crew && Sit)
@@ -310,7 +325,7 @@ void AZSSealHelo::Dust(float Dt)
 	}
 }
 
-static TAutoConsoleVariable<float> CVarCabinFill(TEXT("zs.Seal.CabinFill"), 3.f, TEXT("SEAL raid: the daylight thrown back inside the helicopter's cabin (0 = none: the man beside you is a black shape)."));
+static TAutoConsoleVariable<float> CVarCabinFill(TEXT("zs.Seal.CabinFill"), 6.5f, TEXT("SEAL raid: the daylight thrown back inside the helicopter's cabin (0 = none: the man beside you is a black shape)."));
 
 void AZSSealHelo::SetInside(bool bNowInside)
 {
@@ -321,11 +336,11 @@ void AZSSealHelo::SetInside(bool bNowInside)
 		CabinFill = NewObject<UPointLightComponent>(this);
 		CabinFill->SetMobility(EComponentMobility::Movable);
 		CabinFill->SetupAttachment(Root);
-		CabinFill->SetRelativeLocation(FVector(90.f, 0.f, CabinFloor + 105.f));
+		CabinFill->SetRelativeLocation(FVector(70.f, 0.f, CabinFloor + 95.f));
 		CabinFill->SetUseInverseSquaredFalloff(false);
 		CabinFill->SetLightFalloffExponent(1.2f);
 		CabinFill->IntensityUnits = ELightUnits::Unitless;
-		CabinFill->SetAttenuationRadius(300.f);
+		CabinFill->SetAttenuationRadius(430.f);
 		CabinFill->SetSourceRadius(50.f);
 		CabinFill->SetSpecularScale(0.f);
 		CabinFill->SetLightColor(FLinearColor(1.f, 0.93f, 0.84f));

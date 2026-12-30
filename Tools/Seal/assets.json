@@ -577,6 +577,36 @@
    "cm": 120,
    "tris": 120000,
    "tex": 4096
+  },
+  "laundry": {
+   "axis": "z",
+   "cm": 205,
+   "tris": 60000,
+   "tex": 2048
+  },
+  "goat": {
+   "axis": "z",
+   "cm": 82,
+   "tris": 50000,
+   "tex": 2048
+  },
+  "pump": {
+   "axis": "z",
+   "cm": 165,
+   "tris": 50000,
+   "tex": 2048
+  },
+  "stall": {
+   "axis": "z",
+   "cm": 275,
+   "tris": 160000,
+   "tex": 2048
+  },
+  "threshing": {
+   "axis": "z",
+   "cm": 95,
+   "tris": 80000,
+   "tex": 2048
   }
  },
  "tiles": {
@@ -698,6 +728,42 @@
    "rough": 0.85,
    "edge": 0.04,
    "flat": 0.4
+  },
+  "straw": {
+   "src": "tile_straw",
+   "crop": 0.0,
+   "bump": 3.2,
+   "rough": 0.95
+  },
+  "trampled": {
+   "src": "tile_trampled",
+   "crop": 0.0,
+   "bump": 3.4,
+   "rough": 0.9
+  },
+  "barkdark": {
+   "src": "tile_barkdark",
+   "crop": 0.0,
+   "bump": 4,
+   "rough": 0.92,
+   "scalars": {
+    "Tiling": 1.7,
+    "Foot": 0.0,
+    "MacroDark": 0.85,
+    "MacroLight": 1.1
+   }
+  },
+  "barkpale": {
+   "src": "tile_barkpale",
+   "crop": 0.0,
+   "bump": 2.2,
+   "rough": 0.8,
+   "scalars": {
+    "Tiling": 1.1,
+    "Foot": 0.0,
+    "MacroDark": 0.8,
+    "MacroLight": 1.1
+   }
   }
  },
  "anims": [
@@ -865,6 +931,267 @@
   "bricks": {
    "mats": {
     "Blanket": "/Game/ZS_Imported/Seal/Tiles/MI_Blanket"
+   }
+  },
+  "tr_poplar_a": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_poplar_a_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_poplar_b": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_poplar_b_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_poplar_c": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_poplar_c_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_poplar_d": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_poplar_d_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_mulberry_a": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_mulberry_a_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_mulberry_b": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_mulberry_b_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_mulberry_c": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_mulberry_c_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_apricot_a": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_apricot_a_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_apricot_b": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_apricot_b_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_apricot_c": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_apricot_c_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_pollard_a": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_pollard_a_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_pollard_b": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_pollard_b_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_bed_a_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_bed_b_l": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_straw_a": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_straw_b": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_stubble_a": {
+   "mats": {
+    "BarkPale": "/Game/ZS_Imported/Seal/Tiles/MI_barkpale",
+    "BarkDark": "/Game/ZS_Imported/Seal/Tiles/MI_barkdark",
+    "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
+    "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
+    "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
    }
   }
  }

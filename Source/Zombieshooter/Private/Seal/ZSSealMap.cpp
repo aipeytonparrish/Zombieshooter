@@ -215,6 +215,10 @@ UInstancedStaticMeshComponent* AZSSealMap::AddGroup(UStaticMesh* Mesh, bool bSol
 	{
 		C->SetCullDistances(int32(Cull * 0.7f), Cull);
 	}
+	if (Mesh->GetName().EndsWith(TEXT("_l")))
+	{
+		C->SetWorldPositionOffsetDisableDistance(7000);   // (leaves stir near by; seventy metres off nobody sees it, and it costs)
+	}
 	return C;
 }
 

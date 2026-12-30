@@ -1094,7 +1094,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	if (CVarRaidBodyCamOverlay.GetValueOnGameThread() != 0 && !bCine && !GS->bWar)
 	{
 		// (The team went in at 18:40 local; the clock runs with the mission.)
-		const int32 Clock = (AZSRaidTerrain::IsSealTheatre() ? 5 * 3600 + 54 * 60 : 18 * 3600 + 40 * 60) + FMath::FloorToInt32(GS->MissionTime);
+		const int32 Clock = (AZSRaidTerrain::IsSealTheatre() ? AZSRaidTerrain::SealClock() : 18 * 3600 + 40 * 60) + FMath::FloorToInt32(GS->MissionTime);
 		const FString Stamp = FString::Printf(TEXT("KESTREL 1   CAM 04   %02d:%02d:%02d L"), (Clock / 3600) % 24, (Clock / 60) % 60, Clock % 60);
 		float TW, TH;
 		GetTextSize(Stamp, TW, TH, Cond, 1.12f * Scale);

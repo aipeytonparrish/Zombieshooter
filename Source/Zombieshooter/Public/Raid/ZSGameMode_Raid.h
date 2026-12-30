@@ -737,6 +737,7 @@ protected:
 	bool BotCover(const class AZSPlayerCharacter* Char, FVector& Out) const;
 	/** The test player's fighting from cover (ZSRaidBotFight.cpp): 0 = nothing of its own to do, 1 = it has the controls, 2 = on the
 	 *  way to BotSpot. */
+	void TestPinch(class AZSPlayerCharacter* Char, float Metres);
 	int32 TickBotFight(class AZSPlayerCharacter* Char, const AZSRaidSoldier* Best, const FVector& BestAt, float BestD, float DeltaSeconds);
 	bool BotFightSpot(const class AZSPlayerCharacter* Char, const AZSRaidSoldier* At, FVector& Out) const;
 	bool BotWaitsForSquad(const class AZSPlayerCharacter* Char) const;

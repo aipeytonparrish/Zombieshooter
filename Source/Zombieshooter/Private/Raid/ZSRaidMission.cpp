@@ -1,6 +1,7 @@
 // Operation Ember Tide, start to finish: who is on the ground, what the team is doing now, and how it ends.
 // (Part of AZSGameMode_Raid; the fighters themselves are in ZSRaidSoldier.cpp.)
 
+#include "Raid/ZSFaces.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSRaidLayout.h"
@@ -313,6 +314,10 @@ void AZSGameMode_Raid::Radio(const TCHAR* Who, const FString& Line)
 		LastCalloutPriority = 5;
 	}
 	AudioRadio(Line);
+	for (AZSRaidSoldier* S : Soldiers)      // (his lips move with it)
+	{
+		if (IsValid(S) && !S->CallSign.IsEmpty() && S->CallSign.ToString().Equals(Who, ESearchCase::IgnoreCase)) { UZSFaces::Speak(S, FMath::Clamp(Line.Len() * 0.062f, 0.7f, 7.f)); break; }
+	}
 	UE_LOG(LogZS, Log, TEXT("Raid radio: %s: %s"), Who, *Line);
 }
 
@@ -360,6 +365,7 @@ void AZSGameMode_Raid::EnemyShout(const AZSRaidSoldier* Who, EShout Kind)
 	}
 	const FString Line = Lines[(ShoutTurn++ + int32(GetTypeHash(Who->GetFName()) & 0xff)) % Lines.Num()];
 	LastEnemyShout = Now;
+	UZSFaces::Speak(Who, FMath::Clamp(Line.Len() * 0.07f, 0.8f, 3.f));
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
 	{
 		GS->ShoutLine = Line;
@@ -1540,7 +1546,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	// one and stood there through the exfil, its path only the spot it stood on - so the stuck check below, which needs
 	// a step to take, never ran. In the war, more than 2.5 m over the ground with a goal on the ground and no nearer it
 	// for 6 s, he is put on the ground close by, toward the goal if he can be. The test bot only.)
-	if (AZSRaidTerrain::IsWarTheatre())
+	if (AZSRaidTerrain::IsWarTheatre() || (AZSRaidTerrain::IsSealTheatre() && BotPath.Num() <= 2 && FVector::Dist2D(Feet, Next) < 150.f))
 	{
 		const float OverGround = Feet.Z - AZSRaidTerrain::HeightAt(Feet.X, Feet.Y);
 		const float ToGoal = FVector::Dist2D(Feet, Goal);
@@ -1620,12 +1626,14 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 			if (BotStuckTries >= 5)
 			{
 				FVector To = BotPath.IsValidIndex(BotPathIndex) ? BotPath[BotPathIndex] : Goal;
+				// (Up on a desk the mesh nearest his feet was the roof's: his way starts from the floor he is on.)
+				if (AZSRaidTerrain::IsSealTheatre() && FMath::Abs(To.Z - Feet.Z) > 150.f) { To = FVector(Feet.X, Feet.Y, Feet.Z - 100.f); }
 				if (UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld()))
 				{
 					FNavLocation On;
 					// (A little short of the path point, toward where he stands: not into whatever the point is round.)
 					const FVector Short = To + (Feet - To).GetSafeNormal2D() * FMath::Min(150.f, FVector::Dist2D(Feet, To) * 0.5f);
-					if (Nav->ProjectPointToNavigation(Short, On, FVector(200.f, 200.f, 300.f)))
+					if (Nav->ProjectPointToNavigation(Short, On, FVector(200.f, 200.f, AZSRaidTerrain::IsSealTheatre() ? 120.f : 300.f)))
 					{
 						To = On.Location;
 					}

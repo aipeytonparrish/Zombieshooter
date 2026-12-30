@@ -30,10 +30,19 @@ def turn(x, y, yaw): a = math.radians(yaw); return x * math.cos(a) - y * math.si
 def pathd(x, y): return min(float(P.seg_dist(np.array(x), np.array(y), pts, np)[0]) - hw for hw, pts in P.PATHS)
 def free(x, y, r):
     return all(math.hypot(max(abs(x - b[0]) - b[2], 0), max(abs(y - b[1]) - b[3], 0)) > r for b in blocked)
+T2 = random.Random(77)      # (the trees' own dice: what stands where else does not change with them)
+def tree(x, y, kinds, s=1.0):
+    """One of our own trees (trees.py): the wood stops a man, the leaves do not."""
+    k = T2.choice(kinds.split())
+    if k == "old": put("tree_mulberry", x, y, None, T2.uniform(0, 360), s=s * 0.95, sink=0.12); return
+    q = s * T2.uniform(0.88, 1.14); yw = T2.uniform(0, 360); put("tr_" + k, x, y, None, yw, s=[q, q, q * T2.uniform(0.94, 1.08)], sink=0.05); key = [v for v in inst if v[0].endswith("SM_tr_" + k)][0]; t = list(inst[key][-1])
+    inst.setdefault((A + "tr_" + k + "_l", False, "{}", 0, True), []).append(t)
+FRUIT = "apricot_a apricot_a apricot_b apricot_b apricot_c apricot_c mulberry_c"; SHADE = "mulberry_a mulberry_a mulberry_b mulberry_c pollard_a pollard_b"; POPLAR = "poplar_a poplar_a poplar_b poplar_c"
 def light(x, y, z, r, power, col, yaw=None): out["lights"].append([round(v * 100, 1) for v in (x, y, z)] + [r * 100, power] + col + ([round(yaw % 360, 1)] if yaw is not None else []))
 
 
 OPEN = {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "P", "V3", "V7", "MAIN", "BARR", "STORE", "GUEST"}      # houses a man can go into
+OPEN2 = {"N", "V1", "V2", "V4", "V6", "V8", "V9", "V11", "V12", "V13", "V14", "V15"}; MAINDICE, T3 = R, random.Random(4242)      # (opened later, with dice of their own: nothing else in the village moved)
 FURN = {"room": 1, "front": 1, "back": 2, "hall": 1, "sleep": 2, "kitchen": 3, "ground": 1, "upper": 2, "bunks": 4, "armoury": 5, "cache": 5, "study": 6, "landing": 1, "bedroom": 2, "guards": 4, "stairs": 0, "store": 3, "shed": 0, "ruin": 0}
 CLOTH = {"D", "F", "K"}
 
@@ -86,12 +95,13 @@ def furnish(h, room, base, door_xy):
 
 
 for h in P.HOUSES:
-    nm, ds, hx, hy, hyaw, _ = h; g = H[ds]; cx, cy, fx, fy = P.footprint(h); base = gz(hx, hy); blocked.append((cx, cy, fx + 0.4, fy + 0.4)); live = nm in OPEN
+    nm, ds, hx, hy, hyaw, _ = h; g = H[ds]; cx, cy, fx, fy = P.footprint(h); base = gz(hx, hy); blocked.append((cx, cy, fx + 0.4, fy + 0.4)); live = nm in OPEN or nm in OPEN2
     skin = R.choice(({}, {}, {"Adobe": MI + "AdobeGrey"}, {"Adobe": MI + "AdobePale"})) if nm not in ("MAIN", "BARR", "STORE", "GUEST", "GARAGE") else {}
     if ds in ("one", "two", "tall", "yard") and R.random() < 0.5: skin = {**skin, "InWall": MI + R.choice(("InWhite", "InBlue", "InMud"))}
     put("h_" + ds, hx, hy, base, hyaw, mats=skin)
     if ds in ("shed", "garage"): light(cx, cy, base + 1.7, 7.5, 7.0, [1.0, 0.86, 0.70])      # (the daylight that comes in off the ground: without it they were black inside)
     dxy = [(d[0], d[1]) for d in g["doors"]]
+    if nm in OPEN2: R = T3
     for d in g["doors"]:
         x, y, z, yw, w_, h_, leaf = d; a, b = turn(x, y, hyaw); a += hx; b += hy; big = w_ > 1.3; tall_ = h_ > 2.4; yaw = hyaw + yw + 180      # (a leaf's face looks along its -x)
         if not leaf or ds == "ruin": continue
@@ -114,12 +124,13 @@ for h in P.HOUSES:
         else: put("window_wood", a + hx, b + hy, base + z - 0.03, hyaw + yw + 90, s=[w_ / 0.86, 1.1, h_ / 0.96])
     if live:
         for r in g["rooms"]: furnish(h, r, base, [d for d in dxy])
+    R = MAINDICE
     # clutter against the outside walls
     for _ in range(3 if ds not in ("ruin",) else 1):
         for _try in range(12):
             t = R.uniform(-0.8, 0.8); side = R.randrange(4); x, y, yw = [(cx - fx - 0.7, cy + t * fy, 180), (cx + fx + 0.7, cy + t * fy, 0), (cx + t * fx, cy - fy - 0.7, 270), (cx + t * fx, cy + fy + 0.7, 90)][side]
             if pathd(x, y) > 0.4 and slope(x, y) < 0.35 and all(math.hypot(x - hx - turn(*q, hyaw)[0], y - hy - turn(*q, hyaw)[1]) > 2.0 for q in dxy):
-                put(R.choice(("firewood", "pots", "sacks", "jerrycans", "drum_fuel", "firewood" if live else "hay", "cart", "satdish")), x, y, None, yw + R.uniform(-8, 8)); break
+                put(R.choice(("firewood", "pots", "sacks", "jerrycans", "drum_fuel", "firewood" if nm in OPEN else "hay", "cart", "satdish")), x, y, None, yw + R.uniform(-8, 8)); break
 MAINH = [h for h in P.HOUSES if h[0] == "MAIN"][0]; mz = gz(MAINH[2], MAINH[3])
 
 # ---- the compound: its wall, towers and gate; the drop outside the wall is faced in stone ----
@@ -177,13 +188,13 @@ def crag(x, y, big, n=4):      # an outcrop with its own broken stones round it:
         put(R.choice(("rock_01", "rock_01", "rock_slab")), u, v, None, R.uniform(0, 360), s=R.uniform(0.35, 1.0), pitch=R.uniform(-14, 14), sink=0.3); blocked.append((u, v, 0.9, 0.9))
 def stand(things):
     for m, x, y, yw in things: put(m, x, y, None, yw); blocked.append((x, y, 1.3, 1.3))
-def grove(x0, x1, y0, y1, gap, s0=0.7, s1=1.15):      # planted in rows, a few missing
+def grove(x0, x1, y0, y1, gap, s0=0.7, s1=1.15, kinds=FRUIT):      # planted in rows, a few missing
     x = x0
     while x <= x1:
         y = y0
         while y <= y1:
             u, v = x + R.uniform(-.7, .7), y + R.uniform(-.7, .7)
-            if R.random() > 0.14 and free(u, v, 1.2) and pathd(u, v) > 0.5: put("tree_mulberry", u, v, None, R.uniform(0, 360), s=R.uniform(s0, s1), sink=0.12); blocked.append((u, v, 0.5, 0.5))
+            if R.random() > 0.14 and free(u, v, 1.2) and pathd(u, v) > 0.5: R.uniform(0, 360); tree(u, v, kinds, 0.86 + 0.3 * (R.uniform(s0, s1) - s0) / (s1 - s0)); blocked.append((u, v, 0.5, 0.5))
             y += gap
         x += gap
 LOW = ("h_wall_low_a", "h_wall_low_b"); ST = {"Adobe": MI + "Stone"}
@@ -194,14 +205,75 @@ stand([("truck_cargo", -231, -1, 24), ("rock_slab", -212, -44, 30), ("rock_01", 
        ("wall_broken", -192, 12, 90), ("wall_plain", -190.5, 17, 96), ("hay", -176, 22, 15), ("cart", -179, 18, 110)])
 lane([(-196, -10), (-196, -26)], LOW, 4.8, 0.2, ST); lane([(-193, 2), (-194, 34)], LOW, 4.8, 0.25, ST)
 # The orchard under the west wall: the quiet way round to the farm.
-grove(-181, -138, -84, -56, 6.4); lane([(-186, -52), (-160, -51), (-137, -53)], ("h_wall_mid_a", "h_wall_low_a"), 5.2, 0.15); lane([(-187, -56), (-188, -86), (-160, -89), (-136, -86)], LOW, 4.8, 0.2, ST)
+grove(-181, -138, -84, -56, 6.4, kinds=FRUIT + " " + FRUIT + " mulberry_a old"); lane([(-186, -52), (-160, -51), (-137, -53)], ("h_wall_mid_a", "h_wall_low_a"), 5.2, 0.15); lane([(-187, -56), (-188, -86), (-160, -89), (-136, -86)], LOW, 4.8, 0.2, ST)
 # The threshing farm, where Longbow comes back: a roofless house and its yard wall on the near side, ricks and an orchard round the floor.
 put("h_ruin", 14, 153, gz(14, 153) - 0.1, 12, mats={"Adobe": MI + "AdobeGrey"}); blocked.append((14, 153, 5.6, 4.6)); put("h_ruin", 60, 158, gz(60, 158) - 0.1, 196, mats={"Adobe": MI + "AdobePale"}); blocked.append((60, 158, 5.4, 4.6))
 MID = ("h_wall_mid_a", "h_wall_mid_b"); lane([(18, 146), (30, 143.5)], MID, 5.8, 0.0); lane([(39, 143), (53, 146)], MID, 5.8, 0.0); lane([(13, 161), (12, 176), (18, 188)], MID, 5.8, 0.2); lane([(57, 164), (58, 180)], LOW, 4.8, 0.1, ST); lane([(50, 189), (30, 191)], LOW, 4.8, 0.1, ST); lane([(17, 157), (24, 163)], LOW, 4.0, 0.0, ST); lane([(48, 150), (50, 160)], LOW, 4.4, 0.0, ST)
 stand([("sandbags", 22, 156, 330), ("sandbags", 47, 153, 30), ("hay", 24, 150, 10), ("hay", 26, 148.6, 70), ("hay", 25, 149.4, 200), ("hay", 50, 177, 0), ("hay", 51.6, 178.8, 50), ("hay", 50.8, 180.8, 100), ("hay", 17, 172, 30), ("hay", 16.4, 174.4, 80), ("cart", 45, 185, 210), ("tractor", 21, 183, 320), ("sandbags", 36, 151.5, 0), ("sandbags", 52, 170, 90), ("crate_stack", 24.5, 160.5, 20), ("hay", 43, 150.5, 20), ("awning", 20, 178, 30), ("sacks", 20, 178, 0), ("pots", 21.4, 176.6, 0), ("goat_pen", 6, 170, 0), ("firewood", 47, 187, 80),
        ("well", 53, 168, 0), ("rock_01", 20, 188, 0), ("firewood", 19, 157, 12), ("drum_fuel", 47.5, 156, 0), ("sacks", 21, 151, 40)])
-grove(70, 96, 146, 188, 6.4); grove(-20, -6, 150, 192, 6.8); grove(26, 60, 200, 214, 6.8)
+grove(70, 96, 146, 188, 6.4, kinds=FRUIT + " " + FRUIT + " old"); grove(-20, -6, 150, 192, 6.8, kinds=SHADE); grove(26, 60, 200, 214, 6.8, kinds=FRUIT)
 for x, y, b in ((74, 118, .42), (60, 124, .30), (44, 128, .36), (92, 100, .44), (28, 130, .32), (80, 134, .5), (56, 134, .26), (20, 122, .4), (4, 134, .36), (104, 128, .55)): crag(x, y, b)
+
+# ---- the village lives here: poplars planted for roof beams, kitchen gardens, washing, beasts, a stall on the lane ----
+def rowof(ax_, ay_, bx_, by_, gap, kinds=POPLAR, miss=0.12, s=1.0):
+    d = math.hypot(bx_ - ax_, by_ - ay_); n = int(d / gap)
+    for i in range(n + 1):
+        u, v = ax_ + (bx_ - ax_) * i / n + T2.uniform(-.3, .3), ay_ + (by_ - ay_) * i / n + T2.uniform(-.3, .3)
+        if T2.random() > miss and free(u, v, 0.7) and pathd(u, v) > 0.6: tree(u, v, kinds, s); blocked.append((u, v, 0.4, 0.4))
+rowof(-77, 14, -77, 40, 2.3); rowof(-80, 41, -52, 47, 2.4); rowof(-24, 62, 34, 76, 2.4); rowof(-72, -40, -72, -62, 2.4); rowof(-66, -66, -30, -78, 2.5, "poplar_a poplar_c poplar_d"); rowof(38, -62, 64, -54, 2.4); rowof(143, -26, 143, 34, 2.6, "poplar_a poplar_b poplar_b"); rowof(112, 46, 136, 47, 2.6)
+rowof(-190, 62, -196, 104, 2.6, "poplar_a poplar_b poplar_c"); rowof(-136, 60, -112, 66, 2.5, "poplar_c poplar_a"); rowof(4, 132, -12, 144, 2.6, "poplar_c poplar_d"); rowof(74, 194, 74, 222, 2.6, "poplar_a poplar_c")
+def yaw_to(x, y, u, v): return math.degrees(math.atan2(v - y, u - x)) - 90      # (a thing's front looks along its +y)
+def beside(h, lo, hi, room, tries=60, lane_=0.8):
+    cx, cy, fx, fy = P.footprint(h)
+    for _ in range(tries):
+        a = T2.uniform(0, 6.283); d = T2.uniform(lo, hi); x, y = cx + math.cos(a) * (fx + d), cy + math.sin(a) * (fy + d)
+        if free(x, y, room) and pathd(x, y) > room * 0.6 + lane_ and slope(x, y) < 0.22: return x, y
+    return None
+VILL = [h for h in P.HOUSES if h[0][0] in "ABCDEFGHIJKLNV" and h[0] not in ("BARR",)]; made = {"bed": 0, "laundry": 0, "goat": 0}
+for i, h in enumerate(VILL):
+    q = beside(h, 1.6, 7.0, 2.3) if i % 2 == 0 else None
+    if q:
+        yw = h[4] + 90 * T2.randrange(2)
+        for k in range(2 + T2.randrange(2)):
+            dx, dy = turn((k - 0.8) * 0.0, (k - 0.8) * 2.5, yw)
+            if free(q[0] + dx, q[1] + dy, 1.0): put(T2.choice(("tr_bed_a_l", "tr_bed_b_l")), q[0] + dx, q[1] + dy, None, yw + T2.choice((0, 180)), solid=False, sink=0.02); made["bed"] += 1; blocked.append((q[0] + dx, q[1] + dy, 1.3, 1.3))
+    q = beside(h, 1.2, 4.0, 1.7) if i % 4 == 1 else None
+    if q: put("laundry", q[0], q[1], None, h[4] + T2.uniform(-20, 20), solid=False); made["laundry"] += 1; blocked.append((q[0], q[1], 1.4, 1.4))
+for x, y in [(t[0] / 100, t[1] / 100) for k, v in inst.items() if k[0].endswith("SM_goat_pen") for t in v]:
+    for k in range(4):
+        a = T2.uniform(0, 6.283); d = T2.uniform(2.1, 4.2); u, v = x + math.cos(a) * d, y + math.sin(a) * d
+        if free(u, v, 0.4) and pathd(u, v) > 0.5: put("goat", u, v, None, T2.uniform(0, 360), s=T2.uniform(0.82, 1.08)); made["goat"] += 1; blocked.append((u, v, 0.4, 0.4))
+for m, x, y, u, v in (("stall", -42.5, 2.6, -41, -5), ("stall", 7.5, 0.2, 7, 5), ("pump", -20, -9, -24, -4), ("pump", 4.5, 28.5, 4, 26), ("pump", 92.5, 12.5, 92, 5), ("laundry", 126, -9.5, 118, -9.5)):
+    for r_ in range(40):      # (the nearest clear place to where it is meant)
+        a, b = x + T2.uniform(-1, 1) * r_ * 0.12, y + T2.uniform(-1, 1) * r_ * 0.12
+        if free(a, b, 0.9) and pathd(a, b) > (1.0 if m == "stall" else 0.5): put(m, a, b, None, yaw_to(a, b, u, v), solid=m != "laundry"); blocked.append((a, b, 1.5, 1.3)); break
+    else: print("NO ROOM for", m, x, y)
+for x, y in ((29, 160), (40, 172.5), (31.5, 178), (46.5, 163), (-101, -23.5)): put("threshing", x, y, None, T2.uniform(0, 360), s=T2.uniform(0.85, 1.25), sink=0.04); blocked.append((x, y, 1.4, 1.4))
+print("life:", made)
+# straw where it is handled, stubble where the wheat stood
+hays = [(t[0] / 100, t[1] / 100) for k, v in inst.items() if k[0].split("SM_")[-1] in ("hay", "threshing", "goat_pen") for t in v]
+for k in range(1500):
+    if k < 800: a = T2.uniform(0, 6.283); d = 27 * math.sqrt(T2.random()); x, y = 34 + math.cos(a) * d, 167 + math.sin(a) * d
+    else: hx, hy = T2.choice(hays); x, y = hx + T2.gauss(0, 2.3), hy + T2.gauss(0, 2.3)
+    if free(x, y, 0.1): p_, q_ = tilt(x, y, 0); put(T2.choice(("tr_straw_a", "tr_straw_b")), x, y, None, 0, s=T2.uniform(0.6, 1.3), pitch=p_, roll=q_, solid=False, cull=5000, shadow=False)
+n = 0
+while n < 2600:
+    x, y = T2.uniform(P.FIELDS[0], P.FIELDS[1]), T2.uniform(P.FIELDS[2], P.FIELDS[3]); i_, j_ = int(x + I), int(y + I); n += 1
+    if RGB[i_, j_, 2] > 0.35 and free(x, y, 0.4): p_, q_ = tilt(x, y, 0); put("tr_stubble_a", x, y, None, 0, s=T2.uniform(0.9, 1.3), pitch=p_, roll=q_, solid=False, cull=4500, shadow=False)
+
+GR = "/Game/FC_CS_Nature/Models/Plants/MeadowGrass_01/SM_MeadowGrass_01_Season"
+def along(pts_, n, wide, lo, hi):      # what grows where there was water: on both banks of a ditch
+    seg = list(zip(pts_, pts_[1:])); w = [math.dist(a, b) for a, b in seg]
+    for _ in range(n):
+        (ax_, ay_), (bx_, by_) = T2.choices(seg, w)[0]; t = T2.random(); x, y = ax_ + (bx_ - ax_) * t + T2.gauss(0, wide), ay_ + (by_ - ay_) * t + T2.gauss(0, wide)
+        if max(abs(x), abs(y)) < I - 8 and free(x, y, 0.2) and pathd(x, y) > 0.3: put(GR, x, y, None, T2.uniform(0, 360), s=T2.uniform(lo, hi), solid=False, cull=6500, sink=0.02, shadow=False)
+along(P.DITCH, 1500, 1.5, 0.45, 1.15); along(P.GULLY, 1500, 2.6, 0.45, 1.2)
+for k_, v_ in list(inst.items()):      # round the wells, and in the shade of the trees
+    if k_[0].split("SM_")[-1] in ("well", "pump") or (k_[0].endswith("_l") and "poplar" in k_[0]):
+        for t_ in v_:
+            for _ in range(16 if "poplar" not in k_[0] else 3):
+                x, y = t_[0] / 100 + T2.gauss(0, 1.3), t_[1] / 100 + T2.gauss(0, 1.3)
+                if free(x, y, 0.1) and pathd(x, y) > 0.3: put(GR, x, y, None, T2.uniform(0, 360), s=T2.uniform(0.35, 0.9), solid=False, cull=6500, sink=0.02, shadow=False)
 
 # ---- rocks, trees and scrub ----
 def near_path():
@@ -213,6 +285,7 @@ def scatter(mesh, count, pick, smin, smax, **k):
         x, y = near_path() if mesh != "rock_01" and count in (3600, 2200, 90, 1500) and not mesh.startswith("/Game") else (R.uniform(-I + 6, I - 6), R.uniform(-I + 6, I - 6)); r = pick(x, y)
         if not r or not free(x, y, k.get("clear", 1.5)) or pathd(x, y) < k.get("path", 1.2): continue
         s = R.uniform(smin, smax) * (r if r is not True else 1); yw = R.uniform(0, 360); p, q = tilt(x, y, yw) if k.get("lay") else (0, 0); lim = k.get("lim", 25)
+        if mesh == "tree_mulberry": tree(x, y, (SHADE + " apricot_a apricot_b old") if village(x, y) or inF(x, y) else "old old apricot_b mulberry_b pollard_a", 0.85 + 0.35 * (s - smin) / (smax - smin)); n += 1; blocked.append((x, y, 0.5, 0.5)); continue
         put(mesh, x, y, None, yw, s=s, pitch=max(-lim, min(lim, p)), roll=max(-lim, min(lim, q)), sink=k.get("sink", 0.15) * s, solid=k.get("solid", True), cull=k.get("cull", 0), shadow=k.get("shadow", True)); n += 1
         if k.get("solid", True) and s * k.get("rad", 0) > 1: blocked.append((x, y, s * k["rad"], s * k["rad"]))
 lz = lambda x, y, r: math.hypot(x - P.LZ[0], y - P.LZ[1]) > r and math.hypot(x - P.EXTRACT[0], y - P.EXTRACT[1]) > r
@@ -227,7 +300,6 @@ scatter("bricks", 60, village, 0.6, 1.3, sink=0.02, solid=False, cull=7000, path
 tr = lambda x, y: (inF(x, y) and (TERR[int(x + I), int(y + I)] > 0.3)) or (-225 < x < -186 and not river(x, y)) or (village(x, y) and not (x > 72 and y < 40)) or (P.seg_dist(np.array(x), np.array(y), P.GULLY, np)[0] < 12)
 if "tree_mulberry" in SPEC["props"]: scatter("tree_mulberry", 105, lambda x, y: tr(x, y) and slope(x, y) < 0.7 and lz(x, y, 34), 0.62, 1.35, sink=0.12, rad=0.5, clear=1.6)
 scatter("bush_dry", 950, lambda x, y: slope(x, y) < 0.75 and not inF(x, y) and lz(x, y, 14) and not river(x, y), 0.45, 1.6, sink=0.05, solid=False, cull=16000, path=0.5); scatter("bush_dry", 160, lambda x, y: inF(x, y) and TERR[int(x + I), int(y + I)] > 0.2, 0.4, 1.0, solid=False, cull=16000)
-GR = "/Game/FC_CS_Nature/Models/Plants/MeadowGrass_01/SM_MeadowGrass_01_Season"
 scatter(GR, 9000, lambda x, y: (RGB[int(x + I), int(y + I), 2] > 0.3 or (R.random() < 0.10 and slope(x, y) < 0.5 and not river(x, y))) and lz(x, y, 16), 0.55, 1.15, solid=False, cull=6500, sink=0.02, path=0.3, shadow=False, clear=0.3)
 
 scatter("bush_dry", 6000, lambda x, y: slope(x, y) < 0.6 and lz(x, y, 9) and not (village(x, y) and R.random() < 0.6) and x > -300 and (not inF(x, y) or R.random() < 0.25), 0.12, 0.38, sink=0.02, solid=False, cull=7000, path=0.15, shadow=True, clear=0.4)

@@ -562,7 +562,8 @@ bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Lin
 {
 	// One voice at a time: a line is not talked over unless what comes next matters more.
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (!IsValid(Speaker) || !Speaker->IsFit() || IsMissionOver())
+	// (Nor in the helicopter on the way home: "He's working round behind us!" was heard over the valley.)
+	if (!IsValid(Speaker) || !Speaker->IsFit() || IsMissionOver() || IsOutro())
 	{
 		return false;
 	}

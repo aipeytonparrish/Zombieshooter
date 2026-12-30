@@ -27,6 +27,7 @@
 #include "Engine/DamageEvents.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerStart.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
@@ -144,7 +145,7 @@ void AZSGameMode_Seal::InitGameState()
 	{
 		GS->OperationName = TEXT("OPERATION COLD LANTERN");
 		GS->InsertionPlace = TEXT("EASTERN AFGHANISTAN");
-		GS->InsertionClock = TEXT("05:52 LOCAL");
+		GS->InsertionClock = AZSRaidTerrain::GetSealHour() == 1 ? TEXT("17:24 LOCAL") : TEXT("05:52 LOCAL");
 	}
 }
 
@@ -390,7 +391,9 @@ void AZSGameMode_Seal::StartMission()
 	bWeaponsTight = true;
 	for (AZSRaidSoldier* S : Squad) { if (S) { S->SetHoldFire(true); } }
 	SetStage(EZSSealStage::Fields);
-	if (GEngine) { GEngine->ForceGarbageCollection(true); }
+	// (With the orders read this was done behind the card: here it would stop the picture as his boots touch the ground.)
+	if (GEngine && CardBeat < 4) { GEngine->ForceGarbageCollection(true); }
+	SleepValley(false);
 }
 
 void AZSGameMode_Seal::SetStage(EZSSealStage New)
@@ -804,7 +807,7 @@ void AZSGameMode_Seal::TickMission(float DeltaSeconds)
 		{
 			if (S && S->Team == EZSRaidTeam::Hostile) { S->StandTo(AlarmWhere, true); }
 		}
-		Radio(SquadVoice(), TEXT("They know we're here. Whole village is waking up."));
+		Radio(SquadVoice(), AZSRaidTerrain::GetSealHour() == 1 ? TEXT("They know we're here. The whole village heard that.") : TEXT("They know we're here. Whole village is waking up."));
 	}
 	// ---- The count ----
 	int32 Down = 0, Up = 0;
@@ -1093,8 +1096,8 @@ const TArray<FVector>& AZSGameMode_Seal::GetAmmoPoints() const
 
 // ---- The helicopter: in, and out ---------------------------------------------------------------------------------
 
-static TAutoConsoleVariable<float> CVarSealRideYaw(TEXT("zs.Seal.RideYaw"), -56.f, TEXT("SEAL raid: which way he looks at first in the helicopter (degrees from straight out of the door; below 0 = forward along the cabin)."));
-static TAutoConsoleVariable<float> CVarSealRidePitch(TEXT("zs.Seal.RidePitch"), -9.f, TEXT("SEAL raid: as zs.Seal.RideYaw, up and down."));
+static TAutoConsoleVariable<float> CVarSealRideYaw(TEXT("zs.Seal.RideYaw"), -78.f, TEXT("SEAL raid: which way he looks at first in the helicopter (degrees from straight out of the door; below 0 = forward along the cabin)."));
+static TAutoConsoleVariable<float> CVarSealRidePitch(TEXT("zs.Seal.RidePitch"), -6.f, TEXT("SEAL raid: as zs.Seal.RideYaw, up and down."));
 static TAutoConsoleVariable<float> CVarSealRideFloor(TEXT("zs.Seal.RideFloor"), 0.9f, TEXT("SEAL raid: the darkest the eye adapts to in the helicopter's door (EV100)."));
 static TAutoConsoleVariable<int32> CVarSealOutfit(TEXT("zs.Seal.Outfit"), -1, TEXT("SEAL raid: the outfit you wear (0..6); -1 = the one you chose in the menu."));
 
@@ -1229,6 +1232,19 @@ void AZSGameMode_Seal::OutsideCamera(int32 Shot, float T)
 	if (Shot != CameraShot && PC->PlayerCameraManager) { PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
 }
 
+void AZSGameMode_Seal::SleepValley(bool bSleep)
+{
+	auto Set = [bSleep](ACharacter* C)
+	{
+		if (!IsValid(C)) { return; }
+		C->SetActorTickEnabled(!bSleep);
+		C->GetCharacterMovement()->SetComponentTickEnabled(!bSleep);
+	};
+	for (AZSRaidSoldier* S : Squad) { Set(S); }      // (awake, they opened fire on the posts by the landing zone while the orders were still on the screen)
+	for (AZSRaidSoldier* S : Garrison) { Set(S); }
+	for (const auto& C : Civilians) { Set(C); }
+}
+
 void AZSGameMode_Seal::BeginInsertion()
 {
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
@@ -1250,12 +1266,14 @@ void AZSGameMode_Seal::BeginInsertion()
 	if (!NeedHelo() || !Helo->Fly(TEXT("in")))
 	{
 		UE_LOG(LogZS, Warning, TEXT("Seal: no helicopter on this PC: straight to the ground."));
+		SleepValley(false);
 		return;
 	}
 	UE_LOG(LogZS, Log, TEXT("Seal: the ride in, %.0f s."), Helo->GetFlightLength());
 	SpawnSquad();
 	SpawnGarrison();
 	SpawnCivilians();
+	SleepValley(false);
 	const int32 Places[] = { AZSSealHelo::DoorFront, AZSSealHelo::FarDoor, AZSSealHelo::Bench };
 	for (int32 i = 0; i < Squad.Num() && i < 3; ++i) { Helo->Seat(Squad[i], Places[i]); }
 	RideAlong(Me, true);
@@ -1316,7 +1334,20 @@ void AZSGameMode_Seal::LeaveHelo(AZSPlayerCharacter* Me)
 
 bool AZSGameMode_Seal::TickIntro(float DeltaSeconds)
 {
-	if (IntroStage < 2) { return Super::TickIntro(DeltaSeconds); }
+	if (IntroStage < 2)
+	{
+		// While he reads the orders: everybody the valley needs is brought in now, a group at a time, and sleeps until the ride
+		// begins. (All at once on the ride's first frame they stopped the picture for half a second.)
+		if (IntroStage == 1)
+		{
+			CardTime += DeltaSeconds;
+			if (CardBeat == 0 && CardTime > 1.2f) { CardBeat = 1; NeedHelo(); SpawnSquad(); SleepValley(true); }
+			else if (CardBeat == 1 && CardTime > 1.7f) { CardBeat = 2; SpawnGarrison(); SleepValley(true); }
+			else if (CardBeat == 2 && CardTime > 2.2f) { CardBeat = 3; SpawnCivilians(); SleepValley(true); LoadObject<UStaticMesh>(nullptr, TEXT("/Game/ZS_Imported/Seal/Arch/SM_door_leaf_big.SM_door_leaf_big"), nullptr, LOAD_NoWarn | LOAD_Quiet); }
+			else if (CardBeat == 3 && CardTime > 2.7f) { CardBeat = 4; if (GEngine) { GEngine->ForceGarbageCollection(true); } }
+		}
+		return Super::TickIntro(DeltaSeconds);
+	}
 	if (IntroStage >= 3) { return false; }
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
@@ -1340,10 +1371,10 @@ bool AZSGameMode_Seal::TickIntro(float DeltaSeconds)
 		}
 		CameraShot = Shot;
 		struct FTalk { float At; const TCHAR* Who; const TCHAR* Line; };
-		static const FTalk Talk[] = {
+		const FTalk Talk[] = {
 			{ 5.4f, TEXT("LONGBOW"), TEXT("Kestrel, Longbow. Over the last ridge. One minute out.") },
 			{ 11.5f, TEXT("ANCHOR"), TEXT("Kestrel, Anchor. The Quartermaster is still in the compound. The records are upstairs in the main house.") },
-			{ 18.5f, TEXT("MAKO"), TEXT("Village is waking up. Families in there. Watch your shots.") },
+			{ 18.5f, TEXT("MAKO"), AZSRaidTerrain::GetSealHour() == 1 ? TEXT("Cook fires going. Families in there. Watch your shots.") : TEXT("Village is waking up. Families in there. Watch your shots.") },
 			{ 28.6f, TEXT("LONGBOW"), TEXT("Post is down. River bed, right side. The village will have heard that.") },
 			{ 32.2f, TEXT("LONGBOW"), TEXT("Dust coming up. Ten feet. Five.") } };
 		if (TalkBeat < UE_ARRAY_COUNT(Talk) && T > Talk[TalkBeat].At && !bInsertionSkipped)

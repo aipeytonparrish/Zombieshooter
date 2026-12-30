@@ -952,6 +952,8 @@ void UZSBloodSubsystem::UpdateISM(UInstancedStaticMeshComponent* ISM, EKind Kind
 	}
 	TArray<FTransform> Transforms;
 	TArray<float> Custom;
+	// (In the valley's hard light the drops showed for what they were: dark splinters a foot long, a comic's burst. Fine specks there.)
+	const bool bFine = Kind == EKind::Drop && AZSRaidTerrain::IsSealTheatre();
 	for (const FParticle& P : Particles)
 	{
 		if (P.Kind != Kind)
@@ -959,14 +961,14 @@ void UZSBloodSubsystem::UpdateISM(UInstancedStaticMeshComponent* ISM, EKind Kind
 			continue;
 		}
 		const float A = P.Life / P.MaxLife;
-		const float Size = FMath::Lerp(P.Size, P.EndSize, 1.f - FMath::Square(1.f - A));
+		const float Size = FMath::Lerp(P.Size, P.EndSize, 1.f - FMath::Square(1.f - A)) * (bFine ? 0.4f : 1.f);
 		FVector ToCam = (CamLoc - P.Location).GetSafeNormal();
 		if (ToCam.IsNearlyZero()) { ToCam = FVector::UpVector; }
 		FVector Along = P.Velocity;
 		float Length = Size;
 		if (P.Stretch > 0.f && !Along.IsNearlyZero())
 		{
-			Length = Size + P.Velocity.Size() * P.Stretch * Size;
+			Length = Size + P.Velocity.Size() * P.Stretch * Size * (bFine ? 0.45f : 1.f);
 		}
 		else
 		{
@@ -1071,6 +1073,7 @@ void UZSBloodSubsystem::EnsureRich()
 	// The owner's blood decals (Blooddecals.zip: twenty wet, normal-mapped splatters).
 	for (int32 i = 1; i <= 20; ++i)
 	{
+		if (i == 8 || (i >= 15 && i <= 17)) { continue; }   // (boot prints and a hand)
 		const FString N = (i == 15 || i == 16) ? FString::Printf(TEXT("M_Blood_%d"), i) : FString::Printf(TEXT("M_blood_%d"), i);
 		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/blooddecals/%s.%s"), *N, *N), nullptr, LOAD_NoWarn | LOAD_Quiet))
 		{

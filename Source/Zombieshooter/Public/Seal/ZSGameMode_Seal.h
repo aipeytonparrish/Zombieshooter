@@ -115,6 +115,9 @@ private:
 	double LookedAt = -100.0;
 	int32 CameraShot = -1;
 	int32 TalkBeat = 0;
+	void SleepValley(bool bSleep);
+	float CardTime = 0.f;      // (what is brought in while the orders are read)
+	int32 CardBeat = 0;
 	double DownAt = -1.0;
 	int32 OutroBeat = 0;
 	int32 SeatedHome = 0;

@@ -10,6 +10,7 @@
 #include "Profile/ZSProfileSubsystem.h"
 #include "Profile/ZSProfileTypes.h"
 #include "Profile/ZSSaveGame.h"
+#include "Raid/ZSRaidTerrain.h"
 #include "TimerManager.h"
 #include "UI/ZSHUD.h"
 #include "UI/ZSMenu.h"
@@ -194,7 +195,7 @@ namespace ZSSealMenus
 		if (PC->PlayerCameraManager) { PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, 0.25f, FLinearColor::Black, false, true); }
 		if (AZSHUD* Hud = bCard ? Cast<AZSHUD>(PC->GetHUD()) : nullptr)
 		{
-			Hud->ShowDeployCard(TEXT("OPERATION COLD LANTERN"), TEXT("EASTERN AFGHANISTAN  -  05:54"), TEXT("Kestrel. Four men, one helicopter. The Quartermaster's records are in the big house. Bring them out."));
+			Hud->ShowDeployCard(TEXT("OPERATION COLD LANTERN"), AZSRaidTerrain::GetSealHour() == 1 ? TEXT("EASTERN AFGHANISTAN  -  17:26") : TEXT("EASTERN AFGHANISTAN  -  05:54"), TEXT("Kestrel. Four men, one helicopter. The Quartermaster's records are in the big house. Bring them out."));
 		}
 		FTimerHandle Go;
 		const FString Opt = Options;
@@ -209,12 +210,17 @@ namespace ZSSealMenus
 		if (!PC.IsValid()) { return; }
 		FZSMenuPage Page;
 		Page.Title = NSLOCTEXT("ZS", "SealBrief", "COLD LANTERN");
-		Page.Subtitle = NSLOCTEXT("ZS", "SealBriefSub", "Eastern Afghanistan, first light.");
+		Page.Subtitle = NSLOCTEXT("ZS", "SealBriefSub", "Eastern Afghanistan.");
 		Page.Refresh = [PC](FZSMenuPage& P)
 		{
 			P.Items.Reset();
 			P.Items.Emplace(NSLOCTEXT("ZS", "SealGo", "BOARD THE HELICOPTER"), [PC]() { Travel(PC, TEXT("game=Seal"), true); }, FText::GetEmpty(),
 				NSLOCTEXT("ZS", "SealGoD", "THE JOB\nA man they call the Quartermaster arms every cell in this valley. His records are in the main house of the walled compound above the village.\n\n1  Land south of the fields and move up.\n2  Through the village to the compound gate.\n3  Take the records off his desk.\n4  Out by the east gate to the pickup. They will come after you.\n\nABOUT FIFTY FIGHTERS. Families live here: harm one and the mission is over.\nONE LIFE. Two or three hits will kill you. Lose, and nothing you picked up comes home."));
+			const bool bLate = AZSRaidTerrain::GetSealHour() == 1;
+			P.Items.Emplace(NSLOCTEXT("ZS", "SealHour", "HOUR"), [bLate]() { AZSRaidTerrain::SetSealHour(bLate ? 0 : 1); },
+				bLate ? NSLOCTEXT("ZS", "SealHour1", "END OF THE DAY") : NSLOCTEXT("ZS", "SealHour0", "FIRST LIGHT"),
+				bLate ? NSLOCTEXT("ZS", "SealHour1D", "17:26\nThe sun is going down behind you. Gold light, long shadows, and the dust of the day still hanging over the valley.")
+				: NSLOCTEXT("ZS", "SealHour0D", "05:54\nThe sun is just over the ridge to the east. Long shadows, cold air, half the valley still at breakfast."));
 			P.Items.Emplace(NSLOCTEXT("ZS", "SealLoadout", "LOADOUT"), [PC]() { OpenLoadout(PC); }, FText::FromString(GunName(Primary(PC.Get())).ToString().ToUpper()), NSLOCTEXT("ZS", "SealLoadD", "WHAT YOU CARRY\nChange your rifle before you go."));
 			P.Items.Emplace(NSLOCTEXT("ZS", "SealOperator", "OPERATOR"), [PC]() { OpenOperator(PC); }, FText::FromString(FString(Outfits()[Outfit(PC.Get())].Name).ToUpper()), NSLOCTEXT("ZS", "SealOperD", "WHAT YOU WEAR\nSeven outfits, one man."));
 			P.Items.Add(Back(PC));
@@ -245,7 +251,7 @@ namespace ZSSealMenus
 		const FZSSealState* St = State(PC.Get());
 		if (!St) { return; }
 		P.Items.Emplace(NSLOCTEXT("ZS", "SealDeploy", "DEPLOY"), [PC]() { OpenBrief(PC); }, NSLOCTEXT("ZS", "SealBrief", "COLD LANTERN"),
-			NSLOCTEXT("ZS", "SealDeployD", "OPERATION COLD LANTERN\nEastern Afghanistan, first light. Fly in, fight up through the village, take the Quartermaster's records out of his own house, and get to the helicopter.\n\nOne life. Everything you pick up is yours only if you bring it home."));
+			NSLOCTEXT("ZS", "SealDeployD", "OPERATION COLD LANTERN\nEastern Afghanistan. Fly in, fight up through the village, take the Quartermaster's records out of his own house, and get to the helicopter.\n\nOne life. Everything you pick up is yours only if you bring it home."));
 		P.Items.Emplace(NSLOCTEXT("ZS", "SealLoadout", "LOADOUT"), [PC]() { OpenLoadout(PC); }, FText::FromString(GunName(Primary(PC.Get())).ToString().ToUpper()), NSLOCTEXT("ZS", "SealLoadD2", "WHAT YOU CARRY\nFive long guns, from the short carbine to the belt-fed."));
 		P.Items.Emplace(NSLOCTEXT("ZS", "SealOperator", "OPERATOR"), [PC]() { OpenOperator(PC); }, FText::FromString(FString(Outfits()[Outfit(PC.Get())].Name).ToUpper()), NSLOCTEXT("ZS", "SealOperD", "WHAT YOU WEAR\nSeven outfits, one man."));
 		P.Items.Emplace(NSLOCTEXT("ZS", "SealRecord", "SERVICE RECORD"), []() {}, St->Runs == 0 ? NSLOCTEXT("ZS", "SealRecordNew", "NEW") : FText::Format(NSLOCTEXT("ZS", "SealRecordV", "{0} OF {1}"), FText::AsNumber(St->Won), FText::AsNumber(St->Runs)),

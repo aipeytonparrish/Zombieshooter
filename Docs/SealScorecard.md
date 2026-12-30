@@ -67,7 +67,7 @@ was round 2's 9.0 for light.
 | Category | Score | Evidence | What keeps it from 9.5 |
 |---|---|---|---|
 | Insertion scene | 9.0 | `ride7`, `flow11`: sharp faces and cloth beside you, the valley, the village, the gun run, landing | The cabin behind you is nearly black; nothing else flies or drives in the valley |
-| Map and environment | 9.0 | `flow10`, `flow11`: fields, village, compound, rooms, farm | Grass is a stand-in; some village houses are sealed; plain sand round the farm |
+| Map and environment | 8.7 (first written as 9.0) | `flow10`, `flow11`: fields, village, compound, rooms, farm | The same dead tree over and over; plain sand round the farm; a dozen village houses sealed; grass is a stand-in |
 | Lighting and atmosphere | 9.0 | `flow10`, `flow11`: low sun, haze, blue shade, rooms you can read | The shaded side of walls close by goes flat; one time of day, one weather |
 | SEALs and outfits | 9.0 | `skin1`, `skin2`, `fe6`: faces and camouflage clean at 2 m, one unit, whole bodies from front and back | Fingers are coarse; faces do not move when they talk |
 | Enemies | 9.0 | `skin1`, `skin2`, `flow11`: ten bodies, own faces, clothes and guns | Ten bodies for about 75 men; faces do not move |
@@ -76,7 +76,7 @@ was round 2's 9.0 for light.
 | Sound | 7.0 (provisional) | Shots now slap indoors and roll back off the hills, birds, a generator, duller through walls | All from packs, no voices recorded for it, not judged by ear |
 | Animation | 8.5 | Filmed deaths, door kick, intel, signal, radio, boarding; hits and falls seen in runs | Walking, aiming and reloading come from packs |
 | Enemy and squad AI | 8.8 | 25-31 men went round the side in each full run; machine guns fire on where you were; the squad calls them out | Not yet fought by a person, who is harder to fool |
-| Mission flow and tension | 9.0 | `flow8`-`flow11`: four full runs from helicopter to debrief, 9.5-12.6 minutes on the ground, no dead end | One mission, and the same places each time |
+| Mission flow and tension | 9.0 | `flow8`-`flow11`: four full runs from helicopter to debrief, about 9.5-11 minutes on the ground, no dead end (`flow11` was first given as 12.6: 197 seconds of that the test player stood still on a roof) | One mission, and the same places each time |
 | Difficulty | 8.5 (provisional) | Real runs `r3real1`-`13`: **1 win in 13** for a test player that takes cover and heals. Lost in the fields 2, village and gate 7, main house 2, on the way out 1 | It may now be too hard; only a person can say |
 | HUD and menus | 9.0 | `fe6`, `flow10`: menus, objective, squad, debrief read well at 1080p | The camera clock and the ride's skip hint are small |
 | Rewards | 8.5 | Debrief $14,020-15,700 line by line, two optional jobs that pay, next unlock shown | Whether it keeps you playing needs many runs |
@@ -85,6 +85,46 @@ was round 2's 9.0 for light.
 
 "Full run" above is the test player with no damage: it proves the mission can be finished, nothing more.
 
-**Average 8.7. It is not a 9.5 yet, and no category is.** What needs the owner: playing it (gun feel, sound by ear, difficulty), and a
+**Average 8.7. It was not a 9.5, and no category was.** What needs the owner: playing it (gun feel, sound by ear, difficulty), and a
 yes or no on spending credits on sound. What can still be done without the owner: a lighter cabin, more open houses, faces that
 move, more bodies, finer hands, a second time of day.
+
+## Round 4 (30 December 2026)
+
+New since round 3: poplars, fruit trees and bushes with leaves in place of one dead tree; lanes, straw, ruts and green
+banks in place of flat sand; 12 more houses open (59 rooms); laundry, a stall, a pump, a threshing floor and a goat; a
+helicopter cabin you can see; faces that talk, wince and blink; a second time of day, chosen at the briefing; no stop as the
+mission starts.
+
+Found and fixed on the way: boot prints drawn on the lens as if they were blood; blood drops drawn as dark splinters a foot
+long; and **gunfire that cut out**. The logs show the sound starving 28 times in `flow11` and stalling for 2 seconds at the
+farm in `perf4` and `perf5`. It was there in round 3 too, and I had not looked for it.
+
+**The spot in the main house where the test player wedged.** I tried a person's body in every place within reach of four
+points of the compound and the village (about 184,000 places): there was none it could not leave. A person cannot wedge
+there, so the collision stays as it was. The test player now leaves roofs by itself.
+
+"Safe" is a run where the test player could not be hurt. "Real" is one where it could.
+
+| Category | Score | Evidence | What keeps it from 9.5 |
+|---|---|---|---|
+| Insertion scene | 9.2 | `ride10`, `r4late`: lining, straps, panel and crew in the cabin; no stop over 0.15 s from the orders to the landing in `ride10` and `perf6` | `perf5` had eleven short ones (0.15-0.28 s) in the ride, right after a build; nothing else flies or drives in the valley |
+| Map and environment | 9.1 | `r4b`, `r4late`, `rooms1`: leafy trees of several kinds, lanes, farm, 12 newly opened houses, each seen from inside | The grass and crops are a stand-in; some stretches of field are plain; one map |
+| Lighting and atmosphere | 9.2 | `late1`, `r4late`, `r4b`: a clear morning and a golden evening, both played through | The shaded side of walls close by goes flat; one weather |
+| SEALs and outfits | 9.1 | `face1`, `fe8`: they speak, wince and blink | Fingers are coarse and need new models; the mouth is one shape, not real speech |
+| Enemies | 9.1 | `face1`, `blood3`: the same faces in motion; clean, small blood | Ten bodies for about 75 men |
+| Guns: look | 8.8 | Unchanged since round 3 | The arms are a pack's; the gun is dull in shade |
+| Guns: feel | 8.0 (provisional) | Unchanged since round 1, on purpose | The owner has not played it |
+| Sound | 7.0 (provisional) | It no longer cuts out: `perf6`, a full safe run on a PC at up to 96% load, and `r4final`: 0 drop-outs | All from packs, not judged by ear |
+| Animation | 8.7 | `face1`; the filmed moves of round 3 | Walking, aiming and reloading come from packs |
+| Enemy and squad AI | 8.8 | Unchanged; 27 men went round the side in `perf5` | Not yet fought by a person |
+| Mission flow and tension | 9.0 | Safe wins `r4a`, `r4b`, `r4late`, `perf4`, `perf5`, `perf6`, `perf8`, `perf9`, `r4final`: about 10-12 minutes on the ground, no dead end, no idling on a roof | One mission, and the same places each time |
+| Difficulty | 8.5 (provisional) | Real runs `r4real1`-`3`: 0 wins in 3 (two lost in the village, one on the way out with the intel). **With round 3: 1 win in 16** | Probably too hard; left alone until the owner has played |
+| HUD and menus | 9.0 | `fe7`, `fe8`, `r4late`: the new hour choice reads well | The camera clock and the ride's skip hint are small |
+| Rewards | 8.5 | Debrief $14,200-15,520 in the safe wins | Whether it keeps you playing needs many runs |
+| Performance | 9.0 (was 9.4) | Whole raid at 2560x1440, RTX 4090, with Unity, Roblox Studio and Blender working on the same PC: `perf5` 80 frames a second on average (52-92 by 8-second stretches), `perf6` 72, `perf9` (last build) 77. `perf6` against the processor's load: 85 on average and never under 74 while the whole PC stayed under 58%, 65 above 66% | Not yet measured on a quiet PC. `perf4` had one freeze of 2.4 s and `perf9` half a minute in the village at about 32 with 14 stops of 0.15-0.54 s. Nothing in the game's log explains either and they never came twice in one place, so I suspect the other programs, but that is not proven |
+| Stability | 8.8 | No crash this round; 1947 war and the older raid still run; save and settings unchanged | No long session by a person |
+
+**Average 8.7, the same as round 3: the picture went up, the frame-rate score came down. It is not a 9.5, and no category is.**
+What holds it back now is mostly the owner's to give: playing it (gun feel, sound by ear, difficulty) and a yes or no on
+credits for sound. Without the owner there remain finer hands, more bodies, better grass and a frame rate test on a quiet PC.

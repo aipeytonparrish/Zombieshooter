@@ -42,6 +42,20 @@ static float WarWaterLevel(int32 Weather)
 
 bool AZSRaidTerrain::bWarTheatre = false;
 bool AZSRaidTerrain::bSealTheatre = false;
+int32 AZSRaidTerrain::SealHour = 0;
+static TAutoConsoleVariable<int32> CVarSealHour(TEXT("zs.Seal.Hour"), -1, TEXT("SEAL raid: the hour (-1 = as picked at the briefing, 0 = first light, 1 = the end of the day)."));
+static TAutoConsoleVariable<float> CVarSealLatePitch(TEXT("zs.Seal.LateSunPitch"), 11.f, TEXT("SEAL raid, the end of the day: the sun's height."));
+static TAutoConsoleVariable<float> CVarSealLateYaw(TEXT("zs.Seal.LateSunYaw"), 52.f, TEXT("SEAL raid, the end of the day: the way the sunlight travels."));
+static TAutoConsoleVariable<float> CVarSealLateLux(TEXT("zs.Seal.LateSunLux"), 11.f, TEXT("SEAL raid, the end of the day: the sun's strength."));
+static TAutoConsoleVariable<float> CVarSealLateWarm(TEXT("zs.Seal.LateSunWarm"), 1.f, TEXT("SEAL raid, the end of the day: the yellow left in the sun."));
+static TAutoConsoleVariable<float> CVarSealLateHaze(TEXT("zs.Seal.LateHaze"), 0.006f, TEXT("SEAL raid, the end of the day: the day's dust still in the air."));
+static TAutoConsoleVariable<float> CVarSealLateSky(TEXT("zs.Seal.LateSkyLight"), 1.f, TEXT("SEAL raid, the end of the day: how much the sky fills the shade."));
+
+int32 AZSRaidTerrain::GetSealHour()
+{
+	const int32 V = CVarSealHour.GetValueOnAnyThread();
+	return FMath::Clamp(V >= 0 ? V : SealHour, 0, 1);
+}
 
 // The Afghan valley's light: a little after sunrise, the sun over the valley's east end, dust hanging in the air.
 static TAutoConsoleVariable<float> CVarSealSunPitch(TEXT("zs.Seal.SunPitch"), 19.f, TEXT("SEAL raid: the sun's height (degrees)."));
@@ -550,6 +564,14 @@ void AZSRaidTerrain::ApplyLight()
 		HazeAmt = FMath::Max(0.f, CVarSealHaze.GetValueOnGameThread());
 		Exposure = CVarSealExposure.GetValueOnGameThread();
 		MinEV = CVarSealIndoorFloor.GetValueOnGameThread();
+		if (GetSealHour() == 1)
+		{
+			Pitch = FMath::Clamp(CVarSealLatePitch.GetValueOnGameThread(), 0.5f, 89.f);
+			Yaw = CVarSealLateYaw.GetValueOnGameThread();
+			Lux = FMath::Max(0.f, CVarSealLateLux.GetValueOnGameThread());
+			SkyAmt = FMath::Max(0.f, CVarSealLateSky.GetValueOnGameThread());
+			HazeAmt = FMath::Max(0.f, CVarSealLateHaze.GetValueOnGameThread());
+		}
 	}
 	if (bWar)
 	{
@@ -565,7 +587,8 @@ void AZSRaidTerrain::ApplyLight()
 	}
 	const float Now[11] = { Pitch, Yaw, Lux, SkyAmt, HazeAmt, bClouds ? 1.f : 0.f, Exposure, MinEV, GroundBright, Khaki, float(WeatherNow) };
 	static float GSkyUpWas = -1.f;
-	const float SkyUpNow = CVarSealSkyUp.GetValueOnGameThread() + 100.f * CVarSealSunWarm.GetValueOnGameThread();
+	const float WarmNow = GetSealHour() == 1 ? CVarSealLateWarm.GetValueOnGameThread() : CVarSealSunWarm.GetValueOnGameThread();
+	const float SkyUpNow = CVarSealSkyUp.GetValueOnGameThread() + 100.f * WarmNow;
 	const bool bSkyUp = bSealTheatre && GSkyUpWas != SkyUpNow;
 	GSkyUpWas = SkyUpNow;
 	if (bLightApplied && !bSkyUp && FMemory::Memcmp(Now, Applied, sizeof(Now)) == 0)
@@ -612,7 +635,7 @@ void AZSRaidTerrain::ApplyLight()
 	if (bSealTheatre)
 	{
 		// (What the air takes out of the low sun's blue, given back in part: the whole valley was one mustard.)
-		const float Warm = FMath::Clamp(CVarSealSunWarm.GetValueOnGameThread(), 0.f, 1.f);
+		const float Warm = FMath::Clamp(WarmNow, 0.f, 1.f);
 		Sun->SetLightColor(FMath::Lerp(FLinearColor(0.86f, 0.95f, 1.2f), FLinearColor(1.f, 0.86f, 0.70f), Warm));
 		// (Live, like the rest: zs.Seal.SkyUp.)
 		static TWeakObjectPtr<USkyAtmosphereComponent> GSkySet;

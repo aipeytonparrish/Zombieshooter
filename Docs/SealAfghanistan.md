@@ -115,9 +115,12 @@ kit that the code names in full is found by itself; `make_cook_list.py --scan` s
   a particle effect while running ended the first package in the middle of the helicopter ride. The code now leaves the
   effect whole and gives its light no radius.
 - It is a Development build, so the test commands work in it. It keeps its own save, apart from the editor's.
+- Packaging copies the player's `SaveGames` and `Config` to `Builds/KestrelSaved/<date>` first and puts them back after; it will not start
+  while the game is open.
+- The `shot` pictures leave out Unreal's own on-screen text, so a developer read-out went out in the first build. Look at the real screen once
+  before handing a build over. The movement read-out is now off until F3.
 - Start it with `Builds/Kestrel/Windows/Kestrel.exe`. The copy handed to the owner began with a copy of their progress and settings
-  (`Zombieshooter/Saved` beside it); from then on the two go their own ways. Copy that
-  folder somewhere safe before making the package again: whether it survives has not been checked.
+  (`Zombieshooter/Saved` beside it); from then on the two go their own ways.
 
 ## 7. Testing
 

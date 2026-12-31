@@ -432,7 +432,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UZSInputSet> InputSet;
 
-	bool bShowMovementDebug = !UE_BUILD_SHIPPING;
+	/** The developer's movement read-out, top left: off until F3 (or ZSMoveDebug) asks for it, in every build. */
+	bool bShowMovementDebug = false;
 
 	void SaveSettings();
 

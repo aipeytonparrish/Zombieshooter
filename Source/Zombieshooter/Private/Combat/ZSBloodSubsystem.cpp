@@ -1302,7 +1302,16 @@ void UZSBloodSubsystem::AddWoundMark(FVictim& V, const FVector& Where, FName Bon
 	const bool bTorso = B.Contains(TEXT("spine")) || B.Contains(TEXT("pelvis")) || B.Contains(TEXT("clavicle"));
 	const bool bHeadPart = B.Contains(TEXT("head")) || B.Contains(TEXT("neck"));
 	const float Depth = bTorso ? 11.f : (bHeadPart ? 7.f : 4.f);
-	const float HalfLen = bTorso ? 21.f : (bHeadPart ? 13.f : 9.f);
+	float HalfLen = bTorso ? 21.f : (bHeadPart ? 13.f : 9.f);
+	// (The SEAL raid: a man hit in his plates and still on his feet has a small dark mark where it went in - not a red
+	// patch through to his back that he runs about with for the rest of the raid.)
+	const UZSHealthComponent* Alive = V.Who->FindComponentByClass<UZSHealthComponent>();
+	const bool bUp = AZSRaidTerrain::IsSealTheatre() && Alive && !Alive->IsDead();
+	EZSRaidTeam Side = EZSRaidTeam::Hostile;
+	const bool bOurs = bUp && AZSRaidSoldier::GetTeamOf(V.Who.Get(), Side) && Side == EZSRaidTeam::Seal;
+	const float Widest = bOurs ? 4.2f : bUp ? 8.f : 13.f;
+	if (bOurs) { Radius *= 0.42f; HalfLen = FMath::Min(HalfLen, 9.f); }
+	else if (bUp) { Radius *= 0.75f; }
 	const FVector D = Dir.GetSafeNormal();
 	const FTransform BoneNow = M->GetBoneTransform(BoneIndex);
 	const float S = FMath::Max(M->GetComponentScale().X, KINDA_SMALL_NUMBER);
@@ -1321,7 +1330,7 @@ void UZSBloodSubsystem::AddWoundMark(FVictim& V, const FVector& Where, FName Bon
 		FVector4& W = V.Wounds[i];
 		if (FVector::Dist(FVector(W.X, W.Y, W.Z), P) < W.W * 0.6f)
 		{
-			W.W = FMath::Min(W.W + Radius * 0.2f, 13.f);   // (a hit beside a wound opens it up)
+			W.W = FMath::Max(W.W, FMath::Min(W.W + Radius * 0.2f, Widest));   // (a hit beside a wound opens it up)
 			MID->SetScalarParameterValue(*FString::Printf(TEXT("R%d"), i), W.W);
 			return;
 		}

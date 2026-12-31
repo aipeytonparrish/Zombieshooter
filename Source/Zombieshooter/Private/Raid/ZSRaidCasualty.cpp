@@ -14,6 +14,7 @@
 #include "Weapons/ZSWeaponBase.h"
 #include "World/ZSGrenade.h"
 #include "War/ZSWarTank.h"
+#include "Seal/ZSSealTruck.h"
 #include "EngineUtils.h"
 #include "UI/ZSHUD.h"
 #include "AIController.h"
@@ -77,6 +78,7 @@ void AZSRaidSoldier::SetHelping(AZSRaidSoldier* Mate)
 {
 	HelpMate = Mate;
 	HelpTime = 0.f;
+	HelpClose = 0.f;
 	HelpTravel = 0.f;
 	HelpPinned = 0.f;
 }
@@ -252,9 +254,16 @@ bool AZSRaidSoldier::ThinkHelp(float Dt)
 		return true;
 	}
 	HelpTravel = 0.f;
+	// (The last step: right up to him, so the hands that treat him are on him.)
+	if (HelpTime <= 0.f && HelpClose < 1.6f && FVector::DistSquared2D(GetActorLocation(), There) > FMath::Square(85.f))
+	{
+		HelpClose += Dt;
+		if (MoveToward(There, false, 45.f) || bMoving) { return true; }
+	}
 	StopMoving();
 	LookYaw = (There - GetActorLocation()).Rotation().Yaw;
-	if (!bIsCrouched)
+	if (HelpTime <= 0.f && !bIsCrouched && PlayFilm(TEXT("MedicTreat"), 2, 0.f, true)) { bHelpFilm = true; }   // (on his knees, both hands at work)
+	if (!bIsCrouched && !bHelpFilm)
 	{
 		Crouch();
 	}
@@ -581,6 +590,12 @@ void AZSGameMode_Raid::GrenadeBlast(const FVector& Where, float Radius, AControl
 				It->TakeBlast(It->DistanceTo(Where), Reach, bShell);
 			}
 		}
+	}
+	for (TActorIterator<AZSSealTruck> It(GetWorld()); It && ByTeam == EZSRaidTeam::Seal; ++It)
+	{
+		// (The fighters' pickup: under it or against it a grenade does for the engine; a few metres off, its glass and tyres.)
+		const float D = FMath::Max(0.f, FVector::Dist(It->GetActorLocation() + FVector(0.f, 0.f, 80.f), From) - 170.f);
+		if (D < Reach) { It->TakeDamage(1500.f * FMath::Square(1.f - D / Reach), FDamageEvent(), By, Grenade); }
 	}
 	float Mine = 0.f;
 	if (Me && ByTeam == EZSRaidTeam::Hostile && !(Me->GetHealthComponent() && Me->GetHealthComponent()->IsDead()))

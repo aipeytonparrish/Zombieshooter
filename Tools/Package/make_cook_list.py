@@ -9,11 +9,11 @@ LISTS = os.path.join(ROOT, "Saved", "LoadLists")
 # Whole folders: the code builds the names inside them.
 FOLDERS = ["ZS_Imported/Seal", "ZS/Seal", "UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Birds", "UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Insects", "ZS/Audio/Footsteps", "ZS/Audio/Distant", "ZS/Audio/GunEcho", "ZS/Audio/UI", "ZS/Textures/FX", "ZS/Textures/Raid",
            "AAA_FPS_Gloves/Modules", "AAA_FPS_Gloves_Vol2/Modules", "ZS_Imported/Animations/Seal", "ZS_Imported/Animations/Hands", "ZS_Imported/Animations/Deaths", "ZS_Imported/Animations/Deaths_r6",
-           "ZS/Audio/Weapons", "ZS/Audio/Breathing", "blooddecals", "RealisticBlood/_Commons/Materials/Decals", "GunFX/NiagaraSystem", "GunSoundsPackVol1/Foley/wav", "GunSoundsPackVol1/Bonus",
+           "ZS/Audio/Weapons", "ZS/Audio/Breathing", "ZS/Audio/Expedition", "blooddecals", "RealisticBlood/_Commons/Materials/Decals", "GunFX/NiagaraSystem", "GunSoundsPackVol1/Foley/wav", "GunSoundsPackVol1/Bonus",
            "RealWeaponSoundFX/Bullet_Sound_FX", "Dodge_Animations/UE4/Animations/Roll", "textures"]
 # Everything these files name (scan(): the rest are the older games' own).
 OURS = re.compile(r"^(ZSSeal\w*|ZSBlast|ZSPlayer\w*|ZSWeapon\w*|ZSGun\w*|ZSRaid(GunFX|Soldier\w*|Terrain|Audio|Truck|Casualty|Civilian\w*|Mission|Squad|GunPickup)|ZSGameMode_Raid|ZSHUD\w*|ZSBlood\w*|ZSDroppedMag|ZSGrenade\w*|ZSCoverComponent|ZSForgedRounds|ZSCharacterCatalog|ZSMotionMatch|ZSGoreSubsystem|ZSRain|ZSFrontEndGameMode)\.")
-VOICES = re.compile(r"/Audio/(ARM4|ARM416|ARSCAR|ARAK47|DMRMK12|DMRM82|DMRSVD|DMRSKS|MGM249|MGM60|MGPKP|SGM1014|SMGPP2000|PSP\w+?)_")
+VOICES = re.compile(r"/Audio/(ARM4|ARM4A1|ARM416|ARSCAR|ARAK47|ARAK74M|DMRMK12|DMRM82|DMRSVD|DMRSKS|DMRQBU|MGM249|MGM240|MGRPK74M|MGM60|MGPKP|SGM1014|SMGPP2000|SMGMP7|PSP\w+?)_")
 # The engine's own that nothing else asks for (the sky's clouds take theirs by name).
 ENGINE = ["/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst"]
 GUNS = re.compile(r"ZS_Imported/Weapons/Collection/SF")

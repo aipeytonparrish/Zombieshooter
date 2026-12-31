@@ -24,8 +24,8 @@
 
 static TAutoConsoleVariable<int32> CVarSoldierMatch(TEXT("zs.Soldier.MotionMatch"), 1,
 	TEXT("Round 9: 1 = the soldiers' legs (your squad, the infantry, the Reich) by motion matching over the Rifle Locomotion Pro clips: starts, stops, pivots and turns with weight in them, the feet planted. 0 = the round 5 legs exactly. Needs zs.Soldier.Motion 1."));
-static TAutoConsoleVariable<int32> CVarSoldierMatchCrouch(TEXT("zs.Soldier.MMCrouch"), 0,
-	TEXT("Motion matching crouched too (1), or the rifle set's crouch as before (0)."));
+static TAutoConsoleVariable<int32> CVarSoldierMatchCrouch(TEXT("zs.Soldier.MMCrouch"), 1,
+	TEXT("Motion matching crouched too (1: the feet slide half as far), or the rifle set's crouch as before (0)."));
 static TAutoConsoleVariable<FString> CVarSoldierMatchMove(TEXT("zs.Soldier.MMMove"), TEXT("800 900"),
 	TEXT("Motion matching: how hard a soldier speeds up and slows down (cm/s per second), so the starting and stopping steps have time to be taken. Without it: 1400, and a stop within a tenth of a second."));
 static TAutoConsoleVariable<FString> CVarSoldierMatchNear(TEXT("zs.Soldier.MMNear"), TEXT("4500 30"),
@@ -50,6 +50,11 @@ void AZSRaidSoldier::KeepMomentum(float Dt)
 		Move->Velocity = FVector(V.X, V.Y, Move->Velocity.Z);
 	}
 	MatchVel = Move->Velocity;
+}
+
+bool AZSRaidSoldier::MatchesCrouch()
+{
+	return CVarSoldierMatchCrouch.GetValueOnGameThread() != 0;
 }
 
 void AZSRaidSoldier::UpdateMatchInput(FZSBodyAnimInput& In)

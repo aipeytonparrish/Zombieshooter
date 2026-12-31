@@ -21,11 +21,27 @@ for name, s in SPEC.items():
     bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM"); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     ob.data.transform(Matrix.Rotation(math.radians(s.get("yaw", 0)), 4, "Z"))
     if s.get("pitch"): ob.data.transform(Matrix.Rotation(math.radians(s["pitch"]), 4, "X"))
+    if s.get("shave"):      # (the slab of ground a model was made standing on: cut off, with the crumbs that leaves)
+        import bmesh
+        bm = bmesh.new(); bm.from_mesh(ob.data); z = [v.co.z for v in bm.verts]; cut = min(z) + (max(z) - min(z)) * s["shave"]
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, cut), plane_no=(0, 0, 1), clear_inner=True)
+        seen, crumbs = set(), []
+        for v in bm.verts:
+            if v in seen: continue
+            todo, isle = [v], []; seen.add(v)
+            while todo:
+                c = todo.pop(); isle.append(c)
+                for e in c.link_edges:
+                    o = e.other_vert(c)
+                    if o not in seen: seen.add(o); todo.append(o)
+            if max(c.co.z for c in isle) - cut < (max(z) - min(z)) * 0.06: crumbs += isle
+        bmesh.ops.delete(bm, geom=crumbs, context="VERTS"); bm.to_mesh(ob.data); bm.free()
     co = np.empty(len(ob.data.vertices) * 3, dtype=np.float32); ob.data.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
     mn, mx = co.min(0), co.max(0); ext = mx - mn
     ax = {"x": 0, "y": 1, "z": 2}
     k = float(s["cm"]) / 100.0 / float(ext[ax[s.get("axis", "z")]])
     zoff = mn[2] if s.get("pivot", "bottom") == "bottom" else (mn[2] + mx[2]) / 2
+    zoff += s.get("sink", 0) / 100.0 / k      # (cm of it under the ground)
     ob.data.transform(Matrix.Scale(k, 4) @ Matrix.Translation(Vector((-float(mn[0] + mx[0]) / 2, -float(mn[1] + mx[1]) / 2, -float(zoff)))))
     t = len(ob.data.polygons); cap = s.get("tris", 200000)
     if t > cap:

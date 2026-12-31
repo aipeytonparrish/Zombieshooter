@@ -39,14 +39,16 @@ public:
 	/** The SEAL raid's Afghan valley (AZSSealMap: real meshes, not this actor's): this actor is then only the light. Put back when it goes. */
 	static void SetSealTheatre(bool bSeal) { bSealTheatre = bSeal; }
 	static bool IsSealTheatre() { return bSealTheatre; }
-	/** The hour the SEALs fly in at, picked at the briefing: 0 = first light, 1 = the end of the day, 2 = before dawn. */
+	/** The hour the SEALs fly in at, picked at the briefing: 0 = first light, 1 = the end of the day, 2 = before dawn, 3 = the afternoon wind full of dust. */
 	static void SetSealHour(int32 Hour) { SealHour = Hour; }
 	/** The menu's portrait has its own sun (zs.FrontEnd.Sun): low, over his shoulder. */
 	static void SetPortrait(bool bOn) { bPortrait = bOn; }
 	static int32 GetSealHour();
 	/** Its first minute on the ground, in seconds after midnight. */
-	static int32 SealClock() { const int32 H = GetSealHour(); return H == 2 ? 4 * 3600 + 20 * 60 : H == 1 ? 17 * 3600 + 26 * 60 : 5 * 3600 + 54 * 60; }
-	static const TCHAR* SealClockText() { const int32 H = GetSealHour(); return H == 2 ? TEXT("04:20") : H == 1 ? TEXT("17:26") : TEXT("05:54"); }
+	static int32 SealClock() { const int32 H = GetSealHour(); return H == 3 ? 15 * 3600 + 8 * 60 : H == 2 ? 4 * 3600 + 20 * 60 : H == 1 ? 17 * 3600 + 26 * 60 : 5 * 3600 + 54 * 60; }
+	static const TCHAR* SealClockText() { const int32 H = GetSealHour(); return H == 3 ? TEXT("15:08") : H == 2 ? TEXT("04:20") : H == 1 ? TEXT("17:26") : TEXT("05:54"); }
+	/** The wind that carries half the valley with it: nobody sees far, on either side. */
+	static bool IsSealDust() { return bSealTheatre && GetSealHour() == 3 && !bPortrait; }
 	/** The valley in the dark. */
 	static bool IsSealNight() { return bSealTheatre && GetSealHour() == 2 && !bPortrait; }
 	/** His goggles, down over his eyes (only in the dark: by day there is nothing to see through them but white). */
@@ -80,6 +82,15 @@ public:
 private:
 	static bool bWarTheatre;
 	static bool bSealTheatre;
+	/** The afternoon wind, 0 a lull to 1 a gust: the dust in the air and the sound of it go together. */
+public:
+	static float SealGust();
+private:
+	float GustLast = -1.f;
+	/** Sheets of dust that blow past him in the afternoon wind. */
+	void BlowDust(float Dt);
+	UPROPERTY(Transient) TObjectPtr<class UZSSealDust> Blown;
+	float BlowIn = 0.f;
 	static int32 SealHour;
 	static bool bPortrait;
 	static bool bNightVision;

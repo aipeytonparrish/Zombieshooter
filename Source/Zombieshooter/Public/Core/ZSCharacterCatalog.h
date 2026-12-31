@@ -52,15 +52,17 @@ namespace ZSCharacterCatalog
 	constexpr int32 CommanderBody = 27;
 	constexpr int32 VillagerBody = 28;
 	constexpr int32 AircrewBody = 30;
-	constexpr int32 SealBodyEnd = 38;
+	/** The elder, the other woman, the shopkeeper (round 6). */
+	constexpr int32 VillagerMoreBody = 44;
+	constexpr int32 SealBodyEnd = 47;
 	/** The operator put together piece by piece (ZSSealKit): his shirt is the body, the rest are parts on it. */
 	constexpr int32 KitBody = 37;
 	/** The team as it goes out by default: one camouflage (the player's own outfit is his choice). */
 	constexpr int32 MarksmanBody = 31;
 	constexpr int32 CorpsmanBody = 32;
-	/** Eight fighters, in two runs of the list. */
-	constexpr int32 FighterBodies = 8;
-	inline int32 Fighter(int32 K) { K = FMath::Abs(K) % FighterBodies; return K < 4 ? FighterBody + K : 33 + K - 4; }
+	/** Fourteen fighters, in three runs of the list (the last six since round 6). */
+	constexpr int32 FighterBodies = 14;
+	inline int32 Fighter(int32 K) { K = FMath::Abs(K) % FighterBodies; return K < 4 ? FighterBody + K : K < 8 ? 33 + K - 4 : 38 + K - 8; }
 	/** A Reich man's body (tiers 1-3, WarReichMenBody..+2). */
 	ZOMBIESHOOTER_API bool IsReichMan(int32 Index);
 	/**

@@ -21,6 +21,7 @@ def only(*objs, active=None):
 bpy.ops.wm.open_mainfile(filepath=OUT + NAME + ".blend")
 scene = bpy.context.scene
 arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]; body = [o for o in bpy.data.objects if o.type == "MESH"][0]
+import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); from weld_weights import weld; weld(body)
 if BASE != NAME:
     with bpy.data.libraries.load(CH + BASE + "/" + BASE + ".blend") as (src, dst):
         dst.objects = [n for n in src.objects]
@@ -53,9 +54,15 @@ if BASE != NAME:
     body.parent = arm; body.matrix_parent_inverse = arm.matrix_world.inverted(); body.modifiers.new("Armature", "ARMATURE").object = arm
     # the trunk bends as body A's does, so the gear made for him sits right on everyone
     scene.collection.objects.link(bo); gi_ = {g.index: g.name for g in body.vertex_groups}; tw = {}
+    J_ = {b.name: np.array(barm.matrix_world @ b.head_local) for b in barm.data.bones}; nv_ = len(body.data.vertices); q_ = np.empty(nv_ * 3, np.float32); body.data.vertices.foreach_get("co", q_); M_ = np.array(body.matrix_world); q_ = q_.reshape(-1, 3) @ M_[:3, :3].T + M_[:3, 3]
+    def off(p, a_, b_): d_ = b_ - a_; return np.linalg.norm(p - (a_ + np.clip((p - a_) @ d_ / (d_ @ d_), 0, 1)[:, None] * d_), axis=1)
+    far_ = np.minimum.reduce([off(q_, J_[a_ + s], J_[b_ + s]) for s in "lr" for a_, b_ in (("upperarm_", "lowerarm_"), ("lowerarm_", "hand_"), ("hand_", "middle_02_"))])
+    stray = (far_ > 0.095) & (q_[:, 2] > J_["pelvis"][2] - 0.12) & (q_[:, 2] < J_["upperarm_l"][2] - 0.10); n_st = 0      # (a loose jacket's sides that the rig hung on the arms)
     for v in body.data.vertices:
-        w_ = sum(g.weight for g in v.groups if gi_[g.group].startswith(("spine", "pelvis", "neck", "head", "clavicle"))); w_ = round(max(0.0, w_ * 1.4 - 0.4), 1)
+        w_ = sum(g.weight for g in v.groups if gi_[g.group].startswith(("spine", "pelvis", "neck", "head", "clavicle")))
+        if stray[v.index] and w_ < 0.9 and not any(gi_[g.group].startswith(("thigh", "calf")) and g.weight > 0.1 for g in v.groups): w_ = 1.0; n_st += 1; w_ = round(max(0.0, w_ * 1.4 - 0.4), 1)
         if w_ > 0: tw.setdefault(w_, []).append(v.index)
+    log("sides back on the trunk:", n_st)
     for g in bo.vertex_groups:
         if g.name not in body.vertex_groups: body.vertex_groups.new(name=g.name)
     tg = body.vertex_groups.new(name="_trunk")
@@ -168,6 +175,9 @@ for part in (HEAD, HANDS, FEET, LEGS, TOP):
     other = np.full(nv, -1)
     rest = np.where(lab != part)[0]; other[F[rest].ravel()] = np.repeat(lab[rest], 3); o = other[F[f]].max(1)
     lab[f[o >= 0]] = o[o >= 0]
+# a loose sleeve the scan ran together with the jacket's side: the skin between the two is cut, or it spreads like a wing
+q = armw[F]; web = (lab == TOP) & (q.max(1) - q.min(1) > 0.45) & (fz[:, 2] < H["upperarm_l"][2] - 0.17); w_ = q.max(1) > 0.5; lab[web] = -1
+if web.sum(): log("webs cut under the arms:", int(web.sum()))
 log({n: int((lab == i).sum()) for i, n in enumerate(("Top", "Head", "Legs", "Hands", "Feet"))})
 
 if A["nape"] == "1":      # (dark scraps of a hood left hanging behind the neck: taken off, the neck's own sleeve runs on)
@@ -200,9 +210,17 @@ ao = [o for o in got_ if o and o.type == "MESH"][0]; scene.collection.objects.li
 for o in got_:
     if o: bpy.data.objects.remove(o)
 SKIN = BVHTree.FromPolygons([tuple(p) for p in vnp0.tolist()], [tuple(t) for t in F.tolist()])      # (the whole dressed man: linings stay inside him)
-def inside(p, depth):
+got_ = [body.copy()]
+if NAME != "SK_ZS_OpC":
+    with bpy.data.libraries.load(CH + "SK_ZS_OpC/SK_ZS_OpC.blend") as (src, dst): dst.objects = list(src.objects)
+    got_ = list(dst.objects)
+ao = [o for o in got_ if o and o.type == "MESH"][0]; scene.collection.objects.link(ao); bpy.context.view_layer.update()
+SLIM = BVHTree.FromPolygons([tuple(ao.matrix_world @ v.co) for v in ao.data.vertices], [tuple(p.vertices) for p in ao.data.polygons])      # (the man in the T-shirt: a waistband that stays inside him stays inside every shirt)
+for o in got_:
+    if o: bpy.data.objects.remove(o)
+def inside(p, depth, tree=None):
     for _ in range(3):
-        q, nrm, _i, _d = SKIN.find_nearest(p)
+        q, nrm, _i, _d = (tree or SKIN).find_nearest(p)
         if q is None: return p
         s_ = (p - q).dot(nrm)
         if s_ < -depth: return p
@@ -249,6 +267,7 @@ for part, pn in enumerate(NAMES):
         else: d = Vector((0, 0, 0))
         if d.length < 0.1: continue      # (a hem that lies outside its neighbour needs none)
         dl_ = (body.matrix_world.inverted().to_3x3() @ d); steps = 6; run_, draw_ = (min(0.17, cw.z - 0.09), 0.82) if low_ else (run, draw)
+        if part == LEGS and not low_: run_ = max(run, 1.115 - cw.z); steps = 12      # (up under the shortest shirt there is)
         # each boundary edge drawn out in steps; colour stays that of the edge it came from
         cols = [(f, (f.calc_center_median() - c).length_squared) for f in bm.faces if (not grey[src[f.index]] or part == LEGS) and (not low_ or f.calc_center_median().z > c.z + 0.02)]; ends = {}
         fc = np.array([list(f.calc_center_median()) for f, _ in cols]); side = "l" if (cw.x > 0) == (H["hand_l"][0] > 0) else "r"
@@ -256,11 +275,20 @@ for part, pn in enumerate(NAMES):
         for e in lp:
             q = np.array(list((e.verts[0].co + e.verts[1].co) / 2)) - fc; q = (q * q).sum(1); q[q < 0.006 ** 2] = 9; f = cols[int(np.argmin(q))][0]
             u = sum((x[uv].uv for x in f.loops), Vector((0, 0))) / 3; ends[e] = {v: u for v in e.verts}
+        if part == LEGS and not low_:      # (one plain piece of the trousers' own cloth all round: taken edge by edge it came out in streaks)
+            q_ = [f for f, _ in cols if grey[src[f.index]] and c.z - 0.22 < f.calc_center_median().z < c.z - 0.03]; l_ = np.array([lum[src[f.index]] for f in q_]); m_ = float(np.median(l_)); best = None
+            for f, l0 in zip(q_, l_):
+                if abs(l0 - m_) > 0.02: continue
+                w_ = [lum[src[x.index]] for v in f.verts for x in v.link_faces if x.index < len(src)]; d_ = max(w_) - min(w_)
+                if best is None or d_ < best[0]: best = (d_, f)
+            u = sum((x[uv].uv for x in best[1].loops), Vector((0, 0))) / 3; ends = {e: {v: u for v in e.verts} for e in lp}
         chain = {v: [v] for v in vs}
         for k_ in range(1, steps + 1):
             a_ = k_ / steps
             for v in vs:
-                nv_ = bm.verts.new(inside(c + (v.co - c) * (1 - (1 - draw_) * min(1, a_ * 2)) + dl_ * run_ * a_, 0.004 if low_ else 0.012 * min(1, a_ * 2)))
+                at_ = inside(c + (v.co - c) * (1 - (1 - draw_) * min(1, a_ * 2)) + dl_ * run_ * a_, 0.004 if low_ else 0.012 * min(1, a_ * 2))
+                if part == LEGS and not low_: at_ = at_.lerp(inside(at_, 0.007, SLIM), min(1, a_ * 3))
+                nv_ = bm.verts.new(at_)
                 if dl:
                     b_ = min(1.0, a_ * 1.6)
                     for g_, w_ in v[dl].items(): nv_[dl][g_] = w_ * (1 - b_)
@@ -275,14 +303,51 @@ for part, pn in enumerate(NAMES):
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
     bm.faces.layers.int.remove(tag); bm.to_mesh(ob.data); bm.free(); ob.data.shade_smooth(); made.append(ob)
     log(pn, "faces", len(ob.data.polygons), "sleeves", n_run, "of", len(loops), "edges")
+    if part == TOP and float(A.get("tuft", 0)):      # (hair of his that stayed on the collar: gone above this height behind the neck)
+        import bmesh as bm__
+        bm = bm__.new(); bm.from_mesh(ob.data); up_ = [v for v in bm.verts if (lambda p: p.z > float(A["tuft"]) and abs(p.x) < 0.045 and p.y > H["neck_01"][1])(ob.matrix_world @ v.co)]; bm__.ops.delete(bm, geom=up_, context="VERTS"); bm.to_mesh(ob.data); bm.free(); log("tuft: took", len(up_), "points")
+    if part == HEAD:      # (scraps of his old collar that hang loose round the neck are taken off)
+        import bmesh as bm__
+        bm = bm__.new(); bm.from_mesh(ob.data); bm.verts.ensure_lookup_table(); at_ = {}
+        for v in bm.verts: at_.setdefault(tuple(round(x / 0.0003) for x in v.co), []).append(v)
+        seen, gone = set(), []
+        for v0 in bm.verts:
+            if v0.index in seen: continue
+            seen.add(v0.index); st = [v0]; isle = []
+            while st:
+                v = st.pop(); isle.append(v)
+                for w in [e.other_vert(v) for e in v.link_edges] + at_[tuple(round(x / 0.0003) for x in v.co)]:
+                    if w.index not in seen: seen.add(w.index); st.append(w)
+            zs_ = [(ob.matrix_world @ v.co).z for v in isle]
+            if len(isle) < 700 and max(zs_) < H["head"][2] + 0.03: gone += isle
+        if gone: bm__.ops.delete(bm, geom=gone, context="VERTS"); bm.to_mesh(ob.data); log("scraps at the neck: took", len(gone), "points")
+        bm.free()
     send(ob)
-    if part == HEAD:      # the same head for under a hat or a helmet: whatever hair he has lies flat on body A's skull there
-        cap = ob.copy(); cap.data = ob.data.copy(); cap.name = NAME + "_HeadCap"; scene.collection.objects.link(cap); q = np.empty(len(cap.data.vertices) * 3, np.float32); cap.data.vertices.foreach_get("co", q); M_ = np.array(cap.matrix_world); q = q.reshape(-1, 3) @ M_[:3, :3].T + M_[:3, 3]
-        hz = H["head"][2]; crown_ = 1.84; line = crown_ - 0.088 - 0.055 * np.clip((q[:, 1] - H["head"][1] + 0.03) / 0.10, 0, 1); w_ = np.clip((q[:, 2] - line) / 0.012, 0, 1)
-        for i_ in np.where(w_ > 0)[0]:
-            p_ = Vector(q[i_].tolist()); n_ = ASKULL.find_nearest(p_)
-            if n_[0] is not None: q[i_] = np.array(p_.lerp(n_[0] - n_[1] * 0.007, float(w_[i_])))
-        Mi = np.linalg.inv(M_); q = q @ Mi[:3, :3].T + Mi[:3, 3]; cap.data.vertices.foreach_set("co", q.astype(np.float32).ravel()); cap.data.update(); send(cap)
+    if part == HEAD:
+        # the same head for under things: what they cover lies flat on one smooth skull there, body A's without ears or nose, hair and beard too, so one hat, balaclava or gaiter fits every face.
+        # Cap: under a hat or helmet. Low: under a beanie, the tops of the ears too. Mask: all but the eyes. Gait: the nose down. GaitCap, GaitLow: both.
+        egg = ob
+        if NAME != "SK_ZS_OpA":
+            with bpy.data.libraries.load(OUT.replace(NAME, "SK_ZS_OpA") + "SK_ZS_OpA_parts.blend") as (src_, dst_): dst_.objects = ["SK_ZS_OpA_Head"]
+            egg = dst_.objects[0]; scene.collection.objects.link(egg); bpy.context.view_layer.update()
+        em = egg.data.copy(); em.transform(egg.matrix_world); eb = bpy.data.objects.new("egg", em); scene.collection.objects.link(eb); eb.vertex_groups.clear(); import bmesh as bm__
+        bm = bm__.new(); bm.from_mesh(em); bm__.ops.remove_doubles(bm, verts=bm.verts, dist=2e-4); bm__.ops.holes_fill(bm, edges=bm.edges, sides=0); bm.to_mesh(em); bm.free(); bpy.context.view_layer.objects.active = eb
+        for o_ in bpy.context.selected_objects: o_.select_set(False)
+        eb.select_set(True); m = eb.modifiers.new("r", "REMESH"); m.mode = "VOXEL"; m.voxel_size = 0.004; m = eb.modifiers.new("s", "SMOOTH"); m.factor = 0.5; m.iterations = 140; m = eb.modifiers.new("t", "TRIANGULATE")
+        for k_ in "rst": bpy.ops.object.modifier_apply(modifier=k_)
+        EGG = BVHTree.FromPolygons([tuple(v.co) for v in eb.data.vertices], [tuple(p.vertices) for p in eb.data.polygons]); bpy.data.objects.remove(eb)
+        if egg is not ob: bpy.data.objects.remove(egg)
+        crown_ = 1.84; M_ = np.array(ob.matrix_world); q0 = np.empty(len(ob.data.vertices) * 3, np.float32); ob.data.vertices.foreach_get("co", q0); q0 = q0.reshape(-1, 3) @ M_[:3, :3].T + M_[:3, 3]; z_ = q0[:, 2]
+        soft = lambda x: np.clip(x, 0, 1); back_ = soft((q0[:, 1] - H["head"][1] + 0.03) / 0.10); w_cap = soft((z_ - (crown_ - 0.088 - 0.055 * back_)) / 0.012); w_gait = soft((crown_ - 0.150 - 0.030 * back_ - z_) / 0.008)
+        w_low = soft((z_ - (crown_ - 0.106 - 0.045 * back_)) / 0.014); w_mask = 1 - soft((0.034 - np.abs(z_ - (crown_ - 0.138))) / 0.008) * soft((H["head"][1] - 0.015 - q0[:, 1]) / 0.012)
+        def flat(tree, deep):
+            hit = [tree.find_nearest(Vector(p.tolist())) for p in q0]; return np.array([list(n[0] - n[1] * float(d_)) if n[0] is not None else p for n, p, d_ in zip(hit, q0.tolist(), np.broadcast_to(deep, len(q0)))])
+        f7, fe = flat(ASKULL, 0.007), flat(EGG, 0.003 + 0.008 * soft((q0[:, 1] - H["head"][1] - 0.01) / 0.03) * soft((1.73 - z_) / 0.02)); Mi = np.linalg.inv(M_)
+        fm = flat(EGG, 0.003 + 0.008 * soft((q0[:, 1] - H["head"][1] - 0.01) / 0.03) * soft((1.73 - z_) / 0.02) + 0.009 * soft((1.68 - z_) / 0.02) * soft((z_ - 1.49) / 0.03))      # (a full beard goes in deeper still under the cloth)
+        for nm_, to_ in (("HeadCap", ((w_cap, f7),)), ("HeadLow", ((w_low, fe),)), ("HeadMask", ((w_mask, fm),)), ("HeadGait", ((w_gait, fe),)), ("HeadGaitCap", ((w_gait, fe), (w_cap, f7))), ("HeadGaitLow", ((w_gait, fe), (w_low, fe)))):
+            cap = ob.copy(); cap.data = ob.data.copy(); cap.name = NAME + "_" + nm_; scene.collection.objects.link(cap); q = q0.copy()
+            for w_, fl_ in to_: q = q + (fl_ - q) * w_[:, None]
+            q = q @ Mi[:3, :3].T + Mi[:3, 3]; cap.data.vertices.foreach_set("co", q.astype(np.float32).ravel()); cap.data.update(); send(cap)
 bpy.data.objects.remove(body)
 bpy.ops.outliner.orphans_purge(do_recursive=True)
 bpy.ops.wm.save_as_mainfile(filepath=OUT + NAME + "_parts.blend")

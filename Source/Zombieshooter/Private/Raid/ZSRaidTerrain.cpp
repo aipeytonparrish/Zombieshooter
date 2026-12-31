@@ -2,6 +2,7 @@
 #include "Raid/ZSRaidLayout.h"
 #include "War/ZSWarLayout.h"
 #include "Seal/ZSSealMap.h"
+#include "Seal/ZSSealDust.h"
 #include "ProceduralMeshComponent.h"
 #include "KismetProceduralMeshLibrary.h"
 #include "Components/DirectionalLightComponent.h"
@@ -46,7 +47,14 @@ int32 AZSRaidTerrain::SealHour = 0;
 bool AZSRaidTerrain::bPortrait = false;
 bool AZSRaidTerrain::bNightVision = false;
 static TAutoConsoleVariable<FString> CVarPortraitSun(TEXT("zs.FrontEnd.Sun"), TEXT("11:100:12.5:0.0025:0.7"), TEXT("SEAL front end: the sun over the operator: height, the way its light travels, strength, dust in the air, sky fill."));
-static TAutoConsoleVariable<int32> CVarSealHour(TEXT("zs.Seal.Hour"), -1, TEXT("SEAL raid: the hour (-1 = as picked at the briefing, 0 = first light, 1 = the end of the day)."));
+static TAutoConsoleVariable<int32> CVarSealHour(TEXT("zs.Seal.Hour"), -1, TEXT("SEAL raid: the hour (-1 = as picked at the briefing, 0 = first light, 1 = the end of the day, 2 = before dawn, 3 = the afternoon wind)."));
+static TAutoConsoleVariable<FString> CVarSealDust(TEXT("zs.Seal.Dust"), TEXT("44:28:5:2.2:0.05:0.1:0.3"), TEXT("SEAL raid, the afternoon wind: the sun's height, the way its light travels, its strength through the dust, sky fill, dust in the air, exposure, how far the eye opens indoors."));
+static float DustN(int32 I, float D)
+{
+	TArray<FString> N;
+	CVarSealDust.GetValueOnGameThread().ParseIntoArray(N, TEXT(":"));
+	return N.IsValidIndex(I) ? FCString::Atof(*N[I]) : D;
+}
 static TAutoConsoleVariable<float> CVarSealLatePitch(TEXT("zs.Seal.LateSunPitch"), 11.f, TEXT("SEAL raid, the end of the day: the sun's height."));
 static TAutoConsoleVariable<float> CVarSealLateYaw(TEXT("zs.Seal.LateSunYaw"), 52.f, TEXT("SEAL raid, the end of the day: the way the sunlight travels."));
 static TAutoConsoleVariable<float> CVarSealLateLux(TEXT("zs.Seal.LateSunLux"), 11.f, TEXT("SEAL raid, the end of the day: the sun's strength."));
@@ -54,10 +62,16 @@ static TAutoConsoleVariable<float> CVarSealLateWarm(TEXT("zs.Seal.LateSunWarm"),
 static TAutoConsoleVariable<float> CVarSealLateHaze(TEXT("zs.Seal.LateHaze"), 0.006f, TEXT("SEAL raid, the end of the day: the day's dust still in the air."));
 static TAutoConsoleVariable<float> CVarSealLateSky(TEXT("zs.Seal.LateSkyLight"), 1.f, TEXT("SEAL raid, the end of the day: how much the sky fills the shade."));
 
+float AZSRaidTerrain::SealGust()
+{
+	const double T = FPlatformTime::Seconds();
+	return FMath::Clamp(0.5f + 0.30f * float(FMath::Sin(T * 0.37)) + 0.20f * float(FMath::Sin(T * 0.91 + 1.3)) + 0.10f * float(FMath::Sin(T * 2.3)), 0.f, 1.f);
+}
+
 int32 AZSRaidTerrain::GetSealHour()
 {
 	const int32 V = CVarSealHour.GetValueOnAnyThread();
-	return FMath::Clamp(V >= 0 ? V : SealHour, 0, 2);
+	return FMath::Clamp(V >= 0 ? V : SealHour, 0, 3);
 }
 
 // Before dawn: the moon where the morning's sun will be higher. Height, the way its light travels, strength, the sky's
@@ -586,6 +600,11 @@ void AZSRaidTerrain::ApplyLight()
 			SkyAmt = FMath::Max(0.f, CVarSealLateSky.GetValueOnGameThread());
 			HazeAmt = FMath::Max(0.f, CVarSealLateHaze.GetValueOnGameThread());
 		}
+		if (IsSealDust())
+		{
+			Pitch = FMath::Clamp(DustN(0, 44.f), 0.5f, 89.f); Yaw = DustN(1, 28.f); Lux = FMath::Max(0.f, DustN(2, 5.f)); SkyAmt = FMath::Max(0.f, DustN(3, 2.2f));
+			HazeAmt = FMath::Max(0.f, DustN(4, 0.05f)); Exposure = DustN(5, 0.1f); MinEV = DustN(6, 0.3f);
+		}
 		if (IsSealNight())
 		{
 			Pitch = FMath::Clamp(NightN(0, 34.f), 0.5f, 89.f); Yaw = NightN(1, 318.f); Lux = FMath::Max(0.f, NightN(2, 0.4f)); SkyAmt = FMath::Max(0.f, NightN(3, 0.3f));
@@ -622,8 +641,9 @@ void AZSRaidTerrain::ApplyLight()
 	const float Now[11] = { Pitch, Yaw, Lux, SkyAmt, HazeAmt, bClouds ? 1.f : 0.f, Exposure, MinEV, GroundBright, Khaki, float(WeatherNow) };
 	static float GSkyUpWas = -1.f;
 	const bool bNight = IsSealNight();
-	const float WarmNow = bNight ? 0.f : GetSealHour() == 1 ? CVarSealLateWarm.GetValueOnGameThread() : CVarSealSunWarm.GetValueOnGameThread();
-	const float SkyUpNow = (bNight ? NightN(7, 0.5f) : CVarSealSkyUp.GetValueOnGameThread()) + 100.f * WarmNow + (bNight ? 1000.f : 0.f);
+	const bool bDust = IsSealDust();
+	const float WarmNow = bNight ? 0.f : bDust ? 0.9f : GetSealHour() == 1 ? CVarSealLateWarm.GetValueOnGameThread() : CVarSealSunWarm.GetValueOnGameThread();
+	const float SkyUpNow = (bNight ? NightN(7, 0.5f) : CVarSealSkyUp.GetValueOnGameThread()) + 100.f * WarmNow + (bNight ? 1000.f : bDust ? 2000.f : 0.f);
 	const bool bSkyUp = bSealTheatre && GSkyUpWas != SkyUpNow;
 	GSkyUpWas = SkyUpNow;
 	if (bLightApplied && !bSkyUp && FMemory::Memcmp(Now, Applied, sizeof(Now)) == 0)
@@ -674,21 +694,23 @@ void AZSRaidTerrain::ApplyLight()
 		Sun->SetLightColor(bNight ? FLinearColor(0.60f, 0.74f, 1.f) : FMath::Lerp(FLinearColor(0.86f, 0.95f, 1.2f), FLinearColor(1.f, 0.86f, 0.70f), Warm));
 		// (The haze and the ground's bounce shine with a colour of their own, a day's: by night next to nothing.)
 		const float Glow = bNight ? 0.012f : 1.f;
-		Haze->SetFogInscatteringColor(FLinearColor(0.42f, 0.44f, 0.47f) * Glow);
-		Haze->SetDirectionalInscatteringColor(FLinearColor(0.95f, 0.62f, 0.34f) * Glow);
+		Haze->SetFogInscatteringColor(bDust ? FLinearColor(0.60f, 0.46f, 0.31f) : FLinearColor(0.42f, 0.44f, 0.47f) * Glow);
+		Haze->SetDirectionalInscatteringColor(bDust ? FLinearColor(0.55f, 0.40f, 0.24f) : FLinearColor(0.95f, 0.62f, 0.34f) * Glow);
+		Haze->SetFogMaxOpacity(bDust ? 1.f : 0.92f);
+		Haze->SetStartDistance(bDust ? 300.f : 1500.f);
 		SkyLight->SetLowerHemisphereColor(FLinearColor(0.10f, 0.08f, 0.055f) * (bNight ? 0.02f : 1.f));
 		// (Live, like the rest: zs.Seal.SkyUp.)
 		static TWeakObjectPtr<USkyAtmosphereComponent> GSkySet;
 		static float GSkySent = -1.f;
 		const float Up = bNight ? FMath::Clamp(NightN(7, 0.5f), 0.01f, 5.f) : FMath::Clamp(CVarSealSkyUp.GetValueOnGameThread(), 0.2f, 5.f);
-		if (GSkySet.Get() != Sky || GSkySent != Up)
+		if (GSkySet.Get() != Sky || GSkySent != (bDust ? -Up : Up))
 		{
 			GSkySet = Sky;
-			GSkySent = Up;
-			Sky->SetSkyLuminanceFactor(FLinearColor(0.96f * Up, Up, 1.05f * Up));
+			GSkySent = bDust ? -Up : Up;
+			Sky->SetSkyLuminanceFactor(bDust ? FLinearColor(0.98f * Up, 0.72f * Up, 0.46f * Up) : FLinearColor(0.96f * Up, Up, 1.05f * Up));   // (the wind's sky is the sand's own colour)
 		}
 	}
-	Haze->SetFogDensity(HazeAmt);
+	if (!IsSealDust() || GustLast < 0.f) { Haze->SetFogDensity(HazeAmt); }   // (in the wind it comes and goes: Tick)
 	Haze->SetVisibility(HazeAmt > 0.f);
 	Clouds->SetVisibility(bClouds);
 	Grade->Settings.AutoExposureBias = Exposure;
@@ -717,10 +739,48 @@ static TAutoConsoleVariable<float> CVarSealSunGlare(TEXT("zs.Seal.SunGlare"), -0
 static TAutoConsoleVariable<float> CVarRaidSunGlare(TEXT("zs.Raid.SunGlare"), 1.2f,
 	TEXT("Raid: stops taken off the exposure while you look into the low sun (full within 20 degrees of it, none past 45), so the sky does not burn half the frame white. 0 = off."));
 
+static TAutoConsoleVariable<float> CVarSealBlow(TEXT("zs.Seal.Blow"), 1.f, TEXT("SEAL raid, the afternoon wind: how many sheets of dust blow past (0 = none)."));
+
+void AZSRaidTerrain::BlowDust(float Dt)
+{
+	const float Amount = CVarSealBlow.GetValueOnGameThread();
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (Amount <= 0.f || !Cam) { return; }
+	if (!Blown)
+	{
+		Blown = NewObject<UZSSealDust>(this);
+		Blown->RegisterComponent();
+	}
+	BlowIn -= Dt;
+	if (BlowIn > 0.f) { return; }
+	const float G = SealGust();
+	BlowIn = FMath::Lerp(0.5f, 0.12f, G) / Amount;
+	const FVector Eye = Cam->GetCameraLocation(), Along = FRotator(0.f, DustN(1, 28.f) + 96.f, 0.f).Vector(), Across(-Along.Y, Along.X, 0.f);
+	// (Under a roof none starts near him: it would come through the wall.)
+	FHitResult Hit;
+	const bool bRoof = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + FVector(0.f, 0.f, 900.f), ECC_Visibility);
+	FVector At = Eye + Along * FMath::FRandRange(-4500.f, 1500.f) + Across * FMath::FRandRange(-5000.f, 5000.f);
+	if (FVector::DistSquared2D(At, Eye) < FMath::Square(bRoof ? 2600.f : 700.f)) { return; }
+	const float Size = FMath::FRandRange(500.f, 1100.f);
+	At.Z = AZSSealMap::HeightAt(At.X, At.Y) + Size * 0.3f;
+	if (At.Z > Eye.Z + 1500.f) { return; }
+	Blown->Puff(At, Along * FMath::FRandRange(550.f, 1100.f) * (0.6f + 0.6f * G) + FVector(0.f, 0.f, FMath::FRandRange(-10.f, 40.f)), Size, Size * 1.7f, FMath::FRandRange(3.f, 6.f), FMath::FRandRange(0.10f, 0.28f) * (0.5f + 0.7f * G), true);
+}
+
 void AZSRaidTerrain::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	TickNightVision(DeltaSeconds);
+	if (IsSealDust())
+	{
+		// (Gusts: the wall of dust thins and closes over a quarter of a minute, so what you saw a moment ago may be gone.)
+		BlowDust(DeltaSeconds);
+		if (const float G = SealGust(); FMath::Abs(G - GustLast) > 0.004f)
+		{
+			GustLast = G;
+			Haze->SetFogDensity(FMath::Max(0.f, DustN(4, 0.05f)) * (0.62f + 0.76f * G));
+		}
+	}
 	LightCheckIn -= DeltaSeconds;
 	if (LightCheckIn <= 0.f)
 	{

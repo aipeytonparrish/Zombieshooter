@@ -28,6 +28,10 @@ public:
 	bool HandsUp() const { return bHandsUp; }
 	/** Which of the idles he stands in (any number: it wraps). */
 	int32 IdleVariant = 0;
+	/** What he is busy with, as filmed (EZSCivJob, 1 on): instead of an idle. False = that clip is not on this PC. */
+	bool SetJob(int32 Job);
+	/** How much of him is at his work (0 = running or afraid): the glass or the hoe is in his hands while this is up. */
+	float JobWeight() const { return JobSeq && !Death ? IdleW : 0.f; }
 
 	/** Falls dead: forward when shot from behind. Returns the fall's length (s); 0 = no clip loaded. */
 	float PlayDeath(bool bForward);
@@ -37,12 +41,19 @@ public:
 	virtual void NativeInitializeAnimation() override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 	virtual void GatherLayers(FZSAnimLayerArray& Out) const override;
+	/** What he is at (EZSCivJob), for the fingers that close round it. */
+	int32 GetJob() const { return JobId; }
+
+protected:
+	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 
 private:
+	int32 JobId = 0;
 	void LoadClips();
 	UAnimSequence* Load(const TCHAR* Path) const;
 
 	UPROPERTY(Transient) TArray<TObjectPtr<UAnimSequence>> Idles;
+	UPROPERTY(Transient) TObjectPtr<UAnimSequence> JobSeq;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> Walk;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> Run;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> Cower;
@@ -53,7 +64,11 @@ private:
 	float IdleW = 1.f, WalkW = 0.f, RunW = 0.f, CowerW = 0.f, DeathW = 0.f;
 	bool bHandsUp = false;
 	float CowerDir = 1.f;
+	float RunPace = 360.f;   // (the ground speed the run was made at)
 };
+
+/** What a villager is doing when the team comes by (filmed or made in Meshy: A_ZS_Seal_CivTea, CivTalk, CivHoe, CivStall, CivKnead, CivElder). */
+enum class EZSCivJob : uint8 { None, Tea, Talk, Hoe, Stall, Knead, Elder };
 
 UENUM()
 enum class EZSCivState : uint8
@@ -95,6 +110,7 @@ public:
 	int32 Look = 0;
 	/** Stays put (sits by the fire, stands at a door): never strolls. */
 	bool bStays = false;
+	EZSCivJob Job = EZSCivJob::None;
 
 	bool IsAlive() const { return State != EZSCivState::Dead; }
 	/** Already counted among the wounded (so a man wounded and then killed is one person, not two). */
@@ -114,6 +130,10 @@ private:
 	UFUNCTION() void HandleDeath(UZSHealthComponent* HealthComp, AController* Killer, AActor* DamageCauser);
 
 	void Dress();
+	/** The glass or the hoe: made once, kept in his hands while he works, dropped from sight when he runs. */
+	void TickTool();
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Tool;
+	FVector ToolAt = FVector::ZeroVector;   // (where the board lies, or the stick is planted)
 	void SetState(EZSCivState NewState);
 	bool MoveTo(const FVector& Where, float Speed);
 	void StopMoving();

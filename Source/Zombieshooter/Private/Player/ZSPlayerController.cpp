@@ -1782,7 +1782,7 @@ void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
 	}
 	if (AZSGameMode_Raid* Ride = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>(); Ride && Ride->IsInsertion() && !IsMenuOpen())
 	{
-		Ride->SkipInsertion();
+		if (!Ride->HoldsToSkip()) { Ride->SkipInsertion(); }
 		return;
 	}
 	// The SEAL mission's end screen: back to the bunker.

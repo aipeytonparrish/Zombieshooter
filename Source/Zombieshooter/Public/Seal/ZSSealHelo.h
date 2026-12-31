@@ -28,6 +28,9 @@ public:
 	bool HasBody() const { return bHasBody; }
 	/** Off on a flight, from its first key. Seconds into it to begin at. */
 	bool Fly(const TCHAR* Flight, float From = 0.f);
+	/** The second helicopter: the same flight in formation - beside the first, then breaking away to wait ("in"), or coming up
+	 *  alongside for the way out ("home"). Gone by itself at the end. */
+	bool FlyWing(const TCHAR* Flight);
 	/** On to that moment of the flight (skipping the ride in). */
 	void JumpTo(float Seconds) { FlightTime = Seconds; bSnap = true; }
 	/** Standing where it was put, its engines off. */
@@ -67,6 +70,11 @@ private:
 	struct FKey { float T = 0.f; FVector P = FVector::ZeroVector; float Yaw = 0.f; bool bYaw = false; };
 	static const TMap<FString, TArray<FKey>>& Flights();
 	FVector At(float T) const;
+	FVector OnPath(float T) const;
+	FVector WingOffset(float T) const;
+	/** 0 = on its own; 1 = the wingman on the way in, 2 = on the way out. The camera's cuts, at which it changes places. */
+	int32 Wing = 0;
+	int32 WingCut = 0;
 	void Place(float Dt);
 	void Dust(float Dt);
 	void TickGunner(float Dt);

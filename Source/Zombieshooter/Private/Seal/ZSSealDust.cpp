@@ -32,10 +32,10 @@ void UZSSealDust::OnRegister()
 	Super::OnRegister();
 }
 
-void UZSSealDust::Puff(const FVector& At, const FVector& Velocity, float SizeFrom, float SizeTo, float Life, float Thick)
+void UZSSealDust::Puff(const FVector& At, const FVector& Velocity, float SizeFrom, float SizeTo, float Life, float Thick, bool bWind)
 {
 	if (Puffs.Num() >= Most) { return; }
-	Puffs.Add({ At, Velocity, SizeFrom, SizeTo, 0.f, FMath::Max(Life, 0.2f), Thick, FMath::FRandRange(0.f, 360.f), FMath::FRandRange(-14.f, 14.f), FMath::FRandRange(0.82f, 1.12f), FMath::RandRange(0, 3) });
+	Puffs.Add({ At, Velocity, SizeFrom, SizeTo, 0.f, FMath::Max(Life, 0.2f), Thick, FMath::FRandRange(0.f, 360.f), FMath::FRandRange(-14.f, 14.f), FMath::FRandRange(0.82f, 1.12f), FMath::RandRange(0, 3), bWind });
 }
 
 void UZSSealDust::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -55,8 +55,7 @@ void UZSSealDust::TickComponent(float DeltaTime, ELevelTick TickType, FActorComp
 		F.Age += DeltaTime;
 		if (F.Age >= F.Life) { Puffs.RemoveAtSwap(i); continue; }
 		F.P += F.V * DeltaTime;
-		F.V *= FMath::Exp(-0.75f * DeltaTime);
-		F.V.Z += 14.f * DeltaTime;
+		if (!F.bWind) { F.V *= FMath::Exp(-0.75f * DeltaTime); F.V.Z += 14.f * DeltaTime; }
 		F.Roll += F.Turn * DeltaTime;
 		const float K = F.Age / F.Life, Size = FMath::Lerp(F.From, F.To, FMath::Sqrt(K));
 		// (It rolls along the ground, not through it.)
@@ -86,7 +85,7 @@ void UZSSealDust::TickComponent(float DeltaTime, ELevelTick TickType, FActorComp
 	{
 		const FPuff& F = Puffs[i];
 		const float K = F.Age / F.Life;
-		const float Data[3] = { F.Thick * FMath::SmoothStep(0.f, 0.14f, K) * FMath::Pow(1.f - K, 1.5f), float(F.Cell), F.Light };
+		const float Data[3] = { F.Thick * FMath::SmoothStep(0.f, 0.14f, K) * (F.bWind ? FMath::SmoothStep(0.f, 0.4f, 1.f - K) : FMath::Pow(1.f - K, 1.5f)), float(F.Cell), F.Light };
 		SetCustomData(i, MakeArrayView(Data, 3), false);
 	}
 	MarkRenderStateDirty();

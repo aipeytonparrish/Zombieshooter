@@ -168,8 +168,8 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 	DrawText(Wide(FString(TEXT("EASTERN AFGHANISTAN  /  ")) + AZSRaidTerrain::SealClockText() + TEXT(" LOCAL")), Fade(SealMid, In), X0 + 36.f * K, 129.f * K, Cond, TS(Cond, 11.5f));
 	static const TCHAR* Paras[][2] = {
 		{ TEXT("SITUATION"), TEXT("A man they call the Quartermaster arms every cell in this valley from a walled compound above the village. Some seventy fighters: rifles, machine guns, rockets. Families live among them.") },
-		{ TEXT("MISSION"), TEXT("Take his records from the main house and bring them out.") },
-		{ TEXT("EXECUTION"), TEXT("Longbow puts us down in the river bed. On foot through the village, in by the gate, up to the study. Out by the east side, across the gully to the farm, and home. The radio mast and the arms store are yours if the chance comes.") },
+		{ TEXT("MISSION"), TEXT("Find him and his records, and bring the records out. He sleeps in another house every night: main house, guest house or barracks.") },
+		{ TEXT("EXECUTION"), TEXT("Longbow puts us down in the river bed. On foot through the village, in by the gate, house to house until you have him. Out by the east side, across the gully to the farm, and home. The radio mast and the arms store are yours if the chance comes.") },
 		{ TEXT("RULES"), TEXT("Fire on men who carry weapons and nobody else. Harm a civilian and it is over.") },
 		{ TEXT("SIGNAL"), TEXT("You are Kestrel One. Anchor is command, Longbow is the helicopter. JACKPOT: we have the records.") } };
 	const float HS = TS(Cond, 13.f), BS = TS(Body, 13.f), LineH = 19.f * K;

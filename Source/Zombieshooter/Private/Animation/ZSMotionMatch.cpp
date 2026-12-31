@@ -521,7 +521,7 @@ bool Prepare()
 			const FString Base = FString(TEXT("A_Manny_Rifle_")) + FPaths::GetBaseFilename(N);
 			Paths.Add(FSoftObjectPath(FString::Printf(TEXT("%s%s/%s.%s"), Folder, *FPaths::GetPath(N), *Base, *Base)));
 		}
-		Handle = Streamable().RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate(), FStreamableManager::DefaultAsyncLoadPriority);
+		Handle = Streamable().RequestAsyncLoad(MoveTemp(Paths), FStreamableDelegate(), FStreamableManager::AsyncLoadHighPriority);
 		Phase = Handle.IsValid() ? EPhase::Loading : EPhase::Failed;
 		FCoreDelegates::OnEnginePreExit.AddLambda([]() { Phase = EPhase::Failed; Handle.Reset(); });
 		return false;

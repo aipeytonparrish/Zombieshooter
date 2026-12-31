@@ -65,6 +65,8 @@ struct ZOMBIESHOOTER_API FZSGripHold
 	float B = 1.5f;
 	float Reach = 1.5f;
 	float Along = 0.45f;
+	/** Cross-section: 2 = an oval, 3 and up = a box with rounded corners. */
+	float Round = 2.f;
 	/** Where the wrist goes for a hand HandLength long (cm). */
 	FVector Wrist(float HandLength) const;
 };
@@ -186,6 +188,9 @@ public:
 	void PrepareThirdPerson();
 	/** Where the shooter's eye sits behind the sights (the cheek weld), weapon space. */
 	FVector TPEyeAnchor = FVector::ZeroVector;
+	/** The rear end of the gun (weapon space X, cm), from its meshes. */
+	float GetButtX() const;
+	mutable float ButtX = 1.f;   // (1 = not measured yet)
 	/** Wrist positions for the body's hand IK, weapon space. */
 	FVector TPRightGrip = FVector::ZeroVector;
 	FVector TPLeftGrip = FVector::ZeroVector;
@@ -204,6 +209,8 @@ public:
 	 *  mesh's own space (bGripBarsInMeshSpace), which PrepareThirdPerson moves into weapon space. Unset ones are made
 	 *  from the wrist positions. */
 	FZSGripBar GripBar, GuardBar, ForeGripBar;
+	/** Those bars are where the model really has them (the raid's guns: Tools/Seal/hold_boxes.py). */
+	bool bTrueBars = false;
 	/** Round 5 (zs.Hold.PerGun): this gun's row of the per-gun hold table, the stock wrist it gives in place of GripBar (the
 	 *  Gewehr 41s), and the finger poses made for it in Blender (static data, never freed); null / unset = none. */
 	const FZSGunHold* GunHold = nullptr;

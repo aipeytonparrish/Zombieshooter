@@ -84,6 +84,8 @@ struct FZSHandWrap
 	FVector Across = FVector::ForwardVector;
 	float A = 1.5f;
 	float B = 1.5f;
+	/** Its cross-section: 2 = an oval, 3 and up = a box with rounded corners. */
+	float Round = 2.f;
 	/** 0 = the hand's own pose (no wrap: the fixed curls are used) .. 1 = closed round the bar. */
 	float Alpha = 0.f;
 };
@@ -121,6 +123,8 @@ struct FZSBodyHandIK
 	FZSHandWrap RightWrap, LeftWrap;
 	/** Right index finger: 0 = laid straight along the receiver, off the trigger .. 1 = on the trigger. */
 	float Trigger = 0.f;
+	/** A stick or a tool, not a gun: the right index closes with the others. */
+	bool bFist = false;
 	/** Round 5 (zs.Grip.Pose): the gun's Blender-made finger poses, laid on the finger bones in place of the wrap; and how
 	 *  far from the carry's (0) to the aimed one (1). Null = the wrap. */
 	const FZSHandPoseData* Pose = nullptr;
@@ -129,6 +133,8 @@ struct FZSBodyHandIK
 	float PoseAim = 0.f;
 	/** Round 5 (zs.Grip.LeftSlide): cm the support hand may come back along what it holds when the arm cannot reach it. */
 	float LeftSlideMax = 0.f;
+	/** 30 Dec (zs.Grip.FitLeft): what the support hand may roll and slant on to keep its wrist straight - 0 nothing (as placed), 1 a handguard, 2 a vertical grip. */
+	int32 LeftFit = 0;
 	/** Sideways lean of the upper body from the hips (degrees, + = to the body's right): peeking round a corner. */
 	float Lean = 0.f;
 	/** Degrees the upper body bends forward over the gun (the MG 42 fired from the hip). */
@@ -152,6 +158,12 @@ struct FZSBodyHandIK
 namespace ZSHandGrip
 {
 	void Apply(FCSPose<FCompactPose>& CS, const FZSBodyHandIK& IK, const FZSHandWrap& LeftWrapUse);
+	/** The support hand's own turn on what it holds: rolled round the bar and slanted along it (degrees, eased). */
+	struct FFit { float Roll = 0.f, Slant = 0.f; bool bSet = false; float Bend = 0.f; };
+	/** The left wrist, fingers and palm for that turn, the palm staying on the bar. */
+	void PlaceLeft(FZSBodyHandIK& IK, const FZSHandWrap& Wrap, const FFit& Fit);
+	/** From where the elbow came out: ease toward the turn that bends the wrist least. IK and Wrap as given by the gun. */
+	void EaseLeft(const FZSBodyHandIK& IK, const FZSHandWrap& Wrap, const FVector& Elbow, float Dt, FFit& Fit);
 }
 
 /** Worker-thread side: blends the layers, then pins both hands onto the gun. */
@@ -167,6 +179,8 @@ struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 	/** Feet on the ground (SEAL mission only): how far the ground under each foot is above (+) or below (-) the floor the
 	 *  animation stands on, and how far the hips come down so the lower foot reaches - component space, cm. */
 	float FootL = 0.f, FootR = 0.f, PelvisDrop = 0.f;
+	/** The lie of the ground under each foot, in the body's space (the sole goes flat to it). */
+	FVector GroundL = FVector::UpVector, GroundR = FVector::UpVector;
 	/** Standing still: the half-width (cm, from the hips' centre line) the feet are brought in to, and how far (0 .. 1). */
 	float NarrowTo = 22.f, Narrow = 0.f;
 	/** Lying prone: the half-width the feet are spread out to at the least (cm), and how far (0 .. 1). */
@@ -183,6 +197,7 @@ struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 	float RightGap = 0.f;
 	/** Round 5: the same for the support hand, and how far (cm) it slid back along the handguard to reach. */
 	float LeftGap = 0.f, LeftSlid = 0.f;
+	ZSHandGrip::FFit LeftFit;
 	/** Round 5: the legs' yaw off the body (degrees about up, + = right, before the lefty mirror) - the orientation warp
 	 *  toward the way he goes, or the feet still planted while the body turned (turn in place). The spine takes it back
 	 *  out, so the chest, the head and the gun stay on the aim. */
@@ -245,6 +260,7 @@ public:
 	void SetLefty(float Alpha) { LeftyAlpha = Alpha; }
 	float GetLefty() const { return LeftyAlpha; }
 	void GetFeet(float& OutL, float& OutR, float& OutPelvis) const { OutL = FootOffL; OutR = FootOffR; OutPelvis = PelvisOff; }
+	void GetGround(FVector& L, FVector& R) const { L = GroundOffL; R = GroundOffR; }
 	float GetLean() const { return LeanDegrees; }
 	float GetSprintAlpha() const { return SprintAlpha; }
 	float GetAimAlpha() const { return Input.AimAlpha; }
@@ -369,6 +385,7 @@ private:
 	FZSBodyAnimInput Input;
 	bool bSealWorld = false;
 	float FootOffL = 0.f, FootOffR = 0.f, PelvisOff = 0.f;
+	FVector GroundOffL = FVector::UpVector, GroundOffR = FVector::UpVector;
 	FZSBodyHandIK HandIK;
 
 	// Locomotion.

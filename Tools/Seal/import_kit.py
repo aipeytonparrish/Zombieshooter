@@ -150,10 +150,10 @@ if "textures" in SETS:      # (only pictures that are newer on disk: the meshes 
     NAMES = NAMES or ["(none)"]
 skel = unreal.load_asset("/Game/RifleAnimsetPro/UE4_Mannequin/Mesh/UE4_Mannequin_Skeleton")
 todo = []
-for f in sorted(glob.glob(PREP + "gear/g_*.fbx")): todo.append((os.path.basename(f)[:-4], f, os.path.basename(f)[:-4], None))
+for f in sorted(glob.glob(PREP + "gear/g_*.fbx")): n_ = os.path.basename(f)[:-4]; t_ = n_[:-2] if n_.endswith("_l") else n_; todo.append((n_, f, "g_belt_war" if t_ in ("g_belt_slick", "g_belt_hip") else t_, None))      # (_l: the size over a jacket, same pictures)
 for d in sorted(glob.glob(CHAR + "SK_ZS_Op?")):
     b = os.path.basename(d)
-    for part in ("Head", "HeadCap", "Top", "Legs", "Hands", "Feet"): todo.append(("%s_%s" % (b, part), "%s/%s_%s.fbx" % (d, b, part), b, part))
+    for part in ("Head", "HeadCap", "HeadLow", "HeadMask", "HeadGait", "HeadGaitCap", "HeadGaitLow", "Top", "Legs", "Hands", "Feet"): todo.append(("%s_%s" % (b, part), "%s/%s_%s.fbx" % (d, b, part), b, part))
 done_tex = set()
 for name, fbx, t, part in todo:
     asset = KIT + "/" + (name if part else "SK_ZS_" + name)
@@ -167,8 +167,8 @@ for name, fbx, t, part in todo:
             if new_(s): texture(TEX + "T_%s_%s.png" % (t, s), td, k)
         done_tex.add(t)
     inf = info[t]; kj = json.load(open(CHAR + t + "/kit.json")) if part else {}; L = lambda v: lin([v])[0]
-    sc = {"ClothOn": 0.0 if part in ("Head", "HeadCap", "Hands", "Feet") or inf["share"] < 0.02 else 1.0, "ClothLum": max(0.03, L(inf["cloth"])), "TintLum": max(0.012, L(kj.get("lum" + part, inf["other"]) if part else inf["other"])), "TintOn": 0.0,
-          "Dust": 0.0 if part in ("Head", "HeadCap") else 0.3, "AOInColour": 0.35 if part in ("Head", "HeadCap") else 0.6}
+    sc = {"ClothOn": 0.0 if part and part.startswith(("Head", "Hands", "Feet")) or inf["share"] < 0.02 else 1.0, "ClothLum": max(0.03, L(inf["cloth"])), "TintLum": max(0.012, L(kj.get("lum" + part, inf["other"]) if part else inf["other"])), "TintOn": 0.0,
+          "Dust": 0.0 if part and part.startswith("Head") else 0.3, "AOInColour": 0.35 if part and part.startswith("Head") else 0.6}
     mi = instance(KIT + "/MI_" + name, master, {"BaseColor": have("C"), "Normal": have("N"), "Masks": have("M")}, sc)
     ui = unreal.FbxImportUI(); ui.import_mesh = True; ui.import_as_skeletal = True; ui.import_materials = False; ui.import_textures = False
     ui.import_animations = False; ui.create_physics_asset = False; ui.skeleton = skel; ui.mesh_type_to_import = unreal.FBXImportType.FBXIT_SKELETAL_MESH

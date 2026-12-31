@@ -166,3 +166,50 @@ listen, plan or throw grenades.
 **Average 9.0. Twelve of the sixteen are above 9.0. Four are not: gun feel, sound, difficulty and animation.** The first and
 the third wait for the owner to play. Sound needs real voices, and so a yes on spending credits. Animation needs filmed walking,
 aiming and reloading. No category is a 9.5.
+
+## Round 6 (31 December 2026)
+
+The owner played the packaged game by hand and found faults that round 5 had scored as good: team mates floating in a seated pose,
+left arms and hands wrong on the guns, a beanie and a ghillie hood that did not fit. **So round 5's scores were too high.** The
+first column of numbers is what the game they played really deserved; the second is this round's.
+
+What was wrong, and what was done:
+
+- **Floating team mates.** The seated pose held each man's whole body and was not always let go when he left the helicopter. It is
+  now let go in every way out. Checked in the packaged game: orders and ride skipped at once (`p_k1`), skipped half-way with a real
+  key (`p_k2`), the whole ride (`p_k3`), three men shot down and helped up (`p_k4`), the ride home (`p_k5`).
+- **Hands on guns.** The finger joints were not where the sculpted knuckles are, and half the guns sat up to 1 cm off centre. Every
+  hand has new joints, every gun its measured grip, and fingers close round it: your 12 guns, the team's and the fighters', carried,
+  aimed, crouched and reloading.
+- **Joints and feet.** Each body had about 20,000 points where the skin opened when a joint bent. Soles now lie on slopes. A foot
+  slides 15 cm a step where it slid 35, and 12 crouched where it slid 28.
+- **Headgear and kit.** Ghillie hood and balaclava made again; beanie, headsets, goggles, gas mask, belts and vests refitted to
+  each head and jacket and seen from all sides in the combinations they can be worn in.
+- **New:** six more fighters, an enemy gun truck, a second helicopter, a house hunt over three houses, dust wind, own grass and
+  wheat, villagers at work, goats, hens, dogs, donkeys and vultures, and filmed guards, medic and rifle check.
+
+| Category | Round 5 said | It deserved | Now | Evidence | What keeps it from 9.5 |
+|---|---|---|---|---|---|
+| Insertion scene | 9.3 | 7.5 | 9.3 | `p_k1`-`p_k5`: nobody floats, whichever way the ride ends; a second helicopter alongside | Nothing happens on the ride that you can take part in |
+| Map and environment | 9.2 | 9.0 | 9.4 | `vil5`, `hen2`, `vult3`: own plants, animals, people at work | One map |
+| Lighting and atmosphere | 9.4 | 9.3 | 9.4 | A fourth hour, the dust wind | The shaded side of walls close by goes flat |
+| SEALs and outfits | 9.4 | 8.0 | 9.2 | Head sheets `hk_318`-`323` and the wardrobe row `par3` | Up close some cloth still meets at a hard edge; faces are good, not film-quality |
+| Enemies | 9.1 | 8.3 | 9.2 | Fourteen fighters instead of eight, and their leader; hands and feet sheets `hk_12`, `hk_62` | Their clothes do not move in the wind |
+| Guns: look | 9.2 | 8.0 | 9.2 | Hold sheets of all 12 guns in every pose | The arms you see in first person are a pack's |
+| Guns: feel | 8.0 | not known | 8.0 (provisional) | Unchanged on purpose | Needs the owner's word |
+| Sound | 7.8 | 7.8 | 7.9 (provisional) | Truck, herd bells, dogs and hens, made in code | **No voice is heard: every line is only a subtitle.** Not judged by ear |
+| Animation | 8.9 | 7.0 | 9.1 | Film strips `fs1`, `fs2`: 26 seconds of starts, stops, side steps and turns, standing and crouched | Walking, aiming and reloading are the pack's (ours were filmed, compared, and were not better) |
+| Enemy and squad AI | 9.1 | 9.0 | 9.2 | `botg1`, `p_r1`: 26 men went round the side in each; reinforcements drive up in an armed truck; nobody kneels on a steep slope | Not yet fought by a person since the changes |
+| Mission flow and tension | 9.2 | 9.2 | 9.3 | The Quartermaster is in one of three houses; safe wins at the guest house (`botg1`, 10:45) and the barracks (`p_r1`, 9:28), and one more (`fps1`) | One mission |
+| Difficulty | 8.8 | not known | 8.8 (provisional) | Not retuned. One real-damage raid, HARDCORE (`p_r2`): lost in the compound after 5:39, 55 of 77 down | Only a person can say if it is fair |
+| HUD and menus | 9.4 | 9.4 | 9.4 | `p_m1`, `p_r1` | The mouse in the menus was not tested by a person |
+| Rewards | 9.1 | 9.1 | 9.1 | Unchanged; `p_r1` paid $18,000 and released a plate carrier | Whether it keeps you playing needs many runs |
+| Performance | 9.4 | 9.4 | 9.0 | `fps1`, the packaged game, 2560x1440, no cap: 57-87 frames a second in the 8-second stretches of a whole raid, 70 on average, one of 76 below 60. Other programs (six Roblox Studios, two Unitys, Blender) kept the PC busy meanwhile. Switching the plants, animals and men off and on in one run (`cost1`) showed no cost above the noise | Round 5's 97 a second could not be repeated on so busy a PC, so it is not claimed |
+| Stability | 9.1 | 8.9 | 9.2 | Eleven packaged runs of this round's last three builds (`p_k1`-`p_k5`, `p_r1`, `p_r2`, `p_d1`, `p_n1`, `p_m1`, `fps1`): no crash; the player's save unchanged in every one | No long session by a person |
+
+**Average 9.0, and no category is a 9.5.** The average is what round 5 claimed, but this time it stands on the faults the owner found being gone.
+Twelve of sixteen are above 9.0. Gun feel, sound and difficulty wait for the owner to play, and sound for real voices (a yes on
+spending credits). Performance waits for a run on a quiet PC.
+
+Also found this round: recordings asked for by a wrong name are silent and raise no error. The AK's magazine, bolt and draw made no sound, and
+the suppressed M4 and Mk 18 fell back to a plain one-layer shot. Both are fixed; the Mk 18 measures the same loudness as before (`gunrec`).

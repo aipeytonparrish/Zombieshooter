@@ -50,5 +50,5 @@ def prop(name, p):
 with ThreadPoolExecutor(jobs) as ex:
     if "tiles" in what: [ex.submit(tile, n, t) for n, t in S["tiles"].items()]
     if "chars" in what: [ex.submit(char, n, c) for n, c in S["chars"].items() if c.get("src")]
-    if "props" in what: [ex.submit(prop, n, p) for n, p in S["props"].items()]
+    if "props" in what: [ex.submit(prop, n, p) for n, p in S["props"].items() if "own" not in p]
 print("batch done %.0f s" % (time.time() - T0))

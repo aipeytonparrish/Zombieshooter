@@ -233,7 +233,7 @@ def beside(h, lo, hi, room, tries=60, lane_=0.8):
         a = T2.uniform(0, 6.283); d = T2.uniform(lo, hi); x, y = cx + math.cos(a) * (fx + d), cy + math.sin(a) * (fy + d)
         if free(x, y, room) and pathd(x, y) > room * 0.6 + lane_ and slope(x, y) < 0.22: return x, y
     return None
-VILL = [h for h in P.HOUSES if h[0][0] in "ABCDEFGHIJKLNV" and h[0] not in ("BARR",)]; made = {"bed": 0, "laundry": 0, "goat": 0}
+VILL = [h for h in P.HOUSES if h[0][0] in "ABCDEFGHIJKLNV" and h[0] not in ("BARR",)]; made = {"bed": 0, "laundry": 0, "goat": 0}; beasts = []
 for i, h in enumerate(VILL):
     q = beside(h, 1.6, 7.0, 2.3) if i % 2 == 0 else None
     if q:
@@ -246,7 +246,7 @@ for i, h in enumerate(VILL):
 for x, y in [(t[0] / 100, t[1] / 100) for k, v in inst.items() if k[0].endswith("SM_goat_pen") for t in v]:
     for k in range(4):
         a = T2.uniform(0, 6.283); d = T2.uniform(2.1, 4.2); u, v = x + math.cos(a) * d, y + math.sin(a) * d
-        if free(u, v, 0.4) and pathd(u, v) > 0.5: put("goat", u, v, None, T2.uniform(0, 360), s=T2.uniform(0.82, 1.08)); made["goat"] += 1; blocked.append((u, v, 0.4, 0.4))
+        if free(u, v, 0.4) and pathd(u, v) > 0.5: beasts.append(("goat", u, v, T2.uniform(0, 360), T2.uniform(0.82, 1.08), x, y)); made["goat"] += 1; blocked.append((u, v, 0.4, 0.4))
 for m, x, y, u, v in (("stall", -42.5, 2.6, -41, -5), ("stall", 7.5, 0.2, 7, 5), ("pump", -20, -9, -24, -4), ("pump", 4.5, 28.5, 4, 26), ("pump", 92.5, 12.5, 92, 5), ("laundry", 126, -9.5, 118, -9.5)):
     for r_ in range(40):      # (the nearest clear place to where it is meant)
         a, b = x + T2.uniform(-1, 1) * r_ * 0.12, y + T2.uniform(-1, 1) * r_ * 0.12
@@ -340,7 +340,25 @@ inside("MAIN", "hall", 180, "hi", dx=-1, dy=-2); inside("MAIN", "guards", 180, "
 pt = lambda pts: [[x * 100, y * 100, gz(x, y) * 100] for x, y in pts]
 out["patrols"] = [dict(pts=pt([(-150, -62), (-151, -30), (-149, -4), (-151, 30), (-149, -4), (-151, -30)]), men=2), dict(pts=pt([(-128, -5), (-104, -10), (-84, -4), (-74, 2), (-84, -4), (-104, -10)]), men=2),
                   dict(pts=pt([(-48, -6), (-46, -24), (-28, -48), (-4, -40), (14, -30), (34, -20), (54, -2), (34, 0), (14, 4), (-4, 4), (-24, -4)]), men=2), dict(pts=pt([(-24, -4), (-14, 26), (6, 26), (28, 32), (34, 0), (14, 4), (-4, 4)]), men=2), dict(pts=pt([(40, 62), (70, 64), (100, 62), (104, 50), (100, 62), (70, 64)]), men=2)]
-out["civs"] = [dict(home=[x * 100, y * 100], yaw=yw, shelter=[sx * 100, sy * 100], stay=st, look=lk) for x, y, yw, sx, sy, st, lk in ((-64, 24, 180, -51, 21, 0, 0), (-33, -34, 90, -33, -36, 1, 1), (12, -46, 0, 8, -46, 1, 1), (22, 21, 180, 22, 16, 0, 0), (-120, -54, 200, -118, -48, 0, 0), (-6, 36, 200, -2, 34, 0, 1), (-116, 32, 160, -120, 40, 1, 0))]
+out["civs"] = [dict(home=[x * 100, y * 100], yaw=yw, shelter=[sx * 100, sy * 100], stay=st, look=lk) for x, y, yw, sx, sy, st, lk in ((-64, 24, 180, -51, 21, 0, 0), (-33, -34, 90, -33, -36, 1, 1), (12, -46, 0, 8, -46, 1, 2), (22, 21, 180, 22, 16, 0, 0), (-120, -54, 200, -118, -48, 0, 0), (-6, 36, 200, -2, 34, 0, 3), (-116, 32, 160, -120, 40, 1, 0), (-42.2, 4.1, 191 + 90, -51, 20, 0, 4))]      # (looks: 0 man, 1 woman, 2 the elder, 3 the other woman, 4 the shopkeeper, behind his stall)
+# the living animals (animals.py, ZSSealAnimal): the goats round their pens, a donkey by the cart and one at the pump, the village's dogs. "at" is where one belongs, "r" how far it strays.
+T6 = random.Random(616)
+for kind, x, y, yw in (("donkey", -92.5, 4.5, 200), ("donkey", 8.5, 31, 250), ("dog", -57, 12, 120), ("dog", 17, -8, 30), ("dog", -112, -60, 300)):
+    for r_ in range(60):
+        a, b = x + T6.uniform(-1, 1) * r_ * 0.12, y + T6.uniform(-1, 1) * r_ * 0.12
+        if free(a, b, 1.0) and slope(a, b) < 0.25: beasts.append((kind, a, b, yw, T6.uniform(0.95, 1.05), a, b)); blocked.append((a, b, 0.6, 0.6)); break
+    else: print("NO ROOM for", kind, x, y)
+# ... and hens scratching about by the lived-in houses, in twos and threes (hen.py), on dice of their own.
+T7 = random.Random(717); hens = 0
+for i, h in enumerate(VILL):
+    if i % 3 == 2: continue
+    q = beside(h, 1.0, 4.5, 0.7)
+    if not q: continue
+    for k in range(2 + T7.randrange(3)):
+        a = T7.uniform(0, 6.283); d = T7.uniform(0.4, 1.6); u, v = q[0] + math.cos(a) * d, q[1] + math.sin(a) * d
+        if free(u, v, 0.3) and slope(u, v) < 0.25: beasts.append(("hen", u, v, T7.uniform(0, 360), T7.uniform(0.88, 1.08), q[0], q[1])); hens += 1
+print("hens:", hens)
+out["animals"] = [dict(kind=k, p=pt([(x, y)])[0], yaw=round(yw), s=round(s, 3), at=[round(cx * 100), round(cy * 100)], r=dict(goat=650, donkey=350, dog=1100, hen=420)[k]) for k, x, y, yw, s, cx, cy in beasts]
 out["ammo"] = [[x * 100, y * 100, gz(x, y) * 100] for x, y in ((-68, -6.5), (57, -6), (101.3, 15.6), (92, -17.5), (90, 72))]
 pts = out["points"]; pts["lz"] = [P.LZ[0] * 100, P.LZ[1] * 100, gz(*P.LZ) * 100, 25]; sx, sy = P.LZ[0] + 7.5, P.LZ[1] + 6.5; pts["start"] = [sx * 100, sy * 100, gz(sx, sy) * 100, 25]; pts["extract"] = [P.EXTRACT[0] * 100, P.EXTRACT[1] * 100, gz(*P.EXTRACT) * 100, 200]
 pts["gate"] = [gx * 100, gy * 100, cz * 100]; pts["house"] = [109 * 100, 0.4 * 100, cz * 100]; pts["village"] = [-60 * 100, -2 * 100, gz(-60, -2) * 100]; pts["compound"] = [x0 * 100, x1 * 100, y0 * 100, y1 * 100]; pts["eastgate"] = [105 * 100, 44 * 100, gz(105, 44) * 100]
@@ -350,6 +368,29 @@ out["waves"] = [dict(p=pt([w_])[0], n=c) for w_, c in (((150, 116), 5), ((-60, 1
                 (((40, 92)), 5), ((112, 168), 5), ((-34, 146), 5), ((30, 236), 6))]      # (from the sixth: the four sides of the farm)
 pts["mark"] = [27 * 100, 158 * 100, gz(27, 158) * 100, 200]; pts["radio"] = [129.2 * 100, -12 * 100, gz(129.2, -12) * 100]; pts["farm"] = [34 * 100, 165 * 100, 34 * 100]
 cr = [q for q in rooms_w if q[0] == "STORE" and q[1] == "cache"][0]; pts["cache"] = [cr[2] * 100, cr[3] * 100, cr[4] * 100]
+# ---- our own plants (plants.py) where the stand-in grass was put: reeds where water ran, ripe wheat in three plots, tussock and scrub on the rest.
+# Their own dice, last of all: nothing else in the valley moves.
+T5 = random.Random(515); KINDS = {"tussock": "abcaab", "thorn": "aabbc", "reed": "aab", "wheat": "aab"}; WHEAT = ((5, 26, 74), (2, 44, 92), (4, -98, -58)); grown = {}
+def plant(kind, x, y, z, yaw, s):
+    k = "tr_%s_%s_l" % (kind, T5.choice(KINDS[kind])); inst.setdefault((A + k, False, "{}", 9000 if kind in ("reed", "wheat") else 6500, False), []).append([round(v, 2) for v in (x * 100, y * 100, z, yaw, 0, 0)] + [round(s * T5.uniform(0.9, 1.1), 3) for _ in range(3)]); grown[kind] = grown.get(kind, 0) + 1
+wet = lambda x, y: min(float(P.seg_dist(np.array(x), np.array(y), q, np)[0]) for q in (P.DITCH, P.GULLY))
+def crop(x, y, m=0.0): return any(int(K[int(x + I), int(y + I)]) == k == int(K[int(x + I - 1.2), int(y + I)]) == int(K[int(x + I + 1.2), int(y + I)]) and lo - m < y < hi + m for k, lo, hi in WHEAT) and inF(x, y)
+for k_ in [k for k in inst if k[0] == GR]:
+    for t_ in inst.pop(k_):
+        x, y = t_[0] / 100, t_[1] / 100; w = wet(x, y); s = t_[6]
+        if crop(x, y): continue
+        if w < 1.7 and T5.random() < 0.42: plant("reed", x, y, t_[2], t_[3], 0.55 + 0.45 * s)
+        elif inF(x, y) or w < 4: plant("tussock", x, y, t_[2], t_[3], 0.45 + 0.6 * s)
+        else: plant("thorn" if T5.random() < 0.34 else "tussock", x, y, t_[2], t_[3], 0.5 + 0.7 * s)
+for k_, lo, hi in WHEAT:
+    for i_ in range(int(102 / 0.6)):
+        for j_ in range(int((hi - lo) / 0.6)):
+            x, y = P.FIELDS[0] + i_ * 0.6 + T5.gauss(0, 0.12), lo + j_ * 0.6 + T5.gauss(0, 0.12)
+            if not (P.FIELDS[0] + 2 < x < P.FIELDS[1] - 2) or int(K[int(x + I), int(y + I)]) != k_ or not crop(x, y): continue
+            thin = 0.5 + 0.5 * math.sin(x * 0.61 + 1.3 * math.sin(y * 0.23)) * math.sin(y * 0.37 + k_)
+            if T5.random() < 0.05 + 0.25 * (thin < 0.18) or not free(x, y, 0.5) or pathd(x, y) < 0.7: continue
+            plant("wheat", x, y, gz(x, y) * 100 - 1, round(T5.uniform(0, 360), 1), 0.92 + 0.16 * thin)
+print("plants", grown)
 out["inst"] = [dict(m=k[0], c=int(k[1]), mats=json.loads(k[2]), cull=k[3], sh=int(k[4]), t=v) for k, v in inst.items()]; out["rooms"] = rooms_w
 json.dump(out, open(ROOT + "/Content/ZS/Seal/valley.json", "w"), separators=(",", ":"))
 print("groups", len(inst), "pieces", sum(map(len, inst.values())), "terrace walls", n, "posts", len(out["posts"]), "+", sum(p["men"] for p in out["patrols"]), "rooms", len(rooms_w)); print({k[0].rsplit("_", 0)[0].split("/")[-1]: len(v) for k, v in inst.items() if len(v) > 20})

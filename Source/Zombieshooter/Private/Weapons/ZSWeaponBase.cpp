@@ -1946,6 +1946,12 @@ static TAutoConsoleVariable<float> CVarZSGripGuardAt(TEXT("zs.Grip.GuardAt"), 0.
 	TEXT("Third-person left hand: how far along the handguard it holds (0 = its rear end, 1 = its front)."));
 static TAutoConsoleVariable<float> CVarZSGripGuardReach(TEXT("zs.Grip.GuardReach"), 40.f,
 	TEXT("Third-person left hand: never more than this (cm) ahead of the top of the pistol grip."));
+static TAutoConsoleVariable<float> CVarZSGripModernAt(TEXT("zs.Grip.ModernAt"), 0.68f,
+	TEXT("30 Dec: the modern rifles' support hand this far along the handguard from its rear end (0..1), aimed; no further from the pistol grip than zs.Grip.ModernReach."));
+static TAutoConsoleVariable<float> CVarZSGripModernReach(TEXT("zs.Grip.ModernReach"), 36.f,
+	TEXT("30 Dec: the furthest (cm) a modern rifle's support hand goes ahead of its pistol grip."));
+static TAutoConsoleVariable<float> CVarZSGripModernBack(TEXT("zs.Grip.ModernBack"), 5.f,
+	TEXT("30 Dec: at the carry, cm the modern rifles' support hand comes back from there, so that arm hangs bent."));
 static TAutoConsoleVariable<float> CVarZSGripGuardAngle(TEXT("zs.Grip.GuardAngle"), 45.f,   // (60 to 45, 06:45: a review saw the Garand support hand as an open claw under the stock; compared at 40, 60 and 80)
 	TEXT("Third-person left hand: how far under the handguard the palm is (90 = straight under it, 0 = flat on its left side)."));
 static TAutoConsoleVariable<float> CVarZSGripGuardTilt(TEXT("zs.Grip.GuardTilt"), 12.f,   // (25 to 12: at 25 and more the fingers pointed up the barrel; compared at 5, 25 and 45)
@@ -2059,6 +2065,9 @@ void AZSWeaponBase::FillMissingGripBars()
 	}
 }
 
+static TAutoConsoleVariable<int32> CVarZSGripTrue(TEXT("zs.Grip.True"), 1,
+	TEXT("Round 6: 1 = the raid's guns are held where their grip and handguard really are (Tools/Seal/hold_boxes.py), as rounded boxes, the fingers closing until they meet them; 0 = as before (centred ovals, corrected by the hold table, the right hand's fingers posed in Blender)."));
+
 bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 {
 	if (!GripBar.IsSet() || !GuardBar.IsSet())
@@ -2068,6 +2077,9 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 	// (Round 5, zs.Hold.PerGun: this gun's own row - see ZSGunHoldTable.inl.)
 	const FZSGunHold* GH = (GunHold && CVarZSHoldPerGun.GetValueOnAnyThread() != 0) ? GunHold : nullptr;
 	const FZSGripBar& RBar = (GH && WristBar5.IsSet()) ? WristBar5 : GripBar;
+	const bool bTrue = bTrueBars && CVarZSGripTrue.GetValueOnAnyThread() != 0;
+	Right.Round = bTrue ? 2.5f : 2.f;
+	Left.Round = bTrue ? 3.f : 2.f;
 	auto Square = [](const FVector& V, const FVector& Axis) { return (V - Axis * FVector::DotProduct(V, Axis)).GetSafeNormal(); };
 	// Across the bar and across the palm, toward the muzzle (the way the fingers go round).
 	auto Ahead = [](const FVector& Axis, const FVector& Palm) { const FVector T = FVector::CrossProduct(Axis, Palm).GetSafeNormal(); return T.X < 0.f ? -T : T; };
@@ -2077,7 +2089,7 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 		const FVector E2 = FVector::CrossProduct(H.Axis, H.Across).GetSafeNormal();
 		const float U = FVector::DotProduct(Dir, H.Across) / FMath::Max(H.A, 0.1f);
 		const float V = FVector::DotProduct(Dir, E2) / FMath::Max(H.B, 0.1f);
-		return 1.f / FMath::Max(FMath::Sqrt(U * U + V * V), 0.01f);
+		return 1.f / FMath::Max(FMath::Pow(FMath::Pow(FMath::Abs(U), H.Round) + FMath::Pow(FMath::Abs(V), H.Round), 1.f / H.Round), 0.01f);
 	};
 	auto OnBar = [&Square](FZSGripHold& H, const FZSGripBar& G)
 	{
@@ -2103,7 +2115,7 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 		H.Palm = Square(FVector(Behind, -1.f, 0.55f * Wrist), H.Axis);
 		const float FingerTilt = Tilt - FMath::DegreesToRadians(26.f) * Wrist;
 		H.Fingers = (Ahead(H.Axis, H.Palm) * FMath::Cos(FingerTilt) + H.Axis * FMath::Sin(FingerTilt)).GetSafeNormal();
-		H.Reach = Radius(H, -H.Palm) + (GH ? GH->RightReach : 0.f);   // (the palm on the mesh's real surface)
+		H.Reach = Radius(H, -H.Palm) + (GH && !bTrue ? GH->RightReach : 0.f);   // (the palm on the mesh's real surface)
 		H.Along = CVarZSGripRightAlong.GetValueOnGameThread();
 	}
 
@@ -2133,13 +2145,13 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 		if (GH && bForeGripFixed && GH->LeftHold[2] > 0.f)
 		{
 			// (The housing as the mesh has it - wider and shorter than its box - held at its middle, so the fingers go round its front.)
-			H.Point = FVector(GH->LeftHold[0], 0.f, GH->LeftHold[1]);
+			H.Point = FVector(GH->LeftHold[0], bTrue ? ForeGripBar.From.Y : 0.f, GH->LeftHold[1]);
 			H.A = GH->LeftHold[2];
 			H.B = GH->LeftHold[3];
 		}
 		H.Palm = Square(FVector(Behind, 1.f, 0.f), H.Axis);
 		H.Fingers = (Ahead(H.Axis, H.Palm) * FMath::Cos(Tilt) + H.Axis * FMath::Sin(Tilt)).GetSafeNormal();
-		H.Reach = Radius(H, -H.Palm) + ((GH && bForeGripFixed) ? GH->LeftReach : 0.f);
+		H.Reach = Radius(H, -H.Palm) + ((GH && bForeGripFixed && !bTrue) ? GH->LeftReach : 0.f);
 		H.Along = CVarZSGripRightAlong.GetValueOnGameThread();
 	}
 	else
@@ -2157,11 +2169,19 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 		{
 			T = FMath::Clamp((MaxX - GuardBar.From.X) / Run, 0.f, 1.f);
 		}
+		// (30 Dec, a modern rifle: well out on the handguard, short of its front end, the arm long - it sat back against the
+		// magazine with the wrist folded.)
+		const bool bModern = GH && FCString::Strncmp(GH->Gun, TEXT("SF"), 2) == 0;
+		if (bModern && Run > 1.f)
+		{
+			const float X = FMath::Min(GuardBar.From.X + Run * CVarZSGripModernAt.GetValueOnAnyThread(), GripBar.To.X + CVarZSGripModernReach.GetValueOnAnyThread() + (FCString::Stricmp(GH->Gun, TEXT("SFShot")) == 0 ? 11.f : 0.f));   // (the shotgun's: on the pump)
+			T = FMath::Clamp((X - GuardBar.From.X) / Run, 0.f, 1.f);
+		}
 		H.Point = FMath::Lerp(GuardBar.From, GuardBar.To, T);
 		// (zs.Grip.LeftBack: slid back ALONG the handguard, never past its rear end - straight back in X took the hand off
 		// the bar's centre line on a handguard that is not level. A review, 20 Dec.)
 		H.Point -= (GuardBar.To - GuardBar.From).GetSafeNormal()
-			* FMath::Min(FMath::Clamp(CVarZSGripLeftBack.GetValueOnGameThread(), 0.f, 20.f), float(FVector::Dist(GuardBar.From, H.Point)));
+			* FMath::Min(bModern ? 0.f : FMath::Clamp(CVarZSGripLeftBack.GetValueOnGameThread(), 0.f, 20.f), float(FVector::Dist(GuardBar.From, H.Point)));
 		// (A support hold set below the handguard - the MG 42's bipod legs, folded back under the barrel jacket: the hand
 		// closes on the legs, a bundle about 5 by 3 cm, not on the jacket. A Fable review saw it round the jacket, which
 		// is scalding after a belt.)
@@ -2175,7 +2195,7 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 		if (GH && GH->LeftHold[2] > 0.f)
 		{
 			// (The folded bipod legs where the mesh has them, the palm under them: the listed place was a fist in the air 5 cm below.)
-			H.Point = FVector(GH->LeftHold[0], 0.f, GH->LeftHold[1]);
+			H.Point = FVector(GH->LeftHold[0], bTrue ? GuardBar.From.Y : 0.f, GH->LeftHold[1]);
 			H.A = GH->LeftHold[2];
 			H.B = GH->LeftHold[3];
 			if (GH->LeftHold[4] > 0.f) { UpDeg = GH->LeftHold[4]; }
@@ -2189,7 +2209,7 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 		}
 		const float Fwd = FMath::DegreesToRadians(CVarZSGripGuardTilt.GetValueOnGameThread());
 		H.Fingers = (Round * FMath::Cos(Fwd) + H.Axis * FMath::Sin(Fwd)).GetSafeNormal();
-		H.Reach = Radius(H, -H.Palm) + (GH ? GH->LeftReach : 0.f);
+		H.Reach = Radius(H, -H.Palm) + (GH && !bTrue ? GH->LeftReach : 0.f);
 		H.Along = CVarZSGripLeftAlong.GetValueOnGameThread();
 	}
 	return true;
@@ -2565,6 +2585,11 @@ void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponTo
 			const float Cm = FMath::Clamp(bLeftRow ? GH->LeftBack : (bHeavy ? Back[1] : Back[0]), 0.f, 20.f) * (1.f - Up);
 			L.Point -= L.Axis * FMath::Min(Cm, float(FVector::Dist(GuardBar.From, L.Point)));   // (never behind the handguard's start)
 		}
+		else if (!bHousing && GuardBar.IsSet() && GH && FCString::Strncmp(GH->Gun, TEXT("SF"), 2) == 0 && GH->LeftHold[2] <= 0.f)
+		{
+			const float Cm = FMath::Clamp(CVarZSGripModernBack.GetValueOnAnyThread(), 0.f, 25.f) * (1.f - Up);
+			L.Point -= L.Axis * FMath::Min(Cm, float(FVector::Dist(GuardBar.From, L.Point)));
+		}
 		else if (!bHousing && GuardBar.IsSet() && bHoldRightTurn && !(GH && GH->LeftHold[2] > 0.f))
 		{
 			const float Cm = FMath::Clamp(CVarZSHoldR6LeftBack.GetValueOnAnyThread(), 0.f, 25.f) * (1.f - Up);
@@ -2581,6 +2606,7 @@ void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponTo
 		OutWrap.Across = Dir(H.Across);
 		OutWrap.A = H.A;
 		OutWrap.B = H.B;
+		OutWrap.Round = H.Round;
 		OutWrap.Alpha = 1.f;
 	};
 	Put(R, IK.Right, IK.RightFingers, IK.RightPalm, IK.RightWrap);
@@ -2588,12 +2614,13 @@ void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponTo
 	// (Round 5: the fingers as posed in Blender on this gun, between the carry's and the aimed pose; and how far the
 	// support hand may come back along the handguard when the arm cannot reach it - on the bipod legs or a housing, only
 	// as far as there is something to hold.)
-	if (GH && HandPose && CVarZSGripPose.GetValueOnAnyThread() != 0)
+	if (GH && HandPose && CVarZSGripPose.GetValueOnAnyThread() != 0 && !(bTrueBars && CVarZSGripTrue.GetValueOnAnyThread() != 0))
 	{
 		IK.Pose = HandPose;
 		IK.bPoseLeft = CVarZSHoldPerGunLeft.GetValueOnAnyThread() != 0 && (!bHousingHold || bForeGripFixed);
 		IK.PoseAim = FMath::Clamp(Trigger, 0.f, 1.f);
 	}
+	IK.LeftFit = Stats.WeaponClass == EZSWeaponClass::Pistol ? 0 : (bHousingHold ? 2 : (GuardBar.IsSet() ? 1 : 0));
 	if (Stats.WeaponClass != EZSWeaponClass::Pistol && !bHousingHold && GuardBar.IsSet())
 	{
 		const float Room = (GH && GH->LeftHold[2] > 0.f) ? 3.f * FMath::Clamp(Trigger, 0.f, 1.f) : float(FVector::Dist(GuardBar.From, L.Point));
@@ -2700,4 +2727,21 @@ void AZSWeaponBase::PlayDryFire()
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation());
 	}
+}
+
+float AZSWeaponBase::GetButtX() const
+{
+	if (ButtX > 0.5f)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(this);
+		float X = 0.f;
+		const FTransform ToGun = GetActorTransform().Inverse();
+		for (const UStaticMeshComponent* M : Meshes)
+		{
+			if (M && M->GetStaticMesh() && M->IsVisible()) { X = FMath::Min(X, float(M->GetStaticMesh()->GetBoundingBox().TransformBy(M->GetComponentTransform() * ToGun).Min.X)); }
+		}
+		if (X > -10.f) { return X; }   // (its meshes are not on it yet)
+		ButtX = X;
+	}
+	return ButtX;
 }

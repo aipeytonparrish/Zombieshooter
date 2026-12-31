@@ -8,15 +8,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []; LOOK = "look" in args; ONLY = [a for a in args if a != "look"]
 # cm over the head bone (z) and to the side (x): the lips' seam z, x, half width | the eyes' z, left x, right x (None: behind glass)
 FACE = {"Aircrew": (2.45, 0, 2.6, None), "Assault": (4.55, .2, 2.8, (11.5, -3.2, 3.4)), "Breacher": (5.3, 0, 3.0, (12.55, -3.5, 3.3)), "Civ_Man": (4.5, .1, 2.4, (11.6, -3.3, 3.2)),
+        "Civ_Elder": (2.15, -1.4, 3.1, (9.7, -4.6, 1.9)), "Civ_Woman2": (1.75, .1, 2.8, (8.9, -3.2, 3.5)), "Civ_Young": (2.9, 0, 2.7, (10.6, -3.8, 3.2)),
         "Civ_Woman": (-.25, 0, 2.4, (6.4, -3.3, 3.4)), "Commander": (-.3, .1, 2.2, (7.4, -3.6, 3.7)), "Corpsman": (4.75, -.15, 3.1, None), "Desert": (2.5, 0, 2.6, None),
         "Fighter_A": (1.55, -.5, 3.0, (9.1, -4.4, 2.7)), "Fighter_B": (.7, -.15, 2.4, (8.35, -3.05, 3.35)), "Fighter_C": (.75, -.3, 3.0, (8.9, -4.3, 3.4)), "Fighter_D": (2.1, -.15, 2.4, (9.1, -3.4, 3.2)),
         "Fighter_E": (-.6, -.3, 2.7, (7.1, -4.0, 3.2)), "Fighter_F": (5.5, -.3, 2.6, (12.5, -4.1, 2.65)), "Fighter_G": (2.2, -.3, 2.6, (10.0, -4.0, 3.1)), "Fighter_H": (5.0, .1, 2.6, (12.65, -3.5, 3.3)),
+        "Fighter_I": (3.85, .4, 2.8, (11.4, -3.4, 3.4)), "Fighter_J": (5.15, -.7, 2.7, (12.95, -4.1, 2.5)), "Fighter_K": (3.1, .1, 2.3, (10.0, -3.15, 3.2)), "Fighter_L": (5.2, -.2, 2.8, (12.5, -3.2, 3.5)),
+        "Fighter_M": (7.75, .1, 2.7, (14.45, -3.2, 3.15)), "Fighter_N": (2.8, .1, 2.2, (10.4, -3.5, 3.4)),
         "Marksman": (5.2, -.3, 2.6, (12.7, -3.4, 3.1)), "Medic": (4.4, .2, 2.6, None), "Mountain": (6.15, 0, 2.7, (13.35, -3.3, 3.2)), "Night": (4.7, 0, 2.6, (11.6, -3.1, 2.9)), "Recon": (4.85, 0, 2.6, (11.55, -3.4, 3.0))}
+import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); from weld_weights import weld
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 for short, (mz, mx, mw, eyes) in FACE.items():
     if ONLY and short not in ONLY: continue
     NAME = "SK_ZS_Seal_" + short; bpy.ops.wm.open_mainfile(filepath=SRC + NAME + "/" + NAME + ".blend")
     arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]; lo = [o for o in bpy.data.objects if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)][0]; arm.data.pose_position = "REST"
+    weld(lo)      # (no cracks where the skin is cut into islands)
     H = arm.matrix_world @ arm.data.bones["head"].head_local; M = np.array(lo.matrix_world); n = len(lo.data.vertices)
     co = np.empty(n * 3, np.float32); lo.data.vertices.foreach_get("co", co); co = co.reshape(-1, 3).astype(np.float64); w = co @ M[:3, :3].T + M[:3, 3]
     p = (w - np.array(H)) * 100; gi = lo.vertex_groups["head"].index; hw = np.array([sum(g.weight for g in v.groups if g.group == gi) for v in lo.data.vertices])      # cm, face towards -Y

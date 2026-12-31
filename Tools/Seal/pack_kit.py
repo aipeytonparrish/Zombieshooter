@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 OUT = ROOT + "/Saved/Blender/Seal/kit/"; os.makedirs(OUT, exist_ok=True)
 SKIN = {"SK_ZS_OpC", "SK_ZS_OpE", "SK_ZS_OpG"}      # (bodies with bare arms or fingers)
 MASKS = False
-PLAIN = {"g_neck_shemagh", "g_eye_goggles", "g_eye_wrap", "g_head_comtac", "g_nvg_pvs15", "g_nvg_quad", "g_belt_dropleg", "g_head_comrail", "g_face_mask", "g_hat_ghillie"}      # (nothing on these takes a camouflage)
+PLAIN = {"g_neck_shemagh", "g_eye_goggles", "g_eye_wrap", "g_head_comtac", "g_nvg_pvs15", "g_nvg_quad", "g_belt_dropleg", "g_head_comrail", "g_head_comover", "g_eye_wrapshort", "g_eye_gogglesmask", "g_face_mask", "g_hat_ghillie"}      # (nothing on these takes a camouflage)
 
 
 def g(path, n, d):
@@ -40,7 +40,7 @@ def one(name):
 
 
 if __name__ == "__main__":
-    MASKS = "--masks" in sys.argv; names = [a for a in sys.argv[1:] if a[:2] != "--"] or [os.path.basename(p)[:-4] for p in glob.glob(ROOT + "/Saved/Blender/Seal/gear/g_*.fbx")] + [os.path.basename(p) for p in glob.glob(ROOT + "/Saved/Blender/Meshy/SK_ZS_Op?")]
+    MASKS = "--masks" in sys.argv; names = [a for a in sys.argv[1:] if a[:2] != "--"] or [os.path.basename(p)[:-4] for p in glob.glob(ROOT + "/Saved/Blender/Seal/gear/g_*.fbx") if not p.endswith(("_l.fbx", "belt_slick.fbx", "belt_hip.fbx"))] + [os.path.basename(p) for p in glob.glob(ROOT + "/Saved/Blender/Meshy/SK_ZS_Op?")]
     f = OUT + "kit.json"; old = json.load(open(f)) if os.path.exists(f) else {}
     with ThreadPoolExecutor(5) as ex: old.update(dict(ex.map(one, names)))
     json.dump(old, open(f, "w"), indent=1)

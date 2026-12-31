@@ -1,4 +1,5 @@
 #include "Raid/ZSRaidCivilian.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Animation/ZSPlayerBodyAnimInstance.h"
@@ -32,6 +33,77 @@ namespace
 		static IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.Pace"));
 		return FMath::Clamp(Var ? Var->GetFloat() : 1.f, 0.5f, 1.5f);
 	}
+}
+
+namespace
+{
+	/** Where a stick lies in a hand: across the roots of the fingers, close in to the palm (further off it, the hoe went into his shirt). The same sum on both threads. */
+	FVector InPalm(const FVector& Hand, const FVector& Mid, const FVector& Index, const FVector& Pinky, const FVector& Thumb)
+	{
+		const FVector Along = (Mid - Hand).GetSafeNormal();
+		FVector N = FVector::CrossProduct(Index - Pinky, Along).GetSafeNormal();
+		if (FVector::DotProduct(Thumb - (Hand + Mid) * 0.5f, N) < 0.f) { N = -N; }   // (the thumb is always to the palm's side)
+		return Hand * 0.15f + Mid * 0.85f + N * 1.0f;
+	}
+
+	/** The villagers' poses, with the fingers closed round the hoe's shaft or the elder's stick. */
+	struct FZSCivilianAnimProxy : public FZSLayeredAnimProxy
+	{
+		explicit FZSCivilianAnimProxy(UAnimInstance* Instance) : FZSLayeredAnimProxy(Instance) {}
+		int32 Job = 0;
+		float Weight = 0.f;
+
+		virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override
+		{
+			FZSLayeredAnimProxy::PreUpdate(InAnimInstance, DeltaSeconds);
+			const UZSCivilianAnimInstance* Me = CastChecked<UZSCivilianAnimInstance>(InAnimInstance);
+			Job = Me->GetJob();
+			Weight = FMath::SmoothStep(0.4f, 0.8f, Me->JobWeight());
+		}
+
+		virtual void PostBlend(FPoseContext& Output) override
+		{
+			const bool bHoe = Job == int32(EZSCivJob::Hoe), bStick = Job == int32(EZSCivJob::Elder);
+			if (Weight < 0.01f || !(bHoe || bStick)) { return; }
+			const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+			const FReferenceSkeleton& Ref = Bones.GetReferenceSkeleton();
+			FCSPose<FCompactPose> CS;
+			CS.InitPose(Output.Pose);
+			bool bOk = true;
+			auto At = [&](const TCHAR* Name, const TCHAR* Side)
+			{
+				const int32 I = Ref.FindBoneIndex(FName(*FString::Printf(TEXT("%s_%s"), Name, Side)));
+				const FCompactPoseBoneIndex C = I == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(I));
+				if (C.GetInt() == INDEX_NONE) { bOk = false; return FVector::ZeroVector; }
+				return CS.GetComponentSpaceTransform(C).GetLocation();
+			};
+			auto Palm = [&](const TCHAR* Side) { return InPalm(At(TEXT("hand"), Side), At(TEXT("middle_01"), Side), At(TEXT("index_01"), Side), At(TEXT("pinky_01"), Side), At(TEXT("thumb_02"), Side)); };
+			const FVector R = Palm(TEXT("r")), L = bHoe ? Palm(TEXT("l")) : FVector::ZeroVector;
+			const FVector Axis = bHoe ? (R - L).GetSafeNormal() : FVector::UpVector;
+			if (!bOk || Axis.IsNearlyZero()) { return; }
+			FZSBodyHandIK IK;
+			IK.bHasGun = true;
+			IK.RightFingers = IK.RightPalm = IK.LeftFingers = IK.LeftPalm = FVector::ZeroVector;   // (the hands stay turned as filmed)
+			IK.RightAlpha = Weight; IK.LeftAlpha = bHoe ? Weight : 0.f;
+			IK.bFist = true;
+			auto Bar = [&](const FVector& P)
+			{
+				FZSHandWrap W;
+				W.Point = P; W.Axis = Axis;
+				W.Across = FVector::CrossProduct(Axis, FMath::Abs(Axis.Z) > 0.9f ? FVector::ForwardVector : FVector::UpVector).GetSafeNormal();
+				W.A = W.B = 1.5f; W.Alpha = 1.f;
+				return W;
+			};
+			IK.RightWrap = Bar(R); IK.LeftWrap = Bar(L);
+			ZSHandGrip::Apply(CS, IK, IK.LeftWrap);
+			FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CS), Output.Pose);
+		}
+	};
+}
+
+FAnimInstanceProxy* UZSCivilianAnimInstance::CreateAnimInstanceProxy()
+{
+	return new FZSCivilianAnimProxy(this);
 }
 
 // ---- The body ---------------------------------------------------------------------------------------------------
@@ -76,6 +148,11 @@ void UZSCivilianAnimInstance::LoadClips()
 		if (FMath::RandBool())
 		{
 			if (UAnimSequence* A = Load(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_CivHandsUp.A_ZS_Seal_CivHandsUp"))) { Cower = A; bHandsUp = true; }
+		}
+		// (Running from the shooting, bent low with his arms over his head: most of them, not all.)
+		if (FMath::FRand() < 0.7f)
+		{
+			if (UAnimSequence* A = Load(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_CivFlee.A_ZS_Seal_CivFlee"))) { Run = A; RunPace = 215.f; }
 		}
 	}
 	IdleT = FMath::FRandRange(0.f, 4.f);
@@ -151,7 +228,7 @@ void UZSCivilianAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		CowerT += DeltaSeconds;
 	}
 	WalkT += DeltaSeconds * FMath::Clamp(Speed / 140.f, 0.6f, 1.4f);
-	RunT += DeltaSeconds * FMath::Clamp(Speed / 360.f, 0.75f, 1.25f);
+	RunT += DeltaSeconds * FMath::Clamp(Speed / RunPace, 0.75f, RunPace < 300.f ? 1.6f : 1.25f);
 }
 
 void UZSCivilianAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
@@ -166,7 +243,11 @@ void UZSCivilianAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 		AddLayer(Out, Death, DeathT, FMath::Max(DeathW, 0.001f), false);
 		return;
 	}
-	if (Idles.Num() > 0)
+	if (JobSeq)
+	{
+		AddLayer(Out, JobSeq, IdleT, IdleW, true);
+	}
+	else if (Idles.Num() > 0)
 	{
 		AddLayer(Out, Idles[((IdleVariant % Idles.Num()) + Idles.Num()) % Idles.Num()], IdleT, IdleW, true);
 	}
@@ -233,7 +314,119 @@ void AZSRaidCivilian::BeginPlay()
 	if (BodyAnim)
 	{
 		BodyAnim->IdleVariant = FMath::RandRange(0, 3);
+		if (Job != EZSCivJob::None && !BodyAnim->SetJob(static_cast<int32>(Job))) { Job = EZSCivJob::None; }
 	}
+}
+
+bool UZSCivilianAnimInstance::SetJob(int32 Job)
+{
+	static const TCHAR* Clips[] = { nullptr, TEXT("CivTea"), TEXT("CivTalk"), TEXT("CivHoe"), TEXT("CivStall"), TEXT("CivKnead"), TEXT("CivElder") };
+	JobSeq = Job > 0 && Job < UE_ARRAY_COUNT(Clips) ? Load(*FString::Printf(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_%s.A_ZS_Seal_%s"), Clips[Job], Clips[Job])) : nullptr;
+	JobId = JobSeq ? Job : 0;
+	return JobSeq != nullptr;
+}
+
+void AZSRaidCivilian::TickTool()
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (Job == EZSCivJob::None || Job == EZSCivJob::Talk || Job == EZSCivJob::Stall || !BodyAnim || !Body) { return; }
+	const bool bShow = BodyAnim->JobWeight() > 0.6f;
+	if (Tool.Num() == 0)
+	{
+		if (!bShow) { return; }
+		auto Shape = [this](const TCHAR* Which, const FVector& Size, const FLinearColor& Colour)
+		{
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+			C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Which, Which)));
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetUsingAbsoluteLocation(true); C->SetUsingAbsoluteRotation(true); C->SetUsingAbsoluteScale(true);
+			C->SetupAttachment(GetMesh());
+			C->RegisterComponent();
+			C->SetWorldScale3D(Size);
+			if (UMaterialInstanceDynamic* M = C->CreateDynamicMaterialInstance(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"))))
+			{
+				M->SetVectorParameterValue(TEXT("Color"), Colour);
+			}
+			Tool.Add(C);
+		};
+		if (Job == EZSCivJob::Tea)
+		{
+			Shape(TEXT("Cylinder"), FVector(0.052f, 0.052f, 0.075f), FLinearColor(0.16f, 0.045f, 0.012f));   // (tea, up to the rim)
+			Shape(TEXT("Cylinder"), FVector(0.056f, 0.056f, 0.012f), FLinearColor(0.55f, 0.5f, 0.42f));
+		}
+		else if (Job == EZSCivJob::Knead)
+		{
+			Shape(TEXT("Cylinder"), FVector(0.46f, 0.46f, 0.035f), FLinearColor(0.23f, 0.13f, 0.06f));   // (the board)
+			Shape(TEXT("Sphere"), FVector(0.24f, 0.2f, 0.09f), FLinearColor(0.62f, 0.5f, 0.34f));        // (the dough on it)
+		}
+		else if (Job == EZSCivJob::Elder)
+		{
+			Shape(TEXT("Cylinder"), FVector(0.028f, 0.028f, 1.f), FLinearColor(0.12f, 0.065f, 0.03f));
+			Shape(TEXT("Sphere"), FVector(0.05f, 0.05f, 0.045f), FLinearColor(0.1f, 0.05f, 0.025f));
+		}
+		else
+		{
+			Shape(TEXT("Cylinder"), FVector(0.034f, 0.034f, 1.45f), FLinearColor(0.2f, 0.12f, 0.06f));
+			Shape(TEXT("Cube"), FVector(0.012f, 0.15f, 0.17f), FLinearColor(0.09f, 0.085f, 0.08f));
+		}
+	}
+	for (UStaticMeshComponent* C : Tool) { C->SetVisibility(bShow); }
+	if (!bShow) { return; }
+	auto Palm = [Body, this](const TCHAR* Side)
+	{
+		auto At = [Body, Side](const TCHAR* Name) { return Body->GetBoneLocation(FName(*FString::Printf(TEXT("%s_%s"), Name, Side))); };
+		if (Job == EZSCivJob::Hoe || Job == EZSCivJob::Elder) { return InPalm(At(TEXT("hand")), At(TEXT("middle_01")), At(TEXT("index_01")), At(TEXT("pinky_01")), At(TEXT("thumb_02"))); }
+		const FVector H = Body->GetBoneLocation(FName(*FString::Printf(TEXT("hand_%s"), Side))), K = Body->GetBoneLocation(FName(*FString::Printf(TEXT("middle_01_%s"), Side)));
+		const FVector T = Body->GetBoneLocation(FName(*FString::Printf(TEXT("thumb_02_%s"), Side)));
+		return K * 0.55f + T * 0.35f + H * 0.1f;
+	};
+	if (Job == EZSCivJob::Tea)
+	{
+		// (Held between the thumb and the fingers, upright unless he drinks: tipped with the forearm.)
+		const FVector At = Palm(TEXT("r")), Mouth = Body->GetBoneLocation(TEXT("head")) + FVector(0.f, 0.f, 4.f);
+		const float Near = 1.f - FMath::SmoothStep(16.f, 34.f, float(FVector::Dist(At, Mouth)));
+		const FVector Up = (FVector::UpVector + (Mouth - At).GetSafeNormal2D() * 0.55f * Near).GetSafeNormal();
+		const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, Up);
+		Tool[0]->SetWorldLocationAndRotation(At + Up * 1.5f, Q);
+		Tool[1]->SetWorldLocationAndRotation(At - Up * 2.2f, Q);
+		return;
+	}
+	const float Floor = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	if (Job == EZSCivJob::Knead)
+	{
+		// (The board lies still in front of her knees; the dough goes with her hands, pushed out and drawn back.)
+		const FVector Hands = (Palm(TEXT("l")) + Palm(TEXT("r"))) * 0.5f;
+		const FVector Out = Hands + GetActorForwardVector() * 9.f;
+		if (ToolAt.IsZero()) { ToolAt = FVector(Out.X, Out.Y, Floor); }
+		ToolAt = FMath::VInterpTo(ToolAt, FVector(Out.X, Out.Y, Floor), GetWorld()->GetDeltaSeconds(), 0.4f);
+		const float High = FMath::Clamp(Hands.Z - Floor - 7.f, 4.f, 26.f);   // (a low block, its top under her hands)
+		Tool[0]->SetWorldLocationAndRotation(FVector(ToolAt.X, ToolAt.Y, Floor + High * 0.5f), FQuat::Identity);
+		Tool[0]->SetWorldScale3D(FVector(0.38f, 0.38f, High * 0.01f));
+		Tool[1]->SetWorldLocationAndRotation(FVector(Hands.X * 0.7f + ToolAt.X * 0.3f, Hands.Y * 0.7f + ToolAt.Y * 0.3f, Floor + High + 2.5f), GetActorQuat());
+		return;
+	}
+	if (Job == EZSCivJob::Elder)
+	{
+		// (Its foot stays where he planted it; the top is under his right hand, which never leaves it.)
+		const FVector Top = Palm(TEXT("r"));
+		if (ToolAt.IsZero() || FVector::Dist2D(ToolAt, Top) > 32.f) { const FVector P = Top + GetActorForwardVector() * 7.f; ToolAt = FVector(P.X, P.Y, Floor); }
+		const FVector Along = Top + FVector(0.f, 0.f, 2.f) - ToolAt;
+		Tool[0]->SetWorldLocationAndRotation(ToolAt + Along * 0.5f, FQuat::FindBetweenNormals(FVector::UpVector, Along.GetSafeNormal()));
+		Tool[0]->SetWorldScale3D(FVector(0.028f, 0.028f, Along.Size() * 0.01f));
+		Tool[1]->SetWorldLocation(ToolAt + Along);
+		return;
+	}
+	// The hoe: along the line through both fists, the blade at the end nearer the ground.
+	const FVector A = Palm(TEXT("l")), B = Palm(TEXT("r"));
+	const FVector Low = A.Z < B.Z ? A : B, High = A.Z < B.Z ? B : A;
+	const FVector Down = (Low - High).GetSafeNormal();
+	if (Down.IsNearlyZero()) { return; }
+	const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, -Down);
+	const FVector Foot = High + Down * 130.f;
+	const FVector Side = FVector::CrossProduct(Down, FVector::UpVector).GetSafeNormal();
+	Tool[0]->SetWorldLocationAndRotation(Foot - Down * 72.5f, Q);
+	const FVector Blade = (FVector::DownVector - Down * 0.35f * FVector::DotProduct(Down, FVector::DownVector)).GetSafeNormal();
+	Tool[1]->SetWorldLocationAndRotation(Foot + Blade * 7.f, FRotationMatrix::MakeFromZY(-Blade, Side).ToQuat());
 }
 
 void AZSRaidCivilian::Dress()
@@ -247,7 +440,10 @@ void AZSRaidCivilian::Dress()
 	if (AZSRaidTerrain::IsSealTheatre())
 	{
 		// (The Afghan village's own people, made for it: nothing to put on them.)
-		if (USkeletalMesh* Villager = ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::VillagerBody + (Look & 1)))
+		static const int32 People[] = { ZSCharacterCatalog::VillagerBody, ZSCharacterCatalog::VillagerBody + 1, ZSCharacterCatalog::VillagerMoreBody, ZSCharacterCatalog::VillagerMoreBody + 1, ZSCharacterCatalog::VillagerMoreBody + 2 };
+		USkeletalMesh* Villager = ZSCharacterCatalog::LoadBody(People[FMath::Abs(Look) % UE_ARRAY_COUNT(People)]);
+		if (!Villager) { Villager = ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::VillagerBody + (Look & 1)); }
+		if (Villager)
 		{
 			Body->SetSkeletalMeshAsset(Villager);
 			Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
@@ -361,6 +557,7 @@ void AZSRaidCivilian::Tick(float DeltaSeconds)
 	if (BodyAnim)
 	{
 		BodyAnim->Speed = GetVelocity().Size2D();
+		TickTool();
 	}
 	switch (State)
 	{

@@ -62,7 +62,7 @@ void AZSGameMode_Raid::SpawnCivilians()
 	UE_LOG(LogZS, Log, TEXT("Raid: %d civilians (the village and the compound's workers)."), Civilians.Num());
 }
 
-AZSRaidCivilian* AZSGameMode_Raid::SpawnCivilian(const FVector2D& Home, float Yaw, const FVector2D& Shelter, bool bStays, TArray<FVector2D> Walk, int32 Look, float FloorZ)
+AZSRaidCivilian* AZSGameMode_Raid::SpawnCivilian(const FVector2D& Home, float Yaw, const FVector2D& Shelter, bool bStays, TArray<FVector2D> Walk, int32 Look, float FloorZ, uint8 Job)
 {
 	FVector Ground(Home.X, Home.Y, FloorZ);
 	FHitResult Hit;
@@ -81,6 +81,7 @@ AZSRaidCivilian* AZSGameMode_Raid::SpawnCivilian(const FVector2D& Home, float Ya
 	Civ->Shelter = FVector(Shelter, FloorZ);
 	Civ->bStays = bStays;
 	Civ->Look = Look;
+	Civ->Job = static_cast<EZSCivJob>(Job);
 	for (const FVector2D& P : Walk)
 	{
 		Civ->StrollPoints.Add(FVector(P, FloorZ));

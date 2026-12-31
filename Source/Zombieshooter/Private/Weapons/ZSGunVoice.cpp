@@ -73,7 +73,7 @@ namespace
 		{ TEXT("SF_MK48"),     TEXT("MG"),  TEXT("MGM60"),     TEXT("MGM60"),     1.6f, CrackHeavy, 5, 0.90f, 0.08f, 0.95f, 1.06f, 0.95f, 0.92f, 1.15f, 1.1f, 0.90f, 0.92f, 0.94f },
 		{ TEXT("SF_BOLT"),     TEXT("DMR"), TEXT("DMRM82"),    TEXT("DMRM82"),    2.2f, CrackHeavy, 5, 1.00f, 0.13f, 0.95f, 1.06f, 1.00f, 0.90f, 1.20f, 0.9f, 0.90f, 0.95f, 1.00f },
 		{ TEXT("SF_PDW"),      TEXT("SMG"), TEXT("SMGPP2000"), TEXT("SMGPP2000"), 1.0f, CrackLight, 4, 0.75f, 0.06f, 1.10f, 1.08f, 1.05f, 1.20f, 0.70f, 0.9f, 1.15f, 0.98f, 1.05f },
-		{ TEXT("SF_AK"),       TEXT("AR"),  TEXT("ARAK47"),    TEXT("ARAK47"),    1.4f, CrackHeavy, 5, 0.90f, 0.09f, 1.00f, 1.05f, 0.97f, 0.92f, 1.10f, 1.1f, 0.90f, 0.93f, 0.95f },
+		{ TEXT("SF_AK"),       TEXT("AR"),  TEXT("ARAK47"),    TEXT("ARAK74M"),   1.4f, CrackHeavy, 5, 0.90f, 0.09f, 1.00f, 1.05f, 0.97f, 0.92f, 1.10f, 1.1f, 0.90f, 0.93f, 0.95f },
 		{ TEXT("SF_PKM"),      TEXT("MG"),  TEXT("MGPKP"),     TEXT("MGPKP"),     1.4f, CrackHeavy, 5, 0.95f, 0.08f, 1.00f, 1.08f, 0.96f, 0.92f, 1.15f, 1.1f, 0.90f, 0.92f, 0.95f },
 		{ TEXT("SF_SVD"),      TEXT("DMR"), TEXT("DMRSVD"),    TEXT("DMRSVD"),    1.2f, CrackSharp, 5, 1.00f, 0.10f, 1.00f, 1.05f, 0.98f, 0.95f, 1.10f, 1.0f, 0.95f, 0.95f, 1.00f },
 	};
@@ -120,8 +120,14 @@ namespace
 	}
 	USoundBase* Silenced(const FGun& G)
 	{
-		// (The pack's names again; it has no suppressed M82.)
-		const FString Name = FCString::Strcmp(G.Fire, TEXT("SMGUMP25")) == 0 ? TEXT("SMGUMP45") : (FCString::Strcmp(G.Fire, TEXT("DMRM82")) == 0 ? TEXT("DMRSKS") : G.Fire);
+		// (The pack's names again; it has no suppressed M82, AK-47 or shotgun. Asked for by the wrong name, the suppressed
+		// M4 and Mk 18 came back empty and fell to the plain one-layer shot.)
+		FString Name = G.Fire;
+		if (Name == TEXT("SMGUMP25")) { Name = TEXT("SMGUMP45"); }
+		else if (Name == TEXT("DMRM82")) { Name = TEXT("DMRSKS"); }
+		else if (Name == TEXT("ARM4")) { Name = TEXT("ARM4A1"); }
+		else if (Name == TEXT("ARAK47")) { Name = TEXT("ARAK74M"); }
+		else if (Name.StartsWith(TEXT("SG"))) { return nullptr; }
 		return Load(FString::Printf(TEXT("/Game/WeaponVerse1/Source/Fires_Silencer/Dry/%s/Audio/%s_Fire_Sil"), G.Kind, *Name));
 	}
 	USoundBase* CrackWave(const TCHAR* Name) { return Load(FString::Printf(TEXT("/Game/GunSoundsPackVol1/Gunshot/wav/%s"), Name)); }
@@ -133,6 +139,11 @@ namespace
 		if (FCString::Strncmp(Folder, TEXT("Covers"), 6) == 0)
 		{
 			return Load(FString::Printf(TEXT("/Game/WeaponVerse1/Source/%s/Dry/Audio/%s_%s"), Folder, G.Foley, Suffix));
+		}
+		// (The M1014 is fed by hand: nothing comes out of it.)
+		if (FCString::Strcmp(G.Foley, TEXT("SGM1014")) == 0 && FCString::Strcmp(Folder, TEXT("Magazines/Magazine_Out")) == 0)
+		{
+			return nullptr;
 		}
 		return Load(FString::Printf(TEXT("/Game/WeaponVerse1/Source/%s/Dry/%s/Audio/%s_%s"), Folder, G.Kind, G.Foley, Suffix));
 	}

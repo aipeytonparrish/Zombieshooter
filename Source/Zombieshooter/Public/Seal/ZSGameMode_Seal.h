@@ -46,6 +46,9 @@ public:
 	virtual TArray<FZSInventoryWeapon> GetLoadoutWeapons() const override;
 	virtual void NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Killer) override;
 	virtual void SkipInsertion() override;
+	virtual bool DevExtra(const FString& What, float A) override;
+	/** The ride is skipped by holding the key: one more press on the orders page used to skip it by accident. */
+	virtual bool HoldsToSkip() const override { return true; }
 	EZSSealStage GetStage() const { return Stage; }
 	/** The debrief's lines: what was done, and what it paid. */
 	const TArray<TPair<FString, int32>>& GetPay() const { return Pay; }
@@ -78,6 +81,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class AZSWeaponBase> WarmGun;
 	/** The helicopter, made ready (once). Null when its model is not on this PC. */
 	class AZSSealHelo* NeedHelo();
+	/** "Longbow Two": the second helicopter, in formation on the way in and the way home (zs.Seal.Wing). */
+	void SendWing(const TCHAR* Flight);
+	/** The armed pickup, on its way up the valley with nobody in it yet (null: none on this PC, or it has been already). */
+	class AZSSealTruck* SendTruck();
+	UPROPERTY(Transient) TObjectPtr<class AZSSealTruck> Pickup;
 	/** He sits in it: a double in his outfit, his own body out of sight, and the camera at the double's eyes. */
 	void RideAlong(class AZSPlayerCharacter* Me, bool bRide);
 	/** What he sees from the door: his to look round in, turned gently to what matters while he leaves it alone. */
@@ -103,11 +111,14 @@ private:
 	void Finish(bool bWon, const FText& Reason);
 	void WorkOutPay(bool bWon);
 	AZSRaidSoldier* SpawnFighter(const struct FZSSealPost& Post, bool bPatrol);
+	/** The fighters' bodies still to be dealt out (round 6). */
+	TArray<int32> FighterDeck;
 	bool Hold(float DeltaSeconds, bool bThere, float Seconds, const TCHAR* Label);
 	FName FighterGun(const FString& Kind) const;
 
 	UPROPERTY(Transient) TObjectPtr<AZSSealMap> Map;
 	UPROPERTY(Transient) TObjectPtr<class AZSSealHelo> Helo;
+	UPROPERTY(Transient) TObjectPtr<class AZSSealHelo> Wing;
 	/** The player as the others see him, riding. */
 	UPROPERTY(Transient) TObjectPtr<AZSRaidSoldier> Double;
 	TArray<TWeakObjectPtr<AActor>> HiddenWithHim;
@@ -115,6 +126,7 @@ private:
 	double LookedAt = -100.0;
 	int32 CameraShot = -1;
 	int32 TalkBeat = 0;
+	bool bSkipKeyFresh = false;
 	void SleepValley(bool bSleep);
 	float CardTime = 0.f;      // (what is brought in while the orders are read)
 	int32 CardBeat = 0;
@@ -143,6 +155,16 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> Strobe;
 	int32 RolesSent[3] = { 0, 0, 0 };
 	bool bRadioCut = false;
+	// Which house he is in tonight, which have been looked in (bits), and which one the marker is on.
+	int32 HideoutIdx = -1, SearchIdx = -1, Searched = 0;
+	bool bHideoutKnown = false;
+	int32 Hideout();
+	FVector IntelAt();
+	FVector IntelStandAt();
+	FVector SearchGoal();
+	void PointAtHideout(const FVector& From);
+	void TickSearch(const FVector& P, bool bAlive);
+	void DressHideout();
 	bool bCacheSet = false;
 	bool bCacheBlown = false;
 	bool bQuietIn = false;

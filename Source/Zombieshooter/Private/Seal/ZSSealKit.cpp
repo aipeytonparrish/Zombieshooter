@@ -325,6 +325,17 @@ namespace ZSSealKit
 	{
 		TArray<FString> Out;
 		OutSlot.Reset();
+		const FName Hat = Kit.Item[static_cast<int32>(ESlot::Head)], Neck = Kit.Item[static_cast<int32>(ESlot::Neck)];
+		const bool bLow = Hat == TEXT("HAT_BEANIE"), bFace = Neck == TEXT("NECK_GAITER") || Neck == TEXT("NECK_MASK");
+		// (Vests and belts come in two sizes: over a shirt, and "_l" over the thick tops - fit_gear.py --jacket, make_belt.py.)
+		const FName Top = Kit.Item[static_cast<int32>(ESlot::Top)];
+		const bool bJacket = Top == TEXT("TOP_SOFTSHELL") || Top == TEXT("TOP_PUFFER") || Top == TEXT("TOP_ANORAK");
+		auto Sized = [bJacket](const FString& Path)
+		{
+			if (!bJacket) { return Path; }
+			const FString Name = FPackageName::ObjectPathToObjectName(Path) + TEXT("_l"), Pkg = FPackageName::ObjectPathToPackageName(Path) + TEXT("_l");
+			return FPackageName::DoesPackageExist(Pkg) ? Pkg + TEXT(".") + Name : Path;
+		};
 		// (The head's own pieces first: the player's are hidden from his own eyes on the sights.)
 		static const ESlot Order[] = { ESlot::Face, ESlot::Head, ESlot::Nvg, ESlot::Ears, ESlot::Eyes, ESlot::Neck, ESlot::Legs, ESlot::Vest, ESlot::Pack, ESlot::Belt, ESlot::Holster, ESlot::Hands, ESlot::Feet };
 		for (const ESlot S : Order)
@@ -332,10 +343,26 @@ namespace ZSSealKit
 			const int32 n = static_cast<int32>(S);
 			const FItem* I = Find(Kit.Item[n]);
 			FString Path = I ? MeshPath(*I) : FString();
-			if (I && S == ESlot::Face) { Path = Path.Replace(TEXT("OpX"), *FString::Printf(TEXT("Op%c"), I->Id[5])); if (!Kit.Item[static_cast<int32>(ESlot::Head)].IsNone() || Kit.Item[static_cast<int32>(ESlot::Neck)] == TEXT("NECK_BALACLAVA")) { Path = Path.Replace(TEXT("_Head"), TEXT("_HeadCap")); } }
+			if (I && S == ESlot::Face)
+			{
+				// (Under a hat, a gaiter or a balaclava his hair, beard and ears lie flat: cut_body.py makes a head for each.)
+				Path = Path.Replace(TEXT("OpX"), *FString::Printf(TEXT("Op%c"), I->Id[5]));
+				const TCHAR* Under = Neck == TEXT("NECK_BALACLAVA") ? TEXT("_HeadMask") : bFace ? (Hat.IsNone() ? TEXT("_HeadGait") : bLow ? TEXT("_HeadGaitLow") : TEXT("_HeadGaitCap")) : Hat.IsNone() ? TEXT("_Head") : bLow ? TEXT("_HeadLow") : TEXT("_HeadCap");
+				const FString Fitted = Path.Replace(TEXT("_Head"), Under);
+				Path = FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Fitted)) ? Fitted : Hat.IsNone() ? Path : Path.Replace(TEXT("_Head"), TEXT("_HeadCap"));
+			}
+			// (The headset's band goes over a soft cap, and under a brim; a pair of glasses ends at its cups, or under a knit cap's edge.)
+			if (I && S == ESlot::Ears && !Hat.IsNone() && Kit.Item[n] == TEXT("EARS_BAND")) { Path = Path.Replace(TEXT("g_head_comtac"), Hat == TEXT("HAT_BOONIE") || Hat == TEXT("HAT_PAKOL") ? TEXT("g_head_comrail") : TEXT("g_head_comover")); }
+			if (I && S == ESlot::Eyes && (bLow || !Kit.Item[static_cast<int32>(ESlot::Ears)].IsNone())) { Path = Path.Replace(TEXT("g_eye_wrap"), TEXT("g_eye_wrapshort")); }
+			if (I && S == ESlot::Eyes && Neck == TEXT("NECK_BALACLAVA")) { Path = Path.Replace(TEXT("g_eye_goggles"), TEXT("g_eye_gogglesmask")); }      // (their strap goes over the cloth)
+			if (I && (S == ESlot::Vest || S == ESlot::Belt)) { Path = Sized(Path); }
 			Out.Add(Path);
 			OutSlot.Add(n);
 		}
+		// (A belt with nothing on the thigh carries the sidearm on the hip; always the last part, worn or not.)
+		const bool bHip = !Kit.Item[static_cast<int32>(ESlot::Belt)].IsNone() && Kit.Item[static_cast<int32>(ESlot::Holster)].IsNone();
+		Out.Add(bHip ? Sized(TEXT("/Game/ZS_Imported/Seal/Kit/SK_ZS_g_belt_hip.SK_ZS_g_belt_hip")) : FString());
+		OutSlot.Add(static_cast<int32>(ESlot::Belt));
 		return Out;
 	}
 

@@ -160,9 +160,15 @@ public:
 	bool IsReloading() const { return GetWorld() && GetWorld()->GetTimeSeconds() < ReloadUntil; }
 	/** In the truck (or just out of it, waiting for the word): he does nothing of his own. */
 	void SetRiding(bool bNowRiding) { bRiding = bNowRiding; }
+	/** On a gun that stands on something (the pickup's): both hands on its upright handles (places in the gun's own space), his
+	 *  own rifle put away. Null gives it back to him. */
+	void SetMount(USceneComponent* On, const FVector& HandleLeft, const FVector& HandleRight);
 	/** The front end: a relaxed pose held with the gun in both hands - 1 at ease, 2 at ease on the other leg, 3 sat on
 	 *  a crate (46 cm), 4 down on one knee; 0 = none. Phase = seconds into the breathing loop (so no two match). */
-	void SetMenuPose(int32 Pose, float Phase = 0.f) { MenuPose = Pose; MenuPhase = Phase; bMenuPoseOn = false; bRiding = bRiding || Pose > 0; }
+	void SetMenuPose(int32 Pose, float Phase = 0.f);
+	/** Dev pictures (ZSRaid holds): he only stands there with his gun, that far up (0..1). HoldReload: and changes magazines. */
+	void HoldStill(float Aim, bool bCrouch);
+	void HoldReload(float Seconds);
 	int32 GetMenuPose() const { return MenuPose; }
 	/** A man sent after the team (the patrol on the way out): he goes where he is told they are, however far. */
 	void SetHunter(bool bNowHunter) { bHunter = bNowHunter; }
@@ -236,6 +242,8 @@ public:
 	static bool GetTeamOf(const AActor* Actor, EZSRaidTeam& OutTeam);
 
 	virtual void Tick(float DeltaSeconds) override;
+	/** (Nobody takes a knee on a steep bank: he stands to it.) */
+	virtual bool CanCrouch() const override;
 	virtual float TakeDamage(float Damage, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 protected:
@@ -260,6 +268,8 @@ private:
 	int32 TracerCount = 0;
 	TWeakObjectPtr<AZSRaidSoldier> HelpMate;
 	float HelpTime = 0.f;
+	float HelpClose = 0.f;      // (s spent on the last step up to him)
+	bool bHelpFilm = false;     // (treating him, as filmed: over when he is up, or when the helper is called away)
 	float HelpTravel = 0.f;
 	double DownAt = 0.0;
 	double BleedOutAt = 0.0;
@@ -461,6 +471,9 @@ protected:
 	void UpdateLensHide();
 	bool bRiding = false;
 	int32 MenuPose = 0;
+	TWeakObjectPtr<USceneComponent> Mount;
+	FVector MountHandle[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	void MountHands(struct FZSBodyHandIK& IK, const FTransform& BodyXf) const;
 	float MenuPhase = 0.f;
 	bool bMenuPoseOn = false;
 	bool UpdateMenuPose();
@@ -500,6 +513,7 @@ protected:
 	void MotionGunOffset(FVector& Anchor, FQuat& Rot, float Dt);
 	float UpdateLoiter(float Dt);
 	int32 LoiterKind = -1;
+	double NextGearCheck = 0.0;
 	double LoiterFrom = 0.0;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> LoiterSeq;
 	/** Each frame: the left hand off the gun for the reload (to the belt and back) or a hand signal. */
@@ -552,6 +566,7 @@ protected:
 	// ---- Round 9 (motion-r9): motion matching (ZSRaidSoldierMatch.cpp) ----
 	/** Tells the body where he will be and face in the next 0.7 s (his path, his speed, his turn), and lets the matcher have
 	 *  his legs while zs.Soldier.MotionMatch is on. */
+	static bool MatchesCrouch();
 	void UpdateMatchInput(FZSBodyAnimInput& In);
 	/** Dev: he runs the test course (zs.Soldier.Course) instead of thinking. True while he is on it. */
 	bool TickCourse(float Dt);
@@ -569,4 +584,7 @@ protected:
 	FVector MatchVel = FVector::ZeroVector;
 	bool bOnCourse = false;
 	float CourseAim = 0.f;
+	bool bButtLogged = false;
+	float DevAim = -1.f;   // (HoldStill)
+	bool bDevCrouch = false;
 };

@@ -159,6 +159,26 @@ namespace ZSCharacterCatalog
 				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_D/SK_ZS_Seal_Fighter_D.SK_ZS_Seal_Fighter_D") },
 			{ NSLOCTEXT("ZS", "BodyKit", "Operator"), TEXT("/Game/ZS_Imported/Seal/Kit/SK_ZS_OpA_Top.SK_ZS_OpA_Top"), WarIdle, WarRun, 0, 0, 1,
 				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Assault/SK_ZS_Seal_Assault.SK_ZS_Seal_Assault") },
+			// Round 6 (30 Dec): six more fighters.
+			{ NSLOCTEXT("ZS", "BodyFighterI", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_I/SK_ZS_Seal_Fighter_I.SK_ZS_Seal_Fighter_I"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_B/SK_ZS_Seal_Fighter_B.SK_ZS_Seal_Fighter_B") },
+			{ NSLOCTEXT("ZS", "BodyFighterJ", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_J/SK_ZS_Seal_Fighter_J.SK_ZS_Seal_Fighter_J"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_C/SK_ZS_Seal_Fighter_C.SK_ZS_Seal_Fighter_C") },
+			{ NSLOCTEXT("ZS", "BodyFighterK", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_K/SK_ZS_Seal_Fighter_K.SK_ZS_Seal_Fighter_K"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_D/SK_ZS_Seal_Fighter_D.SK_ZS_Seal_Fighter_D") },
+			{ NSLOCTEXT("ZS", "BodyFighterL", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_L/SK_ZS_Seal_Fighter_L.SK_ZS_Seal_Fighter_L"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_H/SK_ZS_Seal_Fighter_H.SK_ZS_Seal_Fighter_H") },
+			{ NSLOCTEXT("ZS", "BodyFighterM", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_M/SK_ZS_Seal_Fighter_M.SK_ZS_Seal_Fighter_M"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_B/SK_ZS_Seal_Fighter_B.SK_ZS_Seal_Fighter_B") },
+			{ NSLOCTEXT("ZS", "BodyFighterN", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_N/SK_ZS_Seal_Fighter_N.SK_ZS_Seal_Fighter_N"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_A/SK_ZS_Seal_Fighter_A.SK_ZS_Seal_Fighter_A") },
+			// Round 6 (31 Dec): three more of the village.
+			{ NSLOCTEXT("ZS", "BodyCivElder", "Villager"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Civ_Elder/SK_ZS_Seal_Civ_Elder.SK_ZS_Seal_Civ_Elder"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Civ_Man/SK_ZS_Seal_Civ_Man.SK_ZS_Seal_Civ_Man") },
+			{ NSLOCTEXT("ZS", "BodyCivWoman2", "Villager"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Civ_Woman2/SK_ZS_Seal_Civ_Woman2.SK_ZS_Seal_Civ_Woman2"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Civ_Woman/SK_ZS_Seal_Civ_Woman.SK_ZS_Seal_Civ_Woman") },
+			{ NSLOCTEXT("ZS", "BodyCivYoung", "Villager"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Civ_Young/SK_ZS_Seal_Civ_Young.SK_ZS_Seal_Civ_Young"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Civ_Man/SK_ZS_Seal_Civ_Man.SK_ZS_Seal_Civ_Man") },
 		};
 		return List;
 	}

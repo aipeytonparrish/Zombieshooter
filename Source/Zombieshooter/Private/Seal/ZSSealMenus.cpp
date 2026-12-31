@@ -568,13 +568,14 @@ namespace ZSSealMenus
 		{
 			P.Items.Reset();
 			P.Items.Emplace(NSLOCTEXT("ZS", "SealGo", "BOARD THE HELICOPTER"), [PC]() { Travel(PC, TEXT("game=Seal"), true); }, FText::GetEmpty(),
-				NSLOCTEXT("ZS", "SealGoD2", "THE JOB\nA man they call the Quartermaster arms every cell in this valley. His records are on a desk in the main house of the walled compound above the village. Bring them out.\n\nSome seventy fighters: rifles, machine guns, a marksman, rockets. They are not in uniform. Families live here. Harm one and the mission is over.\n\nYou have one life. Lose, and nothing you picked up comes home."));
+				NSLOCTEXT("ZS", "SealGoD2", "THE JOB\nA man they call the Quartermaster arms every cell in this valley. He keeps his records beside him in a walled compound above the village, and sleeps in another house every night. Find him. Bring them out.\n\nSome seventy fighters: rifles, machine guns, a marksman, rockets. They are not in uniform. Families live here. Harm one and the mission is over.\n\nYou have one life. Lose, and nothing you picked up comes home."));
 			const int32 Hour = AZSRaidTerrain::GetSealHour();
-			static const TCHAR* HourName[] = { TEXT("FIRST LIGHT"), TEXT("END OF THE DAY"), TEXT("BEFORE DAWN") };
+			static const TCHAR* HourName[] = { TEXT("FIRST LIGHT"), TEXT("END OF THE DAY"), TEXT("BEFORE DAWN"), TEXT("DUST WIND") };
 			static const TCHAR* HourLine[] = { TEXT("05:54\nThe sun is just over the ridge to the east. Long shadows, cold air, half the valley still at breakfast."),
 				TEXT("17:26\nThe sun is going down behind you. Gold light, long shadows, and the dust of the day still hanging over the valley."),
-				TEXT("04:20\nA half moon and the odd lamp. Goggles down (N), lights off. They will not see you far away in this, until you give them a reason to look.") };
-			P.Items.Emplace(NSLOCTEXT("ZS", "SealHour", "HOUR"), [Hour]() { AZSRaidTerrain::SetSealHour((Hour + 1) % 3); }, Word(HourName[Hour]), Word(HourLine[Hour]));
+				TEXT("04:20\nA half moon and the odd lamp. Goggles down (N), lights off. They will not see you far away in this, until you give them a reason to look."),
+				TEXT("15:08\nThe afternoon wind has the valley in the air. The sun is a pale coin and a man is a shadow at a hundred meters. You will not see them far away. They will not see you.") };
+			P.Items.Emplace(NSLOCTEXT("ZS", "SealHour", "HOUR"), [Hour]() { AZSRaidTerrain::SetSealHour((Hour + 1) % 4); }, Word(HourName[Hour]), Word(HourLine[Hour]));
 			const bool bHard = UZSGameUserSettings::Get()->bHardcoreRaid;
 			P.Items.Emplace(NSLOCTEXT("ZS", "SealOppo", "OPPOSITION"), [PC, bHard]() { UZSGameUserSettings::Get()->bHardcoreRaid = !bHard; KeepSettings(PC); }, Word(bHard ? TEXT("HARDCORE") : TEXT("STANDARD")),
 				bHard ? NSLOCTEXT("ZS", "SealOppo1", "HARDCORE\nThey see well, shoot straight and come round the side. Two or three hits and you are finished. Pays $2,000 more.")

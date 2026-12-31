@@ -353,7 +353,14 @@ void FZSFPAnimProxy::PostBlendGrip(FPoseContext& Output)
 			LeftWrap.Point += Back * S;
 		}
 	}
+	const FZSBodyHandIK Given = G;
+	const bool bFit = LeftW > 0.5f && LeftWrap.Alpha > 0.5f && G.LeftFit != 0;
+	if (bFit) { ZSHandGrip::PlaceLeft(G, LeftWrap, LeftFit); } else { LeftFit = ZSHandGrip::FFit(); }
 	Solve(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), G.Left, LeftW);
+	if (bFit)
+	{
+		if (const FCompactPoseBoneIndex E = Find(TEXT("lowerarm_l")); E.GetInt() != INDEX_NONE) { ZSHandGrip::EaseLeft(Given, LeftWrap, CS.GetComponentSpaceTransform(E).GetLocation(), FMath::Min(ProxyDelta, 0.1f), LeftFit); }
+	}
 	ZSHandGrip::Apply(CS, G, LeftWrap);
 	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(CS, Output.Pose);
 }

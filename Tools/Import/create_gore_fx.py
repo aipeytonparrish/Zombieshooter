@@ -369,13 +369,13 @@ def build_blood_overlay():
 
     # Colour: wet dark-red core, brighter red where it soaks out at the edges.
     dark = expr(mat, unreal.MaterialExpressionConstant3Vector, -500, -800, constant=unreal.LinearColor(0.045, 0.002, 0.001, 1))
-    red = expr(mat, unreal.MaterialExpressionConstant3Vector, -500, -950, constant=unreal.LinearColor(0.13, 0.008, 0.004, 1))
+    red = expr(mat, unreal.MaterialExpressionConstant3Vector, -500, -950, constant=unreal.LinearColor(0.06, 0.007, 0.004, 1))   # (soaked into cloth: brown-red, not paint)
     col = expr(mat, unreal.MaterialExpressionLinearInterpolate, -300, -850)
     link(red, col, "A")
     link(dark, col, "B")
     link(c, col, "Alpha")
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    rough = expr(mat, unreal.MaterialExpressionConstant, -300, -700, r=0.25)
+    rough = expr(mat, unreal.MaterialExpressionConstant, -300, -700, r=0.5)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     glow_col = vector(mat, "GlowColor", unreal.LinearColor(0, 0, 0, 1), -700, -650)
     f_em = expr(mat, unreal.MaterialExpressionAdd, -550, -600, const_b=0.35)

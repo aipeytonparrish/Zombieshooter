@@ -175,9 +175,18 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		}
 		else if (Out <= 0.f && T > 2.f && !GS->bDismounted)
 		{
+			const AZSGameMode_Raid* Ride = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>();
+			const bool bHold = Ride && Ride->HoldsToSkip();
+			const TCHAR* Hint = bHold ? TEXT("HOLD ENTER / A TO SKIP") : TEXT("ENTER / A   skip");
+			const float HX = W * 0.93f;
 			float SW, SH;
-			GetTextSize(TEXT("ENTER / A   skip"), SW, SH, Cond, 1.02f * Scale);
-			DrawText(TEXT("ENTER / A   skip"), FLinearColor(Bone.R, Bone.G, Bone.B, 0.35f), W * 0.93f - SW, Bar * 0.5f - SH * 0.5f, Cond, 1.02f * Scale);
+			GetTextSize(Hint, SW, SH, Cond, 1.12f * Scale);
+			DrawText(Hint, FLinearColor(Bone.R, Bone.G, Bone.B, GS->SkipHold > 0.f ? 0.95f : 0.55f), HX - SW, Bar * 0.5f - SH * 0.5f, Cond, 1.12f * Scale);
+			if (GS->SkipHold > 0.f)
+			{
+				DrawRect(FLinearColor(Bone.R, Bone.G, Bone.B, 0.2f), HX - SW, Bar * 0.5f + SH * 0.62f, SW, 3.f * Scale);
+				DrawRect(Amber, HX - SW, Bar * 0.5f + SH * 0.62f, SW * GS->SkipHold, 3.f * Scale);
+			}
 		}
 		// Up from black at the start.
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, FMath::Clamp(1.f - (T - 0.3f) / 1.1f, 0.f, 1.f)), 0.f, 0.f, W, H);

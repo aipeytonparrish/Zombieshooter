@@ -462,7 +462,7 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 	}
 	const bool bValley = AZSRaidTerrain::IsSealTheatre();
 	// (The valley's was 0.68. Measured off the speakers it sat only 8 dB under a firefight: no quiet for a shot to break.)
-	float Wind = bValley ? (AZSRaidTerrain::IsSealNight() ? 0.14f : 0.19f) : 0.55f;
+	float Wind = bValley ? (AZSRaidTerrain::IsSealNight() ? 0.14f : AZSRaidTerrain::IsSealDust() ? 0.24f + 0.24f * AZSRaidTerrain::SealGust() : 0.19f) : 0.55f;
 	float EngL = 0.f, EngR = 0.f, Hz = 30.f;
 	if (Truck && !Truck->IsHidden())
 	{
@@ -534,7 +534,7 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 		if (Now > NextBirdAt)
 		{
 			NextBirdAt = Now + FMath::FRandRange(7.f, 19.f);
-			if (!bMenu && GS->Phase != EZSRaidPhase::Briefing && Now - LastLoudShot > 25.0 && !AZSRaidTerrain::IsSealNight())
+			if (!bMenu && GS->Phase != EZSRaidPhase::Briefing && Now - LastLoudShot > 25.0 && !AZSRaidTerrain::IsSealNight() && !AZSRaidTerrain::IsSealDust())
 			{
 				const FString Bird = FString::Printf(TEXT("Bird_%02d"), FMath::RandRange(1, 27));
 				if (USoundBase* Call = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Birds/%s.%s"), *Bird, *Bird), nullptr, LOAD_NoWarn | LOAD_Quiet))

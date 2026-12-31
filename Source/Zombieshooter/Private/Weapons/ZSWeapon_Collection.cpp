@@ -1135,6 +1135,7 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	GripBar = Grip ? FZSGripBar::Grip(Grip->Min, Grip->Max) : FZSGripBar();
 	// (Round 5, zs.Hold.PerGun: this gun's row of the per-gun hold table, the stock wrist it gives where the grip box above
 	// is not the part really held - the Gewehr 41s' sat on the trigger guard - and the finger poses made for it in Blender.)
+	bTrueBars = FCString::Strncmp(Gun, TEXT("SF"), 2) == 0;
 	GunHold = FindGunHold(Gun);   // (the finger poses are loaded in AZSWeaponBase::BeginPlay: this runs in constructors)
 	WristBar5 = FZSGripBar();
 	if (GunHold && (GunHold->Wrist[0] != 0.f || GunHold->Wrist[2] != 0.f))

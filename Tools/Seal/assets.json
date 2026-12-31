@@ -173,6 +173,39 @@
     ]
    }
   },
+  "SK_ZS_Seal_Civ_Elder": {
+   "src": "civ_elder",
+   "height": 1.7,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
+  },
+  "SK_ZS_Seal_Civ_Woman2": {
+   "src": "civ_woman2",
+   "height": 1.63,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
+  },
+  "SK_ZS_Seal_Civ_Young": {
+   "src": "civ_young",
+   "height": 1.74,
+   "vectors": {
+    "Tint": [
+     0.82,
+     0.82,
+     0.82
+    ]
+   }
+  },
   "SK_ZS_Seal_Aircrew": {
    "src": "aircrew",
    "height": 1.8,
@@ -264,6 +297,90 @@
    "scalars": {
     "Saturation": 1.0
    }
+  },
+  "SK_ZS_Seal_Fighter_I": {
+   "src": "fighter_i",
+   "height": 1.79,
+   "vectors": {
+    "Tint": [
+     1.05,
+     1.04,
+     1.02
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
+  },
+  "SK_ZS_Seal_Fighter_J": {
+   "src": "fighter_j",
+   "height": 1.82,
+   "vectors": {
+    "Tint": [
+     1.05,
+     1.04,
+     1.02
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
+  },
+  "SK_ZS_Seal_Fighter_K": {
+   "src": "fighter_k",
+   "height": 1.73,
+   "vectors": {
+    "Tint": [
+     1.05,
+     1.04,
+     1.02
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
+  },
+  "SK_ZS_Seal_Fighter_L": {
+   "src": "fighter_l",
+   "height": 1.87,
+   "vectors": {
+    "Tint": [
+     1.05,
+     1.04,
+     1.02
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
+  },
+  "SK_ZS_Seal_Fighter_M": {
+   "src": "fighter_m",
+   "height": 1.76,
+   "vectors": {
+    "Tint": [
+     1.05,
+     1.04,
+     1.02
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
+  },
+  "SK_ZS_Seal_Fighter_N": {
+   "src": "fighter_n",
+   "height": 1.8,
+   "vectors": {
+    "Tint": [
+     1.05,
+     1.04,
+     1.02
+    ]
+   },
+   "scalars": {
+    "Saturation": 1.0
+   }
   }
  },
  "guns": {
@@ -348,6 +465,8 @@
   "rock_small": {
    "axis": "x",
    "cm": 170,
+   "shave": 0.12,
+   "sink": 3,
    "tris": 30000,
    "tex": 2048,
    "vectors": {
@@ -388,6 +507,18 @@
    "cm": 245,
    "tris": 250000,
    "tex": 4096
+  },
+  "tech_body": {
+   "src": "truck_pickup",
+   "own": "truck_parts.py"
+  },
+  "tech_wheel": {
+   "src": "truck_pickup",
+   "own": "truck_parts.py"
+  },
+  "tech_gun": {
+   "src": "truck_pickup",
+   "own": "truck_parts.py"
   },
   "truck_cargo": {
    "axis": "z",
@@ -477,6 +608,10 @@
    "cm": 190,
    "tris": 80000,
    "tex": 2048
+  },
+  "vulture": {
+   "axis": "x",
+   "cm": 250
   },
   "cart": {
    "axis": "z",
@@ -781,6 +916,24 @@
   }
  },
  "anims": [
+  "A_ZS_Seal_MoWalk",
+  "A_ZS_Seal_MoAimWalk",
+  "A_ZS_Seal_MoRun",
+  "A_ZS_Seal_MoIdle",
+  "A_ZS_Seal_GearCheck",
+  "A_ZS_Seal_MedicTreat",
+  "A_ZS_Seal_GuardSquat",
+  "A_ZS_Seal_GuardStretch",
+  "A_ZS_Seal_CivTea",
+  "A_ZS_Seal_CivTalk",
+  "A_ZS_Seal_CivStall",
+  "A_ZS_Seal_CivKnead",
+  "A_ZS_Seal_CivElder",
+  "A_ZS_Seal_CivFlee",
+  "A_ZS_Seal_CivHoe",
+  "A_ZS_Seal_MoAim",
+  "A_ZS_Seal_MoTurn",
+  "A_ZS_Seal_MoKneel",
   "A_ZS_Seal_DeathRun",
   "A_ZS_Seal_DeathBack",
   "A_ZS_Seal_DeathDrop",
@@ -804,7 +957,10 @@
   "A_ZS_Seal_GuardSmoke",
   "A_ZS_Seal_Commander",
   "A_ZS_Seal_Wounded",
-  "A_ZS_Seal_KickDoor", "A_ZS_Seal_HeroA"
+  "A_ZS_Seal_KickDoor",
+  "A_ZS_Seal_HeroA",
+  "A_ZS_Seal_TxCrouch",
+  "A_ZS_Seal_TxBack"
  ],
  "meshes": {
   "h_one": {
@@ -1206,6 +1362,56 @@
     "LeafPoplar": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_poplar",
     "LeafMulberry": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_mulberry",
     "Straw": "/Game/ZS_Imported/Seal/Tiles/MI_strawstalk"
+   }
+  },
+  "tr_tussock_a_l": {
+   "mats": {
+    "LeafValley": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_valley"
+   }
+  },
+  "tr_tussock_b_l": {
+   "mats": {
+    "LeafValley": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_valley"
+   }
+  },
+  "tr_tussock_c_l": {
+   "mats": {
+    "LeafValley": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_valley"
+   }
+  },
+  "tr_wheat_a_l": {
+   "mats": {
+    "LeafValley": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_valley"
+   }
+  },
+  "tr_wheat_b_l": {
+   "mats": {
+    "LeafValley": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_valley"
+   }
+  },
+  "tr_thorn_a_l": {
+   "mats": {
+    "LeafValley": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_valley"
+   }
+  },
+  "tr_thorn_b_l": {
+   "mats": {
+    "LeafValley": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_valley"
+   }
+  },
+  "tr_thorn_c_l": {
+   "mats": {
+    "LeafValley": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_valley"
+   }
+  },
+  "tr_reed_a_l": {
+   "mats": {
+    "LeafValley": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_valley"
+   }
+  },
+  "tr_reed_b_l": {
+   "mats": {
+    "LeafValley": "/Game/ZS_Imported/Seal/Tiles/MI_leaf_valley"
    }
   }
  }

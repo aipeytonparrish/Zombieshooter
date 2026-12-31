@@ -180,6 +180,21 @@ const FZSSealLayout& AZSSealMap::Layout()
 		C.bStays = O->GetIntegerField(TEXT("stay")) != 0;
 		C.Look = O->GetIntegerField(TEXT("look"));
 	}
+	const TArray<TSharedPtr<FJsonValue>>* Beasts = nullptr;
+	if (J->TryGetArrayField(TEXT("animals"), Beasts))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Beasts)
+		{
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			FZSSealBeast& B = GLayout.Animals.AddDefaulted_GetRef();
+			B.Kind = O->GetStringField(TEXT("kind"));
+			B.At = Vec(Numbers(O->GetArrayField(TEXT("p"))));
+			B.Yaw = O->GetNumberField(TEXT("yaw"));
+			B.Size = O->GetNumberField(TEXT("s"));
+			B.Stray = O->GetNumberField(TEXT("r"));
+			B.Place = FVector2D(Vec(Numbers(O->GetArrayField(TEXT("at")))));
+		}
+	}
 	for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("ammo"))) { GLayout.Ammo.Add(Vec(Numbers(V->AsArray()))); }
 	for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("loot")))
 	{

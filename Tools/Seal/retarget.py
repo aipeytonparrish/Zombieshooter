@@ -1,12 +1,12 @@
 # A clip Meshy put on a rigged character (from Higgsfield footage: video_to_motion + animate_model, ue5_mannequin names)
 # onto the UE4 mannequin, as an animation FBX for the game, with an optional contact sheet on one of our bodies.
 #   blender -b --factory-startup --python Tools/Seal/retarget.py -- --in clip_bare.glb --name A_ZS_Seal_X
-#       [--start s] [--end s] [--inplace 0|1] [--yaw deg] [--smooth 1] [--sheet SK_ZS_Seal_Assault] [--shots 8] [--view 0.75,-0.75,0.2]
+#       [--start s] [--end s] [--inplace 0|1] [--yaw deg] [--smooth 1] [--loop 0.8,1.4] [--sheet SK_ZS_Seal_Assault] [--shots 8] [--view 0.75,-0.75,0.2]
 import bpy, sys, os, math
 from mathutils import Vector, Matrix, Quaternion
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
 argv = sys.argv[sys.argv.index("--") + 1:]
-A = {"start": "0", "end": "999", "inplace": "0", "yaw": "", "smooth": "1", "sheet": "", "shots": "8", "view": "0.75,-0.75,0.2", "fingers": "0.45", "ground": "1", "hero": "0"}
+A = {"start": "0", "end": "999", "inplace": "0", "yaw": "", "smooth": "1", "sheet": "", "shots": "8", "view": "0.75,-0.75,0.2", "fingers": "0.45", "ground": "1", "hero": "0", "loop": ""}
 for i in range(0, len(argv) - 1, 2): A[argv[i].lstrip("-")] = argv[i + 1]
 OUT = ROOT + "/Saved/Blender/SealAnims/"; os.makedirs(OUT + "sheet", exist_ok=True)
 NAME = A["name"]; FPS = 30
@@ -14,6 +14,13 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene; sc.render.fps = 24
 bpy.ops.import_scene.gltf(filepath=A["in"])
 src = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+# (Meshy names a rig's bones its own way unless asked for the mannequin's: both are taken.)
+MESHY = {"Hips": "pelvis", "Spine02": "spine_01", "Spine01": "spine_02", "Spine": "spine_03", "neck": "neck_01", "Head": "head"}
+for S_, s_ in (("Left", "l"), ("Right", "r")):
+    for a_, b_ in (("Shoulder", "clavicle"), ("Arm", "upperarm"), ("ForeArm", "lowerarm"), ("Hand", "hand"), ("UpLeg", "thigh"), ("Leg", "calf"), ("Foot", "foot"), ("ToeBase", "ball")): MESHY[S_ + a_] = b_ + "_" + s_
+if "Hips" in src.data.bones:
+    for b_ in list(src.data.bones):
+        if b_.name in MESHY: b_.name = MESHY[b_.name]
 act = src.animation_data.action or bpy.data.actions[0]
 f0, f1 = act.frame_range; dur = (f1 - f0) / 24.0
 S0 = {b.name: src.matrix_world @ b.matrix_local for b in src.data.bones}
@@ -77,6 +84,22 @@ for _ in range(int(A["smooth"])):           # a light 1-2-1 over the capture's j
             o[n] = (a * 0.25 + v * 0.5 + c * 0.25).normalized()
         Q.append((o, P[i - 1][1] * 0.25 + P[i][1] * 0.5 + P[i + 1][1] * 0.25))
     Q.append(P[-1]); P = Q
+# --loop 0.7,1.6: a walk or a run cut to one whole stride (or two), its length between these seconds: where the film comes back to
+# the same pose going the same way; the little that is left over is spread along it, so it goes round without a hitch.
+if A["loop"]:
+    lo, hi = [int(round(float(x) * FPS)) for x in A["loop"].split(",")]; KEYS = ["thigh_l", "thigh_r", "calf_l", "calf_r", "foot_l", "foot_r", "spine_01", "spine_03", "upperarm_l", "upperarm_r"]
+    ang = lambda a, b: 2 * math.degrees(math.acos(min(1.0, abs(a.dot(b)))))
+    def gap(i, j): return sum((1.0 if k < 4 else 0.5) * (ang(P[i][0][n], P[j][0][n]) + 0.5 * ang(P[i + 1][0][n] @ P[i][0][n].inverted(), P[j + 1][0][n] @ P[j][0][n].inverted())) for k, n in enumerate(KEYS))
+    c, i0, i1 = min((gap(i, j), i, j) for i in range(2, len(P) - lo - 2) for j in range(i + lo, min(i + hi, len(P) - 2) + 1)); n = i1 - i0
+    drift = (P[i1][1] - P[i0][1]) / n; Q = []
+    for k in range(n + 1):
+        u = k / n; o = {}
+        for b_ in P[i0][0]:
+            d = P[i0][0][b_] @ P[i1][0][b_].inverted()
+            if d.w < 0: d.negate()
+            o[b_] = Quaternion().slerp(d, u) @ P[i0 + k][0][b_]      # (at the end he is where he began)
+        l = P[i0 + k][1] - P[i0][1]; l.z = P[i0 + k][1].z - (P[i1][1].z - P[i0][1].z) * u; Q.append((o, l))
+    P = Q; N = n; print("LOOP %s frames %d..%d (%.2f s), %.0f degrees left over in all, travel %.2f m/s" % (NAME, i0, i1, n / FPS, c, math.hypot(drift.x, drift.y) * FPS), flush=True)
 # --hero N: the menu's portrait. A capture made from one camera stands hunched on bent knees, so only its life is kept (the
 # breath, the sway: --hero is its gain); the stance is set here: weight on the right leg, feet planted, chest up, head level,
 # and he looks about slowly. 24 s, ends as it starts.

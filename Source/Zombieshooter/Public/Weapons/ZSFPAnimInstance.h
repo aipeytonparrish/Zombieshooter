@@ -36,6 +36,7 @@ struct FZSFPAnimProxy : public FZSLayeredAnimProxy
 	/** Both hands on the gun by its own holds (IK.bGrip). */
 	void PostBlendGrip(FPoseContext& Output);
 	FZSFPHandIK IK;
+	ZSHandGrip::FFit LeftFit;
 };
 
 /** A sound to play at a point (0..1) of an action. */

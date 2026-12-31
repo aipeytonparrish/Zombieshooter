@@ -221,7 +221,56 @@ bool AZSSealHelo::Fly(const TCHAR* Flight, float From)
 	return true;
 }
 
+bool AZSSealHelo::FlyWing(const TCHAR* Flight)
+{
+	Wing = 0;
+	if (!Fly(Flight)) { return false; }
+	Wing = FCString::Stricmp(Flight, TEXT("in")) == 0 ? 1 : 2;
+	WingCut = 0;
+	bEndsDown = false;
+	bHideWhenDone = true;
+	FKey Last = Keys.Last();
+	Last.T += Wing == 1 ? 24.f : 6.f;
+	Keys.Add(Last);
+	if (Sound) { Sound->SetVolumeMultiplier(CVarHeloVolume.GetValueOnGameThread() * 0.45f); }
+	bSnap = true;
+	Place(0.f);
+	return true;
+}
+
+/** Where the wingman is from the first helicopter at that moment: ahead, right, up (cm). It changes places on the camera's cuts,
+ *  where nobody sees it (AZSGameMode_Seal::TickIntro, TickOutro). */
+FVector AZSSealHelo::WingOffset(float T) const
+{
+	const float Bob = FMath::Sin(T * 0.7f), Sway = FMath::Sin(T * 0.43f + 1.f);
+	const FVector Loose(180.f * Sway, 220.f * Bob, 90.f * FMath::Sin(T * 0.9f));
+	if (Wing == 1)
+	{
+		if (WingCut == 0) { return FVector(4200.f, -2600.f, 450.f) + Loose; }
+		if (WingCut == 1) { return FVector(-4800.f, -3000.f, 350.f) + Loose; }
+		const float Off = FMath::Max(0.f, T - 20.5f);   // (breaks away west, up over the ridge, to wait)
+		return FVector(1500.f + 250.f * Off, 4700.f + 90.f * Off * Off, 150.f + 24.f * Off * Off) + Loose;
+	}
+	if (WingCut == 0)
+	{
+		const float Near = FMath::SmoothStep(2.f, 11.f, T);
+		return FMath::Lerp(FVector(-9000.f, 24000.f, 5200.f), FVector(1300.f, 4600.f, 200.f), Near) + Loose;
+	}
+	return FVector(4600.f, -2300.f, 550.f) + Loose;
+}
+
 FVector AZSSealHelo::At(float T) const
+{
+	if (Wing == 0) { return OnPath(T); }
+	// (The formation turns with the way the first one is going, not with every twitch of its nose; from the last bend on it keeps that way.)
+	const float Tc = Wing == 1 ? FMath::Min(T, 23.f) : FMath::Max(T, 6.f);
+	const FVector Way = OnPath(Tc + 1.5f) - OnPath(Tc - 1.5f);
+	FVector P = OnPath(T) + FRotator(0.f, Way.Rotation().Yaw, 0.f).RotateVector(WingOffset(T));
+	P.Z = FMath::Max(P.Z, double(AZSSealMap::HeightAt(P.X, P.Y)) + 2600.0);
+	return P;
+}
+
+FVector AZSSealHelo::OnPath(float T) const
 {
 	const int32 N = Keys.Num();
 	if (N == 0) { return GetActorLocation(); }
@@ -242,6 +291,11 @@ FVector AZSSealHelo::At(float T) const
 
 void AZSSealHelo::Place(float Dt)
 {
+	if (Wing != 0)
+	{
+		const int32 Cut = Wing == 1 ? (FlightTime < 4.2f ? 0 : (FlightTime < 8.6f ? 1 : 2)) : (FlightTime < 13.6f ? 0 : 1);
+		if (Cut != WingCut) { WingCut = Cut; bSnap = true; }
+	}
 	const float D = 0.2f;
 	const FVector P = At(FlightTime), B = At(FlightTime - D), F = At(FlightTime + D);
 	Velocity = (F - B) / (2.f * D);
@@ -255,7 +309,7 @@ void AZSSealHelo::Place(float Dt)
 	if (Keys.Num() >= 2)
 	{
 		const float Course = Speed > 300.f ? float(Velocity.Rotation().Yaw) : Heading;
-		const float Ya = Keys[i].bYaw ? Keys[i].Yaw : Course, Yb = Keys[i + 1].bYaw ? Keys[i + 1].Yaw : Course;
+		const float Ya = Keys[i].bYaw && Wing == 0 ? Keys[i].Yaw : Course, Yb = Keys[i + 1].bYaw && Wing == 0 ? Keys[i + 1].Yaw : Course;
 		const float S = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((FlightTime - Keys[i].T) / FMath::Max(Keys[i + 1].T - Keys[i].T, 0.01f), 0.f, 1.f));
 		Want = Ya + FMath::FindDeltaAngleDegrees(Ya, Yb) * S;
 	}

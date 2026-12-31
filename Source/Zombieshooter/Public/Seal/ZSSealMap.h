@@ -19,6 +19,7 @@ struct FZSSealPost
 };
 struct FZSSealPatrol { TArray<FVector> Points; int32 Men = 2; };
 struct FZSSealCivilian { FVector2D Home, Shelter; float Yaw = 0.f; bool bStays = false; int32 Look = 0; };
+struct FZSSealBeast { FString Kind; FVector At = FVector::ZeroVector; float Yaw = 0.f, Size = 1.f, Stray = 600.f; FVector2D Place = FVector2D::ZeroVector; };
 struct FZSSealLoot { FVector At = FVector::ZeroVector; FString Kind; };
 struct FZSSealWave { FVector At = FVector::ZeroVector; int32 Men = 4; };
 
@@ -29,6 +30,7 @@ struct FZSSealLayout
 	TArray<FZSSealPost> Posts;
 	TArray<FZSSealPatrol> Patrols;
 	TArray<FZSSealCivilian> Civilians;
+	TArray<FZSSealBeast> Animals;
 	TArray<FVector> Ammo;
 	TArray<FZSSealLoot> Loot;
 	TArray<FZSSealWave> Waves;

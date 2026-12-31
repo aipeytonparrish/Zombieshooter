@@ -4,6 +4,11 @@
 #include "Seal/ZSSealKit.h"
 #include "Seal/ZSSealMenus.h"
 #include "Seal/ZSSealHelo.h"
+#include "Seal/ZSSealTruck.h"
+#include "Animation/ZSMotionMatch.h"
+#include "Containers/Ticker.h"
+#include "Seal/ZSSealAnimal.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Seal/ZSSealRocket.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -62,6 +67,118 @@ namespace
 {
 	const TCHAR* GIntelNames[] = { TEXT("PHONE"), TEXT("HARD DRIVE"), TEXT("ROUTE MAPS") };
 	float FlatDist(const FVector& A, const FVector& B) { return float(FVector::Dist2D(A, B)); }
+
+	// Where the Quartermaster sleeps, with his records beside him: another house every raid. The study's own places come with the valley
+	// (its desk is built there); the other two rooms get a low table with his things on it.
+	struct FHideout { const TCHAR* Label; const TCHAR* Spoken; FVector2D Room, Half; float Z; FVector2D Table, Stand, Boss; float BossYaw; FVector GuardA, GuardB; };
+	const FHideout GHideouts[] = {
+		{ TEXT("MAIN HOUSE"), TEXT("the main house, upstairs"), { 11860.f, -314.f }, { 420.f, 310.f }, 1442.f, {}, {}, {}, 0.f, FVector::ZeroVector, FVector::ZeroVector },
+		{ TEXT("GUEST HOUSE"), TEXT("the guest house, north-west corner"), { 12200.f, -2225.f }, { 250.f, 255.f }, 1112.f, { 12150.f, -2135.f }, { 12240.f, -2210.f }, { 12080.f, -2055.f }, -45.f,
+			FVector(12150.f, -1700.f, 1142.f), FVector(12640.f, -2340.f, 1142.f) },
+		{ TEXT("BARRACKS"), TEXT("the barracks, back room"), { 9200.f, -2405.f }, { 220.f, 270.f }, 1112.f, { 9200.f, -2405.f }, { 9265.f, -2320.f }, { 9245.f, -2570.f }, 80.f,
+			FVector(9300.f, -1650.f, 1142.f), FVector(8760.f, -1700.f, 1142.f) } };
+	constexpr int32 Hideouts = UE_ARRAY_COUNT(GHideouts);
+}
+
+static TAutoConsoleVariable<int32> CVarSealHideout(TEXT("zs.Seal.Hideout"), -1, TEXT("SEAL raid: where the Quartermaster and his records are: 0 the main house, 1 the guest house, 2 the barracks, -1 drawn anew each raid."));
+
+int32 AZSGameMode_Seal::Hideout()
+{
+	if (HideoutIdx < 0)
+	{
+		const int32 V = CVarSealHideout.GetValueOnGameThread();
+		HideoutIdx = V >= 0 ? FMath::Min(V, Hideouts - 1) : FMath::RandRange(0, Hideouts - 1);
+		UE_LOG(LogZS, Log, TEXT("Seal: the Quartermaster is in the %s tonight."), GHideouts[HideoutIdx].Label);
+	}
+	return HideoutIdx;
+}
+
+FVector AZSGameMode_Seal::IntelAt()
+{
+	const FHideout& H = GHideouts[Hideout()];
+	return HideoutIdx == 0 ? AZSSealMap::Layout().Point(TEXT("intel")) : FVector(H.Table, H.Z + 60.f);
+}
+
+FVector AZSGameMode_Seal::IntelStandAt()
+{
+	const FHideout& H = GHideouts[Hideout()];
+	return HideoutIdx == 0 ? AZSSealMap::Layout().Point(TEXT("intel_stand")) : FVector(H.Stand, H.Z);
+}
+
+FVector AZSGameMode_Seal::SearchGoal()
+{
+	if (bHideoutKnown || SearchIdx < 0) { return IntelStandAt(); }
+	return FVector(GHideouts[SearchIdx].Room, GHideouts[SearchIdx].Z);
+}
+
+// Which house to look in: the nearest one nobody has looked in yet, until his is found.
+void AZSGameMode_Seal::PointAtHideout(const FVector& From)
+{
+	if (bHideoutKnown)
+	{
+		const FHideout& H = GHideouts[Hideout()];
+		SetObjective(FText::Format(LOCTEXT("ObjTake", "Take the records from {0}"), FText::FromString(H.Spoken)), FText::FromString(H.Label), IntelAt() + FVector(0.f, 0.f, 60.f));
+		return;
+	}
+	int32 Best = -1;
+	double BestD = 1e18;
+	for (int32 i = 0; i < Hideouts; ++i)
+	{
+		const double D = FVector::DistSquared(From, FVector(GHideouts[i].Room, GHideouts[i].Z));
+		if (!(Searched & (1 << i)) && D < BestD) { BestD = D; Best = i; }
+	}
+	SearchIdx = Best < 0 ? Hideout() : Best;
+	const FHideout& H = GHideouts[SearchIdx];
+	SetObjective(LOCTEXT("ObjSearch", "Find the Quartermaster and his records"), FText::FromString(H.Label), FVector(H.Room, H.Z + 120.f));
+}
+
+void AZSGameMode_Seal::TickSearch(const FVector& P, bool bAlive)
+{
+	if (bHideoutKnown || !bAlive) { return; }
+	for (int32 i = 0; i < Hideouts; ++i)
+	{
+		const FHideout& H = GHideouts[i];
+		if ((Searched & (1 << i)) || FMath::Abs(P.X - H.Room.X) > H.Half.X || FMath::Abs(P.Y - H.Room.Y) > H.Half.Y || FMath::Abs(P.Z - 90.f - H.Z) > 150.f) { continue; }
+		Searched |= 1 << i;
+		if (i == Hideout())
+		{
+			bHideoutKnown = true;
+			Radio(SquadVoice(), TEXT("This is his room. Records are on the table."));
+		}
+		else
+		{
+			// (With one left there is nothing more to look for: that is where he is.)
+			int32 Left = 0;
+			for (int32 k = 0; k < Hideouts; ++k) { Left += (Searched & (1 << k)) ? 0 : 1; }
+			bHideoutKnown = Left == 1;
+			Radio(SquadVoice(), FString::Printf(TEXT("%s is clear. He is not here.%s"), i == 0 ? TEXT("Main house") : i == 1 ? TEXT("Guest house") : TEXT("Barracks"),
+				bHideoutKnown ? *FString::Printf(TEXT(" That leaves %s."), GHideouts[Hideout()].Spoken) : TEXT(" Next one.")));
+		}
+		UE_LOG(LogZS, Log, TEXT("Seal: looked in the %s: %s."), H.Label, i == HideoutIdx ? TEXT("his") : TEXT("empty"));
+		PointAtHideout(P);
+	}
+}
+
+// His things, in the rooms that are not the study: a low table, the laptop with the records and his papers.
+void AZSGameMode_Seal::DressHideout()
+{
+	const FHideout& H = GHideouts[Hideout()];
+	if (HideoutIdx == 0) { return; }
+	struct FThing { const TCHAR* Mesh; FVector Off; float Yaw; bool bSolid; };
+	const FThing Things[] = { { TEXT("SM_table_low"), FVector::ZeroVector, 4.f, true }, { TEXT("SM_laptop"), FVector(24.f, -22.f, 53.f), 200.f, false },
+		{ TEXT("SM_documents"), FVector(-22.f, 12.f, 53.f), 30.f, false }, { TEXT("SM_documents"), FVector(95.f, -70.f, 3.f), 160.f, false } };
+	for (const FThing& T : Things)
+	{
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>(FVector(H.Table, H.Z) + T.Off, FRotator(0.f, T.Yaw, 0.f), SP);
+		if (!A) { continue; }
+		UStaticMeshComponent* C = A->GetStaticMeshComponent();
+		A->SetMobility(EComponentMobility::Movable);
+		C->SetCanEverAffectNavigation(false);
+		C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/ZS_Imported/Seal/Props/%s.%s"), T.Mesh, T.Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet));
+		C->SetCollisionEnabled(T.bSolid ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	}
 }
 
 AZSGameMode_Seal::AZSGameMode_Seal()
@@ -86,6 +203,9 @@ void AZSGameMode_Seal::InitGame(const FString& MapName, const FString& Options, 
 	AZSRaidTerrain::SetNightVision(false);
 	AZSRaidTerrain::SetPortrait(false);
 	ZSRaidGunFX::StartEffects(this);
+	// The men's legs, read and ready before anyone sets foot on the ground: asked for only as the team jumped off, they
+	// came ten seconds late, and those ten seconds were on the old set, whose feet slide.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Tries = 0](float) mutable { return !ZSMotionMatch::Prepare() && ++Tries < 20000; }));
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Terrain = World->SpawnActor<AZSRaidTerrain>(AZSRaidTerrain::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
@@ -159,7 +279,7 @@ void AZSGameMode_Seal::InitGameState()
 	{
 		GS->OperationName = TEXT("OPERATION COLD LANTERN");
 		GS->InsertionPlace = TEXT("EASTERN AFGHANISTAN");
-		GS->InsertionClock = AZSRaidTerrain::IsSealNight() ? TEXT("04:18 LOCAL") : AZSRaidTerrain::GetSealHour() == 1 ? TEXT("17:24 LOCAL") : TEXT("05:52 LOCAL");
+		GS->InsertionClock = AZSRaidTerrain::IsSealDust() ? TEXT("15:06 LOCAL") : AZSRaidTerrain::IsSealNight() ? TEXT("04:18 LOCAL") : AZSRaidTerrain::GetSealHour() == 1 ? TEXT("17:24 LOCAL") : TEXT("05:52 LOCAL");
 	}
 }
 
@@ -221,13 +341,19 @@ void AZSGameMode_Seal::SpawnSquad()
 AZSRaidSoldier* AZSGameMode_Seal::SpawnFighter(const FZSSealPost& Post, bool bPatrol)
 {
 	const bool bInner = Post.Is(TEXT('i'));
-	AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Hostile, Post.At, Post.Yaw, ZSCharacterCatalog::Fighter(Post.Body), FighterGun(Post.Gun), LOCTEXT("Fighter", "Fighter"), false,
+	// (Round 6: who stands where is drawn like cards, so the same man is not seen twice until all fourteen have been out.)
+	if (FighterDeck.Num() == 0)
+	{
+		for (int32 i = 0; i < ZSCharacterCatalog::FighterBodies; ++i) { FighterDeck.Insert(i, FMath::RandRange(0, FighterDeck.Num())); }
+	}
+	const int32 Who = FighterDeck.Pop();
+	AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Hostile, Post.At, Post.Yaw, ZSCharacterCatalog::Fighter(Who), FighterGun(Post.Gun), LOCTEXT("Fighter", "Fighter"), false,
 		CVarSealToughness.GetValueOnGameThread() * (bInner ? 1.25f : 1.f));
 	if (!S)
 	{
 		return nullptr;
 	}
-	S->BaseHitChance = CVarSealAim.GetValueOnGameThread() * (bInner ? 1.2f : 1.f) * (Hardcore() ? 1.f : 0.7f) * (AZSRaidTerrain::IsSealNight() ? 0.8f : 1.f);
+	S->BaseHitChance = CVarSealAim.GetValueOnGameThread() * (bInner ? 1.2f : 1.f) * (Hardcore() ? 1.f : 0.7f) * (AZSRaidTerrain::IsSealNight() ? 0.8f : AZSRaidTerrain::IsSealDust() ? 0.85f : 1.f);
 	S->ShotDamage = CVarSealShot.GetValueOnGameThread() * (Hardcore() ? 1.f : 0.75f) * (Post.Gun == TEXT("svd") ? 1.6f : 1.f);
 	if (!bPatrol)
 	{
@@ -256,8 +382,14 @@ void AZSGameMode_Seal::SpawnGarrison()
 	bGarrisonSpawned = true;
 	const FZSSealLayout& L = AZSSealMap::Layout();
 	const float Share = FMath::Clamp(CVarSealMen.GetValueOnGameThread(), 0.f, 1.f);
-	for (const FZSSealPost& P : L.Posts)
+	int32 OwnGuards = 0;
+	for (FZSSealPost P : L.Posts)
 	{
+		// (The two who sleep upstairs in the main house go where he goes.)
+		if (Hideout() != 0 && P.Is(TEXT('i')) && !P.Is(TEXT('r')) && P.At.Z > 1400.f && OwnGuards < 2)
+		{
+			P.At = OwnGuards++ == 0 ? GHideouts[HideoutIdx].GuardA : GHideouts[HideoutIdx].GuardB;
+		}
 		if (!P.Is(TEXT('h')) && !P.Is(TEXT('i')) && FMath::FRand() > Share)
 		{
 			continue;
@@ -289,11 +421,14 @@ void AZSGameMode_Seal::SpawnGarrison()
 			}
 		}
 	}
-	const FVector At = L.Point(TEXT("boss")) + FVector(0.f, 0.f, 40.f);
-	Broker = SpawnSoldier(EZSRaidTeam::Hostile, At, L.PointYaw(TEXT("boss")), ZSCharacterCatalog::CommanderBody, TEXT("SF_AK"), LOCTEXT("Commander", "The Quartermaster"), true, 1.6f);
+	const bool bStudy = Hideout() == 0;
+	const FVector At = (bStudy ? L.Point(TEXT("boss")) : FVector(GHideouts[HideoutIdx].Boss, GHideouts[HideoutIdx].Z)) + FVector(0.f, 0.f, 40.f);
+	const float AtYaw = bStudy ? L.PointYaw(TEXT("boss")) : GHideouts[HideoutIdx].BossYaw;
+	DressHideout();
+	Broker = SpawnSoldier(EZSRaidTeam::Hostile, At, AtYaw, ZSCharacterCatalog::CommanderBody, TEXT("SF_AK"), LOCTEXT("Commander", "The Quartermaster"), true, 1.6f);
 	if (Broker)
 	{
-		Broker->SetGuardPost(Broker->GetFeetLocation(), L.PointYaw(TEXT("boss")));
+		Broker->SetGuardPost(Broker->GetFeetLocation(), AtYaw);
 		Broker->bHoldsPost = true;
 		Broker->BaseHitChance = 0.5f;
 		BrokerLastSpot = Broker->GetActorLocation();
@@ -314,14 +449,37 @@ void AZSGameMode_Seal::SpawnCivilians()
 		return;
 	}
 	bCiviliansSpawned = true;
-	for (const FZSSealCivilian& C : AZSSealMap::Layout().Civilians)
+	// (Busy when the team comes by, as filmed: two at their hoes, two over tea, a man talking to the elder on his stick, a woman at her dough and the shopkeeper.)
+	static const uint8 Jobs[] = { 3, 1, 6, 2, 3, 5, 1, 4 };
+	int32 n = -1;
+	FVector2D Friend = FVector2D::ZeroVector;
+	for (FZSSealCivilian C : AZSSealMap::Layout().Civilians)
 	{
-		if (AZSRaidCivilian* A = SpawnCivilian(C.Home, C.Yaw, C.Shelter, C.bStays, TArray<FVector2D>(), C.Look, AZSSealMap::HeightAt(C.Home.X, C.Home.Y)))
+		++n;
+		if (n == 2) { Friend = C.Home; C.Yaw = 90.f; }
+		if (n == 3) { C.Home = Friend + FVector2D(15.f, 135.f); C.Yaw = -90.f; }
+		if (AZSRaidCivilian* A = SpawnCivilian(C.Home, C.Yaw, C.Shelter, C.bStays, TArray<FVector2D>(), C.Look, AZSSealMap::HeightAt(C.Home.X, C.Home.Y), n < UE_ARRAY_COUNT(Jobs) ? Jobs[n] : 0))
 		{
 			Civilians.AddUnique(A);
 		}
 	}
-	UE_LOG(LogZS, Log, TEXT("Seal: %d civilians in the village."), Civilians.Num());
+	int32 Beasts = 0;
+	for (const FZSSealBeast& B : AZSSealMap::Layout().Animals)
+	{
+		if (B.Kind == TEXT("hen") && AZSRaidTerrain::IsSealNight()) { continue; }   // (they roost)
+		const FTransform Where(FRotator(0.f, B.Yaw, 0.f), B.At, FVector(B.Size));
+		if (AZSSealAnimal* A = GetWorld()->SpawnActorDeferred<AZSSealAnimal>(AZSSealAnimal::StaticClass(), Where, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			A->Kind = FName(*B.Kind);
+			A->Place = B.Place;
+			A->Stray = B.Stray;
+			A->FinishSpawning(Where);
+			Beasts += IsValid(A) ? 1 : 0;
+		}
+	}
+	// (Vultures want warm air under them: none in the dark, none in the dust wind.)
+	if (!AZSRaidTerrain::IsSealNight() && !AZSRaidTerrain::IsSealDust()) { GetWorld()->SpawnActor<AZSSealBirds>(); }
+	UE_LOG(LogZS, Log, TEXT("Seal: %d civilians in the village, %d animals."), Civilians.Num(), Beasts);
 }
 
 void AZSGameMode_Seal::StartMission()
@@ -345,6 +503,7 @@ void AZSGameMode_Seal::StartMission()
 	{
 		bMissionOff = true;
 		GS->Objective = FText::GetEmpty();
+		if (FParse::Param(FCommandLine::Get(), TEXT("ZSRaidPeople"))) { SpawnCivilians(); }
 		UE_LOG(LogZS, Log, TEXT("Seal: empty valley (no garrison, no squad, no mission)."));
 		return;
 	}
@@ -392,7 +551,7 @@ void AZSGameMode_Seal::StartMission()
 	{
 		FActorSpawnParameters SP;
 		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>(Loot[i].At + FVector(0.f, 0.f, 2.f), FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), SP);
+		AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>(Loot[i].At + FVector(0.f, 0.f, i == 2 && Hideout() == 2 ? 55.f : 2.f), FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), SP);
 		if (!A) { continue; }
 		A->SetMobility(EComponentMobility::Movable);
 		A->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/ZS_Imported/Seal/Props/%s.%s"), Mesh[i], Mesh[i]), nullptr, LOAD_NoWarn | LOAD_Quiet));
@@ -439,8 +598,9 @@ void AZSGameMode_Seal::SetStage(EZSSealStage New)
 		bQuietIn = !bAlarm;
 		if (bQuietIn) { CodeWord(TEXT("COPPER"), TEXT("inside the wall, and nobody knows")); }
 		else { CodeWord(TEXT("COPPER"), TEXT("inside the wall")); }
-		SetObjective(LOCTEXT("ObjCompound", "Take the intel from the study upstairs"), LOCTEXT("LblHouse", "MAIN HOUSE"), L.Point(TEXT("intel")) + FVector(0.f, 0.f, 60.f));
-		Radio(TEXT("ANCHOR"), TEXT("Copy COPPER. Records are upstairs in the main house. Radio mast in the north-west corner, arms store by the south wall. Your call, Kestrel."));
+		PointAtHideout(UGameplayStatics::GetPlayerPawn(this, 0) ? UGameplayStatics::GetPlayerPawn(this, 0)->GetActorLocation() : L.Point(TEXT("gate")));
+		Radio(TEXT("ANCHOR"), bHideoutKnown ? FString::Printf(TEXT("Copy COPPER. He is in %s. Radio mast is in the north-west corner, arms store by the east gate. Your call, Kestrel."), GHideouts[Hideout()].Spoken)
+			: FString(TEXT("Copy COPPER. He moves every night: main house, guest house or barracks. Check them all. Radio mast in the north-west corner, arms store by the east gate.")));
 		break;
 	case EZSSealStage::Exfil:
 		GS->Phase = EZSRaidPhase::Exfil;
@@ -530,6 +690,41 @@ bool AZSGameMode_Seal::HiddenSpot(const FVector& Around, float Radius, FVector& 
 	return false;
 }
 
+static TAutoConsoleVariable<int32> CVarSealTruck(TEXT("zs.Seal.Truck"), 1, TEXT("SEAL raid: the men who come up the valley at the end drive up in the armed pickup (0 = on foot)."));
+
+AZSSealTruck* AZSGameMode_Seal::SendTruck()
+{
+	if (CVarSealTruck.GetValueOnGameThread() == 0 || IsValid(Pickup)) { return nullptr; }
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AZSSealTruck* T = GetWorld()->SpawnActor<AZSSealTruck>(AZSSealTruck::StaticClass(), FTransform(FVector(0.f, 0.f, -20000.f)), Params);
+	if (!T || !T->Drive(TEXT("hold"), 1450.f))
+	{
+		if (T) { T->Destroy(); }
+		return nullptr;
+	}
+	APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0);
+	T->SetEnemy(Me);
+	TWeakObjectPtr<AZSGameMode_Seal> Self(this);
+	T->OnDown = [Self](AZSRaidSoldier* S, int32 Seat)
+	{
+		AZSGameMode_Seal* G = Self.Get();
+		AZSPlayerCharacter* P = G ? Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(G, 0)) : nullptr;
+		if (!P || !IsValid(S)) { return; }
+		S->SetHunter(true);
+		if (Seat % 2 == 0)
+		{
+			S->SetPrize(P, 900.f);
+			S->AssaultTo = FMath::FRandRange(900.f, 1500.f);
+		}
+		++G->RolesSent[Seat % 2 == 0 ? 1 : 2];
+		S->AlertTo(P->GetActorLocation(), P);
+		G->Pursuit.Add(S);
+	};
+	Pickup = T;
+	return T;
+}
+
 void AZSGameMode_Seal::SendWave(int32 Index, const FVector& Toward)
 {
 	const TArray<FZSSealWave>& Waves = AZSSealMap::Layout().Waves;
@@ -538,9 +733,24 @@ void AZSGameMode_Seal::SendWave(int32 Index, const FVector& Toward)
 	const FZSSealWave& W = Waves[Index % Waves.Num()];
 	int32 Made = 0;
 	const int32 Men = WaveMen(W.Men);
+	// (The last of the four sides of the farm: they drive up. Five of the six are on the pickup, the sixth comes behind on foot.)
+	AZSSealTruck* Ride = Index == 8 ? SendTruck() : nullptr;
 	for (int32 i = 0; i < Men; ++i)
 	{
 		FVector At;
+		if (Ride && i < AZSSealTruck::SeatNum)
+		{
+			FZSSealPost P;
+			P.At = Ride->GetActorLocation() + FVector(0.f, 0.f, 260.f);
+			P.Yaw = Ride->GetActorRotation().Yaw;
+			P.Gun = i == AZSSealTruck::Gunner && !bCacheBlown ? TEXT("pkm") : TEXT("ak");
+			if (AZSRaidSoldier* S = SpawnFighter(P, true))
+			{
+				Ride->Seat(S, i);
+				++Made;
+			}
+			continue;
+		}
 		if (!HiddenSpot(W.At, 900.f, At)) { continue; }
 		FZSSealPost P;
 		P.At = At + FVector(0.f, 0.f, 40.f);
@@ -738,6 +948,13 @@ void AZSGameMode_Seal::TickLoot(float DeltaSeconds, AZSPlayerCharacter* Me, bool
 		LootKinds.RemoveAt(i);
 		++LootTaken;
 		CodeWord(GIntelNames[Kind], TEXT("extra intel, bagged"));
+		// (The phone found in the village gives him away: no need to look in every house.)
+		if (Kind == 0 && !bHideoutKnown && Stage <= EZSSealStage::Compound)
+		{
+			bHideoutKnown = true;
+			Radio(TEXT("ANCHOR"), FString::Printf(TEXT("That phone called him an hour ago. He is in %s."), GHideouts[Hideout()].Spoken));
+			if (Stage == EZSSealStage::Compound) { PointAtHideout(Me->GetActorLocation()); }
+		}
 		UE_LOG(LogZS, Log, TEXT("Seal: extra intel %d taken."), Kind);
 	}
 }
@@ -838,7 +1055,7 @@ void AZSGameMode_Seal::TickMission(float DeltaSeconds)
 		{
 			if (S && S->Team == EZSRaidTeam::Hostile) { S->StandTo(AlarmWhere, true); }
 		}
-		Radio(SquadVoice(), AZSRaidTerrain::GetSealHour() == 1 ? TEXT("They know we're here. The whole village heard that.") : TEXT("They know we're here. Whole village is waking up."));
+		Radio(SquadVoice(), AZSRaidTerrain::GetSealHour() % 2 == 1 ? TEXT("They know we're here. The whole village heard that.") : TEXT("They know we're here. Whole village is waking up."));
 	}
 	// ---- The count ----
 	int32 Down = 0, Up = 0;
@@ -889,9 +1106,10 @@ void AZSGameMode_Seal::TickMission(float DeltaSeconds)
 		break;
 	case EZSSealStage::Compound:
 	{
-		const FVector Intel = L.Point(TEXT("intel")), Stand = L.Point(TEXT("intel_stand"));
+		TickSearch(P, bAlive);
+		const FVector Intel = IntelAt(), Stand = IntelStandAt();
 		const float Reach = FlatDist(P, Stand);
-		GS->bObjectivePoint = Reach > 260.f || FMath::Abs(P.Z - Stand.Z) > 260.f;
+		GS->bObjectivePoint = !bHideoutKnown || Reach > 260.f || FMath::Abs(P.Z - Stand.Z) > 260.f;
 		if (JobHeld > 0.f) { break; }
 		const bool bThere = bAlive && FMath::Min(Reach, FlatDist(P, Intel)) < 190.f && FMath::Abs(P.Z - Stand.Z) < 230.f && GS->bBrokerDown;
 		if (bThere && !bFilmedIntel)
@@ -1106,7 +1324,7 @@ FString AZSGameMode_Seal::MakeVerdict() const
 {
 	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	if (!GS) { return FString(); }
-	if (GS->Phase != EZSRaidPhase::Success) { return TEXT("The records are still in that house. We go again."); }
+	if (GS->Phase != EZSRaidPhase::Success) { return TEXT("The records are still in that compound. We go again."); }
 	if (GS->SquadUp < GS->SquadTotal) { return TEXT("We have what we came for. It cost us."); }
 	return LootTaken >= 3 ? TEXT("Every scrap of it, and everyone home. That is how it is done.") : TEXT("Good work, Kestrel. Analysts already have the drive.");
 }
@@ -1120,7 +1338,7 @@ FVector AZSGameMode_Seal::BotGoal() const
 		if (!bCacheSet && !bRadioCut) { return L.Point(TEXT("cache")); }
 		if (!bRadioCut && RadioAt < 0.0) { return L.Point(TEXT("radio")); }
 	}
-	return Stage <= EZSSealStage::Fields ? L.Point(TEXT("village")) : (Stage == EZSSealStage::Village ? L.Point(TEXT("gate")) + FVector(500.f, 0.f, 0.f) : L.Point(TEXT("intel_stand")));
+	return Stage <= EZSSealStage::Fields ? L.Point(TEXT("village")) : (Stage == EZSSealStage::Village ? L.Point(TEXT("gate")) + FVector(500.f, 0.f, 0.f) : const_cast<AZSGameMode_Seal*>(this)->SearchGoal());
 }
 
 FVector AZSGameMode_Seal::BotExfilGoal() const
@@ -1161,6 +1379,19 @@ AZSSealHelo* AZSGameMode_Seal::NeedHelo()
 		if (Helo) { AddTickPrerequisiteActor(Helo); }   // (the camera in the door reads where it is this frame)
 	}
 	return Helo;
+}
+
+static TAutoConsoleVariable<int32> CVarSealWing(TEXT("zs.Seal.Wing"), 1, TEXT("SEAL raid: 1 = a second helicopter flies in formation on the way in and the way home; 0 = alone."));
+
+void AZSGameMode_Seal::SendWing(const TCHAR* Flight)
+{
+	if (IsValid(Wing)) { Wing->Destroy(); }
+	Wing = nullptr;
+	if (!Flight || CVarSealWing.GetValueOnGameThread() == 0) { return; }
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Wing = GetWorld()->SpawnActor<AZSSealHelo>(AZSSealHelo::StaticClass(), FTransform(FVector(0.f, 0.f, 60000.f)), Params);
+	if (Wing && !Wing->FlyWing(Flight)) { Wing->Destroy(); Wing = nullptr; }
 }
 
 void AZSGameMode_Seal::RideAlong(AZSPlayerCharacter* Me, bool bRide)
@@ -1293,6 +1524,7 @@ void AZSGameMode_Seal::BeginInsertion()
 	IntroStage = 2;
 	InsertionBeat = 5;   // (the raid's ending of the intro must not look for a truck to get out of)
 	bInsertionSkipped = false;
+	bSkipKeyFresh = false;
 	TalkBeat = 0;
 	CameraShot = -1;
 	DownAt = -1.0;
@@ -1300,6 +1532,7 @@ void AZSGameMode_Seal::BeginInsertion()
 	GS->Phase = EZSRaidPhase::Insertion;
 	GS->InsertionTime = Now;
 	GS->InsertionOutTime = -100.f;
+	GS->SkipHold = 0.f;
 	GS->bDismounted = false;
 	Me->DisableInput(PC);
 	if (!NeedHelo() || !Helo->Fly(TEXT("in")))
@@ -1309,6 +1542,7 @@ void AZSGameMode_Seal::BeginInsertion()
 		return;
 	}
 	UE_LOG(LogZS, Log, TEXT("Seal: the ride in, %.0f s."), Helo->GetFlightLength());
+	SendWing(TEXT("in"));
 	if (AZSRaidTerrain::IsSealNight()) { AZSRaidTerrain::SetNightVision(true); }   // (nobody rides in at that hour with his goggles up)
 	SpawnSquad();
 	SpawnGarrison();
@@ -1336,7 +1570,57 @@ void AZSGameMode_Seal::SkipInsertion()
 {
 	if (IntroStage != 2 || bInsertionSkipped || DownAt > 0.0) { return; }
 	bInsertionSkipped = true;
+	SendWing(nullptr);
 	if (Helo) { Helo->JumpTo(Helo->GetFlightLength() - 0.02f); }
+}
+
+bool AZSGameMode_Seal::DevExtra(const FString& What, float A)
+{
+#if !UE_BUILD_SHIPPING
+	if (What == TEXT("hide"))
+	{
+		// "hide N": what a part of the picture costs, measured in one run with "fps": 1 our own plants, 2 the animals (and their
+		// thinking), 4 every man's body drawn; added together. "hide 0" brings all of it back.
+		const int32 Bits = FMath::RoundToInt32(A);
+		for (TObjectIterator<UInstancedStaticMeshComponent> It; It; ++It)
+		{
+			const FString N = It->GetWorld() == GetWorld() && It->GetStaticMesh() ? It->GetStaticMesh()->GetName() : FString();
+			if (N.Contains(TEXT("tr_tussock")) || N.Contains(TEXT("tr_thorn")) || N.Contains(TEXT("tr_reed")) || N.Contains(TEXT("tr_wheat"))) { It->SetVisibility((Bits & 1) == 0); }
+		}
+		for (TActorIterator<AZSSealAnimal> It(GetWorld()); It; ++It) { It->SetActorHiddenInGame((Bits & 2) != 0); It->SetActorTickEnabled((Bits & 2) == 0); }
+		for (TActorIterator<AZSSealBirds> It(GetWorld()); It; ++It) { It->SetActorHiddenInGame((Bits & 2) != 0); It->SetActorTickEnabled((Bits & 2) == 0); }
+		for (TActorIterator<AZSRaidSoldier> It(GetWorld()); It; ++It) { It->SetActorHiddenInGame((Bits & 4) != 0); }
+		return true;
+	}
+	if (What == TEXT("ride"))
+	{
+		// "ZSRaid ride 34": the ride in from its 34th second on, not skipped (tests: the landing and the climb out).
+		if (IntroStage == 2 && Helo && DownAt < 0.0) { Helo->JumpTo(A); if (IsValid(Wing)) { Wing->JumpTo(A); } }
+		return true;
+	}
+	if (What == TEXT("truck"))
+	{
+		// "ZSRaid truck 40": the pickup with its men, that many metres short of its stop (tests).
+		if (IsValid(Pickup)) { Pickup->Destroy(); Pickup = nullptr; }
+		SendWave(8, UGameplayStatics::GetPlayerPawn(this, 0)->GetActorLocation());
+		if (IsValid(Pickup) && A > 0.f) { Pickup->JumpTo(A); }
+		return true;
+	}
+	if (What == TEXT("wreck"))
+	{
+		// "ZSRaid wreck": the pickup takes all it can take (tests).
+		if (IsValid(Pickup)) { UGameplayStatics::ApplyDamage(Pickup, 99999.f, nullptr, nullptr, nullptr); }
+		return true;
+	}
+	if (What == TEXT("home"))
+	{
+		// "ZSRaid home": aboard, wherever he is, and the ride home (tests).
+		AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+		if (Me && NeedHelo() && Stage != EZSSealStage::Outro) { Helo->SetActorTickEnabled(true); Helo->SetActorHiddenInGame(false); Helo->SetHideWhenDone(false); Helo->Fly(TEXT("pickup")); Helo->JumpTo(Helo->GetFlightLength() - 0.02f); BeginOutro(Me); }
+		return true;
+	}
+#endif
+	return false;
 }
 
 void AZSGameMode_Seal::LeaveHelo(AZSPlayerCharacter* Me)
@@ -1402,6 +1686,11 @@ bool AZSGameMode_Seal::TickIntro(float DeltaSeconds)
 	const float T = Helo->GetFlightTime();
 	if (DownAt < 0.0)
 	{
+		// Held for two thirds of a second, and only by a press that began after the ride did.
+		const bool bKey = PC->IsInputKeyDown(EKeys::Enter) || PC->IsInputKeyDown(EKeys::SpaceBar) || PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
+		bSkipKeyFresh |= !bKey;
+		GS->SkipHold = bKey && bSkipKeyFresh ? FMath::Min(1.f, GS->SkipHold + DeltaSeconds / 0.67f) : 0.f;
+		if (GS->SkipHold >= 1.f) { SkipInsertion(); }
 		const int32 Shot = T < 4.2f ? 0 : (T < 8.6f ? 1 : 9);
 		if (Shot < 9) { OutsideCamera(Shot, Shot == 0 ? T / 4.2f : (T - 4.2f) / 4.4f); }
 		else
@@ -1413,8 +1702,9 @@ bool AZSGameMode_Seal::TickIntro(float DeltaSeconds)
 		struct FTalk { float At; const TCHAR* Who; const TCHAR* Line; };
 		const FTalk Talk[] = {
 			{ 5.4f, TEXT("LONGBOW"), TEXT("Kestrel, Longbow. Over the last ridge. One minute out.") },
-			{ 11.5f, TEXT("ANCHOR"), TEXT("Kestrel, Anchor. The Quartermaster is still in the compound. The records are upstairs in the main house.") },
-			{ 18.5f, TEXT("MAKO"), AZSRaidTerrain::IsSealNight() ? TEXT("Goggles down. Lamps on in the village, families in there. Watch your shots.") : AZSRaidTerrain::GetSealHour() == 1 ? TEXT("Cook fires going. Families in there. Watch your shots.") : TEXT("Village is waking up. Families in there. Watch your shots.") },
+			{ 11.5f, TEXT("ANCHOR"), TEXT("Kestrel, Anchor. The Quartermaster is in the compound, and his records are with him. Which house, we do not know.") },
+			{ 18.5f, TEXT("MAKO"), AZSRaidTerrain::IsSealDust() ? TEXT("Cannot see past the first wall. Families in there. Know what you shoot at.") : AZSRaidTerrain::IsSealNight() ? TEXT("Goggles down. Lamps on in the village, families in there. Watch your shots.") : AZSRaidTerrain::GetSealHour() == 1 ? TEXT("Cook fires going. Families in there. Watch your shots.") : TEXT("Village is waking up. Families in there. Watch your shots.") },
+			{ 21.8f, TEXT("LONGBOW TWO"), TEXT("Two is breaking west. We hold behind the ridge until you call.") },
 			{ 28.6f, TEXT("LONGBOW"), TEXT("Post is down. River bed, right side. The village will have heard that.") },
 			{ 32.2f, TEXT("LONGBOW"), TEXT("Dust coming up. Ten feet. Five.") } };
 		if (TalkBeat < UE_ARRAY_COUNT(Talk) && T > Talk[TalkBeat].At && !bInsertionSkipped)
@@ -1548,6 +1838,7 @@ void AZSGameMode_Seal::TickOutro()
 		OutroBeat = 1;
 		Helo->SetHideWhenDone(false);
 		Helo->Fly(TEXT("home"));
+		SendWing(TEXT("home"));
 		Radio(TEXT("LONGBOW"), TEXT("Everybody in. Longbow is lifting."));
 	}
 	if (OutroBeat == 1 && Since > 10.5)

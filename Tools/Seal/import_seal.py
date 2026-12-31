@@ -338,6 +338,11 @@ for nm in ("poplar", "mulberry"):
         t.set_editor_property("do_scale_mips_for_alpha_coverage", True); t.set_editor_property("alpha_coverage_thresholds", unreal.Vector4(0, 0, 0, 0.4)); eal.save_loaded_asset(t)
         instance(d_ + "/MI_leaf_" + nm, LEAFM, {"Leaf": t}, {"Tone": 0.6, "Bright": 1.12}, {"ToneA": (0.74, 1.0, 0.46), "ToneB": (1.02, 1.04, 0.50)}); log("leaves " + nm)
 
+d_ = "/Game/ZS_Imported/Seal/Tiles"
+if need("leaf_valley", d_ + "/MI_leaf_valley", PREP + "leaf_valley_C.png"):      # (the small plants keep the colours of their pictures: the tone only takes the edge off)
+    t = texture(PREP + "leaf_valley_C.png", d_, "color", cap=4096); t.set_editor_property("do_scale_mips_for_alpha_coverage", True); t.set_editor_property("alpha_coverage_thresholds", unreal.Vector4(0, 0, 0, 0.4)); eal.save_loaded_asset(t)
+    instance(d_ + "/MI_leaf_valley", LEAFM, {"Leaf": t}, {"Tone": 0.25, "Bright": 1.0, "Air": 3.0}, {"ToneA": (0.95, 0.98, 0.70), "ToneB": (1.12, 1.0, 0.66), "Through": (0.42, 0.38, 0.18)}); log("leaves valley")
+
 for name, s in SPEC.get("tiles", {}).items():
     dest = "/Game/ZS_Imported/Seal/Tiles"; b = PREP + name
     if not need(name, dest + "/MI_" + name, b + "_C.png"):
@@ -574,6 +579,41 @@ for name, s in SPEC.get("chars", {}).items():
         sm.set_editor_property("material_slot_name", m.get_editor_property("material_slot_name")); new.append(sm)
     mesh.set_editor_property("materials", new); eal.save_loaded_asset(mesh)
     log("char %s: bounds %s; shapes %s" % (name, str(mesh.get_bounds().box_extent), [str(x) for x in mesh.get_all_morph_target_names()] if hasattr(mesh, "get_all_morph_target_names") else "?"))
+
+# The village's animals (animals.py): each on its own bones, with its moves.
+for kind in ("goat", "donkey", "dog", "hen"):
+    src = PREP + "animals/"; name = "SK_ZS_Seal_Animal_" + kind; dest = "/Game/ZS_Imported/Seal/Animals"
+    if not ("animals" in ONLY or kind in ONLY or need(name, dest + "/" + name, src + name + ".fbx")): continue
+    t = {"BaseColor": texture(src + kind + ".png", dest, "color"), "Normal": texture(src + kind + "_normal.png", dest, "normal"), "Roughness": texture(src + kind + "_roughness.png", dest, "gray"), "Metallic": texture(src + kind + "_metallic.png", dest, "gray")}
+    mi = instance(dest + "/MI_" + name, PROP, t, {}, {"Tint": {"goat": (1.15, 1.08, 1.0), "hen": (2.1, 1.75, 1.45)}.get(kind, (0.82, 0.82, 0.82))})
+    # (Both sides of the coat: a tuft's back is open, and the ground showed through it in pale streaks.)
+    o = mi.get_editor_property("base_property_overrides"); o.set_editor_property("override_two_sided", True); o.set_editor_property("two_sided", True); mi.set_editor_property("base_property_overrides", o)
+    unreal.MaterialEditingLibrary.update_material_instance(mi); eal.save_loaded_asset(mi)
+    ui = unreal.FbxImportUI(); ui.import_mesh = True; ui.import_as_skeletal = True; ui.import_materials = False; ui.import_textures = False
+    ui.import_animations = False; ui.create_physics_asset = False; ui.mesh_type_to_import = unreal.FBXImportType.FBXIT_SKELETAL_MESH
+    old = unreal.load_asset(dest + "/" + name + "_Skeleton") if eal.does_asset_exist(dest + "/" + name + "_Skeleton") else None
+    if old: ui.skeleton = old
+    sk = ui.skeletal_mesh_import_data; sk.set_editor_property("convert_scene", True); sk.set_editor_property("use_t0_as_ref_pose", False)
+    objs = zs.import_files([src + name + ".fbx"], dest, ui); mesh = next((a for a in (eal.load_asset(o) for o in objs) if isinstance(a, unreal.SkeletalMesh)), None)
+    if not mesh: log("FAILED animal %s %s" % (kind, objs)); continue
+    try: unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).regenerate_lod(mesh, 4, False, False)
+    except Exception as e: log("lod skipped " + str(e))
+    new = []
+    for m in mesh.get_editor_property("materials"):
+        sm = unreal.SkeletalMaterial(); sm.set_editor_property("material_interface", mi); sm.set_editor_property("material_slot_name", m.get_editor_property("material_slot_name")); new.append(sm)
+    mesh.set_editor_property("materials", new); eal.save_loaded_asset(mesh); bones = mesh.get_editor_property("skeleton"); eal.save_loaded_asset(bones); jobs = []
+    log("animal %s: bounds %s" % (kind, mesh.get_bounds().box_extent))
+    for f in sorted(os.listdir(src)):
+        if not (f.startswith("A_ZS_Seal_%s_" % kind) and f.endswith(".fbx")): continue
+        ui = unreal.FbxImportUI(); ui.import_mesh = False; ui.import_as_skeletal = True; ui.import_animations = True; ui.import_materials = False; ui.import_textures = False
+        ui.skeleton = bones; ui.mesh_type_to_import = unreal.FBXImportType.FBXIT_ANIMATION; ad = ui.anim_sequence_import_data
+        ad.set_editor_property("animation_length", unreal.FBXAnimationLengthImportType.FBXALIT_EXPORTED_TIME)
+        for k in ("import_bone_tracks", "convert_scene", "convert_scene_unit"): ad.set_editor_property(k, True)
+        ad.set_editor_property("remove_redundant_keys", False)
+        k = unreal.AssetImportTask(); k.filename = src + f; k.destination_path = dest; k.destination_name = f[:-4]; k.automated = True; k.replace_existing = True; k.save = True; k.options = ui; jobs.append(k)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(jobs)
+    for k in jobs:
+        a = unreal.load_asset(dest + "/" + k.destination_name); log("move %s %s" % (k.destination_name, "%.2f s" % a.get_play_length() if a else "MISSING"))
 
 tasks = []
 for n in SPEC.get("anims", []):

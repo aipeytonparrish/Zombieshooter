@@ -277,6 +277,7 @@ bool AZSGameMode_Raid::MayFlank(const AZSRaidSoldier* Who, const AActor* Target)
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (bMate)
 	{
+		if (CastChecked<AZSRaidSoldier>(Target)->IsRiding()) { return false; }   // (nobody goes round the side of a helicopter)
 		const float D = FVector::Dist2D(Who->GetActorLocation(), Target->GetActorLocation());
 		return Now - LastFlankTime >= FMath::Max(FlankGapHere, 3.f) && D > 1200.f && D < FlankFarHere;
 	}

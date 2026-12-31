@@ -44,6 +44,20 @@
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 
+static TAutoConsoleVariable<float> CVarSoldierButt(TEXT("zs.Soldier.Butt"), 3.f, TEXT("SEAL raid: aiming, a rifle's butt is at least this far (cm) in front of the shoulder joint."));
+static TAutoConsoleVariable<FString> CVarSoldierShoulder(TEXT("zs.Soldier.Shoulder"), TEXT("8 5 4"),
+	TEXT("A soldier's rifle at the shoulder: where its eye point sits from his head bone (cm forward, right, up)."));
+static TAutoConsoleVariable<FString> CVarSoldierTube(TEXT("zs.Soldier.Tube"), TEXT("2 -5 9.5 -17"),
+	TEXT("A rocket launcher aimed: the tube from his right shoulder joint (cm forward, right, up), and the place along the tube that lies there."));
+static void ZSReadNumbers(const FString& Text, float* Out, int32 Num)
+{
+	TArray<FString> P;
+	Text.Replace(TEXT(","), TEXT(" ")).Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(P);
+	for (int32 i = 0; i < Num && i < P.Num(); ++i) { Out[i] = FMath::Clamp(FCString::Atof(*P[i]), -60.f, 60.f); }
+}
+static void ZSReadHold3(const FString& Text, float (&Out)[3]) { ZSReadNumbers(Text, Out, 3); }
+static void ZSReadHold4(const FString& Text, float (&Out)[4]) { ZSReadNumbers(Text, Out, 4); }
+
 static TAutoConsoleVariable<float> CVarSoldierLoiter(TEXT("zs.Soldier.Loiter"), 0.45f,
 	TEXT("SEAL raid: how many of the guards at their posts stand bored or smoke with the gun slung (0..1), until something wakes them. 0 = none."));
 static TAutoConsoleVariable<FString> CVarSoldierSling(TEXT("zs.Soldier.Sling"), TEXT("-13:13:2:-68:24:90"),
@@ -1655,6 +1669,13 @@ void AZSRaidSoldier::UpdateLensHide()
 	}
 }
 
+bool AZSRaidSoldier::CanCrouch() const
+{
+	const UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (Move && AZSRaidTerrain::IsSealTheatre() && !bIsCrouched && Move->CurrentFloor.bBlockingHit && Move->CurrentFloor.HitResult.ImpactNormal.Z < 0.92f) { return false; }
+	return Super::CanCrouch();
+}
+
 void AZSRaidSoldier::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -1711,6 +1732,12 @@ void AZSRaidSoldier::Tick(float DeltaSeconds)
 		{
 			TeamLaser->SetVisibility(false);
 		}
+		return;
+	}
+	if (DevAim >= 0.f)
+	{
+		if (bDevCrouch && !bIsCrouched) { Crouch(); }
+		UpdateGunAndAnim(DeltaSeconds);
 		return;
 	}
 	if (bOnCourse && TickCourse(DeltaSeconds))
@@ -1916,7 +1943,7 @@ void AZSRaidSoldier::Perceive(float Dt)
 
 	// (In the dark a man without goggles sees a third as far, a little further once he knows where to look; the team has goggles.)
 	const bool bDark = Team == EZSRaidTeam::Hostile && AZSRaidTerrain::IsSealNight();
-	const float Range = (bAlerted ? AlertSightRange : SightRange) * (bDark ? (bAlerted ? 0.62f : 0.36f) : 1.f);
+	const float Range = (bAlerted ? AlertSightRange : SightRange) * (bDark ? (bAlerted ? 0.62f : 0.36f) : AZSRaidTerrain::IsSealDust() ? (bAlerted ? 0.66f : 0.5f) : 1.f);   // (and in the dust nobody does, the team no better than they)
 	const float HalfAngle = bAlerted ? 115.f : SightHalfAngle;
 	const FVector Eye = GetEyeLocation();
 
@@ -3542,6 +3569,10 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 	{
 		AimWant = CourseAim;
 	}
+	if (DevAim >= 0.f)
+	{
+		AimWant = GetWorld()->GetTimeSeconds() < ReloadUntil ? FMath::Min(DevAim, 0.3f) : DevAim;
+	}
 	AimAlpha = FMath::FInterpTo(AimAlpha, AimWant, Dt, 7.f);
 
 	const float Yaw = GetActorRotation().Yaw;
@@ -3610,7 +3641,11 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 		}
 	}
 	const FVector Relaxed = bPistol ? FVector(2.f, 5.f, -13.f) : FVector(LR[0], LR[1], LR[2]);
-	const FVector Shouldered(10.f, 8.f, -9.f);
+	// (30 Dec: the owner - "not holding the guns correctly". They aimed from the collarbone, the sights at the chin: now at the
+	// eye, as the player's own body holds it, by each gun's own cheek weld.)
+	float SH[3] = { 8.f, 5.f, 4.f };
+	ZSReadHold3(CVarSoldierShoulder.GetValueOnGameThread(), SH);
+	const FVector Shouldered = bPistol ? FVector(10.f, 8.f, -9.f) : FVector(SH[0] + Gun->Stats.TPCheekFwd, SH[1], SH[2] + Gun->Stats.TPCheekUp);
 	FVector Local = FMath::Lerp(Relaxed, Shouldered, AimAlpha);
 	// (Round 6, holds-r6: the gun's stance - an MG 42 is fired from the hip, the chest bladed, the lean; as the player's.)
 	float StanceLean = 0.f;
@@ -3656,7 +3691,24 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 		Anchor = FMath::Lerp(Anchor, SlungAt, Slung);
 		Final = FQuat::Slerp(Final, SlungQ, Slung);
 	}
-	const FTransform WeaponToWorld(Final, Anchor - Final.RotateVector(Gun->TPEyeAnchor));
+	FTransform WeaponToWorld(Final, Anchor - Final.RotateVector(Gun->TPEyeAnchor));
+	if (IsRocketMan() && AimAlpha > 0.01f)
+	{
+		// The launcher lies ON his right shoulder, the wooden shield against his neck, both hands on the grips below it.
+		float RS[4] = { 2.f, -5.f, 9.5f, -17.f };   // from the shoulder joint: forward, right, up; and which place of the tube lies there
+		ZSReadHold4(CVarSoldierTube.GetValueOnGameThread(), RS);
+		const FVector On = Body->GetSocketLocation(TEXT("upperarm_r")) + BodyYaw.RotateVector(FVector(RS[0], RS[1], RS[2]));
+		const FVector At = On - Final.RotateVector(FVector(RS[3], 0.f, 0.f));
+		WeaponToWorld.SetLocation(FMath::Lerp(WeaponToWorld.GetLocation(), At, FMath::SmoothStep(0.f, 1.f, AimAlpha)));
+	}
+	else if (!bPistol && AimAlpha > 0.01f && AZSRaidTerrain::IsSealTheatre())
+	{
+		// The butt goes into the front of the shoulder, not over it: a long-stocked rifle placed by its sights alone ran on
+		// behind his neck, the shooting hand under his chin (31 Dec). Forward along the bore, never back.
+		const float Short = CVarSoldierButt.GetValueOnGameThread() - float(FVector::DotProduct(WeaponToWorld.TransformPosition(FVector(Gun->GetButtX(), 0.f, 0.f)) - Body->GetSocketLocation(TEXT("upperarm_r")), Final.GetAxisX()));
+		if (Short > 0.f) { WeaponToWorld.AddToTranslation(Final.GetAxisX() * FMath::Min(Short, 24.f) * FMath::SmoothStep(0.f, 1.f, AimAlpha)); }
+		if (DevAim >= 0.99f && !bButtLogged && AimAlpha > 0.95f) { bButtLogged = true; UE_LOG(LogZS, Log, TEXT("Holds: %s butt at %.0f, forward %.1f cm to the shoulder."), *Gun->ItemId.ToString(), Gun->GetButtX(), Short); }
+	}
 	Gun->SetActorTransform(WeaponToWorld);
 
 	if (BodyAnim)
@@ -3674,8 +3726,58 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 		}
 		IK.RightAlpha *= 1.f - FMath::SmoothStep(0.05f, 0.6f, Slung);
 		IK.LeftAlpha *= 1.f - FMath::SmoothStep(0.05f, 0.6f, FilmHands == 1 ? BodyAnim->GetLoiter() : Slung);
+		if (Mount.IsValid()) { MountHands(IK, BodyXf); }
 		BodyAnim->SetHandIK(IK);
 	}
+}
+
+void AZSRaidSoldier::SetMount(USceneComponent* On, const FVector& HandleLeft, const FVector& HandleRight)
+{
+	Mount = On;
+	MountHandle[0] = HandleLeft;
+	MountHandle[1] = HandleRight;
+	if (Gun) { Gun->SetActorHiddenInGame(On != nullptr); }
+}
+
+void AZSRaidSoldier::MountHands(FZSBodyHandIK& IK, const FTransform& BodyXf) const
+{
+	// Each fist round an upright handle: the palm from behind and outside it, the fingers going round its front to the middle.
+	const FTransform G = Mount->GetComponentTransform();
+	auto Dir = [&](const FVector& V) { return BodyXf.InverseTransformVectorNoScale(G.TransformVectorNoScale(V)); };
+	auto At = [&](const FVector& P) { return BodyXf.InverseTransformPosition(G.TransformPosition(P)); };
+	const float Hand = BodyAnim->GetHandLength();
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const float Side = i == 0 ? -1.f : 1.f;
+		FZSGripHold H;
+		H.Point = MountHandle[i];
+		H.Axis = FVector::UpVector;
+		H.Across = FVector::RightVector;
+		H.A = H.B = H.Reach = 1.65f;
+		H.Palm = FVector(0.77f, -0.64f * Side, 0.f);       // (forward and in)
+		H.Fingers = FVector(0.62f, 0.75f * Side, 0.f) * 0.f + FVector::CrossProduct(H.Axis, H.Palm) * -Side;
+		if (H.Fingers.X < 0.f) { H.Fingers = -H.Fingers; }
+		H.Fingers = (H.Fingers + FVector(0.f, 0.f, 0.18f)).GetSafeNormal();
+		(i == 0 ? IK.Left : IK.Right) = At(H.Wrist(Hand));
+		(i == 0 ? IK.LeftFingers : IK.RightFingers) = Dir(H.Fingers);
+		(i == 0 ? IK.LeftPalm : IK.RightPalm) = Dir(H.Palm);
+		FZSHandWrap& W = i == 0 ? IK.LeftWrap : IK.RightWrap;
+		W.Point = At(H.Point);
+		W.Axis = Dir(H.Axis);
+		W.Across = Dir(H.Across);
+		W.A = H.A;
+		W.B = H.B;
+		W.Round = 2.f;
+		W.Alpha = 1.f;
+	}
+	IK.Gun = BodyXf.InverseTransformRotation(G.GetRotation());
+	IK.Pose = nullptr;
+	IK.Trigger = 1.f;
+	IK.LeftFit = 0;
+	IK.LeftSlideMax = 0.f;
+	IK.RightAlpha = IK.LeftAlpha = 1.f;
+	IK.TorsoTwist = IK.BackLean = IK.ElbowBack = 0.f;
+	IK.ForwardLean = 6.f;
 }
 
 bool AZSRaidSoldier::PlayFilm(const TCHAR* Clip, int32 Hands, float From, bool bAnyway)
@@ -3697,14 +3799,20 @@ float AZSRaidSoldier::UpdateLoiter(float Dt)
 	if (BodyAnim && FilmHands >= 0)
 	{
 		// A filmed move he was told to make: over when it is over, or when something more important comes up.
-		if (!BodyAnim->IsPlayingOnce()) { FilmHands = -1; }
+		if (!BodyAnim->IsPlayingOnce()) { FilmHands = -1; bHelpFilm = false; }
+		else if (bHelpFilm && !HelpMate.IsValid())
+		{
+			bHelpFilm = bFilmFirst = false;
+			BodyAnim->StopOnce();
+			return FilmHands >= 2 ? BodyAnim->GetLoiter() : 0.f;
+		}
 		else
 		{
 			if (!IsFit() || (!bFilmFirst && (GetVelocity().Size2D() > 70.f || HasTargetInSight()))) { BodyAnim->StopOnce(); }
 			return FilmHands >= 2 ? BodyAnim->GetLoiter() : 0.f;
 		}
 	}
-	if (!BodyAnim || LoiterKind == 0)
+	if (!BodyAnim || LoiterKind == 0 || DevAim >= 0.f)
 	{
 		return 0.f;
 	}
@@ -3714,24 +3822,35 @@ float AZSRaidSoldier::UpdateLoiter(float Dt)
 		// Decided once: the leader has his map; four men in ten stand bored or smoke; the rest keep their guns in their hands.
 		const float Roll = FMath::FRand();
 		const float Share = CVarSoldierLoiter.GetValueOnGameThread();
-		LoiterKind = (Team != EZSRaidTeam::Hostile || !AZSRaidTerrain::IsSealTheatre() || Share <= 0.f || bLookout) ? 0
-			: bLeader ? 3 : Roll < Share * 0.55f ? 1 : Roll < Share ? 2 : 0;
+		// (Everyone else, the team too, waits as the man on film did: rifle in his hands, weight from one leg to the other, a look round.)
+		LoiterKind = (!AZSRaidTerrain::IsSealTheatre() || Share <= 0.f) ? 0 : (Team != EZSRaidTeam::Hostile || bLookout) ? 4
+			: bLeader ? 3 : Roll < Share * 0.3f ? 1 : Roll < Share * 0.55f ? 2 : Roll < Share * 0.8f ? 6 : Roll < Share ? 5 : 4;
 		if (LoiterKind > 0)
 		{
-			static const TCHAR* Clips[] = { nullptr, TEXT("GuardBored"), TEXT("GuardSmoke"), TEXT("Commander") };
+			static const TCHAR* Clips[] = { nullptr, TEXT("GuardBored"), TEXT("GuardSmoke"), TEXT("Commander"), TEXT("MoIdle"), TEXT("GuardSquat"), TEXT("GuardStretch") };
 			const FString Path = FString::Printf(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_%s.A_ZS_Seal_%s"), Clips[LoiterKind], Clips[LoiterKind]);
 			LoiterSeq = LoadObject<UAnimSequence>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 			LoiterKind = LoiterSeq ? LoiterKind : 0;
 		}
 		LoiterFrom = Now + FMath::FRandRange(0.5f, 6.f);
 	}
-	const bool bIdle = LoiterKind > 0 && State == EZSRaidState::Guard && IsFit() && !bIsCrouched && AimAlpha < 0.05f && GetVelocity().Size2D() < 12.f;
+	const bool bIdle = LoiterKind > 0 && (State == EZSRaidState::Guard || (Team != EZSRaidTeam::Hostile && MenuPose == 0 && !HasTargetInSight())) && IsFit() && !bIsCrouched && AimAlpha < 0.05f && GetVelocity().Size2D() < 12.f;
 	if (!bIdle)
 	{
-		LoiterFrom = Now + 5.0;
+		LoiterFrom = Now + (LoiterKind == 4 ? FMath::FRandRange(1.5, 4.0) : 5.0);
+	}
+	// (The team, with a minute to spare: a look at the rifle, a tug at the magazine, eyes up again.)
+	if (Team == EZSRaidTeam::Seal && LoiterKind == 4)
+	{
+		if (!bIdle || NextGearCheck <= 0.0) { NextGearCheck = Now + FMath::FRandRange(9.0, 32.0); }
+		else if (Now >= NextGearCheck && Now >= LoiterFrom)
+		{
+			NextGearCheck = Now + FMath::FRandRange(30.0, 70.0);
+			if (PlayFilm(TEXT("GearCheck"), 1)) { return 0.f; }
+		}
 	}
 	BodyAnim->SetLoiterClip(bIdle && Now >= LoiterFrom ? LoiterSeq.Get() : nullptr, LoiterSeq ? FMath::FRand() * LoiterSeq->GetPlayLength() : 0.f);
-	return BodyAnim->IsPlayingOnce() ? 0.f : BodyAnim->GetLoiter();
+	return BodyAnim->IsPlayingOnce() || LoiterKind == 4 ? 0.f : BodyAnim->GetLoiter();
 }
 
 // The front end's relaxed holds: where the gun's cheek point sits (cm forward, right and up from the feet) and how
@@ -3788,6 +3907,21 @@ void AZSRaidSoldier::Rearm(FName NewGun, const TArray<FName>& Parts)
 	GunParts = Parts;
 	SpawnGun();
 	if (MenuPose > 0) { MenuPhase = BodyAnim ? BodyAnim->GetPoseTime() : 0.f; bMenuPoseOn = false; }
+}
+
+void AZSRaidSoldier::SetMenuPose(int32 Pose, float Phase)
+{
+	MenuPose = Pose;
+	MenuPhase = Phase;
+	bMenuPoseOn = false;
+	bRiding = bRiding || Pose > 0;
+	if (Pose <= 0 && BodyAnim && BodyAnim->HasPoseClip())
+	{
+		// (The clip holds his whole body until it is taken away: without this the men who had ridden in the helicopter went
+		// through the raid sat on the air.)
+		BodyAnim->SetPoseClip(nullptr);
+		BodyAnim->RequestPoseBlend(0.35f);
+	}
 }
 
 bool AZSRaidSoldier::UpdateMenuPose()
@@ -4011,6 +4145,11 @@ void AZSRaidSoldier::UpdateMotionInput(FZSBodyAnimInput& In, float Dt)
 	{
 		Hunch += 7.f;
 		Lower += 2.f;
+	}
+	if (bIsCrouched && bMatchMoves && MatchesCrouch())
+	{
+		// (The recorded crouched steps with the gun up are half standing: brought down, so he stays behind what he is behind.)
+		Lower += 15.f * AimAlpha * FMath::Clamp((Speed - 30.f) / 60.f, 0.f, 1.f);
 	}
 	HunchNow = FMath::FInterpTo(HunchNow, Hunch, Dt, 5.f);
 	LowerNow = FMath::FInterpTo(LowerNow, Lower, Dt, 5.f);
@@ -4268,7 +4407,7 @@ void AZSRaidSoldier::TickSoldierCam(float Dt)
 		float BestD = TNumericLimits<float>::Max();
 		for (AZSRaidSoldier* C : Raid->GetSoldiers())
 		{
-			if (!C || !C->IsFit() || C->bRiding || C->MenuPose > 0)
+			if (!C || !C->IsFit() || C->IsHidden() || (C->Team != EZSRaidTeam::Hostile && (C->bRiding || C->MenuPose > 0)))
 			{
 				continue;
 			}

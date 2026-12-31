@@ -164,6 +164,8 @@ public:
 	/** When the ride in began, and when its picture began to give way to the player's own eyes. */
 	float InsertionTime = -100.f;
 	float InsertionOutTime = -100.f;
+	/** The SEAL raid's ride: how much of the hold that skips it is done (0..1). */
+	float SkipHold = 0.f;
 	/** The team is on the ground (the ride's last shot). */
 	bool bDismounted = false;
 	/** The squad's standing order, where it points, and when it was given. */
@@ -325,6 +327,9 @@ public:
 	bool IsInsertion() const;
 	/** ENTER / A on the ride in: straight to the dismount. */
 	virtual void SkipInsertion();
+	/** A mission's own dev commands ("ZSRaid WHAT A"), tried first; true = it was one of them. */
+	virtual bool DevExtra(const FString& What, float A) { return false; }
+	virtual bool HoldsToSkip() const { return false; }
 	class AZSRaidTruck* GetTruck() const { return Truck; }
 	/** ENTER / A on the briefing: finish the page being read out, then the next page, then mount up. bAll: skip it. */
 	void AdvanceBriefing(bool bAll = false);
@@ -383,6 +388,9 @@ public:
 	 * to where it came from; to their own side's gunfire they go to About (where the shooter was shooting).
 	 */
 	void ReportNoise(const FVector& About, const FVector& From, float Radius, EZSRaidTeam Maker, bool bGunfire);
+	/** The last shot anybody fired, and where (the village's animals listen for it). */
+	FVector LastShotFrom = FVector::ZeroVector;
+	double LastShotTime = -1.0;
 	/** Spotter has seen (or been shot by) Enemy: his side near by is told. */
 	void ReportContact(AZSRaidSoldier* Spotter, AActor* Enemy, const FVector& Where);
 	virtual void NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Killer);
@@ -499,7 +507,7 @@ protected:
 	FVector CampAnchor = FVector::ZeroVector;
 	double CampSince = 0.0;
 	double LastMuzzleWarning = -100.0;
-	AZSRaidCivilian* SpawnCivilian(const FVector2D& Home, float Yaw, const FVector2D& Shelter, bool bStays, TArray<FVector2D> Walk, int32 Look, float FloorZ);
+	AZSRaidCivilian* SpawnCivilian(const FVector2D& Home, float Yaw, const FVector2D& Shelter, bool bStays, TArray<FVector2D> Walk, int32 Look, float FloorZ, uint8 Job = 0);
 	void CallOffForCivilian(bool bKilled);
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidCivilian>> Civilians;
 	bool bCiviliansSpawned = false;
@@ -744,6 +752,8 @@ protected:
 	/** The test player's fighting from cover (ZSRaidBotFight.cpp): 0 = nothing of its own to do, 1 = it has the controls, 2 = on the
 	 *  way to BotSpot. */
 	void TestPinch(class AZSPlayerCharacter* Char, float Metres);
+	/** Dev pictures of every gun in a man's hands from all sides (ZSRaidHoldSheet.cpp). */
+	void HoldSheet(class APlayerController* PC, int32 Mode, int32 Who, int32 Only);
 	int32 TickBotFight(class AZSPlayerCharacter* Char, const AZSRaidSoldier* Best, const FVector& BestAt, float BestD, float DeltaSeconds);
 	bool BotFightSpot(const class AZSPlayerCharacter* Char, const AZSRaidSoldier* At, FVector& Out) const;
 	bool BotWaitsForSquad(const class AZSPlayerCharacter* Char) const;

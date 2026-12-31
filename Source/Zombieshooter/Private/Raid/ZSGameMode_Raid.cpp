@@ -1,4 +1,7 @@
 #include "Raid/ZSGameMode_Raid.h"
+#include "Animation/ZSPlayerBodyAnimInstance.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -47,6 +50,8 @@
 #include "RHIShaderPlatform.h"
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Zombieshooter.h"
 
 AZSGameMode_Raid::AZSGameMode_Raid()
@@ -372,6 +377,8 @@ void AZSGameMode_Raid::ReportNoise(const FVector& About, const FVector& From, fl
 	const FVector Where = Maker == EZSRaidTeam::Hostile ? About : From;
 	if (bGunfire)
 	{
+		LastShotFrom = From;
+		LastShotTime = GetWorld()->GetTimeSeconds();
 		// The villagers and the compound's workers: everyone runs for a door (or gets down where he is).
 		for (AZSRaidCivilian* C : Civilians)
 		{
@@ -577,6 +584,7 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	{
 		return;
 	}
+	if (DevExtra(What, A)) { return; }
 	if (What == TEXT("where"))
 	{
 		// Where the player stands, how far above the ground function, and how fast (tests: fell through? moving?).
@@ -631,7 +639,13 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		for (const TWeakObjectPtr<AZSRaidSoldier>& R : Row) { if (R.IsValid()) { R->Destroy(); } }
 		Row.Reset();
 		static const TCHAR* Guns[] = { TEXT("SF_AK"), TEXT("SF_AK"), TEXT("SF_PKM"), TEXT("SF_AK"), TEXT("SF_SVD"), TEXT("SF_AK"), TEXT("SF_AK"), TEXT("SF_RPG") };
-		const int32 Kind = FMath::RoundToInt32(A), Count = Kind == 0 ? 4 : Kind == 1 ? ZSCharacterCatalog::FighterBodies : ZSCharacterCatalog::SealBodies;
+		// "parade 3": outfits, one to a line in Saved/WearRow.txt, on the operator's own body.
+		TArray<FString> Outfits;
+		const int32 Kind = FMath::RoundToInt32(A);
+		if (Kind == 3) { FFileHelper::LoadFileToStringArray(Outfits, *(FPaths::ProjectSavedDir() / TEXT("WearRow.txt"))); Outfits.RemoveAll([](const FString& L) { return L.TrimStartAndEnd().IsEmpty(); }); }
+		// "parade 4": the team's point man doing the clips named in Saved/MoRow.txt, one to a line (tests: a filmed walk beside the pack's).
+		if (Kind == 4) { FFileHelper::LoadFileToStringArray(Outfits, *(FPaths::ProjectSavedDir() / TEXT("MoRow.txt"))); Outfits.RemoveAll([](const FString& L) { return L.TrimStartAndEnd().IsEmpty(); }); }
+		const int32 Count = Kind >= 3 ? Outfits.Num() : Kind == 0 ? 4 : Kind == 1 ? ZSCharacterCatalog::FighterBodies : ZSCharacterCatalog::SealBodies;
 		const FRotator Yaw(0.f, PC->GetControlRotation().Yaw, 0.f);
 		const FVector Fwd = Yaw.Vector(), Right = FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y);
 		for (int32 i = 0; i < Count; ++i)
@@ -640,7 +654,12 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			static const TCHAR* TeamGuns[] = { TEXT("SF_CQB"), TEXT("SF_DMR"), TEXT("SF_LMG"), TEXT("SF_SCAR") };
 			const FVector P = Char->GetActorLocation() + Fwd * (C > 0.f ? C : 5.f) * 100.f + Right * (i - (Count - 1) * 0.5f) * (Count > 4 ? 115.f : 150.f);
 			AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Seal, FVector(P.X, P.Y, AZSRaidTerrain::HeightAt(P.X, P.Y) + 50.f), Yaw.Yaw + 180.f + B,
-				Kind == 0 ? Team[i] : Kind == 1 ? ZSCharacterCatalog::Fighter(i) : ZSCharacterCatalog::SealBody + i, Kind == 0 ? FName(TeamGuns[i]) : Kind == 1 ? FName(Guns[i]) : FName(TEXT("SF_CQB")), FText::FromString(TEXT("Row")));
+				Kind == 3 ? ZSCharacterCatalog::KitBody : Kind == 4 ? ZSCharacterCatalog::SealBody : Kind == 0 ? Team[i] : Kind == 1 ? ZSCharacterCatalog::Fighter(i) : ZSCharacterCatalog::SealBody + i, Kind == 0 ? FName(TeamGuns[FMath::Min(i, 3)]) : Kind == 1 ? FName(Guns[i % UE_ARRAY_COUNT(Guns)]) : FName(TEXT("SF_CQB")), FText::FromString(TEXT("Row")));
+			if (S && Kind == 3) { S->Rewear(Outfits[i].TrimStartAndEnd()); }
+			if (S && Kind == 4)
+			{
+				if (UZSPlayerBodyAnimInstance* An = Cast<UZSPlayerBodyAnimInstance>(S->GetMesh()->GetAnimInstance())) { An->SetPoseClip(LoadObject<UAnimSequence>(nullptr, *Outfits[i].TrimStartAndEnd()), 0.f); }
+			}
 			if (S) { S->SetRiding(true); Row.Add(S); }
 		}
 	}
@@ -787,6 +806,15 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	{
 		// (A test turning the briefing's pages; "next 1" skips the rest of it. On the ride in: skip to the dismount.)
 		if (IsInsertion()) { SkipInsertion(); } else { AdvanceBriefing(A > 0.5f); }
+	}
+	else if (What == TEXT("press"))
+	{
+		// "press KEY SECONDS": a real press, held that long (tests of what a finger does). KEY: 0 Enter, 1 Space, 2 the pad's A.
+		const FKey Key = A > 1.5f ? EKeys::Gamepad_FaceButton_Bottom : A > 0.5f ? EKeys::SpaceBar : EKeys::Enter;
+		TWeakObjectPtr<APlayerController> Who(PC);
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+		FTimerHandle H;
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateLambda([Who, Key]() { if (Who.IsValid()) { Who->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f)); } }), FMath::Max(B, 0.05f), false);
 	}
 	else if (What == TEXT("quitwhenover"))
 	{
@@ -1166,6 +1194,17 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		if (What == TEXT("rec")) { FApp::SetUnfocusedVolumeMultiplier(1.f); UAudioMixerBlueprintLibrary::StartRecordingOutput(this, 60.f); }
 		else { UAudioMixerBlueprintLibrary::StopRecordingOutput(this, EAudioRecordingExportType::WavFile, TEXT("raid"), FString()); FApp::SetUnfocusedVolumeMultiplier(0.f); }
 	}
+	else if (What == TEXT("trigger"))
+	{
+		// "trigger SECONDS": your own trigger held that long (a burst to listen to or record).
+		if (UZSWeaponComponent* W = Char->GetWeaponComponent())
+		{
+			W->SetTriggerHeld(true);
+			TWeakObjectPtr<UZSWeaponComponent> Gun(W);
+			FTimerHandle H;
+			GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateLambda([Gun]() { if (Gun.IsValid()) { Gun->SetTriggerHeld(false); } }), FMath::Max(A, 0.05f), false);
+		}
+	}
 	else if (What == TEXT("bot"))
 	{
 		// 1 = aim at and shoot the nearest guard in view; 0 = hands off.
@@ -1194,6 +1233,11 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	{
 		// Look up (+) or down (-) A degrees, the same way (tests: the sky - the flyovers). ("look" is the gear report.)
 		PC->SetControlRotation(FRotator(A, PC->GetControlRotation().Yaw, 0.f));
+	}
+	else if (What == TEXT("holds"))
+	{
+		// "holds MODE WHO ONLY": see HoldSheet. (ONLY: one man, counted from 1; 0 = all.)
+		HoldSheet(PC, FMath::RoundToInt32(A), FMath::RoundToInt32(B), FMath::RoundToInt32(C) - 1);
 	}
 	else if (What == TEXT("pinch"))
 	{

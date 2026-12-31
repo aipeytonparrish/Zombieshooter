@@ -189,3 +189,12 @@ __pycache__/
 /Content/Main.umap
 # A reference picture the owner keeps at the project root (not ours to publish)
 /RealWeaponSoundFX.png
+
+# The packaged game (packs' content inside: never in the public repository)
+/Builds/
+
+# Made by Tools/Package/make_cook_list.py from the packs on this PC
+/Content/ZS/Data/DA_ZS_SealGame.uasset
+
+# The program icon, made from generated art (Tools/Package/splash.py makes it again)
+/Build/

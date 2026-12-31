@@ -51,6 +51,18 @@ private:
 	/** Real time the debrief first drew (its tiles and panels deal in from there). */
 	float ResultsShownAt = -1.f;
 	void DrawPauseMenu(float Scale);
+	/** The SEAL game's menus, front end and pause (ZSHUD_SealMenu.cpp). */
+	void DrawSealMenu(const struct FZSMenuPage& Page, class AZSPlayerController* PC);
+	/** The overhead photograph with the plan on it. */
+	void DrawSealMap(const struct FZSMenuPage& Page, float MX, float MY, float MS, float In, float Age);
+	/** The SEAL raid's orders (Ready 0-1: how far the valley is made ready). */
+	void DrawSealOrders(float Age, float Ready);
+	/** The gun, bottom right, in the SEAL raid: no box - the count, the magazine as a hairline, the gun's name, two grenades. */
+	void DrawSealAmmo(class UZSWeaponComponent* Weapons, float Scale);
+	/** A shade that fades out to one side, behind words over the world (Side 1: dark at the left; -1: dark at the right). */
+	void DrawSealShade(float X, float Y, float W, float H, float Alpha, int32 Side);
+	/** Where each row or tile was drawn, for the mouse. */
+	TArray<TPair<int32, FBox2D>> MenuHot;
 	void DrawBunker(class AZSBunkerGameMode* GM, float Scale);
 	void DrawTask(const AZSGameState_Survival* GS, float Scale);
 	/** Expeditions: the operation card (objectives, threat, haul), the LZ marker and the exfil hold. */
@@ -69,6 +81,8 @@ private:
 	/** A flat-coloured triangle (markers, arrows). */
 	void DrawTri(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FLinearColor& Color);
 public:
+	/** The menu item under this point of the screen, or none. */
+	int32 MenuItemAt(const FVector2D& At) const;
 	void ToggleFullMap() { bFullMap = !bFullMap; }
 	bool IsFullMapOpen() const { return bFullMap; }
 private:

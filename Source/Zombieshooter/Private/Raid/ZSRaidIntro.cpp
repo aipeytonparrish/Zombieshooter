@@ -72,7 +72,7 @@ bool AZSGameMode_Raid::TickIntro(float DeltaSeconds)
 		GS->Phase = EZSRaidPhase::Briefing;
 		GS->BriefingPage = 0;
 		GS->BriefingPageTime = Now;
-		GS->BriefingPageReadTime = AZSHUD::RaidBriefingPageLength(0, GS);
+		GS->BriefingPageReadTime = AZSRaidTerrain::IsSealTheatre() ? 3.4f : AZSHUD::RaidBriefingPageLength(0, GS);
 		Me->DisableInput(PC);
 		if (UZSWeaponComponent* W = Me->GetWeaponComponent())
 		{
@@ -390,6 +390,12 @@ void AZSGameMode_Raid::AdvanceBriefing(bool bAll)
 	}
 	const float Now = GetWorld()->GetTimeSeconds();
 	// A first press finishes the page that is still being read out; the next one turns it.
+	if (AZSRaidTerrain::IsSealTheatre())
+	{
+		// (One page of orders; the key works once the valley is ready.)
+		if (bAll || Now - GS->BriefingPageTime >= GS->BriefingPageReadTime) { BeginInsertion(); }
+		return;
+	}
 	if (!bAll && Now - GS->BriefingPageTime < GS->BriefingPageReadTime)
 	{
 		GS->BriefingPageTime = Now - 1000.f;

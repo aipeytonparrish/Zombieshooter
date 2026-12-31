@@ -290,6 +290,46 @@ bool AZSGameMode_Raid::MayFlank(const AZSRaidSoldier* Who, const AActor* Target)
 	return D > 700.f && D < FlankFarHere;
 }
 
+static TAutoConsoleVariable<int32> CVarSealFallBack(TEXT("zs.Seal.FallBack"), 1,
+	TEXT("SEAL raid: 1 = a man whose group is dead runs back to the next one; 0 = he fights where he stands, as before round 5."));
+
+bool AZSGameMode_Raid::WhereToFallBack(const AZSRaidSoldier* Who, const AActor* Enemy, FVector& Out) const
+{
+	if (CVarSealFallBack.GetValueOnGameThread() == 0 || !Who || !Enemy || IsMissionOver() || GetWorld()->GetTimeSeconds() - LastFallBackTime < 5.0)
+	{
+		return false;
+	}
+	const FVector Me = Who->GetActorLocation(), Foe = Enemy->GetActorLocation();
+	const float FoeOff = FVector::Dist2D(Me, Foe);
+	if (FoeOff < 1200.f) { return false; }   // (too close to turn his back)
+	int32 Dead = 0, Near = 0;
+	float Best = 9000.f;
+	bool bFound = false;
+	for (const AZSRaidSoldier* S : Soldiers)
+	{
+		if (!IsValid(S) || S == Who || S->Team != Who->Team) { continue; }
+		const FVector At = S->GetActorLocation();
+		const float D = FVector::Dist2D(At, Me);
+		if (!S->IsFit()) { Dead += D < 2200.f ? 1 : 0; continue; }
+		if (D < 2200.f) { ++Near; continue; }
+		if (D < Best && FVector::Dist2D(At, Foe) > FoeOff + 800.f) { Best = D; Out = At; bFound = true; }
+	}
+	return bFound && Dead >= 2 && Near <= 1;
+}
+
+void AZSGameMode_Raid::NoteFallBack(const AZSRaidSoldier* Who, const FVector& Spot)
+{
+	LastFallBackTime = GetWorld()->GetTimeSeconds();
+	++FellBack;
+	const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (Me && FVector::Dist2D(Me->GetActorLocation(), Who->GetActorLocation()) < 7000.f)
+	{
+		static const TCHAR* const Lines[] = { TEXT("They're falling back!"), TEXT("He's running for his friends. Stay on them."), TEXT("They're pulling back. Keep the pressure on.") };
+		Callout(NearestOfSquad(Me->GetActorLocation()), Lines[FellBack % 3], 2);
+	}
+	UE_LOG(LogZS, Log, TEXT("Raid: %s falls back %.0f m to the next of his own."), *Who->GetName(), FVector::Dist2D(Spot, Who->GetActorLocation()) / 100.f);
+}
+
 void AZSGameMode_Raid::NoteFlank(const AZSRaidSoldier* Who, const FVector& Spot)
 {
 	LastFlankTime = GetWorld()->GetTimeSeconds();

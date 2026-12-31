@@ -18,7 +18,7 @@
 # Run: blender -b --factory-startup --python Tools/Blender/hand_poses.py -- [--guns Garand,BAR] [--body SK_ZS_US_T1]
 #      [--render 1] [--res 960x540] [--inl 1]
 import sys, os
-HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
+HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")   # (the raid guns, --guns SF...: --body SK_ZS_Seal_Assault)
 ROOT5 = os.path.dirname(os.path.dirname(HERE))
 _argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 _my = {"guns": "Garand,Thompson,BAR,MP40,MG42,G41,G41B", "body": "SK_ZS_US_T1", "render": "1", "res": "960x540", "inl": "1",
@@ -38,7 +38,8 @@ os.makedirs(HANDS_OUT, exist_ok=True)
 TRIGGER = {"Garand": (-20.0, -3.0), "Thompson": (-10.3, 6.3), "BAR": (-22.3, 1.6), "MP40": (-9.3, 3.7), "MG42": (-24.4, 1.8),
            "G41": (-21.0, -1.7), "G41B": (-20.6, -2.3),
            "SFCQB": (-13.1, 0.6), "SFSCAR": (-12.6, -1.2), "SFDMR": (-21.0, -2.2), "SFLMG": (-11.9, -2.0), "SFShot": (-13.8, 0.3), "SFAK": (-11.8, 2.8),
-           "SFPKM": (-22.1, 2.6), "SFSVD": (-27.8, -4.6)}
+           "SFPKM": (-22.1, 2.6), "SFSVD": (-27.8, -4.6),
+           "SFM4": (-9.3, 2.0), "SF416": (-7.3, 1.5), "SFMK48": (-10.9, -2.9), "SFBolt": (-20.8, -1.6), "SFPDW": (5.7, 5.4)}
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 R_FINGER, R_TIP = 0.85, 0.7     # a finger's half thickness, cm
 

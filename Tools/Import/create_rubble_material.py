@@ -5,7 +5,7 @@
 Makes (ours, versioned) /Game/ZS/Materials/M_ZS_RubbleWorld. The pack's rubble pieces each came with a material of their
 own (a pale green concrete, a building's wall texture over a smooth dome); the KitBash3D brick materials put on them
 instead (their UVs are laid out for the kit's own meshes) came out stretched or one flat colour. This one ignores the
-UVs: it projects the textures from the world on three sides (triplanar) - KitBash3D's damaged brick wall and the pack's
+UVs: it projects the textures from the world on three sides (triplanar) - the valley's own mud brick and the pack's
 concrete, mixed by a cloud noise - with brick dust settled on the tops. Packs are only read, never changed.
 Parameters: Scale (cm the brick texture covers), Dust (0-1), Tint.
 """
@@ -80,9 +80,9 @@ def add(mat, a, apin, b, bpin, x, y):
 
 
 def rubble_world():
-    brick_bc = load(KB + "/KB3D_WWT_BrickwallDamaged_basecolor")
-    brick_n = load(KB + "/KB3D_WWT_BrickwallDamaged_normal")
-    brick_arm = load(KB + "/KB3D_WWT_BrickwallDamaged_arm")
+    brick_bc = load("/Game/ZS_Imported/Seal/Tiles/mudbrick_C")
+    brick_n = load("/Game/ZS_Imported/Seal/Tiles/mudbrick_N")
+    brick_arm = load("/Game/ZS_Imported/Seal/Tiles/mudbrick_ORH")
     conc_bc = load(PA + "/T_concrete_color")
     noise_t = load(ATMOS + "/T_smoothCloudsNoise_02_D")
     if not (brick_bc and brick_n and brick_arm and conc_bc):

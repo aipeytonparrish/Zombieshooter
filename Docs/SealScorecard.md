@@ -128,3 +128,41 @@ there, so the collision stays as it was. The test player now leaves roofs by its
 **Average 8.7, the same as round 3: the picture went up, the frame-rate score came down. It is not a 9.5, and no category is.**
 What holds it back now is mostly the owner's to give: playing it (gun feel, sound by ear, difficulty) and a yes or no on
 credits for sound. Without the owner there remain finer hands, more bodies, better grass and a frame rate test on a quiet PC.
+
+## Round 5 (30 December 2026)
+
+New since round 4: nothing of the 1947 war or the zombie game can be reached or is packed; an operator built from 75 pieces
+in 14 places; 12 guns with real parts on them; a third hour, before dawn, through night vision; a page of orders; STANDARD
+beside HARDCORE; a new menu, map, locker, armoury and in-raid display; a filmed, natural stance for the menu's hero shot;
+men whose group is dead run back to the next one; and a packaged game that starts without the editor.
+
+Found and fixed on the way: the packaged game crashed in the helicopter (nothing in the editor showed it); **the wind sat only
+8 dB under a firefight, so nothing was ever quiet** (measured from a recording: the quiet moments are now 7 to
+10 dB quieter); the distant shots' thumps ran together into one rumble; and the first big rock you pass floated on its own slab (44 such
+rocks were set deeper).
+
+"Safe" is a run where the test player could not be hurt. "Real" is one where it could. The test player is simple: it does not
+listen, plan or throw grenades.
+
+| Category | Score | Evidence | What keeps it from 9.5 |
+|---|---|---|---|
+| Insertion scene | 9.3 | Orders page and ride in all three hours, by night with goggles; `p_r`: the same in the packaged game | Nothing else flies or drives in the valley |
+| Map and environment | 9.2 | `r5late`, `rock2`: rocks stand in the ground | The grass and crops are a stand-in; one map |
+| Lighting and atmosphere | 9.4 | `r5late`, `night5`, `std2`: morning, evening and night, each played to the end | The shaded side of walls close by goes flat; one weather |
+| SEALs and outfits | 9.4 | `buy1` and the kit sheets: 75 pieces, eight kits, each seen on him from several sides | Fingers are coarse; a few pieces share a shape in another cloth |
+| Enemies | 9.1 | Unchanged since round 4 | Ten bodies for about 75 men |
+| Guns: look | 9.2 | 12 guns with sights, suppressors, grips, laser and light as real parts, 12 finishes, reloads checked | The arms are a pack's |
+| Guns: feel | 8.0 (provisional) | Recoil unchanged on purpose | The owner has not played it |
+| Sound | 7.8 (provisional) | `snd1`-`snd4`: loudness measured, wind and rumble brought down, insects at night, no drop-outs | **No voice is heard: every line is only a subtitle.** Not judged by ear |
+| Animation | 8.9 | A filmed stance for the operator; the filmed moves of rounds 1-3 | Walking, aiming and reloading come from packs |
+| Enemy and squad AI | 9.1 | `r5late`: 29 men went round the side and 13 fell back 23-63 m to their friends in one raid, and the team calls it; they see less by night | Not yet fought by a person |
+| Mission flow and tension | 9.2 | Safe wins `night5` (9:55) and `r5late` (10:54), real win `std2` (10:41); no dead end | One mission, and the same places each time |
+| Difficulty | 8.8 (provisional) | STANDARD, real: 1 win in 3 (`std1` lost before the gate, `std2` won, `std3` lost in the village). HARDCORE, real: 1 win in 17 since round 3, the last lost on the way out with the intel in hand | Only a person can say if it is fair |
+| HUD and menus | 9.4 | `fe` runs, `buy1`, `hud1`, `r5late` at up to 2560x1440 | The mouse in the menus was not tested by a person |
+| Rewards | 9.1 | Every win releases a piece of kit; pay for HARDCORE and COMBAT LOAD; `buy1`: buying takes the money and refuses when short | Whether it keeps you playing needs many runs |
+| Performance | 9.4 | `perf10`, 2560x1440, no cap, RTX 4090: 77-107 frames a second in every 8-second stretch, about 97 on average, worst frame 43 ms after the opening seconds | Measured to the compound, about 6 minutes, and only on this PC; one stop of 0.7 s in the opening seconds when the ride is skipped |
+| Stability | 9.1 | `final`: the packaged game from the orders to the debrief and back to the menu (safe win, 10:56 on the ground), longest stop 0.17 s; no crash in this round's last eight long runs, two of them packaged; save unchanged | One crash in the ride was found and fixed in the package this round; no long session by a person |
+
+**Average 9.0. Twelve of the sixteen are above 9.0. Four are not: gun feel, sound, difficulty and animation.** The first and
+the third wait for the owner to play. Sound needs real voices, and so a yes on spending credits. Animation needs filmed walking,
+aiming and reloading. No category is a 9.5.

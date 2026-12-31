@@ -3,12 +3,15 @@
 The game since 29 December 2026: a photorealistic, hardcore extraction shooter. A Navy SEAL team flies into an Afghan
 valley, takes the intel from a walled compound and flies out. In the code the mode is **Seal**
 (`Source/Zombieshooter/*/Seal`, class `AZSGameMode_Seal` on top of the raid, map `/Game/ZS/Maps/L_Raid`, URL option
-`?game=Seal`). The 1947 war still works from its own entry in the front end (`zs.War 1` makes it the default again).
+`?game=Seal`). Since 30 December nothing from the 1947 war or the zombie game can be reached: no menu, gun, outfit or text of
+theirs is left in play, and their files are kept out of the packaged game. The sources are still on disk.
 
 ## 1. The run
 
-1. **Front end.** The team stands by the helicopter on the pad: you, Mako, Brick and Doc. You choose your outfit, your
-   guns and their looks, and the hour: first light, or the end of the day (`zs.Seal.Hour`). Then you deploy.
+1. **Front end.** Your operator stands in front of the valley and wears exactly what you picked. Behind the menu are the
+   operator's locker, the armoury, the service record and the settings. The deploy page has the map and three choices:
+   the hour (first light, the end of the day, or before dawn), the opposition (hardcore or standard) and your guns.
+   Then one page of orders, read while the valley is made ready.
 2. **Insertion.** About 37 seconds: the helicopter comes over the last ridge, then you sit in its open door next to a
    team mate, with the valley and the village below. You can look around. It lands in the dry river bed, two of the
    team jump off beside you, and you follow them out with control.
@@ -24,16 +27,27 @@ valley, takes the intel from a walled compound and flies out. In the code the mo
 7. **Debrief.** What you earned, line by line, the team's numbers, your level and what you unlock next.
 
 How they fight: a man may go round the side of you or of a team mate (one every 9 seconds at most), machine gunners
-fire on where you last were, and a few carry rocket launchers. The debrief's log line counts all three.
+fire on where you last were, and a few carry rocket launchers. The debrief's log line counts them.
+A man whose group is dead breaks off, once, and runs back to the next group (`zs.Seal.FallBack`).
 
 Names: **Kestrel** is the team, **Anchor** is command, **Longbow** is the helicopter. The enemy is an arms ring led by
 the Quartermaster. No real group, nationality or faith is named for them.
 
-## 2. Rewards
+**Hardcore** is the default. **Standard** gives the enemy slower, wilder and weaker fire. **Before dawn** is played through night
+vision goggles [N]: the guards see far less, the squad's lasers show, and a strobe marks the pickup.
 
-Pay for the intel, the Quartermaster, each man down, the team home whole and no harm to civilians. Experience raises
-your level, and levels plus pay open outfits and guns. The state is its own block in the profile (`FZSSealState`), so
-nothing from the earlier modes is lost. Tests always run with `-ZSNoSave`.
+## 2. The operator, the guns and the rewards
+
+- **75 pieces in 14 places** (face, headgear, goggles, headset, eyewear, neck, shirt, carrier, pack, belt, holster, trousers,
+  gloves, boots), each with its own colours: twelve for cloth, three to seven for the rest. Eight ready-made sets. The gloves and
+  sleeves you pick are the ones you see in first person. Code: `ZSSealKit`, list: `ZSSealKitItems.inl`.
+- **12 guns, 12 attachments and 12 finishes** (`ZSSealGuns`). Attachments are real parts on the gun: sights you look through,
+  suppressors, bipod, grip, laser and light [L].
+- **Pay** for the intel, the Quartermaster, each man down, the team home whole and no harm to civilians. Hardcore adds $2,000 and
+  a combat load $1,000. Experience raises your level; levels and pay open the rest.
+- **Every win also releases one piece** you do not own yet, better for more side jobs and for everybody home.
+- The state is its own block in the profile (`FZSSealState`), so nothing from the earlier modes is lost. Tests always run with
+  `-ZSNoSave`.
 
 ## 3. How the art was made
 
@@ -55,20 +69,24 @@ nothing from the earlier modes is lost. Tests always run with `-ZSNoSave`.
   The game moves them (`ZSFaces.cpp`). Men behind glasses, goggles or a visor do not blink.
 - **Motion.** Higgsfield filmed 23 clips of single performers (`kling_4_0_flash`, 720p). Meshy `video_to_motion` turned
   them into motion, and `Tools/Seal/retarget.py` put them on the game's skeleton.
-- **Import.** `sh Tools/Seal/import.sh` rebuilds everything in the project from `SourceArt/ThirdParty/SealAfghan`.
+- **Kit** (round 5). Higgsfield drew the pieces, Meshy modelled them, `cut_body.py` cut the operator into parts that fit
+  together and `fit_gear.py` fits each piece to him. Camouflage is drawn by `camo.py`, not by an AI.
+- **Interface art** (round 5). Emblem, map paper and backdrops came from Higgsfield; `pack_ui.py` prepares them. The kit and gun
+  cards are pictures of the real models (`kit_thumbs.py`, `gun_thumbs.py`).
+- **Import.** `sh Tools/Seal/import_kit.sh` brings in the kit, the interface and the guns' parts. `sh Tools/Seal/import.sh` rebuilds everything in the project from `SourceArt/ThirdParty/SealAfghan`.
 
 None of the Meshy or Higgsfield files are in the public repository (`/Game/ZS_Imported` and `SourceArt/ThirdParty` are
 ignored). From a clone the mode starts, but without its art.
 
 ## 4. Credits used
 
-| Account | Start | Used in rounds 1-2 | Used in round 3 | Used in round 4 | This mode in all | Balance, 30 Dec |
-|---|---|---|---|---|---|---|
-| Meshy | 13,804 | 4,862 | 352 (six more fighter bodies) | 267 (stall, goat, laundry, pump, threshing floor, tries for leaves) | 5,481 | 7,343 |
-| Higgsfield | 2,118.9 | 235 | 0 | 4.5 (flat pictures of leaves) | 239.5 | 1,681.15 |
+| Account | Start | Rounds 1-2 | Round 3 | Round 4 | Round 5 | This mode in all | Balance now |
+|---|---|---|---|---|---|---|---|
+| Meshy | 13,804 | 4,862 | 352 | 267 | 846 (kit, guns, attachments) | 6,327 | 4,314 |
+| Higgsfield | 2,118.9 | 235 | 0 | 4.5 | 157 (pictures of kit, interface art, three stance films) | 396.5 | 1,338.4 |
 
-The balances fell by more than this mode used: other work on the same accounts took about 980 Meshy and 198 Higgsfield
-credits on 29 and 30 December. No credits were bought and no plan was changed. ElevenLabs was not used.
+Balances read on 30 December, 21:32 UTC. They fell by more than this mode used, because other work runs on the same accounts.
+No credits were bought and no plan was changed. ElevenLabs was not used.
 
 ## 5. What is still a stand-in
 
@@ -80,13 +98,28 @@ credits on 29 and 30 December. No credits were bought and no plan was changed. E
 | Muzzle flash, sparks, blood, smoke | Existing effect packs | Same |
 | The magazine in the pistol, the soft smoke | Made of simple shapes in code | Small and seldom seen |
 | Men's walking, running, aiming, reloading | Existing motion packs | Filmed clips cover deaths, hits, guards, civilians and the ride |
-| Front end poses | Existing menu poses | Same |
+| The men who stand and sit in the background | Existing motion packs | Same. The operator's own stance in the menu is filmed |
 
 In play since round 3: our own pistol with a moving slide, the battle rifle's magnified scope, suppressors, night vision
 goggles on the team's helmets, the enemy's rocket launcher, and the filmed door kick, intel, signal, radio and boarding
 moves. Still unused: the filmed kneel and wounded clips (the packs' versions join up better with the men's other moves).
 
-## 6. Testing
+## 6. The playable build
+
+`Tools/Package/package.ps1` makes it in `Builds/Kestrel/Windows` (about 6 GB, git-ignored: it holds packs that may not be
+passed on). It first makes the list of what goes in (`make_cook_list.py`): what test runs were seen to load
+(`-ZSLoadList=name`), the folders the code picks from by name, and nothing of the older games. A new gun, sound or piece of
+kit that the code names in full is found by itself; `make_cook_list.py --scan` shows what it does not know.
+
+- **Always play the packaged game before handing it over.** What the editor forgives can stop the packaged game: switching off a part of
+  a particle effect while running ended the first package in the middle of the helicopter ride. The code now leaves the
+  effect whole and gives its light no radius.
+- It is a Development build, so the test commands work in it. It keeps its own save, apart from the editor's.
+- Start it with `Builds/Kestrel/Windows/Kestrel.exe`. The copy handed to the owner began with a copy of their progress and settings
+  (`Zombieshooter/Saved` beside it); from then on the two go their own ways. Copy that
+  folder somewhere safe before making the package again: whether it survives has not been checked.
+
+## 7. Testing
 
 - `Tools/Test/build.ps1` builds, `Tools/Test/seal.ps1` runs one launch with pictures, `Tools/Test/perf.ps1` measures
   the frame rate at 2560x1440 and `Tools/Test/sheet.py` puts the pictures of a run on one sheet.
@@ -106,6 +139,9 @@ moves. Still unused: the filmed kneel and wounded clips (the packs' versions joi
 - `au.ForceSyncAudioDecodes=1`: the sound thread unpacks its own sounds. Before that, a busy PC made the gunfire cut out
   (28 times in one run, once for 2 seconds). Switched on and off through one raid it made no measurable difference to
   the frame rate.
+- **Sound can be measured, not only played.** `ZSRaid+rec` and `ZSRaid+recstop` save what the speakers get, `Tools/Test/sound.py` gives
+  its loudness and tone, and `Tools/Test/mute.ps1` keeps the PC quiet meanwhile (it must finish before the game closes:
+  Windows remembers a mute). Numbers do not say whether it sounds good.
 - `ZSRaid+pinch+R` tries a person's body in every place within R metres and reports any it could not leave.
 - `zs.Raid.FacesTest=1|2|3` holds every face talking, wincing or with its eyes shut.
 - Close other heavy programs before measuring the frame rate. With Unity, Roblox Studio, Blender and a video encoder

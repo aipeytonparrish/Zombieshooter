@@ -36,7 +36,15 @@
 #include "Engine/Texture.h"
 #include "Seal/ZSSealHelo.h"
 #include "Seal/ZSSealMap.h"
+#include "Seal/ZSSealGuns.h"
+#include "Weapons/ZSWeaponCatalog.h"
 #include "Seal/ZSSealMenus.h"
+#include "Seal/ZSSealKit.h"
+#include "Engine/RectLight.h"
+#include "Components/RectLightComponent.h"
+#include "Components/LightComponent.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 
 static TAutoConsoleVariable<float> CVarFrontEndYaw(TEXT("zs.FrontEnd.Yaw"), 45.f,
 	TEXT("Military front end: the way the menu camera looks across the staging area (degrees from north; 45 = north-east, the low sun behind the camera lighting the team and the dunes; -80 = into the dusk with the compound on the horizon). Read when the front end opens."));
@@ -51,8 +59,8 @@ static bool IsWarFront()
 	return ZSBunkerMenus::IsMilitary() && ZSWar::IsOn();
 }
 
-static TAutoConsoleVariable<FString> CVarFrontEndSeal(TEXT("zs.FrontEnd.Seal"), TEXT("20:1900:250:58:300"),
-	TEXT("SEAL front end: the camera's facing (degrees from north), then the helicopter: cm behind the operator, cm to the right, its turn from the camera's facing; then the operator's own offset north of the landing zone, cm."));
+static TAutoConsoleVariable<FString> CVarFrontEndSeal(TEXT("zs.FrontEnd.Seal"), TEXT("20:-5000:3800:-24"),
+	TEXT("SEAL front end: the camera's facing (degrees from north), where the operator stands (X:Y, cm: the lane in the village, the poplars and the range behind him), and his turn from facing the camera."));
 static float SealFront(int32 I)
 {
 	TArray<FString> N;
@@ -80,8 +88,7 @@ FVector AZSFrontEndGameMode::StagingSpot()
 	}
 	if (IsSealFront())
 	{
-		const FVector Lz = AZSSealMap::Layout().Point(TEXT("lz"));
-		return AZSRaidTerrain::OnGround(Lz.X + SealFront(4), Lz.Y);
+		return AZSRaidTerrain::OnGround(SealFront(1), SealFront(2));
 	}
 	// The landing zone where Mule picks the team up: dead level, 200 m east of the compound, open to the west.
 	return AZSRaidTerrain::OnGround(ZSRaidLayout::Extraction + FVector2D(400.f, 600.f));
@@ -110,6 +117,12 @@ AZSStation* AZSFrontEndGameMode::SpawnStation(int32 Type, const FVector& Where, 
 		St->bFieldDress = true;
 		St->FinishSpawning(T);
 		St->SetSignHidden(true);
+		if (IsSealFront())
+		{
+			// (The portrait has its own light: the locker's lamp stood on him like a torch.)
+			TInlineComponentArray<ULightComponent*> Its(St);
+			for (ULightComponent* L : Its) { L->SetVisibility(false); }
+		}
 	}
 	return St;
 }
@@ -127,6 +140,7 @@ void AZSFrontEndGameMode::InitGame(const FString& MapName, const FString& Option
 	const bool bWar = IsWarFront();
 	AZSRaidTerrain::SetWarTheatre(bWar);
 	AZSRaidTerrain::SetSealTheatre(IsSealFront());
+	AZSRaidTerrain::SetPortrait(IsSealFront());
 	AZSRaidTerrain::SetWarWeather(0);   // (the hero stands in the dusk whatever the last mission was)
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -228,76 +242,208 @@ void AZSFrontEndGameMode::ShowWarOperator(uint8 InSide, int32 Tier, FName Gun, b
 	UE_LOG(LogZS, Log, TEXT("Front end: the operator is %s tier %d with %s."), *ZSWar::SideName(Side), Tier, *S->GunId.ToString());
 }
 
-void AZSFrontEndGameMode::ShowSealOperator(int32 Outfit, FName Gun)
+void AZSFrontEndGameMode::ShowSealOperator(const FString& Wears, FName Gun, const TArray<FName>& Parts)
 {
 	UWorld* World = GetWorld();
-	AZSStation* Locker = nullptr;
+	const FString Key = TEXT("seal/") + (Wears.IsEmpty() ? ZSSealKit::Current(this).Key() : Wears) + TEXT("/") + Gun.ToString() + FString::JoinBy(Parts, TEXT(""), [](FName P) { return TEXT("+") + P.ToString(); });
+	if (!World || (Operator && Key == OperatorKey)) { return; }
 	for (TActorIterator<AZSStation> It(World); It; ++It)
 	{
-		if (It->Type == EZSStationType::Character) { Locker = *It; break; }
+		// (The locker's own mannequin is not the man.)
+		if (USkeletalMeshComponent* Spot = It->Type == EZSStationType::Character ? It->FindComponentByClass<USkeletalMeshComponent>() : nullptr) { Spot->SetHiddenInGame(true, true); }
 	}
-	USkeletalMeshComponent* Spot = Locker ? Locker->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
-	const FString Key = FString::Printf(TEXT("seal/%d/%s"), Outfit, *Gun.ToString());
-	if (!Spot || (Operator && Key == OperatorKey)) { return; }
-	if (Operator) { Operator->Destroy(); Operator = nullptr; }
 	OperatorKey = Key;
-	Spot->SetHiddenInGame(true, true);
-	const FTransform T(FRotator(0.f, Spot->GetComponentRotation().Yaw + 90.f, 0.f), Spot->GetComponentLocation() + FVector(0.f, 0.f, 98.f));
+	if (Operator && Operator->Rewear(Wears))      // (the same man in other clothes or with another gun: he goes on breathing)
+	{
+		if (Operator->GunId != Gun || Operator->GunParts != Parts) { Operator->Rearm(Gun, Parts); }
+		return;
+	}
+	float Phase = 0.f;
+	if (Operator) { Operator->Destroy(); Operator = nullptr; }
+	else { OperatorYaw = CameraYaw() + 180.f + SealFront(3); }
+	const FTransform T(FRotator(0.f, OperatorYaw + OperatorTurn, 0.f), Staging(0.f, 0.f, 96.f));
 	AZSRaidSoldier* S = World->SpawnActorDeferred<AZSRaidSoldier>(AZSRaidSoldier::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!S) { return; }
 	S->Team = EZSRaidTeam::Seal;
-	S->BodyIndex = ZSCharacterCatalog::SealBody + FMath::Clamp(Outfit, 0, ZSCharacterCatalog::SealBodies - 1);
+	S->BodyIndex = ZSCharacterCatalog::KitBody;
+	S->Wears = Wears;
 	S->GunId = Gun;
+	S->GunParts = Parts;
 	S->CallSign = FText::FromString(TEXT("Kestrel One"));
 	S->FinishSpawning(T);
 	S->SetRiding(true);
-	S->SetMenuPose(1, 0.f);
+	S->SetMenuPose(8, Phase);
 	Operator = S;
+}
+
+static TAutoConsoleVariable<FString> CVarBench(TEXT("zs.FrontEnd.Bench"), TEXT("0.41:0.235:-0.02:12:-4"),
+	TEXT("SEAL front end, the armoury: the gun's length as a share of the frame's width, its middle right of and above the frame's middle (shares of the width), its turn towards the lens and its tilt (degrees)."));
+
+void AZSFrontEndGameMode::ShowBenchGun(FName Gun, const TArray<FName>& Parts)
+{
+	const FString Key = Gun.ToString() + FString::JoinBy(Parts, TEXT(""), [](FName P) { return TEXT("+") + P.ToString(); });
+	if (Bench && Key == BenchKey) { return; }
+	const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(Gun);
+	if (!E || !E->Class) { return; }
+	if (Bench) { Bench->Destroy(); Bench = nullptr; }
+	const FTransform T(FRotator::ZeroRotator, StagingSpot() + FVector(0.f, 0.f, 128.f));
+	AZSWeaponBase* W = GetWorld()->SpawnActorDeferred<AZSWeaponBase>(E->Class, T, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!W) { return; }
+	W->ItemId = E->ItemId;
+	W->Attachments = Parts;
+	W->FinishSpawning(T);
+	W->PrepareThirdPerson();
+	W->SetActorEnableCollision(false);
+	BenchKey = Key;
+	Bench = W;
+	FBox Box(ForceInit);
+	TArray<UStaticMeshComponent*> All;
+	W->GetComponents<UStaticMeshComponent>(All);
+	for (const UStaticMeshComponent* C : All)
+	{
+		if (C->IsVisible() && C->GetStaticMesh()) { Box += C->GetStaticMesh()->GetBoundingBox().TransformBy(C->GetComponentTransform().GetRelativeTransform(W->GetActorTransform())); }
+	}
+	BenchMiddle = Box.IsValid ? Box.GetCenter() : FVector::ZeroVector;
+	// (The same scale for every rifle would make the little one a toy: half way between true size and filling its place.)
+	BenchLong = Box.IsValid ? FMath::Clamp(Box.GetSize().X, 18.f, 130.f) : 90.f;
+	for (AActor* A : { static_cast<AActor*>(W) }) { A->SetActorHiddenInGame(!bBench); }
+	PlaceBench(0.f);
+}
+
+void AZSFrontEndGameMode::PlaceBench(float DeltaSeconds)
+{
+	if (!Bench || !bBench) { return; }
+	TArray<FString> N;
+	CVarBench.GetValueOnGameThread().ParseIntoArray(N, TEXT(":"));
+	auto V = [&N](int32 I, float D) { return N.IsValidIndex(I) ? FCString::Atof(*N[I]) : D; };
+	const float Wide = 2.f * FMath::Tan(FMath::DegreesToRadians(ShotTo.Fov * 0.5f)), Yaw = CameraYaw();
+	const float Away = FMath::Clamp(FMath::Lerp(BenchLong, 95.f, 0.3f) / (FMath::Max(V(0, 0.44f), 0.1f) * Wide), 60.f, 420.f);
+	const FRotator Look(ShotTo.Look);
+	const FVector Middle = ShotTo.At + Look.RotateVector(FVector(Away, V(1, 0.22f) * Wide * Away, V(2, 0.f) * Wide * Away));
+	const float T = static_cast<float>(FMath::Fmod(GetWorld()->GetTimeSeconds(), 3600.0));
+	// (Its right side to the lens, the muzzle to the right; it turns with the drag, and breathes a little so the light runs along it.)
+	const FQuat Q = FRotator(V(4, -4.f) * 0.f, Yaw + 90.f + V(3, 14.f) + OperatorTurn + FMath::Sin(T * 0.45f) * 2.5f, 0.f).Quaternion() * FRotator(V(4, -4.f), 0.f, 0.f).Quaternion();
+	Bench->SetActorLocationAndRotation(Middle - Q.RotateVector(BenchMiddle), Q);
+	ShotTo.Focus = Away;
+	if (Lamps.Num() > 1)
+	{
+		const FVector At[] = { Middle + Look.RotateVector(FVector(-110.f, -90.f, 150.f)), Middle + Look.RotateVector(FVector(120.f, 60.f, 110.f)) };
+		for (int32 i = 0; i < 2; ++i)
+		{
+			if (URectLightComponent* C = Lamps[i] ? Cast<URectLightComponent>(Lamps[i]->GetLightComponent()) : nullptr)
+			{
+				Lamps[i]->SetActorLocationAndRotation(At[i], (Middle - At[i]).Rotation());
+				C->SetIntensity(i == 0 ? 5.f : 5.f);
+				C->SetSourceWidth(i == 0 ? 130.f : 90.f);
+				C->SetSourceHeight(i == 0 ? 60.f : 30.f);
+				C->SetLightColor(i == 0 ? FLinearColor(1.f, 0.97f, 0.93f) : FLinearColor(1.f, 0.88f, 0.72f));
+			}
+		}
+		LampsWere.Reset();
+	}
+}
+
+static TAutoConsoleVariable<FString> CVarFrontEndCam(TEXT("zs.FrontEnd.Cam"), TEXT("345:-62:135:37:0.6:2.4"),
+	TEXT("SEAL front end: the portrait's camera: cm in front of him, cm to the right of him (negative: he stands right of the middle), cm up, field of view, pitch, f-stop."));
+static TAutoConsoleVariable<FString> CVarFrontEndKey(TEXT("zs.FrontEnd.Key"), TEXT("-230:-200:220:2.3:38:0.97:0.93:1.7"),
+	TEXT("SEAL front end: the key light on his face: F:R:U from his feet (F negative = towards the camera), candelas, source radius, then its colour's green and blue against red... and the rim's strength against the key."));
+
+AZSFrontEndGameMode::FShot AZSFrontEndGameMode::MakeShot(FName Name) const
+{
+	TArray<FString> N;
+	CVarFrontEndCam.GetValueOnGameThread().ParseIntoArray(N, TEXT(":"));
+	auto V = [&N](int32 I, float D) { return N.IsValidIndex(I) ? FCString::Atof(*N[I]) : D; };
+	float Dist = V(0, 330.f), Right = V(1, -60.f), Up = V(2, 128.f), Fov = V(3, 37.f), Pitch = V(4, 1.f), Stop = V(5, 2.4f);
+	// (The wardrobe's close-ups: the piece in the clear right half of the frame. cm away, right, up, field of view, pitch, f-stop.)
+	struct FClose { const TCHAR* Name; float D, R, U, F, P, S; };
+	static const FClose Close[] = { { TEXT("KIT"), 485.f, -90.f, 108.f, 44.f, -0.3f, 3.2f }, { TEXT("FACE"), 165.f, -24.f, 168.f, 34.f, 0.f, 4.f }, { TEXT("HEAD"), 175.f, -26.f, 172.f, 36.f, -1.f, 4.f }, { TEXT("NVG"), 165.f, -24.f, 174.f, 34.f, -1.f, 4.f },
+		{ TEXT("EARS"), 165.f, -24.f, 170.f, 34.f, -1.f, 4.f }, { TEXT("EYES"), 160.f, -23.f, 168.f, 33.f, 0.f, 4.f }, { TEXT("NECK"), 175.f, -26.f, 160.f, 36.f, 0.f, 4.f }, { TEXT("TOP"), 260.f, -44.f, 134.f, 40.f, -1.f, 3.5f }, { TEXT("VEST"), 230.f, -38.f, 134.f, 40.f, -2.f, 3.5f },
+		{ TEXT("PACK"), 270.f, -46.f, 134.f, 40.f, -2.f, 3.5f }, { TEXT("BELT"), 220.f, -38.f, 106.f, 38.f, -2.f, 3.5f }, { TEXT("HOLSTER"), 220.f, -38.f, 92.f, 38.f, -2.f, 3.5f }, { TEXT("LEGS"), 300.f, -52.f, 70.f, 40.f, -2.f, 3.5f }, { TEXT("HANDS"), 200.f, -34.f, 116.f, 36.f, -3.f, 3.5f },
+		{ TEXT("FEET"), 210.f, -38.f, 44.f, 38.f, -9.f, 3.5f }, { TEXT("GUN"), 345.f, -62.f, 135.f, 37.f, 0.6f, 5.6f } };
+	for (const FClose& C : Close) { if (Name == C.Name) { Dist = C.D; Right = C.R; Up = C.U; Fov = C.F; Pitch = C.P; Stop = C.S; } }
+	const float Yaw = CameraYaw();
+	FShot S;
+	S.At = StagingSpot() + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(-Dist, Right, 0.f)) + FVector(0.f, 0.f, Up);
+	S.Look = FRotator(Pitch, Yaw, 0.f);
+	S.Fov = Fov;
+	S.Focus = Dist - 12.f;
+	S.Stop = Stop;
+	return S;
+}
+
+void AZSFrontEndGameMode::SetShot(FName Name, bool bCut)
+{
+	if (bShotSet && Name == ShotName && !bCut) { return; }
+	ShotName = Name;
+	ShotTo = MakeShot(Name);
+	ShotFrom = bShotSet && !bCut ? ShotNow : ShotTo;
+	ShotAlpha = bShotSet && !bCut ? 0.f : 1.f;
+	bShotSet = true;
+	// (The piece on his back or his right thigh: he turns to show it.)
+	OperatorTurnTo = Name == TEXT("PACK") ? 165.f : Name == TEXT("HOLSTER") ? -38.f : Name == TEXT("EARS") ? -40.f : 0.f;
+	const bool bNow = Name == TEXT("GUN");
+	if (bNow != bBench) { ShotAlpha = 1.f; OperatorTurn = OperatorTurnTo; LampsWere.Reset(); }      // (a cut: he is gone and the gun is there)
+	bBench = bNow;
+	if (Bench) { Bench->SetActorHiddenInGame(!bBench); }
+	if (Operator)
+	{
+		TArray<AActor*> Held;
+		Operator->GetAttachedActors(Held, true, true);
+		Held.Add(Operator);
+		if (Operator->GetGun()) { Held.AddUnique(Operator->GetGun()); }
+		for (AActor* A : Held) { A->SetActorHiddenInGame(bBench); }
+	}
+	PlaceBench(0.f);
+}
+
+void AZSFrontEndGameMode::PlaceLamps()
+{
+	const FString Now = CVarFrontEndKey.GetValueOnGameThread();
+	if (Now == LampsWere) { return; }
+	LampsWere = Now;
+	TArray<FString> N;
+	Now.ParseIntoArray(N, TEXT(":"));
+	auto V = [&N](int32 I, float D) { return N.IsValidIndex(I) ? FCString::Atof(*N[I]) : D; };
+	const FVector Chest = Staging(0.f, 0.f, 140.f);
+	for (int32 i = 0; i < Lamps.Num(); ++i)
+	{
+		ARectLight* L = Lamps[i];
+		URectLightComponent* C = L ? Cast<URectLightComponent>(L->GetLightComponent()) : nullptr;
+		if (!C) { continue; }
+		const FVector At = i == 0 ? Staging(V(0, -230.f), V(1, -230.f), V(2, 235.f)) : Staging(170.f, 190.f, 240.f);      // (the second: the sun's edge, carried round to the lens's side)
+		const float Width = i == 0 ? V(4, 34.f) * 2.f : 40.f;
+		L->SetActorLocationAndRotation(At, (Chest - At).Rotation());
+		C->SetIntensity(V(3, 4.f) * (i == 0 ? 1.f : V(7, 1.6f)));
+		C->SetSourceWidth(Width);
+		C->SetSourceHeight(Width * 1.3f);
+		C->SetLightColor(i == 0 ? FLinearColor(1.f, V(5, 0.92f), V(6, 0.8f)) : FLinearColor(1.f, 0.80f, 0.58f));
+	}
 }
 
 void AZSFrontEndGameMode::DressSealStaging()
 {
+	// He stands alone: a portrait. The low sun behind his shoulder draws his edge; one big soft light is on his face, as
+	// a photographer would hold it; the village lane and the range lie out of focus behind him.
 	UWorld* World = GetWorld();
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	const float Yaw = CameraYaw();
-	Helo = World->SpawnActor<AZSSealHelo>(AZSSealHelo::StaticClass(), FTransform(FRotator(0.f, Yaw + SealFront(3), 0.f), Staging(SealFront(1), SealFront(2))), Params);
-	if (Helo && Helo->HasBody()) { Helo->Park(); }
-	else if (Helo) { Helo->Destroy(); Helo = nullptr; }
-	// The three who fly with him, in the raid's own outfits, waiting.
-	struct FMan { const TCHAR* Name; int32 Body; const TCHAR* Gun; float F, R, Face; int32 Pose; float Phase; };
-	static const FMan Men[] = { { TEXT("Mako"), 15, TEXT("SF_DMR"), 420.f, -110.f, 165.f, 2, 2.1f }, { TEXT("Brick"), 1, TEXT("SF_LMG"), 330.f, 330.f, 205.f, 4, 4.3f }, { TEXT("Doc"), 16, TEXT("SF_SCAR"), 700.f, 120.f, 190.f, 1, 5.7f } };
-	for (const FMan& M : Men)
+	for (int32 i = 0; i < 2; ++i)
 	{
-		const FTransform T(FRotator(0.f, Yaw + M.Face, 0.f), Staging(M.F, M.R, 96.f));
-		AZSRaidSoldier* S = World->SpawnActorDeferred<AZSRaidSoldier>(AZSRaidSoldier::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (!S) { continue; }
-		S->Team = EZSRaidTeam::Seal;
-		S->BodyIndex = ZSCharacterCatalog::SealBody + M.Body;
-		S->GunId = M.Gun;
-		S->CallSign = FText::FromString(M.Name);
-		S->FinishSpawning(T);
-		S->SetRiding(true);
-		S->SetMenuPose(M.Pose, M.Phase);
+		ARectLight* L = World->SpawnActor<ARectLight>(ARectLight::StaticClass(), FTransform(Staging(0.f, 0.f, 300.f)), Params);
+		URectLightComponent* C = L ? Cast<URectLightComponent>(L->GetLightComponent()) : nullptr;
+		if (!C) { continue; }
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetIntensityUnits(ELightUnits::Candelas);
+		C->SetAttenuationRadius(700.f);
+		C->SetCastShadows(true);
+		C->SetSpecularScale(0.6f);
+		C->SetVolumetricScatteringIntensity(0.f);
+		Lamps.Add(L);
 	}
-	auto Light = [World, &Params](const FVector& At, float Candelas, float Radius, const FLinearColor& Colour)
-	{
-		if (APointLight* L = World->SpawnActor<APointLight>(APointLight::StaticClass(), FTransform(At), Params))
-		{
-			UPointLightComponent* C = Cast<UPointLightComponent>(L->GetLightComponent());
-			C->SetMobility(EComponentMobility::Movable);
-			C->SetIntensityUnits(ELightUnits::Candelas);
-			C->SetIntensity(Candelas);
-			C->SetAttenuationRadius(Radius);
-			C->SetLightColor(Colour);
-			C->SetSourceRadius(20.f);
-			C->SetCastShadows(false);
-		}
-	};
-	Light(Staging(-190.f, -260.f, 210.f), 10.f, 600.f, FLinearColor(1.f, 0.88f, 0.74f));
-	Light(Staging(150.f, 40.f, 230.f), 6.f, 700.f, FLinearColor(0.85f, 0.9f, 1.f));
-	ShowSealOperator(ZSSealMenus::Outfit(this), ZSSealMenus::Primary(this));
-	UE_LOG(LogZS, Log, TEXT("Front end: Kestrel is on the landing zone%s."), Helo ? TEXT(" with the helicopter") : TEXT(" (no helicopter model here)"));
+	PlaceLamps();
+	ShowSealOperator(FString(), ZSSealGuns::Primary(this), ZSSealGuns::Fitted(this, ZSSealGuns::Primary(this)));
+	SetShot(TEXT("MAIN"), true);
+	UE_LOG(LogZS, Log, TEXT("Front end: Kestrel One stands in the village."));
 }
 
 AActor* AZSFrontEndGameMode::ChoosePlayerStart_Implementation(AController* Player)
@@ -332,7 +478,35 @@ void AZSFrontEndGameMode::Tick(float DeltaSeconds)
 		UE_LOG(LogZS, Log, TEXT("Front end: the menu camera is at F %.0f R %.0f up %.0f, turned %.0f deg, pitch %.1f."),
 			Rel.X, Rel.Y, Rel.Z, FRotator::NormalizeAxis(Cam->GetActorRotation().Yaw - CameraYaw()), Cam->GetActorRotation().Pitch);
 	}
-	const float Amt = FMath::Clamp(CVarFrontEndDrift.GetValueOnGameThread(), 0.f, 3.f);
+	if (bShotSet)
+	{
+		if (!bBench) { PlaceLamps(); }
+		// The shot: eased from one to the next over a second, the lens and the focus with it. (Tests move the camera by its CVar: read again.)
+		ShotTo = MakeShot(ShotName);
+		PlaceBench(DeltaSeconds);
+		ShotAlpha = FMath::Min(1.f, ShotAlpha + DeltaSeconds / 0.9f);
+		const float A = ShotAlpha * ShotAlpha * ShotAlpha * (ShotAlpha * (6.f * ShotAlpha - 15.f) + 10.f);
+		ShotNow.At = FMath::Lerp(ShotFrom.At, ShotTo.At, A);
+		ShotNow.Look = FRotator(FMath::Lerp(ShotFrom.Look.Pitch, ShotTo.Look.Pitch, A), ShotTo.Look.Yaw, 0.f);
+		ShotNow.Fov = FMath::Lerp(ShotFrom.Fov, ShotTo.Fov, A);
+		ShotNow.Focus = FMath::Lerp(ShotFrom.Focus, ShotTo.Focus, A);
+		ShotNow.Stop = FMath::Lerp(ShotFrom.Stop, ShotTo.Stop, A);
+		DriftBase = FTransform(ShotNow.Look, ShotNow.At);
+		if (const ACameraActor* CA = Cast<ACameraActor>(Cam))
+		{
+			UCameraComponent* C = CA->GetCameraComponent();
+			C->SetFieldOfView(ShotNow.Fov);
+			C->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
+			C->PostProcessSettings.DepthOfFieldFocalDistance = ShotNow.Focus;
+			C->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+			C->PostProcessSettings.DepthOfFieldFstop = ShotNow.Stop;
+			C->PostProcessSettings.bOverride_DepthOfFieldSensorWidth = true;
+			C->PostProcessSettings.DepthOfFieldSensorWidth = 36.f;
+		}
+		OperatorTurn = FMath::FInterpTo(OperatorTurn, OperatorTurnTo, DeltaSeconds, 4.f);
+		if (Operator) { Operator->SetActorRotation(FRotator(0.f, OperatorYaw + OperatorTurn, 0.f)); }
+	}
+	const float Amt = (bShotSet ? 0.5f : 1.f) * FMath::Clamp(CVarFrontEndDrift.GetValueOnGameThread(), 0.f, 3.f);
 	const float T = static_cast<float>(FMath::Fmod(GetWorld()->GetRealTimeSeconds(), 3600.0));
 	// Slow, uneven sines (no common period to notice): sideways and up-down a few centimetres, a little in and out,
 	// and the aim wandering under a degree.

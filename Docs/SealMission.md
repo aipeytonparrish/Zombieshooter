@@ -1,5 +1,7 @@
 # The raid: a Navy SEAL squad mission (Operation Ember Tide)
 
+> **Replaced on 29 December 2026** by Operation COLD LANTERN ([SealAfghanistan.md](SealAfghanistan.md)). Kept as a record.
+
 Started 2026-12-16 20:12, built overnight as one round of 20 builds. In the code the mode is called **Raid**
 (`Source/Zombieshooter/*/Raid`, classes `ZSRaid*`, map `/Game/ZS/Maps/L_Raid`, URL option `?game=Raid`).
 The zombie modes, their maps and menus are untouched and still reachable; the raid is the first thing PLAY offers.

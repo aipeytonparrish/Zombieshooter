@@ -5,7 +5,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
-#include "NiagaraRendererProperties.h"
+#include "NiagaraLightRendererProperties.h"
 #include "UObject/UObjectHash.h"
 #include "Sound/SoundBase.h"
 #include "Kismet/GameplayStatics.h"
@@ -118,9 +118,13 @@ namespace
 		if (Id == TEXT("AR_AKS74T")) { return TEXT("ARAK74U"); }
 		if (Id == TEXT("AR_AKS74") || Id == TEXT("AR_MK47")) { return (Seed % 10) < 3 ? TEXT("ARAK74U") : TEXT("ARAK47"); }
 		if (Id == TEXT("AR_RD704")) { return (Seed % 10) < 7 ? TEXT("ARAEK971") : TEXT("ARAK47"); }
-		if (Id == TEXT("AR_M4") || Id == TEXT("SF_CQB")) { return TEXT("ARM4"); }
+		if (Id == TEXT("AR_M4") || Id == TEXT("SF_CQB") || Id == TEXT("SF_M4")) { return TEXT("ARM4"); }
 		if (Id == TEXT("SF_SCAR")) { return TEXT("ARSCAR"); }
 		if (Id == TEXT("SF_AK")) { return TEXT("ARAK47"); }
+		if (Id == TEXT("SF_416")) { return TEXT("ARM416"); }
+		if (Id == TEXT("SF_MK48")) { return TEXT("MGM60"); }
+		if (Id == TEXT("SF_BOLT")) { return TEXT("DMRM82"); }
+		if (Id == TEXT("SF_PDW")) { return TEXT("SMGPP2000"); }
 		if (Id == TEXT("SF_PKM")) { return TEXT("MGPKP"); }
 		if (Id == TEXT("SF_SVD")) { return TEXT("DMRSVD"); }
 		if (Id == TEXT("SF_RPG")) { return TEXT("DMRM82"); }
@@ -228,7 +232,9 @@ namespace
 	}
 
 	/** A muzzle flash of the pack without the light it carries: a glinting one, it burnt a white star into the metal of the gun
-	 *  in your hands with every round. Every gun has its own muzzle light. (In memory only; the pack is never saved.) */
+	 *  in your hands with every round. Every gun has its own muzzle light. (In memory only; the pack is never saved.)
+	 *  A light of no radius is never drawn. Switching the renderer off instead stops a packaged game dead: the order its
+	 *  renderers are drawn in is fixed when it is cooked, and has to match. */
 	UNiagaraSystem* MuzzleSystem(const TCHAR* Folder, const FString& Name)
 	{
 		UNiagaraSystem* FX = Keep<UNiagaraSystem>(Asset(FString::Printf(TEXT("/Game/GunFX/NiagaraSystem/MuzzleFlashes/%s"), Folder), Name));
@@ -238,8 +244,7 @@ namespace
 			Done.Add(Name);
 			ForEachObjectWithOuter(FX, [](UObject* Sub)
 			{
-				UNiagaraRendererProperties* R = Cast<UNiagaraRendererProperties>(Sub);
-				if (R && R->GetClass()->GetName().Contains(TEXT("LightRenderer")) && R->GetIsEnabled()) { R->SetIsEnabled(false); }
+				if (UNiagaraLightRendererProperties* R = Cast<UNiagaraLightRendererProperties>(Sub)) { R->RadiusScale = 0.f; }
 			}, true);
 		}
 		return FX;
@@ -667,7 +672,7 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 	{
 		FAssetRegistryModule& RegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		TArray<FAssetData> Parts;
-		if (!bWar) { RegistryModule.Get().GetAssetsByPath(FName(TEXT("/Game/ZS_Imported/Props/M1134/Parts")), Parts, false); }
+		if (!bWar && !AZSRaidTerrain::IsSealTheatre()) { RegistryModule.Get().GetAssetsByPath(FName(TEXT("/Game/ZS_Imported/Props/M1134/Parts")), Parts, false); }
 		for (const FAssetData& A : Parts)
 		{
 			if (UObject* Obj = A.GetAsset())
@@ -675,7 +680,7 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 				Keep<UObject>(Obj->GetPathName());
 			}
 		}
-		if (!bWar) { Keep<UObject>(TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a.SK_Post_Apo_Survivor_a")); }
+		if (!bWar && !AZSRaidTerrain::IsSealTheatre()) { Keep<UObject>(TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a.SK_Post_Apo_Survivor_a")); }
 		// (The first grenade: its fireball and sparks compiled and loaded mid-fight, a quarter of a second.)
 		for (const TCHAR* Fx : { TEXT("/Game/RealisticFireFX/FX/FireBallBurst/NS_FireBurst_1.NS_FireBurst_1"), TEXT("/Game/RealisticFireFX/FX/Spark/Burst/NS_Spark_01.NS_Spark_01"),
 			TEXT("/Game/RealisticFireFX/FX/Floor/NS_FireFloor_02.NS_FireFloor_02") })
@@ -701,7 +706,7 @@ void ZSRaidGunFX::Warm(const UObject* WorldContext)
 			}
 #endif
 		}
-		if (!bWar) { Keep<UObject>(TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a_Maskless.SK_Post_Apo_Survivor_a_Maskless")); }
+		if (!bWar && !AZSRaidTerrain::IsSealTheatre()) { Keep<UObject>(TEXT("/Game/PostApoSurvivor/Models/SK_Post_Apo_Survivor_a_Maskless.SK_Post_Apo_Survivor_a_Maskless")); }
 	}
 	UE_LOG(LogZS, Log, TEXT("Raid gun FX: warmed in %.2f s"), FPlatformTime::Seconds() - T0);
 }

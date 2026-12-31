@@ -21,3 +21,4 @@ GuardSmoke SK_ZS_Seal_Fighter_A
 Commander SK_ZS_Seal_Fighter_A
 Wounded SK_ZS_Seal_Assault --ground 2
 KickDoor SK_ZS_Seal_Assault
+HeroA SK_ZS_Seal_Assault --end 3.4 --hero 0.7

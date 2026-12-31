@@ -83,6 +83,7 @@ void UZSInputSet::Build()
 	Pause               = MakeAction(TEXT("IA_Pause"), EInputActionValueType::Boolean);
 	MapToggle           = MakeAction(TEXT("IA_MapToggle"), EInputActionValueType::Boolean);
 	Flashlight          = MakeAction(TEXT("IA_Flashlight"), EInputActionValueType::Boolean);
+	NightVision         = MakeAction(TEXT("IA_NightVision"), EInputActionValueType::Boolean);
 	ToggleMovementDebug = MakeAction(TEXT("IA_ToggleMovementDebug"), EInputActionValueType::Boolean);
 	MenuConfirm         = MakeAction(TEXT("IA_MenuConfirm"), EInputActionValueType::Boolean);
 	MenuBack            = MakeAction(TEXT("IA_MenuBack"), EInputActionValueType::Boolean);
@@ -124,6 +125,7 @@ void UZSInputSet::Build()
 	MapKey(MapToggle,           EKeys::Gamepad_Special_Left);
 	MapKey(Flashlight,          EKeys::Gamepad_DPad_Down);   // (the movement debug overlay is F3 only)
 	MapKey(ShoulderSwap,        EKeys::Gamepad_DPad_Right);
+	MapKey(NightVision,         EKeys::Gamepad_DPad_Right);   // (first person: there is no shoulder to swap)
 	MapKey(MenuConfirm,         EKeys::Gamepad_FaceButton_Bottom);
 	MapKey(MenuBack,            EKeys::Gamepad_FaceButton_Right);
 	MapKey(MenuUp,              EKeys::Gamepad_DPad_Up);
@@ -160,6 +162,7 @@ void UZSInputSet::Build()
 	MapKey(MapToggle,           EKeys::M);
 	MapKey(MapToggle,           EKeys::Tab);
 	MapKey(Flashlight,          EKeys::L);
+	MapKey(NightVision,         EKeys::N);
 	MapKey(ToggleMovementDebug, EKeys::F3);
 	MapKey(Cover,               EKeys::F);
 	MapKey(ShoulderSwap,        EKeys::X);

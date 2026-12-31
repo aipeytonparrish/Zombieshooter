@@ -555,8 +555,8 @@ void ZSBlast::KitRubble(UMeshComponent* Mesh)
 	TWeakObjectPtr<UMaterialInterface>& Slot = bWall ? GWall : GRubble;
 	if (!Slot.IsValid())
 	{
-		Slot = LoadObject<UMaterialInterface>(nullptr, bWall ? TEXT("/Game/worldwartwo/Materials/KB3D_WWT_BrickwallDamaged.KB3D_WWT_BrickwallDamaged")
-			: TEXT("/Game/worldwartwo/Materials/KB3D_WWT_RubblesA.KB3D_WWT_RubblesA"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		Slot = LoadObject<UMaterialInterface>(nullptr, bWall ? TEXT("/Game/ZS/Materials/M_ZS_RubbleWorld.M_ZS_RubbleWorld")
+			: TEXT("/Game/ZS/Materials/M_ZS_RubbleWorld.M_ZS_RubbleWorld"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 	if (UMaterialInterface* M = Slot.Get())
 	{

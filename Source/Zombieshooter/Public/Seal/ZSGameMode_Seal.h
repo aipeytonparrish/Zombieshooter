@@ -139,6 +139,8 @@ private:
 	double DoorAt = -1.0, DoorManSince = 0.0;
 	bool bFilmedIntel = false;
 	UPROPERTY(Transient) TObjectPtr<class AZSSealSmoke> Marker;
+	/** Before dawn: the infrared strobe on the pad. */
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> Strobe;
 	int32 RolesSent[3] = { 0, 0, 0 };
 	bool bRadioCut = false;
 	bool bCacheSet = false;

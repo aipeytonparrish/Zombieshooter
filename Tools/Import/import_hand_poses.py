@@ -7,9 +7,11 @@
       (AZSWeaponBase::LoadHandPose) and lays them on the hands in place of the worked-out wrap (zs.Grip.Pose).
 """
 import os
+import sys
 import unreal
 OUT = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "Blender", "Hands").replace("\\", "/") + "/"
-GUNS = ["Garand", "Thompson", "BAR", "MP40", "MG42", "G41", "G41B", "SFCQB", "SFSCAR", "SFDMR", "SFLMG", "SFShot", "SFAK", "SFPKM", "SFSVD"]
+GUNS = ["Garand", "Thompson", "BAR", "MP40", "MG42", "G41", "G41B", "SFCQB", "SFSCAR", "SFDMR", "SFLMG", "SFShot", "SFAK", "SFPKM", "SFSVD", "SFM4", "SF416", "SFMK48", "SFBolt", "SFPDW"]
+if len(sys.argv) > 1: GUNS = [g for g in GUNS if g in sys.argv[1:]]
 DEST = "/Game/ZS_Imported/Animations/Hands"
 log = open(OUT + "import_log.txt", "w")
 def say(s):

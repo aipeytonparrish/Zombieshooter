@@ -1,5 +1,7 @@
 #include "Seal/ZSGameMode_Seal.h"
 #include "Seal/ZSSealMap.h"
+#include "Seal/ZSSealGuns.h"
+#include "Seal/ZSSealKit.h"
 #include "Seal/ZSSealMenus.h"
 #include "Seal/ZSSealHelo.h"
 #include "Seal/ZSSealRocket.h"
@@ -31,6 +33,9 @@
 #include "GameFramework/PlayerStart.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
+#include "UI/ZSHUD.h"
+#include "Components/PointLightComponent.h"
+#include "Core/ZSGameUserSettings.h"
 #include "NavigationSystem.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
@@ -42,6 +47,12 @@ static TAutoConsoleVariable<float> CVarSealMen(TEXT("zs.Seal.Men"), 0.95f, TEXT(
 static TAutoConsoleVariable<float> CVarSealToughness(TEXT("zs.Seal.Toughness"), 1.f, TEXT("SEAL raid: the fighters' health, times the garrison's (zs.Raid.EnemyHealth)."));
 static TAutoConsoleVariable<float> CVarSealAim(TEXT("zs.Seal.Aim"), 0.46f, TEXT("SEAL raid: the chance that a fighter's aimed shot at 15 m is on target."));
 static TAutoConsoleVariable<float> CVarSealShot(TEXT("zs.Seal.Shot"), 34.f, TEXT("SEAL raid: what one of their rounds does to you (100 is all you have)."));
+static TAutoConsoleVariable<int32> CVarSealHardcore(TEXT("zs.Seal.Hardcore"), -1, TEXT("SEAL raid: 1 = hardcore opposition, 0 = standard, -1 = as chosen at the briefing. Read as they spawn."));
+static bool Hardcore()
+{
+	const int32 V = CVarSealHardcore.GetValueOnGameThread();
+	return V >= 0 ? V != 0 : UZSGameUserSettings::Get()->bHardcoreRaid;
+}
 static TAutoConsoleVariable<int32> CVarSealAimed(TEXT("zs.Seal.AimedShooters"), 5, TEXT("SEAL raid: how many of them at once shoot to hit any one man."));
 static TAutoConsoleVariable<float> CVarSealRegenDelay(TEXT("zs.Seal.RegenDelay"), 10.f, TEXT("SEAL raid: seconds out of the fire before your health starts to come back."));
 static TAutoConsoleVariable<float> CVarSealRegenRate(TEXT("zs.Seal.RegenRate"), 5.f, TEXT("SEAL raid: health a second once it does."));
@@ -72,6 +83,8 @@ void AZSGameMode_Seal::InitGame(const FString& MapName, const FString& Options, 
 	}
 	AZSRaidTerrain::SetWarTheatre(false);
 	AZSRaidTerrain::SetSealTheatre(true);
+	AZSRaidTerrain::SetNightVision(false);
+	AZSRaidTerrain::SetPortrait(false);
 	ZSRaidGunFX::StartEffects(this);
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -121,6 +134,7 @@ void AZSGameMode_Seal::InitGame(const FString& MapName, const FString& Options, 
 	// (The rockets, the arms store: the first big blast loaded and compiled its fireball in the fight and stopped the game for
 	// a second.)
 	ZSBlast::Preload(KeptAssets);
+	ZSSealKit::Preload(ZSSealKit::Current(this), KeptAssets);
 #if WITH_EDITOR
 	{
 		TArray<UNiagaraSystem*> Fx;
@@ -145,7 +159,7 @@ void AZSGameMode_Seal::InitGameState()
 	{
 		GS->OperationName = TEXT("OPERATION COLD LANTERN");
 		GS->InsertionPlace = TEXT("EASTERN AFGHANISTAN");
-		GS->InsertionClock = AZSRaidTerrain::GetSealHour() == 1 ? TEXT("17:24 LOCAL") : TEXT("05:52 LOCAL");
+		GS->InsertionClock = AZSRaidTerrain::IsSealNight() ? TEXT("04:18 LOCAL") : AZSRaidTerrain::GetSealHour() == 1 ? TEXT("17:24 LOCAL") : TEXT("05:52 LOCAL");
 	}
 }
 
@@ -159,18 +173,17 @@ void AZSGameMode_Seal::EndPlay(const EEndPlayReason::Type Reason)
 TArray<FZSInventoryWeapon> AZSGameMode_Seal::GetLoadoutWeapons() const
 {
 	TArray<FZSInventoryWeapon> Out;
-	auto Add = [&Out](const TCHAR* Id)
+	auto Add = [&Out, this](const TCHAR* Id)
 	{
 		const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(FName(Id));
 		if (!E) { return; }
 		FZSInventoryWeapon W;
 		W.ItemId = FName(Id);
-		// (The team's rifles wear suppressors: the first shot of the night need not wake the whole valley.)
-		if (W.ItemId == TEXT("SF_CQB") || W.ItemId == TEXT("SF_SCAR") || W.ItemId == TEXT("SF_DMR")) { W.Attachments.Add(TEXT("MUZ_SUPPRESSOR")); }
+		W.Attachments = ZSSealGuns::Fitted(this, W.ItemId);
 		Out.Add(W);
 	};
-	Add(*ZSSealMenus::Primary(this).ToString());
-	Add(TEXT("SF_PISTOL"));
+	Add(*ZSSealGuns::Primary(this).ToString());
+	Add(*ZSSealGuns::Sidearm(this).ToString());
 	return Out;
 }
 
@@ -214,8 +227,8 @@ AZSRaidSoldier* AZSGameMode_Seal::SpawnFighter(const FZSSealPost& Post, bool bPa
 	{
 		return nullptr;
 	}
-	S->BaseHitChance = CVarSealAim.GetValueOnGameThread() * (bInner ? 1.2f : 1.f);
-	S->ShotDamage = CVarSealShot.GetValueOnGameThread() * (Post.Gun == TEXT("svd") ? 1.6f : 1.f);
+	S->BaseHitChance = CVarSealAim.GetValueOnGameThread() * (bInner ? 1.2f : 1.f) * (Hardcore() ? 1.f : 0.7f) * (AZSRaidTerrain::IsSealNight() ? 0.8f : 1.f);
+	S->ShotDamage = CVarSealShot.GetValueOnGameThread() * (Hardcore() ? 1.f : 0.75f) * (Post.Gun == TEXT("svd") ? 1.6f : 1.f);
 	if (!bPatrol)
 	{
 		S->SetGuardPost(S->GetFeetLocation(), Post.Yaw);
@@ -336,7 +349,7 @@ void AZSGameMode_Seal::StartMission()
 		return;
 	}
 #endif
-	AimedShootersHere = FMath::Max(1, CVarSealAimed.GetValueOnGameThread());
+	AimedShootersHere = FMath::Max(1, CVarSealAimed.GetValueOnGameThread() - (Hardcore() ? 0 : 1));
 	SpawnGarrison();
 	SpawnCivilians();
 	SpawnSquad();
@@ -408,6 +421,11 @@ void AZSGameMode_Seal::SetStage(EZSSealStage New)
 	switch (New)
 	{
 	case EZSSealStage::Fields:
+		if (AZSRaidTerrain::IsSealNight())
+		{
+			AZSRaidTerrain::SetNightVision(true);
+			AZSHUD::Toast(UGameplayStatics::GetPlayerPawn(this, 0), LOCTEXT("NvgHint", "[N] NIGHT VISION"));
+		}
 		SetObjective(LOCTEXT("ObjFields", "Move up through the fields to the village"), LOCTEXT("LblVillage", "VILLAGE"), L.Point(TEXT("village")) + FVector(0.f, 0.f, 150.f));
 		Radio(TEXT("ANCHOR"), TEXT("Kestrel, Anchor. You're on the ground. Village is north. Up the track is quick and open. The orchard on your left is slow, and quiet."));
 		break;
@@ -443,13 +461,26 @@ void AZSGameMode_Seal::SetStage(EZSSealStage New)
 		const APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
 		const FVector Can(Pad.X, Pad.Y, AZSSealMap::HeightAt(Pad.X, Pad.Y));
 		Marker = AZSSealSmoke::Marker(GetWorld(), Can, FLinearColor(0.36f, 0.10f, 0.46f), CVarSealHeloEta.GetValueOnGameThread() + 14.f);
+		if (AZSRaidTerrain::IsSealNight())
+		{
+			// (Smoke is no use in the dark: a strobe on the pad as well.)
+			Strobe = NewObject<UPointLightComponent>(this);
+			Strobe->SetupAttachment(GetRootComponent());
+			Strobe->SetUsingAbsoluteLocation(true);
+			Strobe->SetCastShadows(false);
+			Strobe->SetAttenuationRadius(900.f);
+			Strobe->SetLightColor(FLinearColor(0.75f, 0.85f, 1.f));
+			Strobe->SetIntensity(0.f);
+			Strobe->RegisterComponent();
+			Strobe->SetWorldLocation(Can + FVector(0.f, 0.f, 25.f));
+		}
 		Film(TEXT("SignalUp"), 1, Pawn ? Pawn->GetActorLocation() : Pad, 3000.f);
 		HeloDue = StageTime + CVarSealHeloEta.GetValueOnGameThread();
 		NextWave = StageTime + 5.0;
 		HoldAttacks = 0;
 		SetObjective(LOCTEXT("ObjHold", "Hold the farm until Longbow is down"), LOCTEXT("LblHold", "PAD"), L.Point(TEXT("extract")) + FVector(0.f, 0.f, 150.f));
 		CodeWord(TEXT("PORCHLIGHT"), TEXT("the pad is marked"));
-		Radio(TEXT("LONGBOW"), FString::Printf(TEXT("Longbow sees violet smoke. %d seconds. They will come from every side, Kestrel. Use the walls."), FMath::RoundToInt32(CVarSealHeloEta.GetValueOnGameThread() / 5.f) * 5));
+		Radio(TEXT("LONGBOW"), FString(AZSRaidTerrain::IsSealNight() ? TEXT("Longbow has your strobe. ") : TEXT("Longbow sees violet smoke. ")) + FString::Printf(TEXT("%d seconds. They will come from every side, Kestrel. Use the walls."), FMath::RoundToInt32(CVarSealHeloEta.GetValueOnGameThread() / 5.f) * 5));
 		break;
 	}
 	case EZSSealStage::Board:
@@ -713,7 +744,7 @@ void AZSGameMode_Seal::TickLoot(float DeltaSeconds, AZSPlayerCharacter* Me, bool
 
 void AZSGameMode_Seal::WarmNextGun(double Now)
 {
-	static const TCHAR* const Guns[] = { TEXT("SF_AK"), TEXT("SF_PKM"), TEXT("SF_SVD"), TEXT("SF_RPG"), TEXT("SF_DMR"), TEXT("SF_LMG"), TEXT("SF_SCAR"), TEXT("SF_PISTOL") };
+	const FName Guns[] = { TEXT("SF_AK"), TEXT("SF_PKM"), TEXT("SF_SVD"), TEXT("SF_RPG"), TEXT("SF_DMR"), TEXT("SF_LMG"), TEXT("SF_SCAR"), ZSSealGuns::Sidearm(this), ZSSealGuns::Primary(this) };
 	if (Now < WarmGunAt || GunsWarmed > int32(UE_ARRAY_COUNT(Guns))) { return; }
 	WarmGunAt = Now + 0.25;
 	if (WarmGun) { WarmGun->Destroy(); WarmGun = nullptr; }
@@ -828,6 +859,12 @@ void AZSGameMode_Seal::TickMission(float DeltaSeconds)
 	const FZSSealLayout& L = AZSSealMap::Layout();
 	const TArray<double>* Wall = L.Points.Find(TEXT("compound"));
 	const bool bInside = Wall && Wall->Num() >= 4 && P.X > (*Wall)[0] && P.X < (*Wall)[1] && P.Y > (*Wall)[2] && P.Y < (*Wall)[3];
+	if (Strobe)
+	{
+		// (Two quick flashes a second and a half; only the goggles make anything of it.)
+		const double T = FMath::Fmod(Now, 1.5);
+		Strobe->SetIntensity(AZSRaidTerrain::IsNightVision() && (T < 0.06 || (T > 0.2 && T < 0.26)) ? 60.f : 0.f);
+	}
 	// No headway for a while: the team says where it is.
 	if (bAlive && GS->bObjectivePoint && Stage <= EZSSealStage::Board && Now - LastNudge > (Nudges == 0 ? 60.0 : 75.0) && FVector::Dist(P, GS->ObjectivePoint) > 1500.f)
 	{
@@ -1042,6 +1079,8 @@ void AZSGameMode_Seal::WorkOutPay(bool bWon)
 	if (LootTaken > 0) { Pay.Emplace(FString::Printf(TEXT("EXTRA INTEL  %d OF 3"), LootTaken), LootTaken * 900); }
 	if (GS->SquadUp >= GS->SquadTotal) { Pay.Emplace(TEXT("EVERYONE HOME"), 1500); }
 	if (GS->CiviliansHurt == 0) { Pay.Emplace(TEXT("NO CIVILIAN HARM"), 1000); }
+	if (Hardcore()) { Pay.Emplace(TEXT("HARDCORE"), 2000); }
+	if (UZSGameUserSettings::Get()->bCombatLoad) { Pay.Emplace(TEXT("COMBAT LOAD"), 1000); }
 }
 
 void AZSGameMode_Seal::Finish(bool bWon, const FText& Reason)
@@ -1059,8 +1098,8 @@ void AZSGameMode_Seal::Finish(bool bWon, const FText& Reason)
 	}
 	int32 Pinned = 0;
 	for (const AZSRaidSoldier* S : Soldiers) { Pinned += IsValid(S) ? S->GetPinRounds() : 0; }
-	UE_LOG(LogZS, Log, TEXT("Seal: %s. Pay %d. Their side of it: %d went round the side; sent after you: %d guns, %d to rush, %d to shoot; %d rounds put on where you last were."), bWon ? TEXT("WON") : TEXT("LOST"), GetPayTotal(),
-		FlanksRun, RolesSent[0], RolesSent[1], RolesSent[2], Pinned);
+	UE_LOG(LogZS, Log, TEXT("Seal: %s. Pay %d. Their side of it: %d went round the side; sent after you: %d guns, %d to rush, %d to shoot; %d rounds put on where you last were; %d fell back."), bWon ? TEXT("WON") : TEXT("LOST"), GetPayTotal(),
+		FlanksRun, RolesSent[0], RolesSent[1], RolesSent[2], Pinned, FellBack);
 }
 
 FString AZSGameMode_Seal::MakeVerdict() const
@@ -1104,7 +1143,7 @@ static TAutoConsoleVariable<int32> CVarSealOutfit(TEXT("zs.Seal.Outfit"), -1, TE
 int32 AZSGameMode_Seal::GetPlayerBody() const
 {
 	const int32 K = CVarSealOutfit.GetValueOnGameThread();
-	return ZSCharacterCatalog::SealBody + FMath::Clamp(K < 0 ? ZSSealMenus::Outfit(this) : K, 0, ZSCharacterCatalog::SealBodies - 1);
+	return K < 0 ? ZSCharacterCatalog::KitBody : ZSCharacterCatalog::SealBody + FMath::Clamp(K, 0, ZSCharacterCatalog::SealBodies - 1);
 }
 
 AZSSealHelo* AZSGameMode_Seal::NeedHelo()
@@ -1270,6 +1309,7 @@ void AZSGameMode_Seal::BeginInsertion()
 		return;
 	}
 	UE_LOG(LogZS, Log, TEXT("Seal: the ride in, %.0f s."), Helo->GetFlightLength());
+	if (AZSRaidTerrain::IsSealNight()) { AZSRaidTerrain::SetNightVision(true); }   // (nobody rides in at that hour with his goggles up)
 	SpawnSquad();
 	SpawnGarrison();
 	SpawnCivilians();
@@ -1286,7 +1326,7 @@ void AZSGameMode_Seal::BeginInsertion()
 		// (A dark cabin on half the picture must not open the eye until the valley burns white.)
 		FPostProcessSettings& PP = IntroCam->GetCameraComponent()->PostProcessSettings;
 		PP.bOverride_AutoExposureMinBrightness = true;
-		PP.AutoExposureMinBrightness = CVarSealRideFloor.GetValueOnGameThread();
+		PP.AutoExposureMinBrightness = AZSRaidTerrain::IsSealNight() ? AZSRaidTerrain::NightFloor() : CVarSealRideFloor.GetValueOnGameThread();   // (by night the volume's own, or the ride was black)
 		OutsideCamera(0, 0.f);
 		PC->SetViewTarget(IntroCam);
 	}
@@ -1374,7 +1414,7 @@ bool AZSGameMode_Seal::TickIntro(float DeltaSeconds)
 		const FTalk Talk[] = {
 			{ 5.4f, TEXT("LONGBOW"), TEXT("Kestrel, Longbow. Over the last ridge. One minute out.") },
 			{ 11.5f, TEXT("ANCHOR"), TEXT("Kestrel, Anchor. The Quartermaster is still in the compound. The records are upstairs in the main house.") },
-			{ 18.5f, TEXT("MAKO"), AZSRaidTerrain::GetSealHour() == 1 ? TEXT("Cook fires going. Families in there. Watch your shots.") : TEXT("Village is waking up. Families in there. Watch your shots.") },
+			{ 18.5f, TEXT("MAKO"), AZSRaidTerrain::IsSealNight() ? TEXT("Goggles down. Lamps on in the village, families in there. Watch your shots.") : AZSRaidTerrain::GetSealHour() == 1 ? TEXT("Cook fires going. Families in there. Watch your shots.") : TEXT("Village is waking up. Families in there. Watch your shots.") },
 			{ 28.6f, TEXT("LONGBOW"), TEXT("Post is down. River bed, right side. The village will have heard that.") },
 			{ 32.2f, TEXT("LONGBOW"), TEXT("Dust coming up. Ten feet. Five.") } };
 		if (TalkBeat < UE_ARRAY_COUNT(Talk) && T > Talk[TalkBeat].At && !bInsertionSkipped)
@@ -1474,7 +1514,7 @@ void AZSGameMode_Seal::BeginOutro(AZSPlayerCharacter* Me)
 		// (A dark cabin on half the picture must not open the eye until the valley burns white.)
 		FPostProcessSettings& PP = IntroCam->GetCameraComponent()->PostProcessSettings;
 		PP.bOverride_AutoExposureMinBrightness = true;
-		PP.AutoExposureMinBrightness = CVarSealRideFloor.GetValueOnGameThread();
+		PP.AutoExposureMinBrightness = AZSRaidTerrain::IsSealNight() ? AZSRaidTerrain::NightFloor() : CVarSealRideFloor.GetValueOnGameThread();   // (by night the volume's own, or the ride was black)
 		SeatCamera(0.f, true);
 		PC->SetViewTarget(IntroCam);
 	}

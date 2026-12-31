@@ -195,7 +195,7 @@ const FZSSealLayout& AZSSealMap::Layout()
 UInstancedStaticMeshComponent* AZSSealMap::AddGroup(UStaticMesh* Mesh, bool bSolid, bool bShadow, int32 Cull)
 {
 	// (Nanite draws its own instances as they need; what is not Nanite - the grass - wants the tree of clusters.)
-	const bool bNanite = Mesh->IsNaniteEnabled();
+	const bool bNanite = Mesh->HasValidNaniteData();
 	UInstancedStaticMeshComponent* C = bNanite ? NewObject<UInstancedStaticMeshComponent>(this) : NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
 	C->SetMobility(EComponentMobility::Static);
 	C->SetStaticMesh(Mesh);

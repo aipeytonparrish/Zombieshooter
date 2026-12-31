@@ -17,7 +17,7 @@ def v(p):
 out = ["// The SEAL raid's guns: scans made with the owner's Meshy account, prepared by Tools/Blender/prep_meshy_gun.py and",
        "// gun_mag_prep.py, imported by Tools/Seal/import_seal.py. Written by Tools/Seal/gun_parts.py from Tools/Seal/guns.json:",
        "// do not edit by hand. Weapon space, cm: X toward the muzzle, Y right, Z up. \"~\" parts are places on the body, not meshes.", ""]
-for gun in ("SFCQB", "SFSCAR", "SFDMR", "SFLMG", "SFShot", "SFAK", "SFPKM", "SFSVD", "SFRPG"):
+for gun in ("SFCQB", "SFSCAR", "SFDMR", "SFLMG", "SFShot", "SFAK", "SFPKM", "SFSVD", "SFRPG", "SFM4", "SF416", "SFMK48", "SFBolt", "SFPDW"):
     g = G[gun]
     b = g.get("body") or [g["bounds"]["min"], g["bounds"]["max"]]
     out.append("ZS_GUN_BEGIN(%s)" % gun)

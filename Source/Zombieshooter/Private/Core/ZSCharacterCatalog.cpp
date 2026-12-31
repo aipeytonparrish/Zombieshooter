@@ -71,7 +71,7 @@ namespace ZSCharacterCatalog
 	bool IsWarBody(const USkeletalMeshComponent* Body)
 	{
 		const USkinnedAsset* Mesh = Body ? Body->GetSkinnedAsset() : nullptr;
-		return Mesh && Mesh->GetPathName().StartsWith(TEXT("/Game/ZS_Imported/Meshy/"));
+		return Mesh && (Mesh->GetPathName().StartsWith(TEXT("/Game/ZS_Imported/Meshy/")) || Mesh->GetPathName().StartsWith(TEXT("/Game/ZS_Imported/Seal/")));
 	}
 
 	const TArray<FBody>& Bodies()
@@ -157,6 +157,8 @@ namespace ZSCharacterCatalog
 				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_C/SK_ZS_Seal_Fighter_C.SK_ZS_Seal_Fighter_C") },
 			{ NSLOCTEXT("ZS", "BodyFighterH", "Fighter"), TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_H/SK_ZS_Seal_Fighter_H.SK_ZS_Seal_Fighter_H"), WarIdle, WarRun, 0, 0, 1,
 				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Fighter_D/SK_ZS_Seal_Fighter_D.SK_ZS_Seal_Fighter_D") },
+			{ NSLOCTEXT("ZS", "BodyKit", "Operator"), TEXT("/Game/ZS_Imported/Seal/Kit/SK_ZS_OpA_Top.SK_ZS_OpA_Top"), WarIdle, WarRun, 0, 0, 1,
+				TEXT("/Game/ZS_Imported/Meshy/SK_ZS_Seal_Assault/SK_ZS_Seal_Assault.SK_ZS_Seal_Assault") },
 		};
 		return List;
 	}

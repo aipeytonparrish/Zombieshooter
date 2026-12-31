@@ -28,4 +28,18 @@ public:
 
 protected:
 	virtual void DressRig() override;
+	virtual void BeginPlay() override;
+	/** The scan it wears, and how that sits on the rig (zs.Seal.Pistol's three numbers, added). */
+	const TCHAR* Scan = TEXT("SFPistol");
+	FVector Seat = FVector::ZeroVector;
+};
+
+/** ...and the small one. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFCompact : public AZSWeapon_SFPistol
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFCompact();
 };

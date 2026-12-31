@@ -124,6 +124,24 @@ public:
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Gore")
 	int32 GoreLevel;
 
+	// ---- Sound and rules (the SEAL game's settings pages) -----------------------------------
+
+	/** Everything you hear, 0-1. */
+	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
+	float MasterVolume = 1.f;
+
+	/** The raid: only the magazines he carries (false: they never run out). */
+	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Rules")
+	bool bCombatLoad = false;
+
+	/** The raid: false = men who aim slower and hit softer; true = as it was built. */
+	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Rules")
+	bool bHardcoreRaid = true;
+
+	/** Puts the volume and the picture quality into effect (the renderer's scale always stays at 100%). */
+	void ApplySound(const UObject* WorldContext) const;
+	void SetPictureQuality(int32 Level);
+
 	// ---- Setters (clamped) -----------------------------------------------------------------
 
 	UFUNCTION(BlueprintCallable, Category = "ZS|Settings")

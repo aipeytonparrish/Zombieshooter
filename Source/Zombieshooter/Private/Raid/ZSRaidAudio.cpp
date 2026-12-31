@@ -461,7 +461,8 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 		bRoofLast = bRoof;
 	}
 	const bool bValley = AZSRaidTerrain::IsSealTheatre();
-	float Wind = bValley ? 0.68f : 0.55f;
+	// (The valley's was 0.68. Measured off the speakers it sat only 8 dB under a firefight: no quiet for a shot to break.)
+	float Wind = bValley ? (AZSRaidTerrain::IsSealNight() ? 0.14f : 0.19f) : 0.55f;
 	float EngL = 0.f, EngR = 0.f, Hz = 30.f;
 	if (Truck && !Truck->IsHidden())
 	{
@@ -511,11 +512,29 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 			EngR = Gain * FMath::Sqrt(0.5f * (1.f + 0.7f * Side));
 			Hz = 47.f;
 		}
+		if (AZSRaidTerrain::IsSealNight())
+		{
+			// (Before dawn the fields are full of insects. They stop for a while when somebody shoots.)
+			static TWeakObjectPtr<UAudioComponent> GInsects;
+			static float GInsectsAt = 0.f;
+			const float Hush = Now - LastLoudShot > 14.0 ? 1.f : 0.12f;
+			const float Want = bMenu || GS->Phase == EZSRaidPhase::Briefing || GS->Phase == EZSRaidPhase::Insertion ? 0.f : 0.14f * Hush * (bUnderRoof ? 0.3f : 1.f) * CVarSealLifeVolume.GetValueOnGameThread();
+			if (Want > 0.f && (!GInsects.IsValid() || GInsects->GetWorld() != GetWorld() || !GInsects->IsPlaying()))
+			{
+				static const TCHAR* Path = TEXT("/Game/UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Insects/NightInsects.NightInsects");
+				if (USoundBase* Loop = LoadObject<USoundBase>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet)) { GInsects = UGameplayStatics::SpawnSound2D(this, Loop, 1.f); GInsectsAt = 0.f; }
+			}
+			if (GInsects.IsValid())
+			{
+				GInsectsAt = FMath::FInterpTo(GInsectsAt, Want, GetWorld()->GetDeltaSeconds(), Want > GInsectsAt ? 0.35f : 3.f);
+				GInsects->SetVolumeMultiplier(FMath::Max(0.001f, GInsectsAt));
+			}
+		}
 		if (NextBirdAt < 0.0) { NextBirdAt = Now + 6.0; }
 		if (Now > NextBirdAt)
 		{
 			NextBirdAt = Now + FMath::FRandRange(7.f, 19.f);
-			if (!bMenu && GS->Phase != EZSRaidPhase::Briefing && Now - LastLoudShot > 25.0)
+			if (!bMenu && GS->Phase != EZSRaidPhase::Briefing && Now - LastLoudShot > 25.0 && !AZSRaidTerrain::IsSealNight())
 			{
 				const FString Bird = FString::Printf(TEXT("Bird_%02d"), FMath::RandRange(1, 27));
 				if (USoundBase* Call = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Birds/%s.%s"), *Bird, *Bird), nullptr, LOAD_NoWarn | LOAD_Quiet))
@@ -583,6 +602,8 @@ void AZSGameMode_Raid::AudioGunshot(const FVector& At, bool bYours, bool bSuppre
 		Near = FMath::Clamp(1.f - D / 5000.f, 0.f, 1.f);
 		Side = D > 5.f ? FVector::DotProduct(To / D, FRotationMatrix(PC->PlayerCameraManager->GetCameraRotation()).GetScaledAxis(EAxis::Y)) : 0.f;
 	}
+	// (Seventy men's low thumps ran together into one rumble with little crack on top: three quarters of it was under 250 Hz.)
+	if (!bYours && AZSRaidTerrain::IsSealTheatre()) { Level *= 0.62f; }
 	if (Level < 0.015f)
 	{
 		return;

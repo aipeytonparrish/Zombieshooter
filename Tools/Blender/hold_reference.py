@@ -72,6 +72,16 @@ SEAL_GUNS = {
                    left=(12, 6.0), carry_back=5.0, body=((-59.5, -4, -18.5), (59.5, 4, 18.5)), butt=(-59, 5.5)),
     "SFSVD":  dict(grip=((-39.5, -1.6, -11.1), (-30.5, 1.6, -1.7)), guard=((-6.3, -2.4, -1.7), (22.1, 2.4, 5.3)), sight=(-37.8, 8.3), relief=8,
                    left=(8, 0.0), body=((-61, -3, -12.2), (61, 3, 12)), butt=(-60.5, -4.0)),
+    "SFM4":   dict(grip=((-19.9, -1.6, -6.9), (-11.0, 1.6, 2.6)), guard=((4.7, -2.4, 5.7), (29.2, 2.4, 11.4)), sight=(-10, 15.4), relief=17,
+                   left=(18, 6.2), body=((-42.0, -3.5, -11.6), (42.0, 3.5, 11.6)), butt=(-41.5, 4.0)),
+    "SF416":  dict(grip=((-18.4, -1.6, -8.2), (-9.2, 1.6, 2.3)), guard=((6.2, -2.9, 5.6), (31.9, 2.9, 12.6)), sight=(-9, 16.6), relief=17,
+                   left=(19, 6.1), body=((-40.0, -3.5, -12.8), (40.0, 3.5, 12.8)), butt=(-39.5, 4.5)),
+    "SFMK48": dict(grip=((-21.0, -1.6, -11.9), (-12.6, 1.6, 0.6)), guard=((5.0, -2.8, -1.0), (26.0, 2.8, 5.5)), sight=(-12, 13.8), relief=17,
+                   left=(17, -0.4), carry_back=7.0, body=((-50.5, -8.2, -15.9), (50.5, 8.2, 15.9)), butt=(-50, 0.5)),
+    "SFBolt": dict(grip=((-32.8, -1.6, -8.6), (-24.8, 1.6, 1.5)), guard=((-5.0, -2.3, 1.0), (21.0, 2.3, 5.6)), sight=(-26, 13.0), relief=8,
+                   left=(6, 1.6), body=((-56.0, -4.2, -8.9), (56.0, 4.2, 8.9)), butt=(-55.5, -1.0)),
+    "SFPDW":  dict(grip=((-3.0, -1.6, -4.0), (4.0, 1.6, 6.2)), guard=((9.5, -2.6, 6.4), (24.0, 2.6, 12.0)), sight=(-6, 18.7), relief=17,
+                   housing=((18.4, -1.6, -4.0), (21.9, 1.6, 7.2)), left_r5=(20.1, 2.4, 1.5, 1.7, 0.0), body=((-30.0, -2.9, -14.8), (30.0, 2.9, 14.8)), butt=(-29.5, 6.0)),
 }
 GUNS.update(SEAL_GUNS)
 RIGHT_DOWN, STOCK_WRIST, RIGHT_TILT, RIGHT_ALONG = 3.6, 1.0, 8.0, 0.72
@@ -293,7 +303,9 @@ CARRY.update({   # the raid: a patrol ready - butt high by the shoulder's front,
     "SFCQB": dict(arm=(26, 8, 26, 24), gun=(-14, -34, -6)), "SFSCAR": dict(arm=(24, 8, 26, 24), gun=(-14, -32, -6)),
     "SFDMR": dict(arm=(14, 11, 20, 20), gun=(-8, -28, -8)), "SFLMG": dict(arm=(14, 10, 32, 14), gun=(-6, -22, -6)),
     "SFShot": dict(arm=(16, 10, 22, 16), gun=(-10, -24, -6)), "SFAK": dict(arm=(18, 10, 26, 14), gun=(-10, -20, -4)),
-    "SFPKM": dict(arm=(14, 10, 36, 14), gun=(-3, -20, -6)), "SFSVD": dict(arm=(12, 12, 16, 22), gun=(-4, -28, -8))})
+    "SFPKM": dict(arm=(14, 10, 36, 14), gun=(-3, -20, -6)), "SFSVD": dict(arm=(12, 12, 16, 22), gun=(-4, -28, -8)),
+    "SFM4": dict(arm=(24, 8, 26, 24), gun=(-14, -32, -6)), "SF416": dict(arm=(24, 8, 26, 24), gun=(-14, -32, -6)),
+    "SFMK48": dict(arm=(14, 10, 32, 14), gun=(-6, -22, -6)), "SFBolt": dict(arm=(14, 11, 20, 20), gun=(-8, -28, -8)), "SFPDW": dict(arm=(26, 8, 26, 24), gun=(-14, -34, -6))})
 SPRINT = dict(ub=-6, fd=-8, pitch=0)   # held tighter, a little higher, against the lean
 # (--carry "Gun:ub,uo,fd,fi,pitch,yaw,roll;Gun:...": try other carries without editing the table)
 for e in [x for x in A.get("carry", "").split(";") if ":" in x]:

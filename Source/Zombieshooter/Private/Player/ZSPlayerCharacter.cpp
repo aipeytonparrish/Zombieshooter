@@ -1,4 +1,5 @@
 #include "Player/ZSPlayerCharacter.h"
+#include "Seal/ZSSealKit.h"
 #include "Engine/OverlapResult.h"
 #include "Zombies/ZSPackSubsystem.h"
 #include "Core/ZSGearCatalog.h"
@@ -499,12 +500,20 @@ void AZSPlayerCharacter::ApplyLook()
 		// The SEAL mission: the team issue, as at base, until OWN LOOK is picked (ZSBunkerMenus::WornLook; it adds no armor).
 		Look = ZSBunkerMenus::WornLook(Look);
 	}
+	else if (AZSRaidTerrain::IsSealTheatre())
+	{
+		Look = FZSCharacterLook();      // (the menus: nobody sees him, and he is in his own kit all the same)
+		Look.Body = ZSCharacterCatalog::KitBody;
+	}
 #if !UE_BUILD_SHIPPING
 	FParse::Value(FCommandLine::Get(), TEXT("ZSBody="), Look.Body);   // tests: play as another body (nothing is saved)
 #endif
 
 	// Body: the survivor you play as, animated by the rifle set (code-driven, UZSPlayerBodyAnimInstance).
-	USkeletalMesh* LookBody = ZSCharacterCatalog::LoadBody(Look.Body);
+	const bool bSealKit = Look.Body == ZSCharacterCatalog::KitBody && AZSRaidTerrain::IsSealTheatre();
+	const ZSSealKit::FKit SealKit = bSealKit ? ZSSealKit::Current(this) : ZSSealKit::FKit();
+	USkeletalMesh* LookBody = bSealKit ? ZSSealKit::LeaderMesh(SealKit) : nullptr;
+	if (!LookBody) { LookBody = ZSCharacterCatalog::LoadBody(Look.Body); }
 	if (!LookBody) { LookBody = ZSCharacterCatalog::LoadBody(0); }   // that body's pack is not on this PC
 	if (USkeletalMesh* Body = ZSGearCatalog::OutfitMesh(LookBody, Look.Face))
 	{
@@ -560,6 +569,7 @@ void AZSPlayerCharacter::ApplyLook()
 			ZSWarGear::Dress(this, GetMesh(), *WarNow, WarGear);
 		}
 	}
+	if (bSealKit) { ZSSealKit::Dress(this, GetMesh(), SealKit, WarGear); }
 	for (UStaticMeshComponent* Part : GearParts) { if (Part) { Part->SetOwnerNoSee(bBodyHiddenForCamera); Part->bCastHiddenShadow = true; } }
 	SyncWarGearHide();
 	if (GetWorld() && GetWorld()->GetAuthGameMode<AZSGameMode_Survival>() && HealthComponent)
@@ -590,6 +600,8 @@ void AZSPlayerCharacter::ApplyLook()
 		if (V.Num() > 1) { Tint = FMath::Clamp(FCString::Atoi(*V[1]), 0, ZSCharacterCatalog::Tints().Num() - 1); }
 		if (V.Num() > 4 && Tint > 0) { Cloth = FLinearColor(FCString::Atof(*V[2]), FCString::Atof(*V[3]), FCString::Atof(*V[4]), 1.f); }
 	}
+	FLinearColor Glove(0.f, 0.f, 0.f, 0.f);
+	if (bSealKit) { ZSSealKit::Arms(SealKit, ArmsIndex, Glove, Cloth); Cloth.A = 1.f; Tint = FMath::Max(1, Tint); }
 	if (USkeletalMesh* Arms = ZSCharacterCatalog::LoadArms(ArmsIndex))
 	{
 		if (FirstPersonArms->GetSkinnedAsset() != Arms)
@@ -610,7 +622,25 @@ void AZSPlayerCharacter::ApplyLook()
 		{
 			for (int32 i = 0; Sleeves && i < Sleeves->GetNumMaterials(); ++i)
 			{
-				if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Sleeves->GetMaterial(i))) { MID->SetVectorParameterValue(TEXT("Tint A"), Cloth); }
+				UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Sleeves->GetMaterial(i));
+				if (!MID) { continue; }
+				if (bSealKit && Sleeves->GetSkinnedAsset() && Sleeves->GetSkinnedAsset()->GetMaterials().IsValidIndex(i))
+				{
+					// (His own uniform's cloth on the sleeve, his gloves' colour on the hands.)
+					if (Sleeves->GetSkinnedAsset()->GetMaterials()[i].MaterialSlotName.ToString().Contains(TEXT("Sleeve")))
+					{
+						if (UMaterialInstanceDynamic* Own = ZSSealKit::Sleeve(SealKit, MID, Sleeves)) { Sleeves->SetMaterial(i, Own); }
+						else { MID->SetVectorParameterValue(TEXT("Tint A"), Cloth); }
+					}
+					else if (Glove.A > 0.f)
+					{
+						static const TCHAR* Each[] = { TEXT("Tint A"), TEXT("Tint B"), TEXT("Tint C"), TEXT("Tint D") };
+						static const float Shade[] = { 1.f, 0.72f, 0.5f, 0.6f };
+						for (int32 t = 0; t < 4; ++t) { MID->SetVectorParameterValue(Each[t], FLinearColor(Glove.R * Shade[t], Glove.G * Shade[t], Glove.B * Shade[t], 1.f)); }
+					}
+					continue;
+				}
+				MID->SetVectorParameterValue(TEXT("Tint A"), Cloth);
 			}
 		}
 	}
@@ -1016,7 +1046,8 @@ void AZSPlayerCharacter::SyncWarGearHide()
 		if (USkeletalMeshComponent* G = WarGear[i])
 		{
 			// (0 the helmet: hidden with the head on the sights; 1 the chest rig: with the body.)
-			G->SetOwnerNoSee(bBodyHiddenForCamera || (i == 0 && bHeadHiddenForSights));
+			// (The operator's kit: the first six are all on his head.)
+			G->SetOwnerNoSee(bBodyHiddenForCamera || (i <= (WarGear.Num() > 2 ? 5 : 0) && bHeadHiddenForSights));
 			G->bCastHiddenShadow = true;
 		}
 	}

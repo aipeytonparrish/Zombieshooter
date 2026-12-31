@@ -105,7 +105,7 @@ namespace ZSBunkerMenus
 
 	bool WearsTeamIssue(const FZSCharacterLook& Saved)
 	{
-		return IsMilitary() && CVarZSTeamIssue.GetValueOnGameThread() != 0 && Saved.LookVersion < 2;
+		return IsMilitary() && !AZSRaidTerrain::IsSealTheatre() && CVarZSTeamIssue.GetValueOnGameThread() != 0 && Saved.LookVersion < 2;
 	}
 
 	FZSCharacterLook WornLook(const FZSCharacterLook& Saved)
@@ -1675,7 +1675,11 @@ namespace ZSBunkerMenus
 			// (First light over the valley: the shot itself, not a dark backing for the words.)
 			PP.VignetteIntensity = 0.35f;
 			PP.ColorSaturation = FVector4(0.96f, 0.96f, 0.96f, 1.f);
-			PP.AutoExposureBias = 0.45f;
+			PP.AutoExposureBias = 0.4f;
+			PP.bOverride_BloomIntensity = true;
+			PP.BloomIntensity = 0.28f;
+			PP.bOverride_WhiteTemp = true;
+			PP.WhiteTemp = 6100.f;      // (first light is gold; he was orange)
 		}
 		PP.bOverride_FilmGrainIntensity = true;
 		PP.FilmGrainIntensity = 0.25f;

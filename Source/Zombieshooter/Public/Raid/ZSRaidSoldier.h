@@ -69,8 +69,19 @@ public:
 	EZSRaidTeam Team = EZSRaidTeam::Hostile;
 	/** Index into ZSCharacterCatalog::Bodies() (0-4: the five survivor meshes). */
 	int32 BodyIndex = 1;
+
+	/** With BodyIndex KitBody: what he wears (ZSSealKit::Parse's text; empty = the player's own kit). */
+	FString Wears;
+	/** Changes his clothes where he stands (KitBody only). False: he cannot (another kind of body). */
+	bool Rewear(const FString& NewWears);
+	/** The menu's man: another gun, or the same with other parts, in his hands; he goes on breathing. */
+	void Rearm(FName NewGun, const TArray<FName>& Parts);
+	/** The parts he wears it in. */
+	UPROPERTY(Transient) TArray<TObjectPtr<USkeletalMeshComponent>> WornParts;
 	/** Weapon catalog id of the gun carried. */
-	FName GunId = TEXT("AR_RD704");
+	FName GunId = TEXT("SF_AK");
+	/** What is on it (ZSWeaponCatalog attachment ids, ZSSealGuns parts). */
+	TArray<FName> GunParts;
 	/** Radio name (squad) or role (guards). Mako, Brick and Doc wear the team's field kit (zs.Raid.SealKit). */
 	FText CallSign;
 	/** The target of the raid: the mission watches for his death. */
@@ -358,6 +369,10 @@ private:
 	/** Flanking (AZSGameMode_Raid::MayFlank): when he next weighs going round the side, and whether he has. */
 	double NextFlankCheck = 0.0;
 	bool bFlanked = false;
+	/** Falling back (AZSGameMode_Raid::WhereToFallBack): when he next looks round for his friends, and whether he has gone to
+	 *  others (once is all he gets). */
+	double NextFallBackCheck = 0.0;
+	bool bFellBack = false;
 	double DuckUntil = 0.0;
 	double NextDuckTime = 0.0;
 	double ReloadUntil = 0.0;

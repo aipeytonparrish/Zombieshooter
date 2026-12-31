@@ -1,4 +1,5 @@
 #include "Raid/ZSRaidSoldier.h"
+#include "Seal/ZSSealKit.h"
 #include "Raid/ZSFaces.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Zombieshooter.h"
@@ -352,7 +353,10 @@ void AZSRaidSoldier::BeginPlay()
 	{
 		BodyIndex = ZSCharacterCatalog::ModularBody;   // (no gas masks or hazmat hoods: soldiers and fighters, not survivors)
 	}
-	USkeletalMesh* BodyMesh = ZSCharacterCatalog::LoadBody(BodyIndex);
+	const bool bKit = BodyIndex == ZSCharacterCatalog::KitBody;
+	const ZSSealKit::FKit Kit = !bKit ? ZSSealKit::FKit() : Wears.IsEmpty() ? ZSSealKit::Current(this) : ZSSealKit::Parse(Wears, ZSSealKit::Issue());
+	USkeletalMesh* BodyMesh = bKit ? ZSSealKit::LeaderMesh(Kit) : nullptr;
+	if (!BodyMesh) { BodyMesh = ZSCharacterCatalog::LoadBody(BodyIndex); }
 	if (!BodyMesh)
 	{
 		BodyMesh = ZSCharacterCatalog::LoadBody(0);
@@ -371,6 +375,7 @@ void AZSRaidSoldier::BeginPlay()
 		}
 		// 1947, round 4: a Reich man whose own model is not imported yet wears a US one, dressed as theirs in code.
 		ZSCharacterCatalog::ApplyWarGrade(Body, BodyIndex);
+		if (bKit) { ZSSealKit::Dress(this, Body, Kit, WornParts); }
 		// (The raid's own men keep their sharp textures from the start: in the helicopter the man beside you sat there in blurred cloth.)
 		if (BodyIndex >= ZSCharacterCatalog::SealBody && BodyIndex < ZSCharacterCatalog::SealBodyEnd) { Body->bForceMipStreaming = true; }
 		const bool bMako = BodyIndex == ZSCharacterCatalog::MarksmanBody;
@@ -469,7 +474,7 @@ void AZSRaidSoldier::SpawnGun()
 	const ZSWeaponCatalog::FEntry* Entry = ZSWeaponCatalog::Find(GunId);
 	if (!Entry || !Entry->Class)
 	{
-		Entry = ZSWeaponCatalog::Find(TEXT("AR_M4"));
+		Entry = ZSWeaponCatalog::Find(TEXT("SF_M4"));
 	}
 	if (!Entry || !Entry->Class)
 	{
@@ -481,6 +486,7 @@ void AZSRaidSoldier::SpawnGun()
 		return;
 	}
 	W->ItemId = Entry->ItemId;
+	W->Attachments = GunParts;
 	W->FinishSpawning(GetActorTransform());
 	W->PrepareThirdPerson();
 	W->SetSightGlow(0.f, FMath::Max(CVarSoldierGunGlow.GetValueOnGameThread(), 0.f));
@@ -1615,9 +1621,9 @@ void AZSRaidSoldier::UpdateLensHide()
 		GetComponents<UPrimitiveComponent>(Parts);
 		if (Gun)
 		{
-			TArray<UPrimitiveComponent*> GunParts;
-			Gun->GetComponents<UPrimitiveComponent>(GunParts);
-			Parts.Append(GunParts);
+			TArray<UPrimitiveComponent*> FallenGun;
+			Gun->GetComponents<UPrimitiveComponent>(FallenGun);
+			Parts.Append(FallenGun);
 		}
 		for (UPrimitiveComponent* P : Parts)
 		{
@@ -1908,7 +1914,9 @@ void AZSRaidSoldier::Perceive(float Dt)
 		}
 	}
 
-	const float Range = bAlerted ? AlertSightRange : SightRange;
+	// (In the dark a man without goggles sees a third as far, a little further once he knows where to look; the team has goggles.)
+	const bool bDark = Team == EZSRaidTeam::Hostile && AZSRaidTerrain::IsSealNight();
+	const float Range = (bAlerted ? AlertSightRange : SightRange) * (bDark ? (bAlerted ? 0.62f : 0.36f) : 1.f);
 	const float HalfAngle = bAlerted ? 115.f : SightHalfAngle;
 	const FVector Eye = GetEyeLocation();
 
@@ -1938,6 +1946,12 @@ void AZSRaidSoldier::Perceive(float Dt)
 		const bool bLow = EnemyChar && EnemyChar->bIsCrouched;
 		const float Speed = Enemy->GetVelocity().Size2D();
 		float EnemyRange = Range * (bLow ? 0.7f : 1.f) * (Speed > 420.f ? 1.15f : 1.f);
+		if (bDark)
+		{
+			// (A white light on a rifle is the one thing everybody in the valley can see.)
+			const AZSPlayerCharacter* You = Cast<AZSPlayerCharacter>(Enemy);
+			if (You && You->IsFlashlightOn()) { EnemyRange = FMath::Max(EnemyRange, 9000.f); }
+		}
 		// Anyone within a few metres is noticed whichever way he faces.
 		const float D = FVector::Dist(Enemy->GetActorLocation(), GetActorLocation());
 		const float Angle = D < 350.f ? 180.f : HalfAngle;
@@ -2313,7 +2327,7 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 			if (bGoingToCover)
 			{
 				const float ToSpot = FVector::Dist2D(GetActorLocation(), CoverSpot);
-				if (ToSpot < 110.f || StateTime - CoverRunStart > 7.f)
+				if (ToSpot < 110.f || StateTime - CoverRunStart > (bFellBack ? 16.f : 7.f))
 				{
 					bGoingToCover = false;
 					bInCover = ToSpot < 170.f;
@@ -2355,6 +2369,32 @@ void AZSRaidSoldier::ThinkCombat(float Dt)
 					bInCover = bDucked = false;
 					if (bIsCrouched && Now >= DuckUntil) { UnCrouch(); }
 					NextCoverSearch = Now;   // (and look for something better at once, below)
+				}
+			}
+			// His group is dead: back to the next one, once (AZSGameMode_Raid::WhereToFallBack).
+			if (bGuard && !bHoldsPost && !bFellBack && Now >= NextFallBackCheck && Raid.IsValid() && AZSRaidTerrain::IsSealTheatre())
+			{
+				NextFallBackCheck = Now + FMath::FRandRange(1.5f, 3.f);
+				FVector Chest, Head, To, Spot;
+				if (Raid->WhereToFallBack(this, Enemy, To) && GetTargetPoints(Enemy, Chest, Head))
+				{
+					if (!FindCover(Chest, To, 900.f, Spot))
+					{
+						const UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+						FNavLocation On;
+						Spot = Nav && Nav->ProjectPointToNavigation(To, On, FVector(300.f, 300.f, 300.f)) ? On.Location : FVector::ZeroVector;
+					}
+					if (!Spot.IsZero() && MoveToward(Spot, true, 40.f))
+					{
+						if (bIsCrouched) { UnCrouch(); }
+						bInCover = bDucked = false;
+						CoverSpot = Spot;
+						CoverFails = 0;
+						CoverRunStart = StateTime;
+						bGoingToCover = bFellBack = true;
+						Raid->NoteFallBack(this, Spot);
+						return;
+					}
 				}
 			}
 			// Round the side: one man at a time goes to take a dug-in team leader from an angle (AZSGameMode_Raid::MayFlank).
@@ -2865,7 +2905,7 @@ void AZSRaidSoldier::UpdateDetail(float Dt)
 void AZSRaidSoldier::UpdateTeamLaser()
 {
 	// (Not while he is hidden from the camera: a laser hung in the set shot with no man on it.)
-	const bool bWant = Team == EZSRaidTeam::Seal && Gun && IsFit() && !bRiding && AimAlpha > 0.55f && CVarRaidTeamLasers.GetValueOnGameThread() != 0
+	const bool bWant = Team == EZSRaidTeam::Seal && Gun && IsFit() && !bRiding && AimAlpha > 0.55f && (CVarRaidTeamLasers.GetValueOnGameThread() != 0 || AZSRaidTerrain::IsNightVision())
 		&& GetMesh()->WasRecentlyRendered(0.3f) && LensHidden.Num() == 0;
 	if (!bWant)
 	{
@@ -3715,8 +3755,40 @@ static TAutoConsoleVariable<FString> CVarSealHoldSit(TEXT("zs.Seal.HoldSit"), TE
 static TAutoConsoleVariable<FString> CVarSealHoldOut(TEXT("zs.Seal.HoldOut"), TEXT("20:6:4:-30:-34:-12"),
 	TEXT("SEAL raid: the gun of a man on his way out of the helicopter (before his chest, muzzle down and out), F:R:U from his breastbone:Pitch:Yaw:Roll."));
 
+static TAutoConsoleVariable<FString> CVarMenuHoldHero(TEXT("zs.Menu.HoldHero"), TEXT("16:15:-8:-36:-58:-14"),
+	TEXT("Front end: the operator's portrait: the rifle low across him, stock by the right ribs, muzzle down past the left hip; it goes with his chest as he breathes. F:R:U from his breastbone:Pitch:Yaw:Roll."));
+
 static TAutoConsoleVariable<FString> CVarMenuSnug(TEXT("zs.Menu.Snug"), TEXT("3:-2:0"),
 	TEXT("Front end: on a rifle with a grip under its handguard, cm the left hand goes the way its palm faces, its fingers point, and along the grip (he stood with the fist closed beside it)."));
+
+bool AZSRaidSoldier::Rewear(const FString& NewWears)
+{
+	USkeletalMeshComponent* Body = GetMesh();
+	if (BodyIndex != ZSCharacterCatalog::KitBody || !Body) { return false; }
+	const ZSSealKit::FKit Kit = NewWears.IsEmpty() ? ZSSealKit::Current(this) : ZSSealKit::Parse(NewWears, ZSSealKit::Issue());
+	USkeletalMesh* Top = ZSSealKit::LeaderMesh(Kit);
+	if (!Top) { return false; }
+	Wears = NewWears;
+	if (Body->GetSkeletalMeshAsset() != Top)
+	{
+		// (Another shirt is another mesh with the same bones: the pose goes on from the same moment.)
+		const float At = BodyAnim ? BodyAnim->GetPoseTime() : 0.f;
+		Body->SetSkeletalMeshAsset(Top);
+		BodyAnim = Cast<UZSPlayerBodyAnimInstance>(Body->GetAnimInstance());
+		if (MenuPose > 0) { MenuPhase = At; bMenuPoseOn = false; }
+	}
+	ZSSealKit::Dress(this, Body, Kit, WornParts);
+	return true;
+}
+
+void AZSRaidSoldier::Rearm(FName NewGun, const TArray<FName>& Parts)
+{
+	if (Gun) { Gun->Destroy(); Gun = nullptr; }
+	GunId = NewGun;
+	GunParts = Parts;
+	SpawnGun();
+	if (MenuPose > 0) { MenuPhase = BodyAnim ? BodyAnim->GetPoseTime() : 0.f; bMenuPoseOn = false; }
+}
 
 bool AZSRaidSoldier::UpdateMenuPose()
 {
@@ -3729,8 +3801,8 @@ bool AZSRaidSoldier::UpdateMenuPose()
 		TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_AtEase.A_ZS_Menu_AtEase"), TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_AtEaseB.A_ZS_Menu_AtEaseB"),
 		TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_Sit.A_ZS_Menu_Sit"), TEXT("/Game/ZS_Imported/Animations/Menu/A_ZS_Menu_Kneel.A_ZS_Menu_Kneel"),
 		TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HeloSit.A_ZS_Seal_HeloSit"), TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HeloOut.A_ZS_Seal_HeloOut"),
-		TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HeloIn.A_ZS_Seal_HeloIn") };
-	const int32 P = FMath::Clamp(MenuPose, 1, 7);
+		TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HeloIn.A_ZS_Seal_HeloIn"), TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_HeroA.A_ZS_Seal_HeroA") };
+	const int32 P = FMath::Clamp(MenuPose, 1, 8);
 	if (!bMenuPoseOn)
 	{
 		UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, Clips[P], nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -3746,7 +3818,7 @@ bool AZSRaidSoldier::UpdateMenuPose()
 	const bool bByClass = CVarMenuHoldByClass.GetValueOnGameThread() != 0 && P <= 2;
 	const bool bPort = bByClass && (HoldClass == EZSWeaponClass::Marksman || HoldClass == EZSWeaponClass::AssaultRifle);
 	const bool bHip = bByClass && HoldClass == EZSWeaponClass::LMG;
-	const FString Spec = (P >= 6 ? CVarSealHoldOut : P == 5 ? CVarSealHoldSit : P == 3 ? CVarMenuHold3 : P == 4 ? CVarMenuHold4 : bPort ? CVarMenuHoldPort : bHip ? CVarMenuHoldHip : CVarMenuHold1).GetValueOnGameThread();
+	const FString Spec = (P == 8 ? CVarMenuHoldHero : P >= 6 ? CVarSealHoldOut : P == 5 ? CVarSealHoldSit : P == 3 ? CVarMenuHold3 : P == 4 ? CVarMenuHold4 : bPort ? CVarMenuHoldPort : bHip ? CVarMenuHoldHip : CVarMenuHold1).GetValueOnGameThread();
 	TArray<FString> N;
 	Spec.Replace(TEXT(","), TEXT(":")).Replace(TEXT("_"), TEXT(":")).ParseIntoArray(N, TEXT(":"));
 	float V[6] = { 22.f, 6.f, 120.f, -24.f, -58.f, -38.f };
@@ -3762,7 +3834,7 @@ bool AZSRaidSoldier::UpdateMenuPose()
 	Gun->SetActorTransform(WeaponToWorld);
 	FZSBodyHandIK IK;
 	Gun->FillBodyHandIK(IK, WeaponToWorld, Body->GetComponentTransform(), BodyAnim->GetHandLength(), 0.f);   // (finger along the guard)
-	if (bPort && Gun->ItemId == TEXT("SF_CQB"))
+	if ((bPort || P == 8) && Gun->ItemId == TEXT("SF_CQB"))
 	{
 		TArray<FString> Cm;
 		CVarMenuSnug.GetValueOnGameThread().Replace(TEXT("_"), TEXT(":")).ParseIntoArray(Cm, TEXT(":"));

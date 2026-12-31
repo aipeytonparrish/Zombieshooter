@@ -280,7 +280,21 @@
   "SM_ZS_SFHolo": "SFHolo",
   "SM_ZS_SFLPVO": "SFLPVO",
   "SM_ZS_SFSupp": "SFSupp",
-  "SM_ZS_SFNVG": "SFNVG"
+  "SM_ZS_SFNVG": "SFNVG",
+  "SM_ZS_SFM4": "SFM4",
+  "SM_ZS_SF416": "SF416",
+  "SM_ZS_SFMK48": "SFMK48",
+  "SM_ZS_SFBolt": "SFBolt",
+  "SM_ZS_SFPDW": "SFPDW",
+  "SM_ZS_SFP27": "SFP27",
+  "SM_ZS_SFMicro": "SFMicro",
+  "SM_ZS_SFPrism": "SFPrism",
+  "SM_ZS_SFElcan": "SFElcan",
+  "SM_ZS_SFLaser": "SFLaser",
+  "SM_ZS_SFLight": "SFLight",
+  "SM_ZS_SFVert": "SFVert",
+  "SM_ZS_SFBipod": "SFBipod",
+  "SM_ZS_SFCan": "SFCan"
  },
  "props": {
   "mudwall_01": {
@@ -790,7 +804,7 @@
   "A_ZS_Seal_GuardSmoke",
   "A_ZS_Seal_Commander",
   "A_ZS_Seal_Wounded",
-  "A_ZS_Seal_KickDoor"
+  "A_ZS_Seal_KickDoor", "A_ZS_Seal_HeroA"
  ],
  "meshes": {
   "h_one": {

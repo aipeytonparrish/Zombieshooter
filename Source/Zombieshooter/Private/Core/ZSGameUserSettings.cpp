@@ -1,5 +1,8 @@
 #include "Core/ZSGameUserSettings.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "AudioDevice.h"
+#include "HAL/IConsoleManager.h"
 
 UZSGameUserSettings::UZSGameUserSettings()
 {
@@ -69,6 +72,9 @@ void UZSGameUserSettings::SetToDefaults()
 	bShowDamageNumbers = Defaults->bShowDamageNumbers;
 	GoreLevel = Defaults->GoreLevel;
 	bToggleCrouch = Defaults->bToggleCrouch;
+	MasterVolume = Defaults->MasterVolume;
+	bCombatLoad = Defaults->bCombatLoad;
+	bHardcoreRaid = Defaults->bHardcoreRaid;
 }
 
 void UZSGameUserSettings::LoadSettings(bool bForceReload)
@@ -101,6 +107,24 @@ void UZSGameUserSettings::LoadSettings(bool bForceReload)
 		{
 			SetScreenResolution(Desktop);
 		}
+	}
+}
+
+void UZSGameUserSettings::ApplySound(const UObject* WorldContext) const
+{
+	const UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (FAudioDevice* Device = W ? W->GetAudioDeviceRaw() : nullptr) { Device->SetTransientPrimaryVolume(FMath::Clamp(MasterVolume, 0.f, 1.f)); }
+}
+
+void UZSGameUserSettings::SetPictureQuality(int32 Level)
+{
+	SetOverallScalabilityLevel(FMath::Clamp(Level, 0, 3));
+	ScalabilityQuality.ResolutionQuality = 100.f;
+	ApplyNonResolutionSettings();
+	// (Whatever a quality level says: these two have hung this game's graphics card before.)
+	for (const TCHAR* Off : { TEXT("r.Shadow.Virtual.Enable"), TEXT("r.Lumen.AsyncCompute") })
+	{
+		if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Off); V && V->GetInt() != 0) { V->Set(0, ECVF_SetByCode); }
 	}
 }
 

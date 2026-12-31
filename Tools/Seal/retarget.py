@@ -6,7 +6,7 @@ import bpy, sys, os, math
 from mathutils import Vector, Matrix, Quaternion
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
 argv = sys.argv[sys.argv.index("--") + 1:]
-A = {"start": "0", "end": "999", "inplace": "0", "yaw": "", "smooth": "1", "sheet": "", "shots": "8", "view": "0.75,-0.75,0.2", "fingers": "0.45", "ground": "1"}
+A = {"start": "0", "end": "999", "inplace": "0", "yaw": "", "smooth": "1", "sheet": "", "shots": "8", "view": "0.75,-0.75,0.2", "fingers": "0.45", "ground": "1", "hero": "0"}
 for i in range(0, len(argv) - 1, 2): A[argv[i].lstrip("-")] = argv[i + 1]
 OUT = ROOT + "/Saved/Blender/SealAnims/"; os.makedirs(OUT + "sheet", exist_ok=True)
 NAME = A["name"]; FPS = 30
@@ -46,6 +46,7 @@ for n in order:
     if k and AIM.get(k) in S0:
         q = (R0[AIM[k]].translation - R0[k].translation).rotation_difference(S0[AIM[k]].translation - S0[k].translation)
     ALIGN[n] = q.to_matrix() @ R0[n].to_3x3()
+R0u_ = {n: Matrix.LocRotScale(m.translation, m.to_quaternion(), None) for n, m in R0.items()}
 hipk = R0["pelvis"].translation.z / S0["pelvis"].translation.z
 t0, t1 = float(A["start"]), min(float(A["end"]), dur)
 N = int(round((t1 - t0) * FPS))
@@ -76,6 +77,62 @@ for _ in range(int(A["smooth"])):           # a light 1-2-1 over the capture's j
             o[n] = (a * 0.25 + v * 0.5 + c * 0.25).normalized()
         Q.append((o, P[i - 1][1] * 0.25 + P[i][1] * 0.5 + P[i + 1][1] * 0.25))
     Q.append(P[-1]); P = Q
+# --hero N: the menu's portrait. A capture made from one camera stands hunched on bent knees, so only its life is kept (the
+# breath, the sway: --hero is its gain); the stance is set here: weight on the right leg, feet planted, chest up, head level,
+# and he looks about slowly. 24 s, ends as it starts.
+if float(A["hero"]) > 0:
+    gain = float(A["hero"]); LEN = 24.0; rz = lambda d: Quaternion((0, 0, 1), math.radians(d)); rx = lambda d: Quaternion((1, 0, 0), math.radians(d)); ry = lambda d: Quaternion((0, 1, 0), math.radians(d))
+    # (he faces -Y, his left is +X. rx+: bends forward... a turn about X that takes -Y down; ry+: his left side down; rz+: turns to his left)
+    mean = {}
+    for n in P[0][0]:
+        a = [P[i][0][n].copy() for i in range(len(P))]
+        for x in a:
+            if x.dot(a[0]) < 0: x.negate()
+        q = Quaternion((sum(x.w for x in a), sum(x.x for x in a), sum(x.y for x in a), sum(x.z for x in a))); q.normalize(); mean[n] = q
+    r0 = {n: R0[n].to_quaternion() for n in R0}
+    def keys(t, k):      # eased between (time, value) points
+        for (a, x), (b, y) in zip(k, k[1:]):
+            if a <= t <= b: u = (t - a) / (b - a); u = u * u * u * (u * (6 * u - 15) + 10); return x + (y - x) * u
+        return k[-1][1]
+    LOOK = [(0, 0), (4.6, 0), (6.0, 34), (10.2, 38), (11.6, 0), (15.4, 0), (16.6, -14), (19.0, -14), (20.4, 0), (24, 0)]
+    NOD = [(0, 0), (4.6, 0), (6.0, -2.0), (10.2, -2.0), (11.6, 1.5), (13.0, 0), (24, 0)]
+    TILT = {"pelvis": (-3.0, 4.0, 0.0), "spine_01": (-1.0, 1.0, 0.0), "spine_02": (0.0, -1.5, 0.0), "spine_03": (1.0, -2.5, 0.0), "neck_01": (6.0, -1.0, -8.0), "head": (3.0, 1.0, -17.0)}      # forward, to his left, turn
+    SHARE = {"spine_03": 0.10, "neck_01": 0.45, "head": 1.0}
+    ARM = {"clavicle_r": (-0.97, 0.05, 0.03), "clavicle_l": (0.97, 0.0, 0.05), "upperarm_r": (-0.34, 0.20, -0.92), "lowerarm_r": (0.42, -0.80, -0.18), "upperarm_l": (0.30, -0.22, -0.93), "lowerarm_l": (-0.16, -0.86, -0.34)}
+    FOOT = {"r": (Vector((-0.125, 0.03, 0)), -14.0), "l": (Vector((0.175, -0.10, 0)), 24.0)}
+    src_n = len(P); Q = []; hipz = R0["pelvis"].translation.z; leg = {s: ((R0["calf_" + s].translation - R0["thigh_" + s].translation).length, (R0["foot_" + s].translation - R0["calf_" + s].translation).length) for s in "lr"}
+    def frame(d, f): d = d.normalized(); g = (f - d * f.dot(d)).normalized(); return Matrix((d, g, d.cross(g))).transposed()
+    for f in range(int(LEN * FPS) + 1):
+        t = f / FPS; u = 0.5 - 0.5 * math.cos(2 * math.pi * 3 * t / LEN); si = u * (src_n - 1); i0 = int(si); i1 = min(i0 + 1, src_n - 1)      # (the film there and back, three times)
+        br = math.sin(2 * math.pi * t / 4.0); sw = math.sin(2 * math.pi * t / 12.0); look, nod = keys(t, LOOK), keys(t, NOD); q = {}
+        for n in mean:
+            a, b = P[i0][0][n].copy(), P[i1][0][n].copy()
+            if b.dot(a) < 0: b.negate()
+            d = a.slerp(b, si - i0) @ mean[n].inverted()
+            if d.w < 0: d.negate()
+            d = Quaternion().slerp(d, gain)
+            if d.angle > math.radians(3.5): d = Quaternion(d.axis, math.radians(3.5) + 0.0)
+            if n in TILT:
+                fw, lf, tn = TILT[n]; tn += SHARE.get(n, 0) * look; fw += nod * (1.0 if n == "head" else 0.5 if n == "neck_01" else 0)
+                if n == "spine_03": fw -= 0.7 * br
+                if n in ("spine_01", "pelvis"): lf += 0.35 * sw
+                q[n] = d @ rz(tn) @ ry(lf) @ rx(fw) @ r0[n]
+            elif n in ARM:
+                k = AIM[n]; cur = (mean[n].to_matrix() @ (R0[n].inverted() @ R0[k]).translation).normalized(); q[n] = d @ cur.rotation_difference(Vector(ARM[n])) @ mean[n]
+                if n.startswith("clavicle"): q[n] = ry(0.6 * br * (1 if n.endswith("r") else -1)) @ q[n]
+            elif n.startswith("hand"): k = par[n]; q[n] = d @ (q[k] @ mean[k].inverted()) @ mean[n] if k in q else mean[n]
+        pel = Vector((-0.045 + 0.006 * sw, 0.0, 0.0)); pm = q["pelvis"].to_matrix().to_4x4(); pm.translation = pel
+        off = (pm @ (R0u_["pelvis"].inverted() @ R0u_["thigh_r"])).translation; ax_, ay_ = FOOT["r"][0].x - off.x, FOOT["r"][0].y - off.y      # (as high as the standing leg reaches, a hair short of locked)
+        pel.z = R0["foot_r"].translation.z + 0.004 + math.sqrt((sum(leg["r"]) * 0.9975) ** 2 - ax_ * ax_ - ay_ * ay_) - off.z; pm.translation = pel
+        for s in "lr":
+            hip = (pm @ (R0u_["pelvis"].inverted() @ R0u_["thigh_" + s])).translation; at, yw = FOOT[s]; ank = Vector((at.x, at.y, R0["foot_" + s].translation.z + 0.004)); toe = rz(yw) @ Vector((0, -1, 0)); a, b = leg[s]
+            v = ank - hip; L = min(v.length, (a + b) * 0.9985); vd = v.normalized(); x = (a * a - b * b + L * L) / (2 * L); h = math.sqrt(max(a * a - x * x, 0)); side = (toe - vd * toe.dot(vd)).normalized(); knee = hip + vd * x + side * h
+            for bn, d0, d1 in (("thigh_" + s, R0["calf_" + s].translation - R0["thigh_" + s].translation, knee - hip), ("calf_" + s, R0["foot_" + s].translation - R0["calf_" + s].translation, ank - knee)):
+                fr = Vector((0, -1, 0)); fr = (rz(8.0 if s == "l" else -8.0) @ fr); q[bn] = (frame(d1, toe) @ frame(d0, fr).inverted()).to_quaternion() @ r0[bn]
+            base = R0["ball_" + s].translation - R0["foot_" + s].translation; own = math.degrees(math.atan2(base.x, -base.y))
+            for bn in ("foot_" + s, "ball_" + s): q[bn] = rz(yw - own) @ r0[bn]
+        Q.append((q, pel))
+    P = Q; N = len(P) - 1; dur = LEN; A["ground"] = "0"
 # the ground: a camera-made capture floats or sinks by a few cm. Each frame's lowest part (joint less its flesh) is laid on
 # the floor, slowly, and never pulled down out of a jump (--ground 0: not at all; 2: at once, for a man lying down)
 RAD = {"ball_l": 0.02, "ball_r": 0.02, "foot_l": 0.075, "foot_r": 0.075, "calf_l": 0.06, "calf_r": 0.06, "pelvis": 0.12, "spine_02": 0.13,
@@ -174,3 +231,6 @@ if A["sheet"]:
         setpose(body, norm(M)); bpy.context.view_layer.update()
         c = Vector((M["pelvis"].translation.x, M["pelvis"].translation.y, 0.9)); cam.location = c + dv * 8; cam.rotation_euler = (-dv).to_track_quat("-Z", "Y").to_euler()
         sc.render.filepath = OUT + "sheet/%s_%02d.png" % (NAME, i); bpy.ops.render.render(write_still=True)
+        if A["hero"] != "0" and i == 0:
+            for k_, v_ in (("f", (0, -1, 0.02)), ("r", (-1, 0, 0.02)), ("l", (1, 0, 0.02)), ("b", (0, 1, 0.02))):
+                dv_ = Vector(v_).normalized(); cam.location = c + dv_ * 8; cam.rotation_euler = (-dv_).to_track_quat("-Z", "Y").to_euler(); sc.render.filepath = OUT + "sheet/%s_%s.png" % (NAME, k_); bpy.ops.render.render(write_still=True)

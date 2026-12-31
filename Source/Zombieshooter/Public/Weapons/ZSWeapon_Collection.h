@@ -34,6 +34,11 @@ public:
 protected:
 	/** Builds Stats (handling + parts + view model) for the gun named as in the import (e.g. "SCARL"). */
 	void InitGun(const TCHAR* Gun);
+	virtual void BeginPlay() override;
+	/** The SEAL raid: what is on its rails and muzzle, from Attachments (ZSSealGunFit.inl). */
+	void FitRaidParts();
+	/** The gun as the import names it ("SFM4"), on the raid's guns only. */
+	const TCHAR* RaidGun = nullptr;
 };
 
 UCLASS()
@@ -337,6 +342,56 @@ class ZOMBIESHOOTER_API AZSWeapon_SFShot : public AZSWeapon_Collection
 
 public:
 	AZSWeapon_SFShot() { InitGun(TEXT("SFShot")); }
+};
+
+/** The SEAL raid: the 14.5-inch carbine. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFM4 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFM4() { InitGun(TEXT("SFM4")); }
+};
+
+/** The SEAL raid: the piston carbine. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SF416 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SF416() { InitGun(TEXT("SF416")); }
+};
+
+/** The SEAL raid: the 7.62 machine gun. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFMK48 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFMK48() { InitGun(TEXT("SFMK48")); }
+};
+
+/** The SEAL raid: the .300 bolt gun. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFBolt : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFBolt() { InitGun(TEXT("SFBolt")); }
+};
+
+/** The SEAL raid: the little one. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFPDW : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFPDW() { InitGun(TEXT("SFPDW")); }
 };
 
 /** The SEAL raid: Kalashnikov. */

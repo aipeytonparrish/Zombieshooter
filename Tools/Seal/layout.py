@@ -20,6 +20,10 @@ def gz(x, y):
 def put(mesh, x, y, z=None, yaw=0.0, s=1.0, pitch=0.0, roll=0.0, solid=True, mats=None, cull=0, sink=0.0, shadow=True, nav=True):
     m = mesh if mesh.startswith("/Game") else (S if mesh in SPEC["props"] else A) + mesh; z = gz(x, y) if z is None else z
     key = (m, solid, json.dumps(mats or {}, sort_keys=True), cull, shadow); sc = [s, s, s] if not isinstance(s, (list, tuple)) else list(s)
+    if mesh == "rock_outcrop":      # it stands on a sheet of its own scree, 14 x 12 m: every edge of that goes under, on a slope too
+        c, n = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        low = min(gz(x + u * 7.0 * sc[0] * c - v * 6.2 * sc[1] * n, y + u * 7.0 * sc[0] * n + v * 6.2 * sc[1] * c) for u in (-1, -.5, 0, .5, 1) for v in (-1, -.5, 0, .5, 1))
+        sink = max(sink, min(z - low + 0.5 * sc[2], 7.0 * sc[2]))
     inst.setdefault(key, []).append([round(v, 2) for v in (x * 100, y * 100, (z - sink) * 100, yaw % 360, pitch, roll)] + [round(v, 3) for v in sc])
 
 

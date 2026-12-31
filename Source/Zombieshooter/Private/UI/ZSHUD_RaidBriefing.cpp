@@ -3,6 +3,7 @@
 #include "UI/ZSHUD.h"
 #include "UI/ZSFonts.h"
 #include "Raid/ZSGameMode_Raid.h"
+#include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSRaidCompound.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Engine/Canvas.h"
@@ -52,6 +53,11 @@ void AZSHUD::DrawRaidBriefing(const AZSGameState_Raid* GS, float Scale)
 	}
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const float Now = GetWorld()->GetTimeSeconds();
+	if (AZSRaidTerrain::IsSealTheatre())
+	{
+		DrawSealOrders(Now - GS->BriefingPageTime, (Now - GS->BriefingPageTime) / FMath::Max(0.1f, GS->BriefingPageReadTime));
+		return;
+	}
 	// (Laid out for 16:9; on a narrower screen everything shrinks so the page still clears the map.)
 	Scale *= FMath::Clamp((W / FMath::Max(H, 1.f)) / 1.6f, 0.6f, 1.f);
 	const FLinearColor Amber(FColor(232, 176, 82));

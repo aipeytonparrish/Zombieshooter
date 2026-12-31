@@ -239,8 +239,8 @@ void AZSRaidCivilian::BeginPlay()
 void AZSRaidCivilian::Dress()
 {
 	USkeletalMeshComponent* Body = GetMesh();
-	USkeletalMesh* Plain = ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::ModularBody);
-	if (!Plain)
+	USkeletalMesh* Plain = AZSRaidTerrain::IsSealTheatre() ? nullptr : ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::ModularBody);
+	if (!Plain && !AZSRaidTerrain::IsSealTheatre())
 	{
 		return;
 	}

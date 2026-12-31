@@ -310,6 +310,7 @@ public:
 	/** A pose that takes the whole body, looping (the front end's men at ease, sat or knelt); none = the usual. */
 	void SetPoseClip(UAnimSequence* Clip, float StartTime = 0.f) { PoseClip = Clip; PoseTime = StartTime; }
 	bool HasPoseClip() const { return PoseClip != nullptr; }
+	float GetPoseTime() const { return PoseTime; }
 	/** A filmed idle over the standing body, looping, in and out on a blend (a bored guard, a smoke, the map on the table); none = out. */
 	void SetLoiterClip(UAnimSequence* Clip, float StartTime = 0.f)
 	{

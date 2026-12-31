@@ -216,6 +216,9 @@ public:
 	/** ZSThumb -> hides the HUD, your body, arms and guns (clean screenshots, e.g. map thumbnails). */
 	UFUNCTION(Exec)
 	void ZSThumb();
+	/** Presses the menu's keys, for tests: D down, U up, L left, R right, C confirm, B back. */
+	UFUNCTION(Exec)
+	void ZSKeys(const FString& Keys);
 	UFUNCTION(Exec)
 	void ZSFloorMap(int32 X0, int32 X1, int32 Y0, int32 Y1, int32 Step, int32 TopZ);
 
@@ -439,6 +442,7 @@ private:
 	void Input_Pause(const struct FInputActionValue& Value);
 	void Input_MapToggle(const struct FInputActionValue& Value);
 	void Input_Flashlight(const struct FInputActionValue& Value);
+	void Input_NightVision(const struct FInputActionValue& Value);
 	void Input_MenuConfirm(const FInputActionValue& Value);
 	void Input_MenuBack(const FInputActionValue& Value);
 	void Input_MenuUp(const FInputActionValue& Value);
@@ -461,6 +465,9 @@ private:
 	FString PendingFocusKey;
 	double PendingFocusSince = 0.0;
 	virtual void PlayerTick(float DeltaTime) override;
+	void UpdateMenuMouse();
+	bool bMenuMouse = false;
+	FVector2D MenuMouseAt = FVector2D(-1.f, -1.f);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class USoundBase>> MenuSounds;

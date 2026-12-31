@@ -12,9 +12,6 @@ namespace ZSSealMenus
 	struct FOutfit { const TCHAR* Name; const TCHAR* Line; int32 Price; };
 	/** The seven outfits, in the order of ZSCharacterCatalog::SealBody. Price 0: issued. */
 	const TArray<FOutfit>& Outfits();
-	struct FIssue { const TCHAR* Gun; const TCHAR* Line; int32 Price; };
-	/** The guns he may take in. */
-	const TArray<FIssue>& Guns();
 
 	/** The raid's own page of the profile (null: no profile). */
 	FZSSealState* State(const UObject* WorldContext);
@@ -25,9 +22,15 @@ namespace ZSSealMenus
 	FName Primary(const UObject* WorldContext);
 
 	void FillRoot(FZSMenuPage& Page, TWeakObjectPtr<AZSPlayerController> PC);
+	/** Display, sound, controls and rules (the main menu's and the pause menu's). */
+	void OpenSettings(TWeakObjectPtr<AZSPlayerController> PC);
 	int32 RaidXP(bool bWon, int32 Kills);
+	/** The overhead photograph and the way in and out, for a page that shows them. */
+	void FillMap(FZSMenuPage& Page);
 	/** The next thing worth saving for: the dearest he can afford and does not own, else the cheapest he cannot. False: he has it all. */
 	bool NextUnlock(const UObject* WorldContext, FString& Name, int32& Price);
 	/** The raid is over: its pay into the account, its line into the record. (A test launch never writes the save.) */
 	void Bank(const UObject* WorldContext, bool bWon, int32 Pay, int32 Kills, int32 Loot, float Seconds, bool bAllHome);
+	/** The piece of kit the last win released to him (after Bank). False: none. */
+	bool Released(FString& Name, FString& Kind, FString& Picture, FLinearColor& Colour);
 }

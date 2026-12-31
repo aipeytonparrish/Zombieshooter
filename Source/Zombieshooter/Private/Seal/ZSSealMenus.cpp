@@ -2,6 +2,7 @@
 #include "Bunker/ZSBunkerMenus.h"
 #include "Bunker/ZSFrontEndGameMode.h"
 #include "Core/ZSCharacterCatalog.h"
+#include "Core/ZSGameUserSettings.h"
 #include "Core/ZSLevelCatalog.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -10,7 +11,10 @@
 #include "Profile/ZSProfileSubsystem.h"
 #include "Profile/ZSProfileTypes.h"
 #include "Profile/ZSSaveGame.h"
+#include "Misc/Paths.h"
 #include "Raid/ZSRaidTerrain.h"
+#include "Seal/ZSSealGuns.h"
+#include "Seal/ZSSealKit.h"
 #include "TimerManager.h"
 #include "UI/ZSHUD.h"
 #include "UI/ZSMenu.h"
@@ -35,17 +39,6 @@ namespace ZSSealMenus
 		return O;
 	}
 
-	const TArray<FIssue>& Guns()
-	{
-		static const TArray<FIssue> G = {
-			{ TEXT("SF_CQB"), TEXT("Short, quick to the shoulder, thirty rounds. The issue rifle, and the right one for rooms."), 0 },
-			{ TEXT("SF_SCAR"), TEXT("Twenty rounds of 7.62. Slower, heavier, and one or two is enough."), 5000 },
-			{ TEXT("SF_DMR"), TEXT("Glass and a long barrel. Take the towers before they know you are in the valley."), 8000 },
-			{ TEXT("SF_SHOT"), TEXT("Settles anything inside a room. Outside, stay close to the man with the rifle."), 6000 },
-			{ TEXT("SF_LMG"), TEXT("Belt-fed. Nobody puts his head up while it talks. You will be slow."), 12000 } };
-		return G;
-	}
-
 	FZSSealState* State(const UObject* W)
 	{
 		UZSProfileSubsystem* P = W ? UZSProfileSubsystem::Get(W) : nullptr;
@@ -54,21 +47,13 @@ namespace ZSSealMenus
 	}
 
 	bool OwnsOutfit(const FZSSealState& St, int32 I) { return Outfits().IsValidIndex(I) && (Outfits()[I].Price == 0 || St.OwnedOutfits.Contains(static_cast<uint8>(I))); }
-	bool OwnsGun(const FZSSealState& St, FName Gun)
-	{
-		const FIssue* G = Guns().FindByPredicate([Gun](const FIssue& X) { return Gun == FName(X.Gun); });
-		return G && (G->Price == 0 || St.OwnedGuns.Contains(Gun));
-	}
+	bool OwnsGun(const FZSSealState& St, FName Gun) { return ZSSealGuns::OwnsGun(St, Gun); }
 	int32 Outfit(const UObject* W)
 	{
 		const FZSSealState* St = State(W);
 		return St && OwnsOutfit(*St, St->Outfit) ? St->Outfit : 0;
 	}
-	FName Primary(const UObject* W)
-	{
-		const FZSSealState* St = State(W);
-		return St && OwnsGun(*St, St->Primary) ? St->Primary : FName(Guns()[0].Gun);
-	}
+	FName Primary(const UObject* W) { return ZSSealGuns::Primary(W); }
 
 	static FText Money(int64 V) { return FText::FromString(TEXT("$") + FText::AsNumber(V).ToString()); }
 	static FText Clock(float S) { return FText::FromString(FString::Printf(TEXT("%d:%02d"), FMath::FloorToInt32(S) / 60, FMath::FloorToInt32(S) % 60)); }
@@ -76,12 +61,35 @@ namespace ZSSealMenus
 	static UZSProfileSubsystem* Prof(const FWeakPC& PC) { return PC.IsValid() ? UZSProfileSubsystem::Get(PC.Get()) : nullptr; }
 	static FZSMenuItem Back(const FWeakPC& PC) { return FZSMenuItem(NSLOCTEXT("ZS", "Back", "BACK"), [PC]() { if (PC.IsValid()) { PC->PopMenu(); } }); }
 
-	/** The man in the middle of the shot, in that outfit with that gun (-1 / none: what he has on). */
-	static void Show(const FWeakPC& PC, int32 Body = -1, FName Gun = NAME_None)
+	static AZSFrontEndGameMode* Front(const FWeakPC& PC) { return PC.IsValid() && PC->GetWorld() ? PC->GetWorld()->GetAuthGameMode<AZSFrontEndGameMode>() : nullptr; }
+
+	/** The man in the shot: in these clothes (none: his own) with that gun (none: the one he carries), and what the lens is on. */
+	static void Show(const FWeakPC& PC, const FString& Wears = FString(), FName Gun = NAME_None, FName Shot = TEXT("MAIN"), const TArray<FName>* Parts = nullptr)
 	{
-		AZSFrontEndGameMode* GM = PC.IsValid() && PC->GetWorld() ? PC->GetWorld()->GetAuthGameMode<AZSFrontEndGameMode>() : nullptr;
-		if (GM) { GM->ShowSealOperator(Body >= 0 ? Body : Outfit(PC.Get()), Gun.IsNone() ? Primary(PC.Get()) : Gun); }
+		if (AZSFrontEndGameMode* GM = Front(PC))
+		{
+			const FName G = Gun.IsNone() ? Primary(PC.Get()) : Gun;
+			const TArray<FName> On = Parts ? *Parts : ZSSealGuns::Fitted(PC.Get(), G);
+			if (Shot == TEXT("GUN")) { GM->ShowBenchGun(G, On); }
+			else { GM->ShowSealOperator(Wears, G, On); }
+			GM->SetShot(Shot, false);
+		}
 	}
+	static FString UiPic(const TCHAR* Name) { return FString::Printf(TEXT("/Game/ZS_Imported/Seal/UI/T_SealUI_%s.T_SealUI_%s"), Name, Name); }
+	static FString Thumb(const FString& Name) { return FString::Printf(TEXT("/Game/ZS_Imported/Seal/UI/T_SealTh_%s.T_SealTh_%s"), *Name, *Name); }
+	static FString Thumb(const ZSSealKit::FItem& I)
+	{
+		FString M = I.Mesh;
+		if (I.Slot == ZSSealKit::ESlot::Face) { M = M.Replace(TEXT("OpX"), *FString::Printf(TEXT("Op%c"), I.Id[5])); }
+		return Thumb(M);
+	}
+	/** Issue, specialist, veteran, tier one. */
+	static FLinearColor Tier(uint8 T)
+	{
+		static const FLinearColor C[] = { FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.10f, 0.22f, 0.36f), FLinearColor(0.27f, 0.13f, 0.40f), FLinearColor(0.80f, 0.42f, 0.06f) };
+		return C[FMath::Min<uint8>(T, 3)];
+	}
+	static const TCHAR* TierName(uint8 T) { static const TCHAR* N[] = { TEXT("Issue"), TEXT("Specialist"), TEXT("Veteran"), TEXT("Tier one") }; return N[FMath::Min<uint8>(T, 3)]; }
 
 	/** Pays for it, or says what is short. */
 	static bool Buy(const FWeakPC& PC, int32 Price, const FString& What)
@@ -99,71 +107,339 @@ namespace ZSSealMenus
 		return true;
 	}
 
+	using namespace ZSSealKit;
+
+	/** What he has put together, written down. */
+	static void Keep(const FWeakPC& PC, const FKit& Kit)
+	{
+		if (FZSSealState* St = State(PC.Get())) { ToSave(Kit, *St); }
+		if (UZSProfileSubsystem* P = Prof(PC)) { P->Save(); }
+	}
+
+	static void OpenDye(const FWeakPC& PC, ESlot S)
+	{
+		if (!PC.IsValid()) { return; }
+		const FName Shot(Slot(S).Id);
+		FZSMenuPage Page;
+		Page.GridCols = 5;
+		Page.TileAspect = 1.3f;
+		Page.bTurnSurvivor = true;
+		Page.Title = NSLOCTEXT("ZS", "SealDye", "PATTERN AND COLOUR");
+		Page.OnClosed = [PC, Shot]() { Show(PC, FString(), NAME_None, Shot); };
+		Page.Refresh = [PC, S, Shot](FZSMenuPage& P)
+		{
+			P.Items.Reset();
+			const FZSSealState* St = State(PC.Get());
+			const FKit Kit = Current(PC.Get());
+			const int32 n = static_cast<int32>(S);
+			const FItem* It = Find(Kit.Item[n]);
+			if (!St || !It) { return; }
+			P.Subtitle = FText::FromString(FString(It->Name) + TEXT(". ") + (It->Dye == EDye::Cloth || It->Dye == EDye::Shirt ? TEXT("Every cloth is printed to the same scale on every piece.") : TEXT("")));
+			const EDye Kind = It->Dye;
+			const FDye* On = FindDye(Kind, Kit.Dye[n]);
+			for (const FDye& D : Dyes(Kind))
+			{
+				const FDye* Dp = &D;
+				const bool bHave = OwnsDye(*St, Kind, D), bOn = On == Dp;
+				FZSMenuItem& T = P.Items.Emplace_GetRef(FText::FromString(FString(D.Name).ToUpper()), [PC, n, Kind, Dp]()
+				{
+					FZSSealState* St2 = State(PC.Get());
+					if (!St2) { return; }
+					if (!OwnsDye(*St2, Kind, *Dp))
+					{
+						if (!Buy(PC, Dp->Price, Dp->Name)) { return; }
+						St2->OwnedKit.AddUnique(DyeKey(Kind, *Dp));
+					}
+					FKit K = Current(PC.Get());
+					K.Dye[n] = Dp->Id;
+					Keep(PC, K);
+				}, FText::GetEmpty(), FText::FromString(FString(D.Name).ToUpper() + TEXT("\n") + (bHave ? TEXT("Yours, for every piece that takes it.") : TEXT("Buy it once and it is yours for every piece that takes it."))));
+				T.Tag = bOn ? NSLOCTEXT("ZS", "SealWorn", "WORN") : bHave ? FText::GetEmpty() : Money(D.Price);
+				T.Accent = Tier(D.Tier);
+				if (D.Texture)
+				{
+					FString Name = FPaths::GetBaseFilename(FString(D.Texture));
+					T.Image = Thumb(Name.Replace(TEXT("T_ZS_"), TEXT("")));
+					T.bFillImage = true;
+				}
+				else if (D.Colour.A > 0.f) { T.Swatch = D.Colour; }
+				else { T.Image = Thumb(*It); }
+				T.OnFocus = [PC, n, Dp, Shot]() { FKit K = Current(PC.Get()); K.Dye[n] = Dp->Id; Show(PC, Text(K), NAME_None, Shot); };
+			}
+			if (Kind == EDye::Cloth || Kind == EDye::Shirt)
+			{
+				// The whole man in one cloth, at a press.
+				const FName Now = Kit.Dye[n];
+				FZSMenuItem& T = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "SealDyeAll", "MATCH EVERYTHING"), [PC, Now]()
+				{
+					FKit K = Current(PC.Get());
+					for (int32 i = 0; i < Slots; ++i) { const FItem* X = Find(K.Item[i]); if (X && X->Dye == EDye::Cloth && FindDye(EDye::Cloth, Now)->Id == Now) { K.Dye[i] = Now; } }
+					Keep(PC, K);
+					Show(PC, FString(), NAME_None, TEXT("KIT"));
+				}, FText::GetEmpty(), NSLOCTEXT("ZS", "SealDyeAllD", "MATCH EVERYTHING\nPuts this pattern on every piece of cloth he is wearing, helmet to trousers."));
+				T.Icon = UiPic(TEXT("Finish"));
+				T.OnFocus = [PC, Now]() { FKit K = Current(PC.Get()); for (int32 i = 0; i < Slots; ++i) { const FItem* X = Find(K.Item[i]); if (X && X->Dye == EDye::Cloth && FindDye(EDye::Cloth, Now)->Id == Now) { K.Dye[i] = Now; } } Show(PC, Text(K), NAME_None, TEXT("KIT")); };
+			}
+		};
+		Page.Refresh(Page);
+		if (Page.Items.Num() == 0) { return; }
+		Page.Index = FMath::Max(0, Page.Items.IndexOfByPredicate([](const FZSMenuItem& I) { return I.Tag.ToString() == TEXT("WORN"); }));
+		PC->PushMenu(Page);
+	}
+
+	static void OpenSlot(const FWeakPC& PC, ESlot S)
+	{
+		if (!PC.IsValid()) { return; }
+		const FName Shot(Slot(S).Id);
+		FZSMenuPage Page;
+		Page.GridCols = 4;
+		Page.TileAspect = 1.15f;
+		Page.bTurnSurvivor = true;
+		Page.Title = FText::FromString(Slot(S).Name);
+		Page.Subtitle = FText::FromString(Slot(S).Line);
+		Page.OnClosed = [PC]() { Show(PC, FString(), NAME_None, TEXT("KIT")); };
+		Page.Refresh = [PC, S, Shot](FZSMenuPage& P)
+		{
+			P.Items.Reset();
+			const FZSSealState* St = State(PC.Get());
+			if (!St) { return; }
+			const FKit Kit = Current(PC.Get());
+			const int32 n = static_cast<int32>(S);
+			const FItem* On = Find(Kit.Item[n]);
+			if (On && Dyes(On->Dye).Num() > 1)
+			{
+				const FDye* D = FindDye(On->Dye, Kit.Dye[n]);
+				FZSMenuItem& T = P.Items.Emplace_GetRef(FText::FromString(D ? FString(D->Name).ToUpper() : FString()), [PC, S]() { OpenDye(PC, S); }, NSLOCTEXT("ZS", "SealPattern", "COLOUR"),
+					FText::FromString(FString::Printf(TEXT("PATTERN AND COLOUR\n%d to choose from for the %s."), Dyes(On->Dye).Num(), *FString(On->Name).ToLower())));
+				if (D && D->Texture) { T.Image = Thumb(FPaths::GetBaseFilename(FString(D->Texture)).Replace(TEXT("T_ZS_"), TEXT(""))); T.bFillImage = true; }
+				else if (D && D->Colour.A > 0.f) { T.Swatch = D->Colour; }
+				else { T.Icon = UiPic(TEXT("Finish")); }
+				T.OnFocus = [PC, Shot]() { Show(PC, FString(), NAME_None, Shot); };
+			}
+			if (!Needed(S))
+			{
+				FZSMenuItem& T = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "SealNone", "NONE"), [PC, n]() { FKit K = Current(PC.Get()); K.Item[n] = NAME_None; Keep(PC, K); }, FText::GetEmpty(), NSLOCTEXT("ZS", "SealNoneD", "NONE\nLeave it on the bench."));
+				T.Icon = UiPic(*FString(Slot(S).Id).ToLower().Left(1).ToUpper().Append(FString(Slot(S).Id).ToLower().RightChop(1)));
+				if (!On) { T.Tag = NSLOCTEXT("ZS", "SealWorn", "WORN"); }
+				T.OnFocus = [PC, n, Shot]() { FKit K = Current(PC.Get()); K.Item[n] = NAME_None; Show(PC, Text(K), NAME_None, Shot); };
+			}
+			for (const FItem* I : Of(S))
+			{
+				const bool bHave = Owns(*St, *I);
+				FString Line = I->Line;
+				if (S == ESlot::Nvg && !Kit.Item[static_cast<int32>(ESlot::Head)].ToString().StartsWith(TEXT("HELM_"))) { Line += TEXT(" Needs a helmet: he is not wearing one."); }
+				FZSMenuItem& T = P.Items.Emplace_GetRef(FText::FromString(FString(I->Name).ToUpper()), [PC, n, I]()
+				{
+					FZSSealState* St2 = State(PC.Get());
+					if (!St2) { return; }
+					if (!Owns(*St2, *I))
+					{
+						if (!Buy(PC, I->Price, I->Name)) { return; }
+						St2->OwnedKit.AddUnique(FName(I->Id));
+					}
+					FKit K = Current(PC.Get());
+					const bool bWas = K.Item[n] == FName(I->Id);
+					K.Item[n] = I->Id;
+					Keep(PC, K);
+					if (bWas && Dyes(I->Dye).Num() > 1) { OpenDye(PC, I->Slot); }      // (pressed again: what colour?)
+				}, FText::GetEmpty(), FText::FromString(FString(I->Name).ToUpper() + TEXT("\n") + Line + (I->Tier > 0 ? FString(TEXT("\n")) + TierName(I->Tier) + TEXT(" kit. It changes how he looks, nothing else.") : FString())));
+				T.Tag = On == I ? NSLOCTEXT("ZS", "SealWorn", "WORN") : bHave ? FText::GetEmpty() : Money(I->Price);
+				T.Accent = Tier(I->Tier);
+				T.Image = Thumb(*I);
+				T.OnFocus = [PC, n, I, Shot]() { FKit K = Current(PC.Get()); K.Item[n] = I->Id; Show(PC, Text(K), NAME_None, Shot); };
+			}
+		};
+		Page.Refresh(Page);
+		Page.Index = FMath::Max(0, Page.Items.IndexOfByPredicate([](const FZSMenuItem& I) { return I.Tag.ToString() == TEXT("WORN"); }));
+		PC->PushMenu(Page);
+	}
+
+	/** What is still to be bought before this ready-made kit can be worn. */
+	static int32 Missing(const FZSSealState& St, const FKit& K, TArray<FName>& Keys)
+	{
+		int32 Cost = 0;
+		Keys.Reset();
+		for (int32 i = 1; i < Slots; ++i)
+		{
+			const FItem* I = Find(K.Item[i]);
+			if (!I) { continue; }
+			if (!Owns(St, *I)) { Cost += I->Price; Keys.Add(I->Id); }
+			const FDye* D = FindDye(I->Dye, K.Dye[i]);
+			if (D && !OwnsDye(St, I->Dye, *D) && !Keys.Contains(DyeKey(I->Dye, *D))) { Cost += D->Price; Keys.Add(DyeKey(I->Dye, *D)); }
+		}
+		return Cost;
+	}
+
+	static void OpenPresets(const FWeakPC& PC)
+	{
+		if (!PC.IsValid()) { return; }
+		FZSMenuPage Page;
+		Page.Title = NSLOCTEXT("ZS", "SealPresets", "READY-MADE KITS");
+		Page.bTurnSurvivor = true;
+		Page.OnClosed = [PC]() { Show(PC, FString(), NAME_None, TEXT("KIT")); };
+		Page.Refresh = [PC](FZSMenuPage& P)
+		{
+			P.Items.Reset();
+			const FZSSealState* St = State(PC.Get());
+			if (!St) { return; }
+			P.Subtitle = NSLOCTEXT("ZS", "SealPresetsSub", "Put together from the same pieces as everything else. Take one and change what you like.");
+			const FKit Now = Current(PC.Get());
+			for (const FPreset& Pre : Presets())
+			{
+				FKit K = Parse(Pre.Kit, Issue());
+				K.Item[0] = Now.Item[0];      // (the kit changes, the man does not)
+				TArray<FName> Keys;
+				const int32 Cost = Missing(*St, K, Keys);
+				const FString Name = Pre.Name;
+				FZSMenuItem& It = P.Items.Emplace_GetRef(FText::FromString(Name.ToUpper()), [PC, K, Name]()
+				{
+					FZSSealState* St2 = State(PC.Get());
+					if (!St2) { return; }
+					TArray<FName> Need;
+					const int32 C = Missing(*St2, K, Need);
+					if (Need.Num() > 0 && !Buy(PC, C, Name + TEXT(" kit"))) { return; }
+					for (const FName X : Need) { St2->OwnedKit.AddUnique(X); }
+					Keep(PC, K);
+				}, Now.Key() == K.Key() ? NSLOCTEXT("ZS", "SealWorn", "WORN") : Cost > 0 ? Money(Cost) : FText::GetEmpty(),
+					FText::FromString(Name.ToUpper() + TEXT("\n") + Pre.Line + (Keys.Num() > 0 ? FString::Printf(TEXT("\nThe price is for the %d pieces you do not have yet."), Keys.Num()) : FString())));
+				It.OnFocus = [PC, K]() { Show(PC, Text(K), NAME_None, TEXT("KIT")); };
+			}
+			P.Items.Add(Back(PC));
+		};
+		Page.Refresh(Page);
+		PC->PushMenu(Page);
+	}
+
 	static void OpenOperator(const FWeakPC& PC)
 	{
 		if (!PC.IsValid()) { return; }
 		FZSMenuPage Page;
 		Page.Title = NSLOCTEXT("ZS", "SealOperator", "OPERATOR");
+		Page.GridCols = 5;
+		Page.TileAspect = 1.05f;
+		Page.bTurnSurvivor = true;
 		Page.OnClosed = [PC]() { Show(PC); };
 		Page.Refresh = [PC](FZSMenuPage& P)
 		{
 			P.Items.Reset();
 			const FZSSealState* St = State(PC.Get());
-			UZSProfileSubsystem* Pr = Prof(PC);
-			if (!St || !Pr) { return; }
-			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "SealOperatorSub", "What Kestrel One wears. {0} in the account."), Money(Pr->GetCash()));
-			const int32 Now = Outfit(PC.Get());
-			for (int32 i = 0; i < Outfits().Num(); ++i)
+			if (!St) { return; }
+			int32 All = 0, Looks = 0, Mine = 0;
+			Count(All, Looks, Mine, St);
+			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "SealOperatorSub2", "{0} pieces of kit, {1} ways to colour them. You own {2}."), FText::AsNumber(All), FText::AsNumber(Looks), FText::AsNumber(Mine));
+			const FKit Kit = Current(PC.Get());
+			FZSMenuItem& Pre = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "SealPresetsT", "READY-MADE KITS"), [PC]() { OpenPresets(PC); }, FText::GetEmpty(), NSLOCTEXT("ZS", "SealPresetsD", "READY-MADE KITS\nEight whole kits, helmet to boots, for eight different jobs."));
+			Pre.Icon = UiPic(TEXT("Brief"));
+			Pre.OnFocus = [PC]() { Show(PC, FString(), NAME_None, TEXT("KIT")); };
+			for (int32 i = 0; i < Slots; ++i)
 			{
-				const FOutfit& O = Outfits()[i];
-				const bool bHave = OwnsOutfit(*St, i);
-				const int32 Price = O.Price;
-				const FString Name = O.Name;
-				FZSMenuItem& It = P.Items.Emplace_GetRef(FText::FromString(Name.ToUpper()), [PC, i, Price, Name]()
-				{
-					FZSSealState* S = State(PC.Get());
-					if (!S) { return; }
-					if (!OwnsOutfit(*S, i))
-					{
-						if (!Buy(PC, Price, Name)) { return; }
-						S->OwnedOutfits.Add(static_cast<uint8>(i));
-					}
-					S->Outfit = static_cast<uint8>(i);
-					if (UZSProfileSubsystem* Pr2 = Prof(PC)) { Pr2->Save(); }
-					Show(PC);
-				}, i == Now ? NSLOCTEXT("ZS", "SealWorn", "WORN") : bHave ? NSLOCTEXT("ZS", "SealOwned", "YOURS") : Money(Price),
-					FText::FromString(Name.ToUpper() + TEXT("\n") + O.Line + (bHave ? TEXT("") : TEXT("\n\nYours for good once bought. It changes how you look, nothing else."))));
-				It.OnFocus = [PC, i]() { Show(PC, i); };
+				const ESlot S = static_cast<ESlot>(i);
+				const FItem* I = Find(Kit.Item[i]);
+				const FDye* D = I ? FindDye(I->Dye, Kit.Dye[i]) : nullptr;
+				FString Id = FString(Slot(S).Id).ToLower();
+				Id[0] = FChar::ToUpper(Id[0]);
+				FZSMenuItem& T = P.Items.Emplace_GetRef(FText::FromString(I ? FString(I->Name).ToUpper() : FString(TEXT("NONE"))), [PC, S]() { OpenSlot(PC, S); }, FText::FromString(Slot(S).Name),
+					FText::FromString(FString(Slot(S).Name) + TEXT("\n") + (I ? FString(I->Name) + (D && I->Dye != EDye::None ? FString(TEXT(", ")) + FString(D->Name).ToLower() : FString()) + TEXT(". ") + I->Line : FString(Slot(S).Line)) + FString::Printf(TEXT("\n%d to choose from."), Of(S).Num())));
+				if (I) { T.Image = Thumb(*I); }
+				T.Icon = UiPic(*Id);
+				T.Accent = I ? Tier(I->Tier) : FLinearColor::Transparent;
+				const FName Shot = I ? FName(Slot(S).Id) : FName(TEXT("KIT"));
+				T.OnFocus = [PC, Shot]() { Show(PC, FString(), NAME_None, Shot); };
 			}
-			P.Items.Add(Back(PC));
 		};
 		Page.Refresh(Page);
-		Page.Index = Outfit(PC.Get());
 		PC->PushMenu(Page);
 	}
 
-	static void OpenLoadout(const FWeakPC& PC)
+	/** What a gun does with these parts on it, as bars. */
+	static FZSWeaponStats StatsOf(FName Gun, const TArray<FName>& Parts)
+	{
+		FZSWeaponStats S = ZSBunkerMenus::FactoryStats(Gun);
+		for (const FName P : Parts) { if (const ZSWeaponCatalog::FAttachment* A = ZSWeaponCatalog::FindAttachment(P); A && A->Apply) { A->Apply(S); } }
+		return S;
+	}
+
+	/** Every part that goes in one place on this gun: optics, muzzles, grips, lasers, paint. */
+	static void OpenPart(const FWeakPC& PC, FName Gun, ZSSealGuns::EPlace Place)
 	{
 		if (!PC.IsValid()) { return; }
 		FZSMenuPage Page;
-		Page.Title = NSLOCTEXT("ZS", "SealLoadout", "LOADOUT");
-		Page.OnClosed = [PC]() { Show(PC); };
-		Page.Refresh = [PC](FZSMenuPage& P)
+		Page.GridCols = 4;
+		Page.TileAspect = 1.25f;
+		Page.bTurnSurvivor = Page.bGunPage = true;
+		Page.Title = FText::FromString(ZSSealGuns::PlaceName(Place));
+		Page.Subtitle = GunName(Gun);
+		Page.OnClosed = [PC, Gun]() { Show(PC, FString(), Gun, TEXT("GUN")); };
+		Page.Refresh = [PC, Gun, Place](FZSMenuPage& P)
+		{
+			P.Items.Reset();
+			const FZSSealState* St = State(PC.Get());
+			if (!St) { return; }
+			const FName Now = ZSSealGuns::On(St, Gun, Place);
+			const FZSWeaponStats Base = StatsOf(Gun, ZSSealGuns::Fitted(PC.Get(), Gun));
+			for (const ZSSealGuns::FPart* X : ZSSealGuns::PartsFor(Gun, Place))
+			{
+				const FName Id(X->Id);
+				const bool bHave = ZSSealGuns::OwnsPart(*St, *X), bOn = Id == Now;
+				const TArray<FName> With = ZSSealGuns::FittedWith(PC.Get(), Gun, Place, Id);
+				FZSMenuItem& T = P.Items.Emplace_GetRef(FText::FromString(FString(X->Name).ToUpper()), [PC, Gun, Place, X]()
+				{
+					FZSSealState* St2 = State(PC.Get());
+					if (!St2) { return; }
+					if (!ZSSealGuns::OwnsPart(*St2, *X))
+					{
+						if (!Buy(PC, X->Price, X->Name)) { return; }
+						St2->OwnedParts.AddUnique(FName(X->Id));
+					}
+					ZSSealGuns::Put(*St2, Gun, Place, FName(X->Id));
+					if (UZSProfileSubsystem* Pr = Prof(PC)) { Pr->Save(); }
+				}, FText::GetEmpty(), FText::FromString(FString(X->Name).ToUpper() + TEXT("\n") + X->Line + (!bHave ? TEXT(" Yours for every gun that takes it.") : TEXT(""))));
+				T.Tag = bOn ? NSLOCTEXT("ZS", "SealFitted", "FITTED") : bHave ? FText::GetEmpty() : Money(X->Price);
+				T.Accent = Tier(X->Tier);
+				if (Place == ZSSealGuns::EPlace::Finish)
+				{
+					if (X->Texture) { T.Image = Thumb(FString(X->Texture).Replace(TEXT("T_ZS_"), TEXT(""))); T.bFillImage = true; }
+					else if (X->Colour.A > 0.f) { T.Swatch = X->Colour; }
+					else { T.Icon = UiPic(TEXT("Finish")); }
+				}
+				else if (Id.ToString().EndsWith(TEXT("_NONE"))) { T.Icon = UiPic(TEXT("Gun")); }
+				else { T.Image = Thumb(Id.ToString()); }
+				if (Place != ZSSealGuns::EPlace::Finish) { T.Stats = ZSBunkerMenus::StatBars(StatsOf(Gun, With), bOn ? nullptr : &Base); }
+				T.OnFocus = [PC, Gun, With]() { Show(PC, FString(), Gun, TEXT("GUN"), &With); };
+			}
+		};
+		Page.Refresh(Page);
+		if (Page.Items.Num() == 0) { return; }
+		Page.Index = FMath::Max(0, Page.Items.IndexOfByPredicate([](const FZSMenuItem& I) { return I.Tag.ToString() == TEXT("FITTED"); }));
+		PC->PushMenu(Page);
+	}
+
+	/** The rack: every rifle (or sidearm) he can sign out. */
+	static void OpenRack(const FWeakPC& PC, bool bSidearm)
+	{
+		if (!PC.IsValid()) { return; }
+		FZSMenuPage Page;
+		Page.GridCols = 3;
+		Page.TileAspect = 1.7f;
+		Page.bTurnSurvivor = Page.bGunPage = true;
+		Page.Title = bSidearm ? NSLOCTEXT("ZS", "SealSidearm", "SIDEARM") : NSLOCTEXT("ZS", "SealPrimary", "PRIMARY WEAPON");
+		Page.OnClosed = [PC]() { Show(PC, FString(), NAME_None, TEXT("GUN")); };
+		Page.Refresh = [PC, bSidearm](FZSMenuPage& P)
 		{
 			P.Items.Reset();
 			const FZSSealState* St = State(PC.Get());
 			UZSProfileSubsystem* Pr = Prof(PC);
 			if (!St || !Pr) { return; }
-			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "SealLoadoutSub", "One rifle and a sidearm. {0} in the account."), Money(Pr->GetCash()));
-			const FName Now = Primary(PC.Get());
-			const FZSWeaponStats Base = ZSBunkerMenus::FactoryStats(Now);
-			for (const FIssue& G : Guns())
+			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "SealRackSub", "{0} in the account."), Money(Pr->GetCash()));
+			const FName Now = bSidearm ? ZSSealGuns::Sidearm(PC.Get()) : Primary(PC.Get());
+			const FZSWeaponStats Base = StatsOf(Now, ZSSealGuns::Fitted(PC.Get(), Now));
+			for (const ZSSealGuns::FGun& G : ZSSealGuns::Guns())
 			{
-				const FName Id(G.Gun);
+				if (G.bSidearm != bSidearm) { continue; }
+				const FName Id(G.Id);
 				const bool bHave = OwnsGun(*St, Id);
 				const int32 Price = G.Price;
-				const FZSWeaponStats S = ZSBunkerMenus::FactoryStats(Id);
-				FZSMenuItem& It = P.Items.Emplace_GetRef(FText::FromString(GunName(Id).ToString().ToUpper()), [PC, Id, Price]()
+				FZSMenuItem& T = P.Items.Emplace_GetRef(FText::FromString(GunName(Id).ToString().ToUpper()), [PC, Id, Price, bSidearm]()
 				{
 					FZSSealState* S2 = State(PC.Get());
 					if (!S2) { return; }
@@ -172,18 +448,85 @@ namespace ZSSealMenus
 						if (!Buy(PC, Price, GunName(Id).ToString())) { return; }
 						S2->OwnedGuns.Add(Id);
 					}
-					S2->Primary = Id;
+					(bSidearm ? S2->Sidearm : S2->Primary) = Id;
 					if (UZSProfileSubsystem* Pr2 = Prof(PC)) { Pr2->Save(); }
-					Show(PC);
-				}, Id == Now ? NSLOCTEXT("ZS", "SealCarried", "CARRIED") : bHave ? NSLOCTEXT("ZS", "SealOwned", "YOURS") : Money(Price),
-					FText::FromString(GunName(Id).ToString().ToUpper() + TEXT("\n") + G.Line));
-				It.Stats = ZSBunkerMenus::StatBars(S, Id == Now ? nullptr : &Base);
-				It.OnFocus = [PC, Id]() { Show(PC, -1, Id); };
+				}, FText::GetEmpty(), FText::FromString(GunName(Id).ToString().ToUpper() + TEXT("\n") + G.Line));
+				T.Tag = Id == Now ? NSLOCTEXT("ZS", "SealCarried", "CARRIED") : bHave ? FText::GetEmpty() : Money(Price);
+				T.Accent = Tier(G.Tier);
+				T.Image = Thumb(Id.ToString());
+				T.Stats = ZSBunkerMenus::StatBars(StatsOf(Id, ZSSealGuns::Fitted(PC.Get(), Id)), Id == Now ? nullptr : &Base);
+				{ T.OnFocus = [PC, Id]() { Show(PC, FString(), Id, TEXT("GUN")); }; }
 			}
-			P.Items.Add(Back(PC));
 		};
 		Page.Refresh(Page);
-		Page.Index = FMath::Max(0, Guns().IndexOfByPredicate([Now = Primary(PC.Get())](const FIssue& G) { return Now == FName(G.Gun); }));
+		Page.Index = FMath::Max(0, Page.Items.IndexOfByPredicate([](const FZSMenuItem& I) { return I.Tag.ToString() == TEXT("CARRIED"); }));
+		PC->PushMenu(Page);
+	}
+
+	/** The bench: the rifle he carries and everything on it, and the pistol. */
+	static void OpenLoadout(const FWeakPC& PC)
+	{
+		if (!PC.IsValid()) { return; }
+		FZSMenuPage Page;
+		Page.Title = NSLOCTEXT("ZS", "SealWeapons", "WEAPONS");
+		Page.GridCols = 3;
+		Page.TileAspect = 1.7f;
+		Page.bTurnSurvivor = Page.bGunPage = true;
+		Page.OnClosed = [PC]() { Show(PC); };
+		Page.Refresh = [PC](FZSMenuPage& P)
+		{
+			P.Items.Reset();
+			const FZSSealState* St = State(PC.Get());
+			if (!St) { return; }
+			const FName Gun = Primary(PC.Get()), Side = ZSSealGuns::Sidearm(PC.Get());
+			int32 Rifles = 0, Fin = 0, Bits = 0;
+			for (const ZSSealGuns::FGun& G : ZSSealGuns::Guns()) { Rifles += G.bSidearm ? 0 : 1; }
+			for (const ZSSealGuns::FPart& X : ZSSealGuns::Parts()) { (X.Place == ZSSealGuns::EPlace::Finish ? Fin : Bits) += FString(X.Id).EndsWith(TEXT("_NONE")) ? 0 : 1; }
+			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "SealBenchSub", "{0} rifles and machine guns, {1} attachments, {2} finishes."), FText::AsNumber(Rifles), FText::AsNumber(Bits), FText::AsNumber(Fin));
+			auto Tile = [&P, PC](const FText& Name, const TCHAR* Over, const FString& Line, TFunction<void()> Do) -> FZSMenuItem&
+			{
+				FZSMenuItem& T = P.Items.Emplace_GetRef(FText::FromString(Name.ToString().ToUpper()), MoveTemp(Do), FText::FromString(Over), FText::FromString(FString(Over) + TEXT("\n") + Line));
+				T.OnFocus = [PC]() { Show(PC, FString(), NAME_None, TEXT("GUN")); };
+				return T;
+			};
+			const ZSSealGuns::FGun* G = ZSSealGuns::FindGun(Gun);
+			FZSMenuItem& A = Tile(GunName(Gun), TEXT("PRIMARY WEAPON"), G ? FString(G->Line) : FString(), [PC]() { OpenRack(PC, false); });
+			A.Image = Thumb(Gun.ToString());
+			A.Accent = G ? Tier(G->Tier) : FLinearColor::Transparent;
+			A.Stats = ZSBunkerMenus::StatBars(StatsOf(Gun, ZSSealGuns::Fitted(PC.Get(), Gun)), nullptr);
+			for (int32 i = 0; i < int32(ZSSealGuns::EPlace::Num); ++i)
+			{
+				const ZSSealGuns::EPlace Pl = static_cast<ZSSealGuns::EPlace>(i);
+				const TArray<const ZSSealGuns::FPart*> Can = ZSSealGuns::PartsFor(Gun, Pl);
+				if (Can.Num() == 0) { continue; }
+				const FName Is = ZSSealGuns::On(St, Gun, Pl);
+				const ZSSealGuns::FPart* X = ZSSealGuns::FindPart(Is);
+				FZSMenuItem& T = Tile(FText::FromString(X ? X->Name : TEXT("NONE")), ZSSealGuns::PlaceName(Pl), (X ? FString(X->Line) : FString()) + FString::Printf(TEXT("\n%d to choose from."), Can.Num()), [PC, Gun, Pl]() { OpenPart(PC, Gun, Pl); });
+				static const TCHAR* Icons[] = { TEXT("Holo"), TEXT("Supp"), TEXT("Grip"), TEXT("Laser"), TEXT("Finish") };
+				T.Icon = UiPic(Icons[i]);
+				T.Accent = X ? Tier(X->Tier) : FLinearColor::Transparent;
+				if (X && Pl == ZSSealGuns::EPlace::Finish)
+				{
+					if (X->Texture) { T.Image = Thumb(FString(X->Texture).Replace(TEXT("T_ZS_"), TEXT(""))); T.bFillImage = true; }
+					else if (X->Colour.A > 0.f) { T.Swatch = X->Colour; }
+				}
+				else if (X && !FString(X->Id).EndsWith(TEXT("_NONE"))) { T.Image = Thumb(X->Id); }
+			}
+			const ZSSealGuns::FGun* H = ZSSealGuns::FindGun(Side);
+			FZSMenuItem& B = Tile(GunName(Side), TEXT("SIDEARM"), H ? FString(H->Line) : FString(), [PC]() { OpenRack(PC, true); });
+			B.OnFocus = [PC, Side]() { Show(PC, FString(), Side, TEXT("GUN")); };
+			B.Image = Thumb(Side.ToString());
+			B.Accent = H ? Tier(H->Tier) : FLinearColor::Transparent;
+			FZSMenuItem& C = Tile(FText::FromString([St, Side]() { const ZSSealGuns::FPart* X = ZSSealGuns::FindPart(ZSSealGuns::On(St, Side, ZSSealGuns::EPlace::Finish)); return X ? FString(X->Name) : FString(TEXT("As issued")); }()), TEXT("SIDEARM FINISH"), TEXT("Paint for the pistol."), [PC, Side]() { OpenPart(PC, Side, ZSSealGuns::EPlace::Finish); });
+			C.OnFocus = [PC, Side]() { Show(PC, FString(), Side, TEXT("GUN")); };
+			C.Icon = UiPic(TEXT("Finish"));
+			if (const ZSSealGuns::FPart* X = ZSSealGuns::FindPart(ZSSealGuns::On(St, Side, ZSSealGuns::EPlace::Finish)))
+			{
+				if (X->Texture) { C.Image = Thumb(FString(X->Texture).Replace(TEXT("T_ZS_"), TEXT(""))); C.bFillImage = true; }
+				else if (X->Colour.A > 0.f) { C.Swatch = X->Colour; }
+			}
+		};
+		Page.Refresh(Page);
 		PC->PushMenu(Page);
 	}
 
@@ -195,7 +538,7 @@ namespace ZSSealMenus
 		if (PC->PlayerCameraManager) { PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, 0.25f, FLinearColor::Black, false, true); }
 		if (AZSHUD* Hud = bCard ? Cast<AZSHUD>(PC->GetHUD()) : nullptr)
 		{
-			Hud->ShowDeployCard(TEXT("OPERATION COLD LANTERN"), AZSRaidTerrain::GetSealHour() == 1 ? TEXT("EASTERN AFGHANISTAN  -  17:26") : TEXT("EASTERN AFGHANISTAN  -  05:54"), TEXT("Kestrel. Four men, one helicopter. The Quartermaster's records are in the big house. Bring them out."));
+			Hud->ShowDeployCard(TEXT("OPERATION COLD LANTERN"), FString(TEXT("EASTERN AFGHANISTAN  -  ")) + AZSRaidTerrain::SealClockText(), TEXT("Kestrel. Four men, one helicopter. The Quartermaster's records are in the big house. Bring them out."));
 		}
 		FTimerHandle Go;
 		const FString Opt = Options;
@@ -205,44 +548,178 @@ namespace ZSSealMenus
 		}), 0.6f, false);
 	}
 
+	static FText Word(const TCHAR* T) { return FText::FromString(T); }
+	static FText OnOff(bool b) { return Word(b ? TEXT("ON") : TEXT("OFF")); }
+	static void KeepSettings(const FWeakPC& PC)
+	{
+		UZSGameUserSettings* S = UZSGameUserSettings::Get();
+		S->ApplySound(PC.Get());
+		S->SaveSettings();
+	}
+
 	static void OpenBrief(const FWeakPC& PC)
 	{
 		if (!PC.IsValid()) { return; }
 		FZSMenuPage Page;
 		Page.Title = NSLOCTEXT("ZS", "SealBrief", "COLD LANTERN");
-		Page.Subtitle = NSLOCTEXT("ZS", "SealBriefSub", "Eastern Afghanistan.");
+		Page.Subtitle = NSLOCTEXT("ZS", "SealBriefSub2", "Eastern Afghanistan. Raid and recovery. Four men, one helicopter, one life.");
+		FillMap(Page);
 		Page.Refresh = [PC](FZSMenuPage& P)
 		{
 			P.Items.Reset();
 			P.Items.Emplace(NSLOCTEXT("ZS", "SealGo", "BOARD THE HELICOPTER"), [PC]() { Travel(PC, TEXT("game=Seal"), true); }, FText::GetEmpty(),
-				NSLOCTEXT("ZS", "SealGoD", "THE JOB\nA man they call the Quartermaster arms every cell in this valley. His records are in the main house of the walled compound above the village.\n\n1  Land south of the fields and move up.\n2  Through the village to the compound gate.\n3  Take the records off his desk.\n4  Out by the east gate to the pickup. They will come after you.\n\nABOUT FIFTY FIGHTERS. Families live here: harm one and the mission is over.\nONE LIFE. Two or three hits will kill you. Lose, and nothing you picked up comes home."));
-			const bool bLate = AZSRaidTerrain::GetSealHour() == 1;
-			P.Items.Emplace(NSLOCTEXT("ZS", "SealHour", "HOUR"), [bLate]() { AZSRaidTerrain::SetSealHour(bLate ? 0 : 1); },
-				bLate ? NSLOCTEXT("ZS", "SealHour1", "END OF THE DAY") : NSLOCTEXT("ZS", "SealHour0", "FIRST LIGHT"),
-				bLate ? NSLOCTEXT("ZS", "SealHour1D", "17:26\nThe sun is going down behind you. Gold light, long shadows, and the dust of the day still hanging over the valley.")
-				: NSLOCTEXT("ZS", "SealHour0D", "05:54\nThe sun is just over the ridge to the east. Long shadows, cold air, half the valley still at breakfast."));
-			P.Items.Emplace(NSLOCTEXT("ZS", "SealLoadout", "LOADOUT"), [PC]() { OpenLoadout(PC); }, FText::FromString(GunName(Primary(PC.Get())).ToString().ToUpper()), NSLOCTEXT("ZS", "SealLoadD", "WHAT YOU CARRY\nChange your rifle before you go."));
-			P.Items.Emplace(NSLOCTEXT("ZS", "SealOperator", "OPERATOR"), [PC]() { OpenOperator(PC); }, FText::FromString(FString(Outfits()[Outfit(PC.Get())].Name).ToUpper()), NSLOCTEXT("ZS", "SealOperD", "WHAT YOU WEAR\nSeven outfits, one man."));
+				NSLOCTEXT("ZS", "SealGoD2", "THE JOB\nA man they call the Quartermaster arms every cell in this valley. His records are on a desk in the main house of the walled compound above the village. Bring them out.\n\nSome seventy fighters: rifles, machine guns, a marksman, rockets. They are not in uniform. Families live here. Harm one and the mission is over.\n\nYou have one life. Lose, and nothing you picked up comes home."));
+			const int32 Hour = AZSRaidTerrain::GetSealHour();
+			static const TCHAR* HourName[] = { TEXT("FIRST LIGHT"), TEXT("END OF THE DAY"), TEXT("BEFORE DAWN") };
+			static const TCHAR* HourLine[] = { TEXT("05:54\nThe sun is just over the ridge to the east. Long shadows, cold air, half the valley still at breakfast."),
+				TEXT("17:26\nThe sun is going down behind you. Gold light, long shadows, and the dust of the day still hanging over the valley."),
+				TEXT("04:20\nA half moon and the odd lamp. Goggles down (N), lights off. They will not see you far away in this, until you give them a reason to look.") };
+			P.Items.Emplace(NSLOCTEXT("ZS", "SealHour", "HOUR"), [Hour]() { AZSRaidTerrain::SetSealHour((Hour + 1) % 3); }, Word(HourName[Hour]), Word(HourLine[Hour]));
+			const bool bHard = UZSGameUserSettings::Get()->bHardcoreRaid;
+			P.Items.Emplace(NSLOCTEXT("ZS", "SealOppo", "OPPOSITION"), [PC, bHard]() { UZSGameUserSettings::Get()->bHardcoreRaid = !bHard; KeepSettings(PC); }, Word(bHard ? TEXT("HARDCORE") : TEXT("STANDARD")),
+				bHard ? NSLOCTEXT("ZS", "SealOppo1", "HARDCORE\nThey see well, shoot straight and come round the side. Two or three hits and you are finished. Pays $2,000 more.")
+				: NSLOCTEXT("ZS", "SealOppo0", "STANDARD\nAs many men with the same guns, but slower to find you in the sights. You can take a hit or two more."));
+			P.Items.Emplace(NSLOCTEXT("ZS", "SealWeapons", "WEAPONS"), [PC]() { OpenLoadout(PC); }, FText::FromString(GunName(Primary(PC.Get())).ToString().ToUpper()), NSLOCTEXT("ZS", "SealLoadD", "WHAT YOU CARRY\nChange your rifle before you go."));
+			P.Items.Emplace(NSLOCTEXT("ZS", "SealOperator", "OPERATOR"), [PC]() { OpenOperator(PC); }, FText::GetEmpty(), NSLOCTEXT("ZS", "SealOperD2", "WHAT YOU WEAR\nChange your kit before you go."));
 			P.Items.Add(Back(PC));
 		};
 		Page.Refresh(Page);
 		PC->PushMenu(Page);
 	}
 
-	static void OpenArchive(const FWeakPC& PC)
+	// ---- Settings ------------------------------------------------------------------------------------------------
+
+	static float NextOf(float Now, std::initializer_list<float> Steps)
+	{
+		for (float X : Steps) { if (X > Now + 0.01f) { return X; } }
+		return *Steps.begin();
+	}
+	static void OpenSettingsPage(const FWeakPC& PC, int32 Which)
+	{
+		if (!PC.IsValid()) { return; }
+		static const TCHAR* Titles[] = { TEXT("DISPLAY"), TEXT("SOUND"), TEXT("CONTROLS"), TEXT("GAMEPLAY") };
+		FZSMenuPage Page;
+		Page.Title = Word(Titles[Which]);
+		Page.bPausesGame = !PC->IsFrontEnd();
+		Page.Refresh = [PC, Which](FZSMenuPage& P)
+		{
+			UZSGameUserSettings* S = UZSGameUserSettings::Get();
+			P.Items.Reset();
+			auto Row = [&P, PC](const TCHAR* Name, const FText& Value, const TCHAR* Line, TFunction<void(UZSGameUserSettings*)> Do)
+			{
+				P.Items.Emplace(Word(Name), [PC, Do]() { Do(UZSGameUserSettings::Get()); KeepSettings(PC); }, Value, Word(Line));
+			};
+			if (Which == 0)
+			{
+				const EWindowMode::Type Mode = S->GetFullscreenMode();
+				Row(TEXT("SCREEN"), Word(Mode == EWindowMode::Windowed ? TEXT("WINDOW") : TEXT("FULL SCREEN")), TEXT("Full screen runs at your monitor's own size."), [](UZSGameUserSettings* X)
+				{
+					const bool bToFull = X->GetFullscreenMode() == EWindowMode::Windowed;
+					X->SetFullscreenMode(bToFull ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
+					X->SetScreenResolution(bToFull ? X->GetDesktopResolution() : FIntPoint(X->GetDesktopResolution().X * 3 / 4, X->GetDesktopResolution().Y * 3 / 4));
+					if (!FParse::Param(FCommandLine::Get(), TEXT("ZSNoSave"))) { X->ApplyResolutionSettings(false); }
+				});
+				static const TCHAR* Levels[] = { TEXT("LOW"), TEXT("MEDIUM"), TEXT("HIGH"), TEXT("ULTRA") };
+				const int32 Level = S->GetOverallScalabilityLevel();
+				Row(TEXT("PICTURE QUALITY"), Word(Level >= 0 && Level < 4 ? Levels[Level] : TEXT("CUSTOM")), TEXT("Light, shadow, effects and foliage. Ultra is what the valley was built for."), [](UZSGameUserSettings* X)
+				{
+					const int32 Was = X->GetOverallScalabilityLevel();
+					X->SetPictureQuality(Was <= 0 || Was > 3 ? 3 : Was - 1);
+				});
+				const float Limit = S->GetFrameRateLimit();
+				Row(TEXT("FRAME RATE LIMIT"), Limit <= 1.f ? OnOff(false) : FText::AsNumber(FMath::RoundToInt(Limit)), TEXT("A steady lower number can feel smoother than a high one that jumps about."), [](UZSGameUserSettings* X)
+				{
+					X->SetFrameRateLimit(NextOf(X->GetFrameRateLimit(), { 0.f, 60.f, 75.f, 90.f, 120.f, 144.f }));
+					X->ApplyNonResolutionSettings();
+				});
+				Row(TEXT("VERTICAL SYNC"), OnOff(S->IsVSyncEnabled()), TEXT("Stops the picture tearing. Costs a little delay."), [](UZSGameUserSettings* X) { X->SetVSyncEnabled(!X->IsVSyncEnabled()); X->ApplyNonResolutionSettings(); });
+				Row(TEXT("FIELD OF VIEW"), FText::AsNumber(FMath::RoundToInt(S->FieldOfView)), TEXT("How wide you see. 90 is the default."), [](UZSGameUserSettings* X) { X->SetFieldOfView(NextOf(X->FieldOfView, { 80.f, 85.f, 90.f, 95.f, 100.f, 105.f, 110.f })); });
+			}
+			else if (Which == 1)
+			{
+				Row(TEXT("MASTER VOLUME"), FText::FromString(FString::Printf(TEXT("%d"), FMath::RoundToInt(S->MasterVolume * 100.f))), TEXT("Gunfire is loud on purpose: a suppressor is worth having."), [](UZSGameUserSettings* X)
+				{
+					const float Next = X->MasterVolume + 0.1f;
+					X->MasterVolume = Next > 1.01f ? 0.f : Next;
+				});
+			}
+			else if (Which == 2)
+			{
+				auto One = [](float V) { return FText::FromString(FString::Printf(TEXT("%.1f"), V)); };
+				Row(TEXT("MOUSE SENSITIVITY"), One(S->MouseSensitivity), TEXT("From the hip."), [](UZSGameUserSettings* X) { X->SetMouseSensitivity(NextOf(X->MouseSensitivity, { 0.4f, 0.6f, 0.8f, 1.f, 1.2f, 1.5f, 2.f })); });
+				Row(TEXT("MOUSE ON THE SIGHTS"), One(S->MouseADSSensitivity), TEXT("A share of the speed above."), [](UZSGameUserSettings* X) { X->MouseADSSensitivity = NextOf(X->MouseADSSensitivity, { 0.4f, 0.55f, 0.7f, 0.85f, 1.f }); });
+				Row(TEXT("INVERT MOUSE"), OnOff(S->bInvertMouseY), TEXT("Up is down."), [](UZSGameUserSettings* X) { X->bInvertMouseY = !X->bInvertMouseY; });
+				Row(TEXT("CONTROLLER LOOK SPEED"), One(S->GamepadLookSensitivity), TEXT("The right stick."), [](UZSGameUserSettings* X) { X->SetGamepadLookSensitivity(NextOf(X->GamepadLookSensitivity, { 0.6f, 0.8f, 1.f, 1.2f, 1.4f, 1.6f, 1.8f })); });
+				Row(TEXT("INVERT CONTROLLER"), OnOff(S->bInvertGamepadY), TEXT("Up is down."), [](UZSGameUserSettings* X) { X->bInvertGamepadY = !X->bInvertGamepadY; });
+				Row(TEXT("CONTROLLER AIM ASSIST"), !S->bAimAssist ? OnOff(false) : Word(S->AimAssistStrength >= 1.2f ? TEXT("STRONG") : TEXT("DEFAULT")), TEXT("Never touches the mouse."), [](UZSGameUserSettings* X)
+				{
+					const bool bWas = X->bAimAssist, bStrong = X->AimAssistStrength >= 1.2f;
+					X->bAimAssist = !bWas || !bStrong;
+					X->AimAssistStrength = bWas && !bStrong ? 1.5f : 1.f;
+				});
+				Row(TEXT("CROUCH"), Word(S->bToggleCrouch ? TEXT("PRESS") : TEXT("HOLD")), TEXT("Press once, or hold it down."), [](UZSGameUserSettings* X) { X->bToggleCrouch = !X->bToggleCrouch; });
+			}
+			else
+			{
+				Row(TEXT("AMMUNITION"), Word(S->bCombatLoad ? TEXT("COMBAT LOAD") : TEXT("UNLIMITED")), TEXT("Combat load: the magazines he carries and no more. The team can spare you some. From your next raid."), [](UZSGameUserSettings* X) { X->bCombatLoad = !X->bCombatLoad; });
+				Row(TEXT("HEAD MOVEMENT"), OnOff(S->bHeadBob), TEXT("The view's own small movement as he walks."), [](UZSGameUserSettings* X) { X->bHeadBob = !X->bHeadBob; });
+				Row(TEXT("REDUCE FLASHES"), OnOff(S->bReduceFlashes), TEXT("On: flickering lights become a smooth dim."), [](UZSGameUserSettings* X) { X->bReduceFlashes = !X->bReduceFlashes; });
+				Row(TEXT("BLOOD"), Word(S->GoreLevel >= 1 ? TEXT("ON") : TEXT("OFF")), TEXT("Off: hits kick up dust and nothing else."), [](UZSGameUserSettings* X) { X->GoreLevel = X->GoreLevel >= 1 ? 0 : 2; });
+			}
+			P.Items.Add(Back(PC));
+		};
+		PC->PushMenu(Page);
+	}
+
+	void OpenSettings(FWeakPC PC)
 	{
 		if (!PC.IsValid()) { return; }
 		FZSMenuPage Page;
-		Page.Title = NSLOCTEXT("ZS", "SealArchive", "OTHER CAMPAIGNS");
-		Page.Items.Emplace(NSLOCTEXT("ZS", "Seal1947", "1947"), [PC]()
-		{
-			if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.War"))) { V->Set(1, ECVF_SetByConsole); }
-			Travel(PC, TEXT("game=FrontEnd"), false);
-		}, NSLOCTEXT("ZS", "Seal1947V", "CAMPAIGN"), NSLOCTEXT("ZS", "Seal1947D", "THE SECOND WAR FOR EUROPE\nThe war map, the market, the squad and everything you earned there, exactly as you left it."));
-		Page.Items.Emplace(NSLOCTEXT("ZS", "SealOld", "EARLIER OPERATIONS"), [PC]() { ZSBunkerMenus::OpenMapTable(PC.Get()); }, FText::GetEmpty(),
-			NSLOCTEXT("ZS", "SealOldD", "EMBER TIDE AND THE REST\nThe first desert raid and the operations before it."));
+		Page.Title = NSLOCTEXT("ZS", "MmSettings", "SETTINGS");
+		Page.bPausesGame = !PC->IsFrontEnd();
+		static const TCHAR* Rows[][2] = { { TEXT("DISPLAY"), TEXT("Screen, picture quality, frame rate and field of view.") }, { TEXT("SOUND"), TEXT("How loud the valley is.") },
+			{ TEXT("CONTROLS"), TEXT("Mouse and controller.") }, { TEXT("GAMEPLAY"), TEXT("Ammunition, head movement, flashes and blood.") } };
+		for (int32 i = 0; i < UE_ARRAY_COUNT(Rows); ++i) { Page.Items.Emplace(Word(Rows[i][0]), [PC, i]() { OpenSettingsPage(PC, i); }, FText::GetEmpty(), Word(Rows[i][1])); }
 		Page.Items.Add(Back(PC));
 		PC->PushMenu(Page);
+	}
+
+	static void OpenRecord(const FWeakPC& PC)
+	{
+		const FZSSealState* St = State(PC.Get());
+		if (!St) { return; }
+		FZSMenuPage Page;
+		Page.Title = NSLOCTEXT("ZS", "SealRecord", "SERVICE RECORD");
+		Page.Subtitle = St->Runs == 0 ? NSLOCTEXT("ZS", "SealRecordNone2", "Nothing flown yet.") : NSLOCTEXT("ZS", "SealRecordSub", "Kept whether you come home or not.");
+		Page.bHideDetail = true;
+		auto Row = [&Page](const TCHAR* L, const FText& V) { Page.Items.Emplace(FText::FromString(L), TFunction<void()>(), V, FText::GetEmpty(), false); };
+		Row(TEXT("RAIDS FLOWN"), FText::AsNumber(St->Runs));
+		Row(TEXT("BROUGHT HOME"), FText::AsNumber(St->Won));
+		Row(TEXT("EVERY MAN ALIVE"), FText::AsNumber(St->AllHome));
+		Row(TEXT("ENEMIES DOWN"), FText::AsNumber(St->Kills));
+		Row(TEXT("INTELLIGENCE RECOVERED"), FText::AsNumber(St->Intel));
+		Row(TEXT("BEST PAY"), FText::FromString(TEXT("$") + FText::AsNumber(St->BestPay).ToString()));
+		Row(TEXT("FASTEST"), St->Fastest > 0.f ? Clock(St->Fastest) : FText::FromString(TEXT("NONE YET")));
+		Page.Items.Add(Back(PC));
+		Page.Index = Page.Items.Num() - 1;
+		PC->PushMenu(Page);
+	}
+
+	/** The seven whole outfits of the first rounds are kits of pieces now: whoever had one has its pieces. */
+	static void Carry(const FWeakPC& PC)
+	{
+		FZSSealState* St = State(PC.Get());
+		if (!St || St->OwnedKit.Contains(TEXT("CARRIED_OVER")) || (St->Runs == 0 && St->OwnedOutfits.Num() == 0)) { return; }
+		static const int32 As[] = { 0, 1, 2, 3, 6, 5, 7 };
+		for (int32 i = 0; i < UE_ARRAY_COUNT(As); ++i)
+		{
+			if (i > 2 && !St->OwnedOutfits.Contains(static_cast<uint8>(i))) { continue; }
+			TArray<FName> Keys;
+			Missing(*St, Parse(Presets()[As[i]].Kit, Issue()), Keys);
+			for (const FName X : Keys) { St->OwnedKit.AddUnique(X); }
+		}
+		if (St->KitItem.Num() == 0 && St->Outfit < UE_ARRAY_COUNT(As)) { ToSave(Parse(Presets()[As[St->Outfit]].Kit, Issue()), *St); }
+		St->OwnedKit.Add(TEXT("CARRIED_OVER"));
 	}
 
 	void FillRoot(FZSMenuPage& P, FWeakPC PC)
@@ -250,17 +727,25 @@ namespace ZSSealMenus
 		P.Items.Reset();
 		const FZSSealState* St = State(PC.Get());
 		if (!St) { return; }
-		P.Items.Emplace(NSLOCTEXT("ZS", "SealDeploy", "DEPLOY"), [PC]() { OpenBrief(PC); }, NSLOCTEXT("ZS", "SealBrief", "COLD LANTERN"),
-			NSLOCTEXT("ZS", "SealDeployD", "OPERATION COLD LANTERN\nEastern Afghanistan. Fly in, fight up through the village, take the Quartermaster's records out of his own house, and get to the helicopter.\n\nOne life. Everything you pick up is yours only if you bring it home."));
-		P.Items.Emplace(NSLOCTEXT("ZS", "SealLoadout", "LOADOUT"), [PC]() { OpenLoadout(PC); }, FText::FromString(GunName(Primary(PC.Get())).ToString().ToUpper()), NSLOCTEXT("ZS", "SealLoadD2", "WHAT YOU CARRY\nFive long guns, from the short carbine to the belt-fed."));
-		P.Items.Emplace(NSLOCTEXT("ZS", "SealOperator", "OPERATOR"), [PC]() { OpenOperator(PC); }, FText::FromString(FString(Outfits()[Outfit(PC.Get())].Name).ToUpper()), NSLOCTEXT("ZS", "SealOperD", "WHAT YOU WEAR\nSeven outfits, one man."));
-		P.Items.Emplace(NSLOCTEXT("ZS", "SealRecord", "SERVICE RECORD"), []() {}, St->Runs == 0 ? NSLOCTEXT("ZS", "SealRecordNew", "NEW") : FText::Format(NSLOCTEXT("ZS", "SealRecordV", "{0} OF {1}"), FText::AsNumber(St->Won), FText::AsNumber(St->Runs)),
-			St->Runs == 0 ? NSLOCTEXT("ZS", "SealRecordNone", "SERVICE RECORD\nNo raids flown yet.")
-			: FText::Format(NSLOCTEXT("ZS", "SealRecordD", "SERVICE RECORD\nRaids flown  {0}\nBrought home  {1}\nWith everyone alive  {2}\nEnemies down  {3}\nIntel recovered  {4}\nBest pay  {5}\nFastest  {6}"),
-				FText::AsNumber(St->Runs), FText::AsNumber(St->Won), FText::AsNumber(St->AllHome), FText::AsNumber(St->Kills), FText::AsNumber(St->Intel), Money(St->BestPay), St->Fastest > 0.f ? Clock(St->Fastest) : FText::FromString(TEXT("-"))));
-		P.Items.Emplace(NSLOCTEXT("ZS", "SealArchive", "OTHER CAMPAIGNS"), [PC]() { OpenArchive(PC); }, NSLOCTEXT("ZS", "SealArchiveV", "1947"), NSLOCTEXT("ZS", "SealArchiveD", "THE WAR OF 1947\nThe earlier campaign, with your progress in it."));
-		FZSMenuItem& Opt = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "MmOptions", "OPTIONS"), [PC]() { ZSBunkerMenus::OpenOptions(PC.Get()); }, FText::GetEmpty(), NSLOCTEXT("ZS", "MmOptionsDMil", "SETTINGS\nField of view, look speed, aim assist and the rest."));
-		Opt.bGapBefore = true;
+		Carry(PC);
+		FZSMenuItem& Go = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "SealBrief", "COLD LANTERN"), [PC]() { OpenBrief(PC); }, NSLOCTEXT("ZS", "SealDeploy2", "DEPLOY"), FText::GetEmpty());
+		Go.Image = UiPic(TEXT("Operation"));
+		P.Items.Emplace(NSLOCTEXT("ZS", "SealOperator", "OPERATOR"), [PC]() { OpenOperator(PC); }, FText::GetEmpty(), NSLOCTEXT("ZS", "SealOperD3", "WHAT YOU WEAR\nHelmets, carriers, clothing, gloves and boots, piece by piece."));
+		P.Items.Emplace(NSLOCTEXT("ZS", "SealWeapons", "WEAPONS"), [PC]() { OpenLoadout(PC); }, FText::FromString(GunName(Primary(PC.Get())).ToString().ToUpper()), NSLOCTEXT("ZS", "SealLoadD3", "WHAT YOU CARRY\nRifles, machine guns and what goes on them."));
+		P.Items.Emplace(NSLOCTEXT("ZS", "SealRecord", "SERVICE RECORD"), [PC]() { OpenRecord(PC); }, St->Runs == 0 ? FText::GetEmpty() : FText::Format(NSLOCTEXT("ZS", "SealRecordV", "{0} OF {1}"), FText::AsNumber(St->Won), FText::AsNumber(St->Runs)),
+			NSLOCTEXT("ZS", "SealRecordD2", "SERVICE RECORD\nWhat you have done out there."));
+		P.Items.Emplace(NSLOCTEXT("ZS", "MmSettings", "SETTINGS"), [PC]() { OpenSettings(PC); }, FText::GetEmpty(), NSLOCTEXT("ZS", "MmOptionsDMil", "SETTINGS\nField of view, look speed, aim assist and the rest."));
+		for (FZSMenuItem& I : P.Items) { I.OnFocus = [PC]() { Show(PC); }; }
+	}
+
+	void FillMap(FZSMenuPage& Page)
+	{
+		Page.bTheatreMap = true;
+		Page.MapImage = UiPic(TEXT("Recon"));
+		Page.MapMid = FVector2D(-5000.f, 6000.f);
+		Page.MapSpan = 42000.0;
+		Page.MapMarks = { { FVector2D(-22600.f, -3400.f), TEXT("LANDING ZONE") }, { FVector2D(-6000.f, -200.f), TEXT("VILLAGE") }, { FVector2D(7400.f, 400.f), TEXT("COMPOUND GATE") }, { FVector2D(10900.f, 40.f), TEXT("RECORDS") }, { FVector2D(10500.f, 4400.f), TEXT("EAST GATE") }, { FVector2D(3400.f, 16800.f), TEXT("PICKUP") } };
+		Page.MapNote = TEXT("OVERHEAD, THIS MORNING.  NORTH IS UP.  GRID 70 M.");
 	}
 
 	int32 RaidXP(bool bWon, int32 Kills) { return Kills * 40 + (bWon ? 2500 : 0); }
@@ -277,18 +762,29 @@ namespace ZSSealMenus
 			const bool bCan = Cost <= Cash, bHad = Price > 0 && Price <= Cash;
 			if (Price == 0 || (bCan && (!bHad || Cost > Price)) || (!bCan && !bHad && Cost < Price)) { Name = N; Price = Cost; }
 		};
-		for (int32 i = 0; i < Outfits().Num(); ++i) { if (!OwnsOutfit(*St, i)) { Look(FString(Outfits()[i].Name).ToUpper() + TEXT(" KIT"), Outfits()[i].Price); } }
-		for (const FIssue& G : Guns())
-		{
-			if (!OwnsGun(*St, G.Gun)) { Look(GunName(G.Gun).ToString().ToUpper(), G.Price); }
-		}
+		for (const FItem& I : Items()) { if (!Owns(*St, I)) { Look(FString(I.Name).ToUpper(), I.Price); } }
+		for (const ZSSealGuns::FGun& G : ZSSealGuns::Guns()) { if (!OwnsGun(*St, G.Id)) { Look(GunName(G.Id).ToString().ToUpper(), G.Price); } }
+		for (const ZSSealGuns::FPart& X : ZSSealGuns::Parts()) { if (!ZSSealGuns::OwnsPart(*St, X)) { Look(FString(X.Name).ToUpper(), X.Price); } }
 		return Price > 0;
+	}
+
+	static const FItem* GReleased = nullptr;
+
+	bool Released(FString& Name, FString& Kind, FString& Picture, FLinearColor& Colour)
+	{
+		if (!GReleased) { return false; }
+		Name = FString(GReleased->Name).ToUpper();
+		Kind = FString(TierName(GReleased->Tier)).ToUpper() + TEXT("  /  ") + FString(Slot(GReleased->Slot).Name).ToUpper();
+		Picture = Thumb(*GReleased);
+		Colour = Tier(GReleased->Tier);
+		return true;
 	}
 
 	void Bank(const UObject* W, bool bWon, int32 Pay, int32 Kills, int32 Loot, float Seconds, bool bAllHome)
 	{
 		FZSSealState* St = State(W);
 		UZSProfileSubsystem* P = St ? UZSProfileSubsystem::Get(W) : nullptr;
+		GReleased = nullptr;
 		if (!P) { return; }
 		++St->Runs;
 		St->Kills += Kills;
@@ -300,6 +796,22 @@ namespace ZSSealMenus
 			St->BestPay = FMath::Max(St->BestPay, Pay);
 			St->Fastest = St->Fastest > 0.f ? FMath::Min(St->Fastest, Seconds) : Seconds;
 			P->GiveCash(Pay);
+			// Every raid he wins, supply releases a piece he does not have. The more he brought back, the better it may be.
+			const uint8 Best = Loot >= 3 ? 3 : (Loot >= 1 || bAllHome ? 2 : 1);
+			TArray<const FItem*> Can, Top;
+			for (const FItem& I : Items())
+			{
+				if (I.Price <= 0 || Owns(*St, I)) { continue; }
+				if (I.Tier <= Best) { Can.Add(&I); }
+				if (I.Tier == Best) { Top.Add(&I); }
+			}
+			const TArray<const FItem*>& From = Top.Num() > 0 && FMath::FRand() < 0.5f ? Top : Can;
+			if (From.Num() > 0)
+			{
+				GReleased = From[FMath::RandHelper(From.Num())];
+				St->OwnedKit.AddUnique(FName(GReleased->Id));
+				UE_LOG(LogZS, Log, TEXT("Seal: supply releases %s (tier %d)."), GReleased->Id, GReleased->Tier);
+			}
 		}
 		// (What a man learns he keeps, win or lose; the money is for bringing it home.)
 		P->GiveXP(RaidXP(bWon, Kills));

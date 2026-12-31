@@ -10,7 +10,7 @@ from mathutils import Vector, Matrix, Quaternion
 T0 = time.time()
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
 argv = sys.argv[sys.argv.index("--") + 1:]
-A = {"height": "1.84", "tris": "150000", "bake": "1"}
+A = {"height": "1.84", "tris": "150000", "bake": "1", "weld": "0"}
 for i in range(0, len(argv) - 1, 2):
     A[argv[i].lstrip("-")] = argv[i + 1]
 IN, NAME, HEIGHT, TRIS = A["in"], A["name"], float(A["height"]), int(A["tris"])
@@ -32,6 +32,10 @@ scene = bpy.context.scene
 bpy.ops.import_scene.gltf(filepath=IN)
 hi = [o for o in bpy.data.objects if o.type == "MESH"][0]; hi.name = "HI"
 only(hi); bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM"); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+if A["weld"] == "1":      # (the file splits the skin along every patch of its texture: sewn up again, it can be cut into parts cleanly)
+    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.mesh.remove_doubles(threshold=1e-6); bpy.ops.object.mode_set(mode="OBJECT")
+    try: bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    except Exception: pass
 V = vnp(hi); mn, mx = V.min(0), V.max(0)
 raw = (mn.copy(), mx.copy())
 S = HEIGHT / float(mx[2] - mn[2])
@@ -101,7 +105,7 @@ if A["bake"] == "1":
         im = bpy.data.images.new(kind, size, size, alpha=False); im.colorspace_settings.name = "Non-Color"
         n = img_node(lom, image=im); lom.node_tree.nodes.active = n
         if kind == "AO":   # (the cut copy alone: with the scan over it the two shaded each other in zebra patches)
-            hi.hide_render = True; only(lo, active=lo)
+            hi.hide_render = True; rmesh.hide_render = True; only(lo, active=lo)      # (and Meshy's rigged copy: it lies in the very same place)
             bpy.ops.object.bake(type=kind, use_selected_to_active=False, margin=16)
             hi.hide_render = False
         else:

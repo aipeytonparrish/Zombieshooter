@@ -433,7 +433,7 @@ for name, s in SPEC.get("meshes", {}).items():     # our own Blender architectur
     solid(mesh, s.get("nanite", True)); eal.save_loaded_asset(mesh)
     log("mesh %s: %s; slots %s" % (name, zs.describe_mesh(mesh), slots))
 
-GUNM = unreal.load_asset("/Game/ZS/Materials/M_ZS_SealProp")
+GUNM = unreal.load_asset("/Game/ZS/Materials/M_ZS_SealGun") if eal.does_asset_exist("/Game/ZS/Materials/M_ZS_SealGun") else unreal.load_asset("/Game/ZS/Materials/M_ZS_SealProp")
 MAGS = ROOT + "/Saved/Blender/Mags/"
 for name, gun in SPEC.get("guns", {}).items():     # the body, the body without its magazine (_NM) and the magazine (_Mag)
     dest = "/Game/ZS_Imported/Weapons/Collection/" + gun; src = CHAR + name + "/"
@@ -443,7 +443,7 @@ for name, gun in SPEC.get("guns", {}).items():     # the body, the body without 
          "Roughness": texture(src + name + "_Roughness.png", dest, "gray"), "Metallic": texture(src + name + "_Metallic.png", dest, "gray"), "AO": texture(src + name + "_AO.png", dest, "gray")}
     mi = instance(dest + "/MI_" + name, GUNM, t)
     for part, fbx in (("Body", src + name + ".fbx"), ("NM", MAGS + name + "_NM.fbx"), ("Mag", MAGS + name + "_Mag.fbx"), ("Reticle", PREP + "holo_ring.fbx" if gun == "SFHolo" else ""),
-                      ("Slide", PREP + "pistol_Slide.fbx" if gun == "SFPistol" else ""), ("Frame", PREP + "pistol_Frame.fbx" if gun == "SFPistol" else "")):
+                      ("Slide", PREP + {"SFPistol": "pistol_Slide.fbx", "SFP27": "pistol_SFP27_Slide.fbx"}[gun] if gun in ("SFPistol", "SFP27") else ""), ("Frame", PREP + {"SFPistol": "pistol_Frame.fbx", "SFP27": "pistol_SFP27_Frame.fbx"}[gun] if gun in ("SFPistol", "SFP27") else "")):
         if not os.path.exists(fbx):
             continue
         objs = zs.import_files([fbx], dest + "/tmp", zs.static_mesh_fbx_options())

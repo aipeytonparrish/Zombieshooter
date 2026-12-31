@@ -1,4 +1,6 @@
 #include "Player/ZSPlayerController.h"
+#include "Raid/ZSRaidTerrain.h"
+#include "Seal/ZSSealMenus.h"
 #include "Zombies/ZSPackSubsystem.h"
 #include "Core/ZSValuableCatalog.h"
 #include "Dev/ZSIconStudio.h"
@@ -22,6 +24,7 @@
 #include "Engine/World.h"
 #include "Zombies/ZSZombieBase.h"
 #include "Player/ZSCameraComponent.h"
+#include "Bunker/ZSFrontEndGameMode.h"
 #include "Bunker/ZSStation.h"
 #include "Camera/CameraComponent.h"
 #include "Movement/ZSMovementComponent.h"
@@ -108,6 +111,7 @@ void AZSPlayerController::SetupInputComponent()
 		EIC->BindAction(Set->Pause, ETriggerEvent::Started, this, &ThisClass::Input_Pause);
 		EIC->BindAction(Set->MapToggle, ETriggerEvent::Started, this, &ThisClass::Input_MapToggle);
 		EIC->BindAction(Set->Flashlight, ETriggerEvent::Started, this, &ThisClass::Input_Flashlight);
+		EIC->BindAction(Set->NightVision, ETriggerEvent::Started, this, &ThisClass::Input_NightVision);
 		EIC->BindAction(Set->MenuConfirm, ETriggerEvent::Started, this, &ThisClass::Input_MenuConfirm);
 		EIC->BindAction(Set->MenuBack, ETriggerEvent::Started, this, &ThisClass::Input_MenuBack);
 		EIC->BindAction(Set->MenuUp, ETriggerEvent::Started, this, &ThisClass::Input_MenuUp);
@@ -194,7 +198,66 @@ void AZSPlayerController::ZSMoveDebug()
 void AZSPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	UpdateMenuMouse();
 	UpdateMenuFocus();   // here, not in the HUD's draw pass: a focus callback can spawn and destroy the preview actors
+}
+
+void AZSPlayerController::ZSKeys(const FString& Keys)
+{
+	for (const TCHAR K : Keys)
+	{
+		const FInputActionValue V;
+		switch (K)
+		{
+		case 'D': Input_MenuDown(V); break;
+		case 'U': Input_MenuUp(V); break;
+		case 'L': Input_MenuLeft(V); break;
+		case 'R': Input_MenuRight(V); break;
+		case 'C': Input_MenuConfirm(V); break;
+		case 'B': Input_MenuBack(V); break;
+		default: break;
+		}
+	}
+}
+
+void AZSPlayerController::UpdateMenuMouse()
+{
+	// The SEAL menus take a mouse: the row under it is the highlight, a click presses it, the right button goes back, the wheel
+	// runs through the rows, and a drag over the scene turns the man (the look input does that while a button is held).
+	AZSHUD* Hud = Cast<AZSHUD>(GetHUD());
+	const bool bWant = MenuStack.Num() > 0 && Hud && IsLocalController();
+	if (bWant != bMenuMouse)
+	{
+		bMenuMouse = bWant;
+		if (bWant) { FInputModeGameAndUI M; M.SetHideCursorDuringCapture(false); M.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock); SetInputMode(M); }
+		else { SetInputMode(FInputModeGameOnly()); }
+		bShowMouseCursor = false;
+		MenuMouseAt = FVector2D(-1.f, -1.f);
+	}
+	if (!bWant) { return; }
+	float X = 0.f, Y = 0.f;
+	if (!GetMousePosition(X, Y)) { return; }
+	const FVector2D At(X, Y);
+	if (MenuMouseAt.X < 0.f) { MenuMouseAt = At; }
+	const bool bLeft = WasInputKeyJustPressed(EKeys::LeftMouseButton), bRight = WasInputKeyJustPressed(EKeys::RightMouseButton);
+	if (!bShowMouseCursor && (FVector2D::Distance(At, MenuMouseAt) > 6.f || bLeft)) { bShowMouseCursor = true; MenuMouseAt = At + FVector2D(9.f, 9.f); }
+	if (!bShowMouseCursor) { return; }
+	FZSMenuPage& P = MenuStack.Last();
+	const int32 On = Hud->MenuItemAt(At);
+	if (FVector2D::Distance(At, MenuMouseAt) > 1.5f)
+	{
+		MenuMouseAt = At;
+		if (P.Items.IsValidIndex(On) && On != P.Index && !IsInputKeyDown(EKeys::LeftMouseButton))
+		{
+			P.Index = On;
+			PlayMenuSound(EMenuSound::Move);
+			if (bConfirmAbandon || bConfirmRestart) { bConfirmAbandon = false; bConfirmRestart = false; if (P.Refresh) { P.Refresh(P); } }
+		}
+	}
+	if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) { MoveMenuSelection(0, 1); }
+	else if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) { MoveMenuSelection(0, -1); }
+	if (bRight) { Input_MenuBack(FInputActionValue(true)); }
+	else if (bLeft && P.Items.IsValidIndex(On)) { P.Index = On; Input_MenuConfirm(FInputActionValue(true)); }
 }
 
 void AZSPlayerController::UpdateMenuFocus()
@@ -238,6 +301,16 @@ void AZSPlayerController::Input_Flashlight(const FInputActionValue& Value)
 	if (AZSPlayerCharacter* Char = Cast<AZSPlayerCharacter>(GetPawn()); Char && !IsMenuOpen())
 	{
 		Char->ToggleFlashlight();
+	}
+}
+
+void AZSPlayerController::Input_NightVision(const FInputActionValue& Value)
+{
+	if (IsMenuOpen() || !GetPawn() || !AZSRaidTerrain::IsSealNight()) { return; }
+	AZSRaidTerrain::SetNightVision(!AZSRaidTerrain::IsNightVision());
+	if (USoundBase* Click = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/UI/ZS_UI_Move.ZS_UI_Move"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		UGameplayStatics::PlaySound2D(this, Click, 0.8f, AZSRaidTerrain::IsNightVision() ? 1.5f : 0.75f);
 	}
 }
 
@@ -347,6 +420,7 @@ void AZSPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	StartAutoShotIfRequested();
+	if (IsLocalController()) { UZSGameUserSettings::Get()->ApplySound(this); }
 
 	// Once per launch: a full-screen game must actually run at the monitor's native size (a saved windowed size made
 	// full screen blurry). Launches that ask for a size or a window (-ResX / -windowed) are left alone.
@@ -618,20 +692,7 @@ void AZSPlayerController::StartAutoShotIfRequested()
 			static const TMap<FString, EZSStationType> Names = { { TEXT("Map"), EZSStationType::MapTable }, { TEXT("Armory"), EZSStationType::Armory },
 				{ TEXT("Market"), EZSStationType::Market }, { TEXT("Character"), EZSStationType::Character }, { TEXT("Missions"), EZSStationType::Missions } };
 			if (const EZSStationType* T = Names.Find(AutoMenu)) { ZSBunkerMenus::Open(this, *T); }
-			for (const TCHAR K : Keys)
-			{
-				const FInputActionValue V;
-				switch (K)
-				{
-				case 'D': Input_MenuDown(V); break;
-				case 'U': Input_MenuUp(V); break;
-				case 'L': Input_MenuLeft(V); break;
-				case 'R': Input_MenuRight(V); break;
-				case 'C': Input_MenuConfirm(V); break;
-				case 'B': Input_MenuBack(V); break;
-				default: break;
-				}
-			}
+			ZSKeys(Keys);
 		}), 1.5f, false);
 	}
 
@@ -1642,9 +1703,9 @@ void AZSPlayerController::OpenPauseMenu()
 			const bool bWarLoss = Raid->IsWar();
 			const int32 Give = FMath::RoundToInt32(ZSWar::LossGive());
 			const FText RestartDetail = bWarLoss ? FText::Format(NSLOCTEXT("ZS", "Pause_WarRestartDetail", "Start the mission again from the drop. It counts as a mission lost: they win {0}% back here."), FText::AsNumber(Give))
-				: NSLOCTEXT("ZS", "Pause_RaidRestartDetail", "Start Operation Ember Tide again from the drop-off, without the briefing. Nothing is lost.");
+				: NSLOCTEXT("ZS", "Pause_RaidRestartDetail", "Start the raid again from the landing zone. Whatever you are carrying is gone.");
 			const FText LeaveDetail = bWarLoss ? FText::Format(NSLOCTEXT("ZS", "Pause_WarLeaveDetail", "Leave the mission. It counts as lost: they win {0}% back here, or at full strength they strike your nearest ground. In Defend the President, the war is lost."), FText::AsNumber(Give))
-				: NSLOCTEXT("ZS", "Pause_RaidLeaveDetail", "Leave the mission and go back to base. Nothing is lost: this mission takes nothing from your profile, and gives nothing.");
+				: NSLOCTEXT("ZS", "Pause_RaidLeaveDetail", "Call it off and go back to base. What you picked up stays in the valley, and the raid counts as lost.");
 			P.Items.Emplace(PC->bConfirmRestart ? NSLOCTEXT("ZS", "Pause_RaidRestartConfirm", "CONFIRM RESTART") : NSLOCTEXT("ZS", "Pause_RaidRestart", "RESTART MISSION"),
 				[WeakThis]()
 				{
@@ -1666,6 +1727,7 @@ void AZSPlayerController::OpenPauseMenu()
 				},
 				FText::GetEmpty(), LeaveDetail);
 		}
+		if (AZSRaidTerrain::IsSealTheatre()) { P.Items.Emplace(NSLOCTEXT("ZS", "Pause_Settings", "SETTINGS"), [WeakThis]() { if (WeakThis.IsValid()) { ZSSealMenus::OpenSettings(WeakThis.Get()); } }); }
 		P.Items.Emplace(NSLOCTEXT("ZS", "Pause_Quit", "QUIT GAME"), [WeakThis]()
 		{
 			AZSPlayerController* Me = WeakThis.Get();
@@ -1807,6 +1869,7 @@ void AZSPlayerController::MoveMenuSelection(int32 Dx, int32 Dy)
 		P.Index = (P.Index + Dy + Dx + N) % N;   // (the gunsmith's callouts: left / right too)
 	}
 	if (P.Index != Old) { PlayMenuSound(EMenuSound::Move); }
+	bShowMouseCursor = false;      // (the keys or the stick have it now)
 	if (bConfirmAbandon || bConfirmRestart) { bConfirmAbandon = false; bConfirmRestart = false; if (P.Refresh) { P.Refresh(P); } }
 }
 
@@ -1836,6 +1899,11 @@ void AZSPlayerController::SpinBenchGun(float Yaw, float Roll)
 	const bool bSurvivor = Top && Top->bTurnSurvivor;
 	if (!bSurvivor && !(Top && Top->bShowcase))
 	{
+		return;
+	}
+	if (AZSFrontEndGameMode* Front = bSurvivor && !ZSWar::IsOn() ? GetWorld()->GetAuthGameMode<AZSFrontEndGameMode>() : nullptr)
+	{
+		Front->TurnOperator(-Yaw);
 		return;
 	}
 	for (TActorIterator<AZSStation> It(GetWorld()); It; ++It)

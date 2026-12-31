@@ -176,6 +176,7 @@ public:
 	bool HasHoldBars() const { return GripBar.IsSet() && GuardBar.IsSet(); }
 	/** The gun's drawn parts, for a copy of it in the hero's hands while a scene films him from outside. */
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetPartComponents() const { return PartComponents; }
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetNoCamoParts() const { return NoCamoParts; }
 	/** Weapon-space nudge of a borrowed rig's grip (tuning; +X moves the gun back in the hand). */
 	FVector BorrowGripNudge = FVector::ZeroVector;
 
@@ -219,6 +220,8 @@ public:
 	bool bLeftHoldFromSpec = false;
 	/** ForeGripBar is part of the gun itself (the MP40's magazine housing), not a fitted vertical grip: always held. */
 	bool bForeGripFixed = false;
+	/** A laser sight shows its dot and no beam. */
+	bool bNoLaserBeam = false;
 	bool bGripBarsInMeshSpace = false;
 	/** Both hands on this gun for a body's hand IK, in the body's component space: wrists, hand frames, and the bars to
 	 *  close the fingers round. HandLength: the body's wrist -> middle knuckle. Trigger: 0 = finger off it .. 1 = on it. */

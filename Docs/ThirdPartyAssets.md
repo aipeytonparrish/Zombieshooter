@@ -326,9 +326,13 @@ from the owner's own downloads before opening the project from a clone:
 ## SEALs in Afghanistan (29-30 December 2026)
 
 - **Made on the owner's own Meshy and Higgsfield accounts** for this mode: people, guns, helicopter, props, distant
-  houses, textures and 23 filmed motion clips. Sources are in `SourceArt/ThirdParty/SealAfghan`, imports in
+  houses, textures, 23 filmed motion clips, 75 pieces of kit, gun parts, the menu's pictures and
+  emblem, and the filmed stance of the menu. Sources are in `SourceArt/ThirdParty/SealAfghan`, imports in
   `/Game/ZS_Imported/Seal`, `/Game/ZS_Imported/Meshy` and `/Game/ZS_Imported/Animations/Seal`. All of these folders are
   git-ignored until the owner says they may be public.
 - **In the repository:** our own code, tools, materials (`/Game/ZS/Materials/M_ZS_Seal*`), the computed terrain and layout
   (`Content/ZS/Seal`) and `dust.uasset`, which our own `Tools/Seal/make_dust.py` draws.
 - Stand-ins from existing packs are listed in `Docs/SealAfghanistan.md`, section 5.
+- Also from a pack already in the project: the night insects (Ultra Dynamic Sky's forest example).
+- The packaged game (`Builds/`, git-ignored) contains packs under their own licences. It is for the owner to play, not to
+  put online, until each pack's terms have been checked.

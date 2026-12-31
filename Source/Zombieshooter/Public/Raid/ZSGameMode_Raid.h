@@ -494,6 +494,8 @@ protected:
 	float FlankGapHere = -1.f;
 	float FlankFarHere = 2700.f;
 	int32 FlanksRun = 0;
+	double LastFallBackTime = -100.0;
+	int32 FellBack = 0;
 	FVector CampAnchor = FVector::ZeroVector;
 	double CampSince = 0.0;
 	double LastMuzzleWarning = -100.0;
@@ -652,6 +654,10 @@ public:
 	/** Flanking: may this guard go round to the side of the man he is fighting? One man at a time, and only on the
 	 *  team leader once he has dug in (zs.Raid.Flanking). */
 	bool MayFlank(const AZSRaidSoldier* Who, const AActor* Target) const;
+	/** Falling back (the SEAL raid, zs.Seal.FallBack): the men round him are dead and he is as good as alone. Where are the next
+	 *  of his own, further from the enemy than he is? False: he stays and fights where he is. */
+	bool WhereToFallBack(const AZSRaidSoldier* Who, const AActor* Enemy, FVector& Out) const;
+	void NoteFallBack(const AZSRaidSoldier* Who, const FVector& Spot);
 	/** The breach: the world slows for a moment as the flashbang goes off, with the team leader at the door. */
 	void SlowForBreach(const FVector& Where);
 	/** The Broker dropping, with One close: a beat of slow motion (zs.Raid.BrokerSlowMo). */

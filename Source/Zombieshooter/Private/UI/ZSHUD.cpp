@@ -651,6 +651,12 @@ void AZSHUD::DrawMenuAir(float W, float H, float K, double RealNow, float Alpha)
 
 void AZSHUD::DrawText(const FString& Text, FLinearColor TextColor, float ScreenX, float ScreenY, UFont* Font, float Scale, bool bScalePosition)
 {
+	// (The words' shadow: black, drawn first, two or three pixels off. In the SEAL game it sits closer and lighter - at two
+	// pixels the small capitals looked printed twice.)
+	if (TextColor.R == 0.f && TextColor.G == 0.f && TextColor.B == 0.f && AZSRaidTerrain::IsSealTheatre())
+	{
+		ScreenX -= 1.f; ScreenY -= 1.f; TextColor.A *= 0.75f;
+	}
 	Super::DrawText(Text, TextColor, ScreenX, ScreenY, Font, Scale * ZSFonts::ScaleFor(Font), bScalePosition);
 }
 
@@ -2228,7 +2234,7 @@ float AZSHUD::DrawBloodText(const FString& Text, float X, float Y, float H, floa
 
 void AZSHUD::DrawDamageNumbers(UZSWeaponComponent* Weapons, float Scale)
 {
-	if (!UZSGameUserSettings::Get()->bShowDamageNumbers)
+	if (!UZSGameUserSettings::Get()->bShowDamageNumbers || AZSRaidTerrain::IsSealTheatre())      // (nobody sees a number out there)
 	{
 		return;
 	}
@@ -2560,6 +2566,10 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 	const AZSWeaponBase* W = Weapons->GetCurrentWeapon();
 	UFont* Big = ZSFonts::Display();
 	UFont* Small = ZSFonts::Condensed();
+	const AZSPlayerCharacter* SealChar = Cast<AZSPlayerCharacter>(GetOwningPawn());
+	if (SealChar && SealChar->IsRaid() && !IsWarHud() && AZSRaidTerrain::IsSealTheatre()) { DrawSealAmmo(Weapons, Scale); }
+	else
+	{
 
 	// Weapon card, bottom right: a grungy plate with the name, a big magazine count, reserve, and a row of rounds.
 	const float CardW = 380.f * Scale, CardH = 112.f * Scale;
@@ -2693,13 +2703,17 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 		}
 	}
 
+	}
+
 	// Reload bar under the crosshair. (Not over the mission's own hold bars - CONFIRMING TARGET sat on top of it.)
+	const int32 Mag = W->GetAmmoInMag();
 	const float Progress = Weapons->GetReloadProgress();
 	const AZSGameState_Raid* BarGS = GetWorld()->GetGameState<AZSGameState_Raid>();
 	const bool bHoldBar = BarGS && (BarGS->ConfirmProgress > 0.f || BarGS->HelpProgress > 0.f);
 	if (Progress > 0.f && !bHoldBar)
 	{
-		const float BarW = 160.f * Scale, BarH = 6.f * Scale;
+		const bool bThin = AZSRaidTerrain::IsSealTheatre();
+		const float BarW = (bThin ? 120.f : 160.f) * Scale, BarH = (bThin ? 3.f : 6.f) * Scale;
 		const float X = Canvas->ClipX * 0.5f - BarW * 0.5f, Y = Canvas->ClipY * 0.5f + ReloadBarDrop(Scale);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), X, Y, BarW, BarH);
 		DrawRect(HudWhite, X, Y, BarW * Progress, BarH);
@@ -4756,12 +4770,20 @@ static TAutoConsoleVariable<int32> CVarMenuMapLabels(TEXT("zs.Menu.MapLabels"), 
 static TAutoConsoleVariable<int32> CVarZSMenuExtras(TEXT("zs.MenuExtras"), 0,
 	TEXT("Main menu: 1 = also show the NEXT UP goals and the field report panels."));
 
+static TAutoConsoleVariable<int32> CVarMenuHide(TEXT("zs.Menu.Hide"), 0, TEXT("1 = the menus draw nothing: the shot behind them alone (for looking at it)."));
+
 void AZSHUD::DrawPauseMenu(float Scale)
 {
+	if (CVarMenuHide.GetValueOnGameThread() != 0) { return; }
 	AZSPlayerController* PC = Cast<AZSPlayerController>(GetOwningPlayerController());
 	const FZSMenuPage* Page = PC ? PC->GetTopMenu() : nullptr;
 	if (!Page)
 	{
+		return;
+	}
+	if (ZSBunkerMenus::IsMilitary() && !ZSWar::IsOn())
+	{
+		DrawSealMenu(*Page, PC);
 		return;
 	}
 	// Dark and quiet, one hot accent: near-black panels with thin steel borders, bone-white condensed capitals,

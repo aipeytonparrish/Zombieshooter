@@ -12,7 +12,7 @@
 #include "Zombieshooter.h"
 
 static TAutoConsoleVariable<int32> CVarZSWar(TEXT("zs.War"), 0,
-	TEXT("0 (the default since 29 Dec 2026): the front end is the SEAL game's. 1 = 1947: the futuristic Second World War's menus and missions (OTHER CAMPAIGNS sets it). Read when the menu opens."));
+	TEXT("Gone: 1947 has been out of the game since 30 Dec 2026. Does nothing."));
 // (20 December: zs.War.TakeRate - 0.6% a kill, 12% a win - is gone. A mission now moves the map by a fixed step either
 // way, and the kills go into the soldier's experience instead.)
 static TAutoConsoleVariable<float> CVarZSWarWinTake(TEXT("zs.War.WinTake"), 30.f,
@@ -24,7 +24,7 @@ namespace ZSWar
 {
 	bool IsOn()
 	{
-		return CVarZSWar.GetValueOnGameThread() != 0;
+		return false;      // (30 December: 1947 is out of the game; its code waits in the project's history)
 	}
 
 	EZSWarSide Enemy(EZSWarSide Side)

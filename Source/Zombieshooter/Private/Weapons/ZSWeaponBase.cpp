@@ -1,4 +1,6 @@
 #include "Weapons/ZSWeaponBase.h"
+#include "Raid/ZSRaidTerrain.h"
+#include "Core/ZSGameUserSettings.h"
 #include "AnimationRuntime.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Weapons/ZSWeapon_TacticalAR.h"
@@ -396,7 +398,7 @@ void AZSWeaponBase::BuildVisuals()
 		}
 		UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 		UMaterialInterface* LaserMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Laser.M_ZS_Laser"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		if (Cyl && LaserMat && !LaserOrigin.IsZero())
+		if (Cyl && LaserMat && !LaserOrigin.IsZero() && !bNoLaserBeam)
 		{
 			const float Len = 260.f;
 			LaserBeam = NewObject<UStaticMeshComponent>(this, TEXT("LaserBeam"));
@@ -571,7 +573,7 @@ void AZSWeaponBase::PaintNaniteParts(FName CamoId)
 	}
 	for (UStaticMeshComponent* P : PartComponents)
 	{
-		if (!P || NoCamoParts.Contains(P) || !P->GetStaticMesh() || !P->GetStaticMesh()->IsNaniteEnabled()) { continue; }
+		if (!P || NoCamoParts.Contains(P) || !P->GetStaticMesh() || !P->GetStaticMesh()->HasValidNaniteData()) { continue; }
 		FPaintedPart* Was = PaintedParts.FindByPredicate([P](const FPaintedPart& X) { return X.Comp.Get() == P; });
 		if (!Was)
 		{
@@ -989,6 +991,7 @@ static TAutoConsoleVariable<int32> CVarZSAmmoUnlimited(TEXT("zs.Ammo.Unlimited")
 
 bool AZSWeaponBase::HasInfiniteReserve() const
 {
+	if (AZSRaidTerrain::IsSealTheatre() && UZSGameUserSettings::Get()->bCombatLoad) { return false; }
 	return Stats.WeaponClass == EZSWeaponClass::Pistol || CVarZSAmmoUnlimited.GetValueOnAnyThread() != 0;
 }
 
@@ -2551,7 +2554,7 @@ void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponTo
 		const bool bHousing = bHousingHold;
 		Turn(R, (GH && bHoldRightTurn) ? HoldRightTurn : GH ? FMath::Lerp(GH->RightTurn[0], GH->RightTurn[1], Up) : FMath::Lerp(bStock ? T[0] : T[2], bStock ? T[1] : T[3], Up), true);
 		const bool bPeriodOn = CVarZSHoldPeriod.GetValueOnAnyThread() != 0;
-		const bool bLeftRow = GH && CVarZSHoldPerGunLeft.GetValueOnAnyThread() != 0;
+		const bool bLeftRow = GH && CVarZSHoldPerGunLeft.GetValueOnAnyThread() != 0 && (!bHousing || bForeGripFixed);   // (a foregrip bolted on: not the hold the row was made for)
 		if (bLeftRow || bPeriodOn)
 		{
 			Turn(L, bLeftRow ? FMath::Lerp(GH->LeftTurn[0], GH->LeftTurn[1], Up) : FMath::Lerp(bHousing ? T[6] : T[4], bHousing ? T[7] : T[5], Up), false);
@@ -2588,7 +2591,7 @@ void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponTo
 	if (GH && HandPose && CVarZSGripPose.GetValueOnAnyThread() != 0)
 	{
 		IK.Pose = HandPose;
-		IK.bPoseLeft = CVarZSHoldPerGunLeft.GetValueOnAnyThread() != 0;
+		IK.bPoseLeft = CVarZSHoldPerGunLeft.GetValueOnAnyThread() != 0 && (!bHousingHold || bForeGripFixed);
 		IK.PoseAim = FMath::Clamp(Trigger, 0.f, 1.f);
 	}
 	if (Stats.WeaponClass != EZSWeaponClass::Pistol && !bHousingHold && GuardBar.IsSet())

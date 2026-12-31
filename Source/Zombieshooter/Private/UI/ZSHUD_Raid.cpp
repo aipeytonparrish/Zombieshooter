@@ -492,6 +492,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	const bool bCine = Char && Char->GetConfirmCam() > 0.2f;
 	// (1947: the glass panels and the visor's frame, in our side's colour.)
 	const bool bHolo = IsWarHud();
+	const bool bSealHud = !GS->bWar && AZSRaidTerrain::IsSealTheatre();   // (no plates: shades and hairlines, as in the menus)
 	const bool bB47Hud = bHolo && IsB47Hud();   // (the Bionic 47 look: brass, plates, CRT green)
 	const FLinearColor SideTint = GS->bWar ? ZSWar::SideColor(EZSWarSide(GS->WarSide)) : Amber;
 	const FLinearColor HoloAccent(FMath::Lerp(SideTint.R, 1.f, 0.25f), FMath::Lerp(SideTint.G, 1.f, 0.25f), FMath::Lerp(SideTint.B, 1.f, 0.25f), 1.f);
@@ -521,16 +522,21 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		{
 			DrawHolo(X0 - 8.f * Scale, Y - 6.f * Scale, OW + 44.f * Scale, 66.f * Scale, Amber, 1.f, Scale);
 		}
+		else if (bSealHud)
+		{
+			// (No box: one shade from the edge of the screen behind the objective and the team.)
+			DrawSealShade(0.f, Y - 26.f * Scale, FMath::Max(OW * 1.5f, 560.f * Scale), 108.f * Scale, 0.55f, 1);
+		}
 		else
 		{
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.38f), X0 - 8.f * Scale, Y - 6.f * Scale, OW + 44.f * Scale, 66.f * Scale);
 		}
-		DrawRect(FLinearColor(Amber.R, Amber.G, Amber.B, 0.18f * Glow), X0 - 8.f * Scale, Y - 6.f * Scale, OW + 44.f * Scale, 66.f * Scale);
-		DrawRect(Amber, X0, Y + 2.f * Scale, 3.f * Scale, 50.f * Scale);
+		if (!bSealHud) { DrawRect(FLinearColor(Amber.R, Amber.G, Amber.B, 0.18f * Glow), X0 - 8.f * Scale, Y - 6.f * Scale, OW + 44.f * Scale, 66.f * Scale); }
+		DrawRect(Amber, X0, Y + 2.f * Scale, (bSealHud ? 2.f + 2.f * Glow : 3.f) * Scale, (bSealHud ? 46.f : 50.f) * Scale);
 	}
 	if (!bCine)
 	{
-		Text(TEXT("O B J E C T I V E"), X0 + 14.f * Scale, Y, Cond, 1.0f * Scale, Dim);
+		Text(TEXT("O B J E C T I V E"), X0 + 14.f * Scale, Y, Cond, (bSealHud ? 0.86f : 1.0f) * Scale, bSealHud ? Amber : Dim);
 		Text(GS->Objective.ToString().ToUpper(), X0 + 14.f * Scale, Y + 20.f * Scale, Cond, 1.4f * Scale, Bone);
 	}
 	// A new objective is announced across the screen for a few seconds (the step before it ticked off first) - while it
@@ -561,8 +567,17 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			}
 			else
 			{
+				if (bSealHud)
+				{
+					const float SW2 = NW * 0.5f + 150.f * Scale;
+					DrawSealShade(W * 0.5f, BY - 12.f * Scale, SW2, NH + 50.f * Scale, 0.6f * NA, 1);
+					DrawSealShade(W * 0.5f - SW2, BY - 12.f * Scale, SW2, NH + 50.f * Scale, 0.6f * NA, -1);
+				}
+				else
+				{
 				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f * NA), W * 0.5f - NW * 0.5f - 40.f * Scale, BY - 10.f * Scale, NW + 80.f * Scale, NH + 46.f * Scale);
 				DrawRect(FLinearColor(Amber.R, Amber.G, Amber.B, NA), W * 0.5f - NW * 0.5f - 40.f * Scale, BY - 10.f * Scale, NW + 80.f * Scale, 2.f * Scale);
+				}
 			}
 			DrawCentered(TEXT("N E W   O B J E C T I V E"), BY, Cond, 1.02f * Scale, FLinearColor(Amber.R, Amber.G, Amber.B, NA));
 			DrawCentered(GS->Objective.ToString().ToUpper(), BY + 22.f * Scale, Display, 1.25f * Scale, FLinearColor(Bone.R, Bone.G, Bone.B, NA));
@@ -733,7 +748,8 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		}
 		else
 		{
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.32f * PA), X0, SY - 6.f * Scale, BackW, BackH);
+			if (bSealHud) { DrawSealShade(0.f, SY - 14.f * Scale, FMath::Max(BackW * 1.35f, 440.f * Scale), BackH + 18.f * Scale, 0.5f * PA, 1); }
+			else { DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.32f * PA), X0, SY - 6.f * Scale, BackW, BackH); }
 		}
 		bool bAnyLeft = GS->SquadUp > 0;
 		for (const FZSRaidMate& Mate : GS->Mates)
@@ -749,8 +765,19 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			const FString TeamWord = GS->TeamName.IsEmpty() ? FString(TEXT("KESTREL")) : GS->TeamName.ToUpper();
 			FString TeamSpaced;
 			for (int32 c = 0; c < TeamWord.Len(); ++c) { TeamSpaced.AppendChar(TeamWord[c]); if (c + 1 < TeamWord.Len()) { TeamSpaced.AppendChar(TEXT(' ')); } }
+			if (bSealHud)
+			{
+				float WW, WH;
+				GetTextSize(TeamSpaced, WW, WH, Cond, 0.86f * Scale);
+				Text(*TeamSpaced, X0 + 14.f * Scale, SY + 3.f * Scale, Cond, 0.86f * Scale, Fade(Dim));
+				DrawRect(Fade(FLinearColor(Bone.R, Bone.G, Bone.B, 0.35f)), X0 + 24.f * Scale + WW, SY + 6.f * Scale, 1.f, WH * 0.62f);
+				Text(OrderName, X0 + 34.f * Scale + WW, SY + 3.f * Scale, Cond, 0.86f * Scale, Fade(bFresh ? Amber : Bone));
+			}
+			else
+			{
 			Text(*TeamSpaced, X0 + 14.f * Scale, SY + 2.f * Scale, Cond, 1.06f * Scale, Fade(Dim));
 			Text(OrderName, X0 + 132.f * Scale, SY - 2.f * Scale, Cond, 1.15f * Scale, Fade(bFresh ? Amber : Bone));
+			}
 		}
 		else
 		{
@@ -765,12 +792,13 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		{
 			const bool bHot = Mate.Status == FZSRaidMate::Contact || Mate.Status == FZSRaidMate::InCover || Mate.Status == FZSRaidMate::Reloading;
 			const FLinearColor Pip = !Mate.bUp ? Red : (bHot ? Amber : Bone);
-			DrawRect(Fade(Pip), X0 + 14.f * Scale, SY + 8.f * Scale, 7.f * Scale, 7.f * Scale);
-			Text(Mate.Name, X0 + 30.f * Scale, SY, Cond, 1.1f * Scale, Fade(Mate.bUp ? Bone : FLinearColor(Red.R, Red.G, Red.B, 0.9f)));
+			if (bSealHud) { DrawRect(Fade(Pip), X0, SY + 4.f * Scale, 2.f * Scale, 15.f * Scale); }
+			else { DrawRect(Fade(Pip), X0 + 14.f * Scale, SY + 8.f * Scale, 7.f * Scale, 7.f * Scale); }
+			Text(Mate.Name, X0 + (bSealHud ? 14.f : 30.f) * Scale, SY, Cond, 1.1f * Scale, Fade(Mate.bUp ? Bone : FLinearColor(Red.R, Red.G, Red.B, 0.9f)));
 			// (How hurt he is: a short bar that empties.)
-			const float BX = X0 + 100.f * Scale, BW = 64.f * Scale;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * PA), BX, SY + 9.f * Scale, BW, 5.f * Scale);
-			DrawRect(Fade(Mate.Health < 0.4f ? Red : Bone), BX, SY + 9.f * Scale, BW * Mate.Health, 5.f * Scale);
+			const float BX = X0 + (bSealHud ? 76.f : 100.f) * Scale, BW = 64.f * Scale, BT = (bSealHud ? 3.f : 5.f) * Scale;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * PA), BX, SY + 10.f * Scale, BW, BT);
+			DrawRect(Fade(Mate.Health < 0.4f ? Red : Bone), BX, SY + 10.f * Scale, BW * Mate.Health, BT);
 			const FString StatusText = Mate.Status == FZSRaidMate::Down ? FString::Printf(TEXT("DOWN  %d S"), FMath::CeilToInt32(Mate.BleedLeft)) : FString(StatusNames[FMath::Min<int32>(Mate.Status, FZSRaidMate::Lost)]);
 			// (Loud for four seconds after it changes, then quiet: "IN CONTACT" three times over, all fight long, was noise.)
 			TPair<int32, float>& Seen = MateStatusSeen.FindOrAdd(Mate.Name, TPair<int32, float>(-1, 0.f));
@@ -780,7 +808,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			}
 			const float Loud = !Mate.bUp ? 1.f : FMath::GetMappedRangeValueClamped(FVector2D(4.f, 5.f), FVector2D(1.f, 0.72f), Now - Seen.Value);
 			const FLinearColor StatusColour = !Mate.bUp ? Red : (bHot ? Amber : Dim);
-			Text(StatusText, BX + BW + 12.f * Scale, SY + 1.f * Scale, Cond, 1.1f * Scale, FLinearColor(StatusColour.R, StatusColour.G, StatusColour.B, StatusColour.A * Loud * PA));
+			Text(StatusText, BX + BW + 12.f * Scale, SY + (bSealHud ? 2.5f : 1.f) * Scale, Cond, (bSealHud ? 0.95f : 1.1f) * Scale, FLinearColor(StatusColour.R, StatusColour.G, StatusColour.B, StatusColour.A * Loud * PA));
 			SY += 25.f * Scale;
 
 			// Over his head, when he is near: who that is. Down: where he lies.
@@ -845,7 +873,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		{
 			if (bOrderHints)
 			{
-				Text(OrderKeys, X0 + 14.f * Scale, SY + 8.f * Scale, Cond, 1.06f * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, 0.7f));
+				Text(OrderKeys, X0 + 14.f * Scale, SY + 8.f * Scale, Cond, (bSealHud ? 0.95f : 1.06f) * Scale, FLinearColor(Dim.R, Dim.G, Dim.B, 0.7f));
 			}
 			if (GS->SquadOrder == EZSRaidOrder::MoveUp || GS->SquadOrder == EZSRaidOrder::Breach)
 			{
@@ -893,7 +921,13 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		}
 		else
 		{
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.28f), CX - Half - 12.f * Scale, CY - 6.f * Scale, Half * 2.f + 24.f * Scale, 38.f * Scale);
+			if (bSealHud)
+			{
+				// (A shade out from the middle, no box, and the heading as a number under the caret.)
+				DrawSealShade(CX, CY - 12.f * Scale, Half * 1.15f, 50.f * Scale, 0.42f, 1);
+				DrawSealShade(CX - Half * 1.15f, CY - 12.f * Scale, Half * 1.15f, 50.f * Scale, 0.42f, -1);
+			}
+			else { DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.28f), CX - Half - 12.f * Scale, CY - 6.f * Scale, Half * 2.f + 24.f * Scale, 38.f * Scale); }
 		}
 		static const TCHAR* Points[] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW") };
 		for (int32 Deg = 0; Deg < 360 && !(Housing && Tape); Deg += 15)
@@ -941,7 +975,20 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		{
 			const bool bLock = GS->AlarmStage >= 4;
 			const float Flash = SinceAlarm < 5.f ? 0.6f + 0.4f * FMath::Abs(FMath::Sin(SinceAlarm * 5.f)) : 0.75f;
+			if (bSealHud)
+			{
+				// (White on a red tag: the thin red capitals sank into the sky.)
+				const FString Word = SinceAlarm < 5.f ? TEXT("C O M P O U N D   A L E R T E D") : (bLock ? TEXT("L O C K D O W N") : TEXT("A L E R T E D"));
+				const float TS = (SinceAlarm < 5.f ? 1.05f : 0.82f) * Scale;
+				float TW, TH;
+				GetTextSize(Word, TW, TH, Cond, TS);
+				DrawRect(FLinearColor(0.46f, 0.035f, 0.018f, 0.9f * Flash), W * 0.5f - TW * 0.5f - 9.f * Scale, CompassFoot - 1.f * Scale, TW + 18.f * Scale, TH + 2.f * Scale);
+				DrawText(Word, FLinearColor(0.95f, 0.94f, 0.9f, FMath::Min(1.f, Flash + 0.2f)), W * 0.5f - TW * 0.5f, CompassFoot, Cond, TS);
+			}
+			else
+			{
 			DrawCentered(SinceAlarm < 5.f ? TEXT("C O M P O U N D   A L E R T E D") : (bLock ? TEXT("L O C K D O W N") : TEXT("A L E R T E D")), CompassFoot, Cond, (SinceAlarm < 5.f ? 1.2f : 0.95f) * Scale, FLinearColor(Red.R, Red.G, Red.B, Flash));
+			}
 		}
 		else if (GS->bSpotted)
 		{
@@ -1091,7 +1138,8 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		}
 	}
 	// ---- The body camera's stamp, top right ----
-	if (CVarRaidBodyCamOverlay.GetValueOnGameThread() != 0 && !bCine && !GS->bWar)
+	// (Not in the SEAL raid: a "REC" lamp all fight long is a gimmick, and the clean corner is worth more.)
+	if (CVarRaidBodyCamOverlay.GetValueOnGameThread() != 0 && !bCine && !GS->bWar && !bSealHud)
 	{
 		// (The team went in at 18:40 local; the clock runs with the mission.)
 		const int32 Clock = (AZSRaidTerrain::IsSealTheatre() ? AZSRaidTerrain::SealClock() : 18 * 3600 + 40 * 60) + FMath::FloorToInt32(GS->MissionTime);
@@ -1262,7 +1310,13 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		}
 		else
 		{
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * A), RX - 16.f * Scale, RY - 8.f * Scale, (WW + LW) * Fit + 32.f * Scale, FMath::Max(WH, LH) * Fit + 16.f * Scale);
+			if (bSealHud)
+			{
+				const float SW2 = (WW + LW) * Fit * 0.5f + 90.f * Scale, SH2 = FMath::Max(WH, LH) * Fit + 14.f * Scale;
+				DrawSealShade(W * 0.5f, RY - 7.f * Scale, SW2, SH2, 0.72f * A, 1);
+				DrawSealShade(W * 0.5f - SW2, RY - 7.f * Scale, SW2, SH2, 0.72f * A, -1);
+			}
+			else { DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * A), RX - 16.f * Scale, RY - 8.f * Scale, (WW + LW) * Fit + 32.f * Scale, FMath::Max(WH, LH) * Fit + 16.f * Scale); }
 		}
 		Text(Who, RX, RY, Cond, 1.1f * Scale * Fit, FLinearColor(WhoColour.R, WhoColour.G, WhoColour.B, A));
 		Text(GS->RadioLine, RX + WW * Fit, RY, Body, 1.1f * Scale * Fit, FLinearColor(Bone.R, Bone.G, Bone.B, A));
@@ -1744,6 +1798,25 @@ void AZSHUD::DrawSealDebrief(const AZSGameState_Raid* GS, bool bWon, float A, fl
 		Put(K, X + Pad, Y, Cond, 1.15f * Scale, Col(Dim, Al));
 		PutRight(V, X + ColW - Pad, Y - 2.f * Scale, Cond, 1.35f * Scale, Col(VC, Al));
 	};
+
+	// ---- The piece of kit supply lets him have for it ----
+	FString GName, GKind, GPic;
+	FLinearColor GCol;
+	if (bWon && ZSSealMenus::Released(GName, GKind, GPic, GCol))
+	{
+		const float GA = In(1.6f, 0.5f), GH = 0.165f * H, GY = 0.085f * H, S = GH - 20.f * Scale;
+		DrawRect(FLinearColor(0.012f, 0.013f, 0.014f, 0.72f * GA), X2, GY, ColW, GH);
+		DrawRect(FLinearColor(GCol.R, GCol.G, GCol.B, GA), X2, GY, 3.f * Scale, GH);
+		DrawRect(FLinearColor(GCol.R, GCol.G, GCol.B, 0.35f * GA), X2 + 12.f * Scale, GY + 10.f * Scale, S, S);
+		static TWeakObjectPtr<UTexture2D> GTex;
+		static FString GTexOf;
+		if (GTexOf != GPic || !GTex.IsValid()) { GTexOf = GPic; GTex = LoadObject<UTexture2D>(nullptr, *GPic, nullptr, LOAD_NoWarn | LOAD_Quiet); }
+		if (UTexture2D* Pic = GTex.Get()) { DrawTexture(Pic, X2 + 12.f * Scale, GY + 10.f * Scale, S, S, 0.f, 0.f, 1.f, 1.f, FLinearColor(1.f, 1.f, 1.f, GA), BLEND_Translucent); }
+		const float GX = X2 + S + 32.f * Scale;
+		Put(TEXT("RELEASED TO YOU BY SUPPLY"), GX, GY + 16.f * Scale, Cond, 1.1f * Scale, Col(Head, GA));
+		Put(GName, GX, GY + 42.f * Scale, Cond, 1.9f * Scale, Col(Bone, GA));
+		Put(GKind, GX, GY + 84.f * Scale, Body, 1.05f * Scale, Col(Dim, GA));
+	}
 
 	// ---- What it paid, a line at a time ----
 	const float PanelH = 0.55f * H;

@@ -21,6 +21,8 @@ struct FZSMenuItem
 	/** Optional picture (texture object path): a map's thumbnail in the detail panel, or the item's picture on a grid
 	 *  page's tile (UI/ZSIcons.h). Several paths split by '|' are tried in order (a fallback when a picture is missing). */
 	FString Image;
+	/** The picture fills its tile (a camouflage cloth). */
+	bool bFillImage = false;
 	/** 1947 (the Bionic 47 look): a small icon (texture object path) at the right end of the row's plate. */
 	FString Icon;
 	/** Grid pages: a small badge in the tile's corner (EQUIPPED, DEAL, NEW...). */
@@ -68,6 +70,15 @@ struct FZSMenuPage
 	bool bHideDetail = false;
 	/** Draw the theatre map (Southwest Asia) under the list, with the items' MapAt markers. */
 	bool bTheatreMap = false;
+	/** The SEAL game's briefing (with bTheatreMap): the picture from above, its middle (X north, Y east, cm) and how much ground it
+	 *  covers, the plan's numbered points in order, and the line under it. */
+	struct FMark { FVector2D At; FString Name; };
+	FString MapImage, MapNote;
+	FVector2D MapMid = FVector2D::ZeroVector;
+	double MapSpan = 1.0;
+	TArray<FMark> MapMarks;
+	/** What the confirm key says at the foot of the page (none: SELECT). */
+	FString ConfirmWord;
 	/** 1947: the war map of Western Europe fills the right of the screen (every territory, who holds it, how strong),
 	 *  with the highlighted row's territory marked and its detail in the map's own card. */
 	bool bWarMap = false;
@@ -79,6 +90,8 @@ struct FZSMenuPage
 	/** A gunsmith page with the gun on the bench: the detail card moves to the right column so the gun has the middle. */
 	bool bShowcase = false;
 	/** The survivor page: the look input (right stick / mouse) turns the survivor round. */
+	/** ...and what turns is the gun on the bench. */
+	bool bGunPage = false;
 	bool bTurnSurvivor = false;
 	/** > 0: a collection page - the items are picture tiles, this many to a row (left / right move along a row, up /
 	 *  down between rows), with everything about the highlighted one on the left. Back is B / Esc (no BACK tile). */

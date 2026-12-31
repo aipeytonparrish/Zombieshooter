@@ -52,7 +52,9 @@ namespace ZSCharacterCatalog
 	constexpr int32 CommanderBody = 27;
 	constexpr int32 VillagerBody = 28;
 	constexpr int32 AircrewBody = 30;
-	constexpr int32 SealBodyEnd = 37;
+	constexpr int32 SealBodyEnd = 38;
+	/** The operator put together piece by piece (ZSSealKit): his shirt is the body, the rest are parts on it. */
+	constexpr int32 KitBody = 37;
 	/** The team as it goes out by default: one camouflage (the player's own outfit is his choice). */
 	constexpr int32 MarksmanBody = 31;
 	constexpr int32 CorpsmanBody = 32;

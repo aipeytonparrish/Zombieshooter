@@ -15,9 +15,11 @@ namespace ZSWeaponCatalog
 			E.Add({ TEXT("PST_P9"), AZSWeapon_Pistol::StaticClass(), NSLOCTEXT("ZS", "Cat_P9", "P9 Sidearm"), true, false, 250, 1,
 				{ TEXT("MUZ_SUPPRESSOR"), TEXT("MAG_EXT") },
 				NSLOCTEXT("ZS", "Cat_P9D", "Reliable semi-auto sidearm. Cheap to replace, 12 rounds, fast handling.") });
-			E.Add({ TEXT("SF_PISTOL"), AZSWeapon_SFPistol::StaticClass(), NSLOCTEXT("ZS", "Cat_SFPistol", "Service Pistol"), false, false, 250, 1,
+			E.Add({ TEXT("SF_PISTOL"), AZSWeapon_SFPistol::StaticClass(), NSLOCTEXT("ZS", "Cat_SFPistol", "MK25 Pistol"), false, false, 250, 1,
 				{ TEXT("MAG_EXT") },
 				NSLOCTEXT("ZS", "Cat_SFPistolD", "The team's sidearm: fifteen rounds of 9 mm and a light under the barrel.") });
+			E.Add({ TEXT("SF_COMPACT"), AZSWeapon_SFCompact::StaticClass(), NSLOCTEXT("ZS", "Cat_SFCompact", "MK27 Pistol"), false, false, 250, 1, {},
+				NSLOCTEXT("ZS", "Cat_SFCompactD", "Smaller, lighter, thirteen rounds of 9 mm.") });
 			E.Add({ TEXT("AR_M4"), AZSWeapon_TacticalAR::StaticClass(), NSLOCTEXT("ZS", "Cat_M4", "M4 Tactical"), true, true, 900, 1,
 				{ TEXT("OPT_REDDOT"), TEXT("MUZ_SUPPRESSOR"), TEXT("MUZ_BRAKE"), TEXT("UB_VGRIP"), TEXT("MAG_EXT"), TEXT("STK_LIGHT") },
 				NSLOCTEXT("ZS", "Cat_M4D", "Versatile 5.56 rifle. Auto / burst / semi, 30 rounds, controllable recoil.") });
@@ -92,24 +94,38 @@ namespace ZSWeaponCatalog
 			Gun(TEXT("WW_MG42"), AZSWeapon_MG42::StaticClass(), NSLOCTEXT("ZS", "Cat_WWMG42", "MG 42/47"), false, 2400, 1,
 				NSLOCTEXT("ZS", "Cat_WWMG42D", "The buzz-saw on a 75-round drum. Pins a squad down at any range."));
 			// The SEAL raid's own (Tools/Seal): issued by the raid, not sold in the zombie modes' market.
-			Gun(TEXT("SF_CQB"), AZSWeapon_SFCQB::StaticClass(), NSLOCTEXT("ZS", "Cat_SFCQB", "CQB Carbine"), false, 1800, 1,
+			Gun(TEXT("SF_CQB"), AZSWeapon_SFCQB::StaticClass(), NSLOCTEXT("ZS", "Cat_SFCQB", "MK18 Carbine"), false, 1800, 1,
 				NSLOCTEXT("ZS", "Cat_SFCQBD", "Short 5.56 carbine under a holographic sight. Made for doorways; still honest at a hundred metres."));
-			Gun(TEXT("SF_SCAR"), AZSWeapon_SFSCAR::StaticClass(), NSLOCTEXT("ZS", "Cat_SFSCAR", "Battle Rifle"), false, 2200, 1,
+			Gun(TEXT("SF_SCAR"), AZSWeapon_SFSCAR::StaticClass(), NSLOCTEXT("ZS", "Cat_SFSCAR", "MK17 Battle Rifle"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFSCARD", "Full-power 7.62 in twenties. It goes through the door, the man and the wall behind him."));
-			Gun(TEXT("SF_DMR"), AZSWeapon_SFDMR::StaticClass(), NSLOCTEXT("ZS", "Cat_SFDMR", "Marksman Rifle"), false, 2200, 1,
+			Gun(TEXT("SF_DMR"), AZSWeapon_SFDMR::StaticClass(), NSLOCTEXT("ZS", "Cat_SFDMR", "MK11 Marksman Rifle"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFDMRD", "A long, quiet barrel under a real scope. One round a man, if you wait for it."));
-			Gun(TEXT("SF_LMG"), AZSWeapon_SFLMG::StaticClass(), NSLOCTEXT("ZS", "Cat_SFLMG", "Squad Machine Gun"), false, 2200, 1,
+			Gun(TEXT("SF_LMG"), AZSWeapon_SFLMG::StaticClass(), NSLOCTEXT("ZS", "Cat_SFLMG", "MK46 Machine Gun"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFLMGD", "A hundred linked rounds in a soft pouch. Heavy, slow to the shoulder, and nobody looks up while it talks."));
 			Gun(TEXT("SF_SHOT"), AZSWeapon_SFShot::StaticClass(), NSLOCTEXT("ZS", "Cat_SFShot", "Breaching Shotgun"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFShotD", "Seven shells for the far side of a door."));
-			Gun(TEXT("SF_AK"), AZSWeapon_SFAK::StaticClass(), NSLOCTEXT("ZS", "Cat_SFAK", "Kalashnikov"), false, 2200, 1,
+			Gun(TEXT("SF_M4"), AZSWeapon_SFM4::StaticClass(), NSLOCTEXT("ZS", "Cat_SFM4", "M4A1 Carbine"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFM4D", "The rifle everything else is compared with."));
+			Gun(TEXT("SF_416"), AZSWeapon_SF416::StaticClass(), NSLOCTEXT("ZS", "Cat_SF416", "Type 416 Carbine"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SF416D", "A piston where the gas tube used to be."));
+			Gun(TEXT("SF_MK48"), AZSWeapon_SFMK48::StaticClass(), NSLOCTEXT("ZS", "Cat_SFMK48", "MK48 Machine Gun"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFMK48D", "A hundred rounds of 7.62 in a soft pouch."));
+			Gun(TEXT("SF_BOLT"), AZSWeapon_SFBolt::StaticClass(), NSLOCTEXT("ZS", "Cat_SFBolt", "MK13 Sniper Rifle"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFBoltD", "Five rounds of .300 magnum and a bolt to work between them."));
+			Gun(TEXT("SF_PDW"), AZSWeapon_SFPDW::StaticClass(), NSLOCTEXT("ZS", "Cat_SFPDW", "Compact PDW"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFPDWD", "Small, quick, forty rounds."));
+			Gun(TEXT("SF_AK"), AZSWeapon_SFAK::StaticClass(), NSLOCTEXT("ZS", "Cat_SFAK", "AKM"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFAKD", "Taken off the valley's men: old wood, worn steel, still hits hard."));
-			Gun(TEXT("SF_PKM"), AZSWeapon_SFPKM::StaticClass(), NSLOCTEXT("ZS", "Cat_SFPKM", "Belt-fed PK"), false, 2200, 1,
+			Gun(TEXT("SF_PKM"), AZSWeapon_SFPKM::StaticClass(), NSLOCTEXT("ZS", "Cat_SFPKM", "PKM"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFPKMD", "Their belt-fed gun, and the reason you do not cross open ground."));
-			Gun(TEXT("SF_SVD"), AZSWeapon_SFSVD::StaticClass(), NSLOCTEXT("ZS", "Cat_SFSVD", "Dragunov"), false, 2200, 1,
+			Gun(TEXT("SF_SVD"), AZSWeapon_SFSVD::StaticClass(), NSLOCTEXT("ZS", "Cat_SFSVD", "SVD"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFSVDD", "Their marksman's rifle: ten rounds and an old glass."));
-			Gun(TEXT("SF_RPG"), AZSWeapon_SFRPG::StaticClass(), NSLOCTEXT("ZS", "Cat_SFRPG", "Rocket Launcher"), false, 2200, 1,
+			Gun(TEXT("SF_RPG"), AZSWeapon_SFRPG::StaticClass(), NSLOCTEXT("ZS", "Cat_SFRPG", "RPG-7"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFRPGD", "One round at a time, and everybody on the street hears somebody shout its name."));
+			// (30 December, the owner: "make sure nothing from the previous game is in this game, meaning nothing from the World
+			// War II or any of those guns or characters". The older games' guns are off the list: nothing can hand one out. A
+			// save that owns one keeps its line; it is never shown.)
+			E.RemoveAll([](const FEntry& X) { return !X.ItemId.ToString().StartsWith(TEXT("SF_")); });
 			// Every gun takes the three loads (the ammo slot).
 			for (FEntry& X : E)
 			{
@@ -148,6 +164,12 @@ namespace ZSWeaponCatalog
 			A.Add({ TEXT("MUZ_SUPPRESSOR"), NSLOCTEXT("ZS", "Att_Supp", "Suppressor"), EZSAttachmentSlot::Muzzle, 700, 8,
 				NSLOCTEXT("ZS", "Att_SuppD", "-10 % recoil, quieter, but -15 % damage range."),
 				[](FZSWeaponStats& S) { for (FVector2D& R : S.RecoilPattern) { R *= 0.9f; } S.FalloffStart *= 0.85f; S.FalloffEnd *= 0.85f; S.MuzzlePoint.X += 16.f; } });
+			// The SEAL armoury's own (ZSSealGuns).
+			A.Add({ TEXT("OPT_PRISM"), NSLOCTEXT("ZS", "Att_Prism", "Compact 4x Prism"), EZSAttachmentSlot::Optic, 2200, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.05f; } });
+			A.Add({ TEXT("OPT_ELCAN"), NSLOCTEXT("ZS", "Att_Elcan", "Combat Scope, 4x"), EZSAttachmentSlot::Optic, 3600, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.08f; for (FVector2D& R : S.RecoilPattern) { R *= 0.96f; } } });
+			A.Add({ TEXT("OPT_LPVO"), NSLOCTEXT("ZS", "Att_Lpvo", "Variable Scope"), EZSAttachmentSlot::Optic, 4200, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.1f; } });
+			A.Add({ TEXT("MUZ_CAN"), NSLOCTEXT("ZS", "Att_Can", "Heavy Suppressor"), EZSAttachmentSlot::Muzzle, 1800, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.04f; for (FVector2D& R : S.RecoilPattern) { R *= 0.95f; } } });
+			A.Add({ TEXT("UB_BIPOD"), NSLOCTEXT("ZS", "Att_Bipod", "Folding Bipod"), EZSAttachmentSlot::Underbarrel, 1400, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.05f; S.SwayScale *= 0.7f; } });
 			A.Add({ TEXT("MUZ_BRAKE"), NSLOCTEXT("ZS", "Att_Brake", "Muzzle Brake"), EZSAttachmentSlot::Muzzle, 550, 4,
 				NSLOCTEXT("ZS", "Att_BrakeD", "-18 % vertical recoil."),
 				[](FZSWeaponStats& S) { for (FVector2D& R : S.RecoilPattern) { R.Y *= 0.82f; } } });

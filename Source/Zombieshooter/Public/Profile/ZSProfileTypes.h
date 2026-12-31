@@ -169,6 +169,15 @@ struct FZSSealState
 	/** A ZSWeaponCatalog id; none = the issue rifle. */
 	UPROPERTY(SaveGame) FName Primary;
 	UPROPERTY(SaveGame) TArray<FName> OwnedGuns;
+	/** The wardrobe (ZSSealKit): what is worn in each slot, how each piece is dyed, and every piece and dye bought. */
+	UPROPERTY(SaveGame) TMap<FName, FName> KitItem;
+	UPROPERTY(SaveGame) TMap<FName, FName> KitDye;
+	UPROPERTY(SaveGame) TArray<FName> OwnedKit;
+	/** The gunsmith (ZSSealMenus): attachments by "GUN.PLACE", the finish of each gun, the sidearm, the attachments bought. */
+	UPROPERTY(SaveGame) TMap<FName, FName> GunPart;
+	UPROPERTY(SaveGame) TMap<FName, FName> GunFinish;
+	UPROPERTY(SaveGame) TArray<FName> OwnedParts;
+	UPROPERTY(SaveGame) FName Sidearm;
 	UPROPERTY(SaveGame) int32 Runs = 0;
 	UPROPERTY(SaveGame) int32 Won = 0;
 	UPROPERTY(SaveGame) int32 AllHome = 0;

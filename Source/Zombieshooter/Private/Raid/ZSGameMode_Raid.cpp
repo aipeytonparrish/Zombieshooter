@@ -1,4 +1,7 @@
 #include "Raid/ZSGameMode_Raid.h"
+#include "AudioMixerBlueprintLibrary.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Core/ZSCharacterCatalog.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
@@ -828,6 +831,24 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		}
 		UE_LOG(LogZS, Log, TEXT("Raid tp: %s facing %.0f."), *Char->GetActorLocation().ToCompactString(), C);
 	}
+	else if (What == TEXT("over"))
+	{
+		// "ZSRaid over X Y Span": the ground from straight above, X, Y (metres) in the middle, Span metres from top to bottom, north up (the briefing's picture).
+		const float High = 90000.f, Fov = FMath::RadiansToDegrees(2.f * FMath::Atan(C * 50.f / High));
+		ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(FVector(A * 100.f, B * 100.f, High), FRotator(-90.f, 0.f, 0.f));
+		Cam->GetCameraComponent()->SetFieldOfView(Fov);
+		Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+		PC->SetViewTarget(Cam);
+	}
+	else if (What == TEXT("eye"))
+	{
+		// "ZSRaid eye X Y H": a camera there (metres), H above the compound's gate, looking at the compound (the menu's picture of the operation).
+		const FVector At(A * 100.f, B * 100.f, 1106.f + C * 100.f), Gate(9000.f, 900.f, 1300.f);
+		ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(At, (Gate - At).Rotation());
+		Cam->GetCameraComponent()->SetFieldOfView(40.f);
+		Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+		PC->SetViewTarget(Cam);
+	}
 	else if (What == TEXT("bring"))
 	{
 		// "ZSRaid bring": the squad, to a few metres behind you (tests: pictures of what they do at a place you were put down).
@@ -1137,6 +1158,14 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			}
 		}
 	}
+	else if (What == TEXT("nvg")) { AZSRaidTerrain::SetNightVision(A > 0.5f); }
+	else if (What == TEXT("rec") || What == TEXT("recstop"))
+	{
+		// What the speakers get, as a sound file (Saved/BouncedWavFiles/raid.wav; Tools/Test/sound.py measures it).
+		// (A window that is not in front is silent: a test's never is.)
+		if (What == TEXT("rec")) { FApp::SetUnfocusedVolumeMultiplier(1.f); UAudioMixerBlueprintLibrary::StartRecordingOutput(this, 60.f); }
+		else { UAudioMixerBlueprintLibrary::StopRecordingOutput(this, EAudioRecordingExportType::WavFile, TEXT("raid"), FString()); FApp::SetUnfocusedVolumeMultiplier(0.f); }
+	}
 	else if (What == TEXT("bot"))
 	{
 		// 1 = aim at and shoot the nearest guard in view; 0 = hands off.
@@ -1309,12 +1338,16 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 					UMaterialInterface* M = Part ? Part->GetMaterial(0) : nullptr;
 					UMaterial* Base = M ? M->GetMaterial() : nullptr;
 					const FMaterialResource* R = Base ? Base->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
+					TArray<FString> Errors;
+#if WITH_EDITOR
+					if (R) { Errors = R->GetCompileErrors(); }
+#endif
 					UE_LOG(LogZS, Log, TEXT("Raid sightinfo part: %s visible %d mesh %s material %s (base %s) default %d compiling-or-failed %d shader map %d errors %d %s"),
 						*Part->GetName(), Part->IsVisible() ? 1 : 0, Part->GetStaticMesh() ? *Part->GetStaticMesh()->GetName() : TEXT("-"),
 						M ? *M->GetPathName() : TEXT("-"), Base ? *Base->GetName() : TEXT("-"),
 						Base && Base->IsDefaultMaterial() ? 1 : 0, Base && Base->IsCompilingOrHadCompileError(GMaxRHIShaderPlatform) ? 1 : 0,
-						R && R->IsGameThreadShaderMapComplete() ? 1 : 0, R ? R->GetCompileErrors().Num() : -1,
-						R && R->GetCompileErrors().Num() > 0 ? *R->GetCompileErrors()[0] : TEXT(""));
+						R && R->IsGameThreadShaderMapComplete() ? 1 : 0, Errors.Num(),
+						Errors.Num() > 0 ? *Errors[0] : TEXT(""));
 				}
 			}
 			// (And every light near the eye: a lamp a hand's width away outshines the sun on what is that close.)

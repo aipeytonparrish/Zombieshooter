@@ -43,8 +43,14 @@ public:
 	 *  when one of them changes; the locker's own mannequin is hidden). */
 	/** bHero: you (the campaign's one hero, on the US side) in your fitted gear, or Head / Chest tried on (market previews). */
 	void ShowWarOperator(uint8 Side, int32 Tier, FName Gun, bool bHero = false, FName Head = NAME_None, FName Chest = NAME_None);
-	/** The SEAL game: the operator is a posed SEAL in that outfit (0..6), holding that gun. */
-	void ShowSealOperator(int32 Outfit, FName Gun);
+	/** The SEAL game: the operator in the middle of the shot, in what he has on (Wears empty) or is trying on (ZSSealKit::Text). */
+	void ShowSealOperator(const FString& Wears, FName Gun, const TArray<FName>& Parts);
+	/** The armoury: this gun alone, side on in the light, in the right half of the frame (the shot GUN; the man steps out of it). */
+	void ShowBenchGun(FName Gun, const TArray<FName>& Parts);
+	/** Where the menu camera goes: MAIN, or a slot of the wardrobe (HEAD, VEST, FEET...), or GUN. It eases there. */
+	void SetShot(FName Name, bool bCut = false);
+	/** Turns him on the spot (degrees added to the way he stands; eased). */
+	void TurnOperator(float Degrees) { OperatorTurnTo += Degrees; }
 	/** 1947: after a tier-up at the market, the posed man on the sand whose tier changed is put in his new body. */
 	void RefreshWarSquad();
 
@@ -67,4 +73,19 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<USkeletalMeshComponent>> OperatorGear;
 	TWeakObjectPtr<AActor> DriftCamera;
 	FTransform DriftBase;
+	struct FShot { FVector At = FVector::ZeroVector; FRotator Look = FRotator::ZeroRotator; float Fov = 40.f, Focus = 380.f, Stop = 2.8f; };
+	FShot ShotNow, ShotFrom, ShotTo;
+	float ShotAlpha = 1.f, OperatorTurn = 0.f, OperatorTurnTo = 0.f, OperatorYaw = 0.f;
+	FName ShotName;
+	bool bShotSet = false;
+	void PlaceLamps();
+	FString LampsWere;
+	UPROPERTY(Transient) TArray<TObjectPtr<class ARectLight>> Lamps;
+	FShot MakeShot(FName Name) const;
+	UPROPERTY(Transient) TObjectPtr<class AZSWeaponBase> Bench;
+	FString BenchKey;
+	FVector BenchMiddle = FVector::ZeroVector;      // the gun's middle, in its own space
+	float BenchLong = 90.f;                          // ...and its length, cm
+	bool bBench = false;
+	void PlaceBench(float DeltaSeconds);
 };

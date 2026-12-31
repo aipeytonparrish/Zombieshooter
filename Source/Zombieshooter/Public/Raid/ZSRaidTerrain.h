@@ -39,11 +39,21 @@ public:
 	/** The SEAL raid's Afghan valley (AZSSealMap: real meshes, not this actor's): this actor is then only the light. Put back when it goes. */
 	static void SetSealTheatre(bool bSeal) { bSealTheatre = bSeal; }
 	static bool IsSealTheatre() { return bSealTheatre; }
-	/** The hour the SEALs fly in at, picked at the briefing: 0 = first light, 1 = the end of the day. */
+	/** The hour the SEALs fly in at, picked at the briefing: 0 = first light, 1 = the end of the day, 2 = before dawn. */
 	static void SetSealHour(int32 Hour) { SealHour = Hour; }
+	/** The menu's portrait has its own sun (zs.FrontEnd.Sun): low, over his shoulder. */
+	static void SetPortrait(bool bOn) { bPortrait = bOn; }
 	static int32 GetSealHour();
 	/** Its first minute on the ground, in seconds after midnight. */
-	static int32 SealClock() { return GetSealHour() == 1 ? 17 * 3600 + 26 * 60 : 5 * 3600 + 54 * 60; }
+	static int32 SealClock() { const int32 H = GetSealHour(); return H == 2 ? 4 * 3600 + 20 * 60 : H == 1 ? 17 * 3600 + 26 * 60 : 5 * 3600 + 54 * 60; }
+	static const TCHAR* SealClockText() { const int32 H = GetSealHour(); return H == 2 ? TEXT("04:20") : H == 1 ? TEXT("17:26") : TEXT("05:54"); }
+	/** The valley in the dark. */
+	static bool IsSealNight() { return bSealTheatre && GetSealHour() == 2 && !bPortrait; }
+	/** His goggles, down over his eyes (only in the dark: by day there is nothing to see through them but white). */
+	static void SetNightVision(bool bOn) { bNightVision = bOn; }
+	/** How far the eye opens by night, goggles down or up (for cameras with a floor of their own). */
+	static float NightFloor();
+	static bool IsNightVision() { return bNightVision && IsSealNight(); }
 	/** 1947: the hour and the weather the mission is fought in - 0 dusk (the low amber sun), 1 rain under a grey sky,
 	 *  2 a misty dawn, 3 night - set from the territory by the war's game mode before the terrain is spawned
 	 *  (zs.War.Weather overrides it). */
@@ -71,6 +81,12 @@ private:
 	static bool bWarTheatre;
 	static bool bSealTheatre;
 	static int32 SealHour;
+	static bool bPortrait;
+	static bool bNightVision;
+	void TickNightVision(float DeltaSeconds);
+	/** 0 = his own eyes, 1 = the tubes at full gain. */
+	float NvgGain = 0.f;
+	UPROPERTY(Transient) TObjectPtr<class UMaterialInterface> NvgView;
 	/** The valley's early morning: the sun over its east end, dust in the air. */
 	void SetUpSealLight();
 	static int32 WarWeather;

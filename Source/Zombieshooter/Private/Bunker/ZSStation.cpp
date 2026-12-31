@@ -26,6 +26,7 @@
 #include "Weapons/ZSWeaponBase.h"
 #include "Weapons/ZSWeaponCatalog.h"
 #include "Raid/ZSRaidTerrain.h"
+#include "Seal/ZSSealGuns.h"
 #include "Seal/ZSSealMenus.h"
 
 namespace
@@ -618,7 +619,7 @@ void AZSStation::RefreshPreview()
 	{
 		if (AZSFrontEndGameMode* Front = GetWorld() ? GetWorld()->GetAuthGameMode<AZSFrontEndGameMode>() : nullptr)
 		{
-			Front->ShowSealOperator(ZSSealMenus::Outfit(this), ZSSealMenus::Primary(this));
+			Front->ShowSealOperator(FString(), ZSSealGuns::Primary(this), ZSSealGuns::Fitted(this, ZSSealGuns::Primary(this)));
 			return;
 		}
 	}
@@ -666,6 +667,12 @@ void AZSStation::ApplyVisuals()
 	}
 	Preview->SetVisibility(Type == EZSStationType::Character);
 	if (PreviewGloves) { PreviewGloves->SetVisibility(Type == EZSStationType::Character && PreviewGloves->GetSkinnedAsset() != nullptr); }
+	if (AZSRaidTerrain::IsSealTheatre())      // (the SEAL menus stand in the open: a station there is a place, with nothing on it)
+	{
+		Table->SetStaticMesh(nullptr);
+		HideFurnitureInTheField();
+		return;
+	}
 	UStaticMesh* WoodTable = HK(TEXT("Props/SM_TableRestaurant_01"));
 	UMaterialInterface* Wood = Mat(TEXT("/Game/MS_NewYorkCityKitbash_Assets/Materials/M_Wood01.M_Wood01"));   // planks, not the pack's orange
 	if (!WoodTable)

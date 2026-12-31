@@ -329,9 +329,13 @@ void UZSWeaponComponent::SpawnDefaultWeapons()
 		ToSpawnLoot.Reset();
 		for (const FString& Id : Ids)
 		{
-			if (const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(FName(*Id)))
+			TArray<FString> Bits;   // ("SF_M4+OPT_ELCAN+UB_VGRIP": with those parts on)
+			Id.ParseIntoArray(Bits, TEXT("+"));
+			TArray<FName> Parts;
+			for (int32 b = 1; b < Bits.Num(); ++b) { Parts.Add(FName(*Bits[b])); }
+			if (const ZSWeaponCatalog::FEntry* E = Bits.Num() > 0 ? ZSWeaponCatalog::Find(FName(*Bits[0])) : nullptr)
 			{
-				ToSpawn.Emplace(E->Class, TArray<FName>());
+				ToSpawn.Emplace(E->Class, Parts);
 				ToSpawnIds.Add(E->ItemId);
 			}
 		}

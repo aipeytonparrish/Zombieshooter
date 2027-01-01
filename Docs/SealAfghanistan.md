@@ -112,7 +112,8 @@ ignored). From a clone the mode starts, but without its art.
   a grip, and cups the barrel's underside when there is none.
 - **Clothes that fit each other** (round 7). `fit_legs.py` sets every shoe flat and hangs every trouser leg over every low shoe, or tucks
   it into every tall boot; `waist_fit.py` gives all sixteen tops and trousers one waist; `neck_make.py` (after `neck_fix.py`) builds every head a round neck of
-  his own skin, where an open collar used to show a plain pipe with a ragged edge. `fit_check.py` measures what still pokes through, for every pair of pieces, standing, running, crouched and aiming.
+  his own skin, where an open collar used to show a plain pipe with a ragged edge. `neck_paint.py` then paints
+  each neck from the head above it, so hair thins out and skin runs on without a line. `fit_check.py` measures what still pokes through, for every pair of pieces, standing, running, crouched and aiming.
 - **Cloth in the wind** (round 7). Shirt hems, trouser legs and the fighters' robes stir (`Flutter` in `M_ZS_SealKit`, `M_ZS_SealRobe`).
 
 ## 4. Credits used

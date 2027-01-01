@@ -228,7 +228,9 @@ What was done:
 - **A standard for bodies** (`Docs/BodyStandard.md`): one root bone for everybody, a file check, an asset check (279 assets, 0 wrong) and a watcher that
   measures people in every test run. It found men standing on pots, a fighter inside a wall and clips that were not loaded yet; all are fixed.
 - **Clothes that fit each other.** Trousers hang over every low shoe and tuck into every tall boot, one waist for every top, a real neck on
-  every head. Sixteen mixed outfits seen standing and kneeling (`gear1`, `gear2`): nothing bled through.
+  every head. Sixteen mixed outfits seen standing and kneeling (`gear1`, `gear2`): nothing bled through. Those pictures had collars and scarves;
+  the necks bare, looked at last, were bad (a gash up into one man's hair, other men's necks in another colour), so each is now painted from
+  the head above it (`neck_paint.py`) and all sixteen were seen again bare (`nn1`, `nn2`).
 - **The lean stays** until the same direction is pressed again (`pl1`, `pd1`, packaged game: -1, 0 and +1 while aiming down the sight).
 - **The market**, before and after: kit 75 to 152, guns 12 to 24, attachments 12 to 27, gun finishes 11 to 23, cloth patterns 12 to 22, ready-made kits 8 to 16.
 - **A second operation**, NIGHT HERON: find the valley's doctor, free him, walk him out, fly him home. And a choice on the ride in: the door gun clears
@@ -239,18 +241,18 @@ What was done:
 | Insertion scene | 9.3 | 9.3 | 9.4 | `pd1`: the crew chief's question, answered, and three men waiting | One flight path |
 | Map and environment | 9.4 | 9.4 | 9.4 | Unchanged | One map for both operations |
 | Lighting and atmosphere | 9.4 | 9.4 | 9.4 | Unchanged | The shaded side of walls close by goes flat |
-| SEALs and outfits | 9.2 | 8.3 | 9.3 | `gear1`, `gear2`, `pm1` | Two of sixteen necks were recoloured after the last game pictures; a few pieces still look modelled, not sewn |
+| SEALs and outfits | 9.2 | 8.3 | 9.3 | `gear1`, `gear2`, `pm1`, `nn1`, `nn2` | A faint line is left where a few necks meet the head, seen from arm's length; a few pieces still look modelled, not sewn |
 | Enemies | 9.2 | 9.0 | 9.3 | Own holds for their guns; robes stir in the wind | Fourteen men for about 75 |
 | Guns: look | 9.2 | 8.5 | 9.3 | `z1`, `z2`, `pm1` | The owner has not approved the second set of holds; the PKM is carried with its legs open |
 | Guns: feel | 8.0 | 8.0 | 8.0 (provisional) | Unchanged on purpose | Needs the owner's word |
 | Sound | 7.9 | 7.9 | 7.9 (provisional) | Each new gun has its own recordings | **No voice is heard: every line is only a subtitle.** Not judged by ear |
-| Animation | 9.1 | 8.6 | 9.2 | The watcher, four whole raids: 0.1 to 1.8 % of looks at people wrong, no body floating; the slips left are feet | Feet still slip now and then in sharp turns |
+| Animation | 9.1 | 8.6 | 9.2 | The watcher, whole raids: 0.1 to 1.9 % of looks at people wrong, no body floating; the slips left are feet | Feet still slip now and then in sharp turns |
 | Enemy and squad AI | 9.2 | 9.2 | 9.2 | Unchanged but for the doctor, who keeps up over the whole way out (`doc3`, `doc4`) | Not yet judged by a person |
-| Mission flow and tension | 9.3 | 9.3 | 9.4 | Both operations played to the debrief in the packaged game: COLD LANTERN whole (`fps2`), NIGHT HERON from the house on (`pn1`), whole to the pickup in the editor's game (`nh1`) | Two operations in one valley |
+| Mission flow and tension | 9.3 | 9.3 | 9.4 | Both operations played to the debrief in the packaged game: COLD LANTERN whole (`fps2`, and `fps5` in the final build), NIGHT HERON from the house on (`pn1`), whole to the pickup in the editor's game (`nh1`) | Two operations in one valley |
 | Difficulty | 8.8 | 8.8 | 8.8 (provisional) | Not retuned. Real damage, HARDCORE, both lost in the village: COLD LANTERN after 4:21 with 39 of 76 down (`pr1`), NIGHT HERON after 3:02 with 30 of 77 down (`pr2`) | The player's own two raids were losses too. Only they can say if it is fair |
 | HUD and menus | 9.4 | 9.3 | 9.4 | `pm1`: fifteen pieces to a page, counts, what is below; the debrief's total no longer runs into the lines above | The mouse in the menus was not tested by a person |
 | Rewards | 9.1 | 9.1 | 9.3 | Twice the market, a second payday ($7,500), $1,500 for holding fire | Whether it keeps you playing needs many runs |
-| Performance | 9.0 | 9.0 | 9.0 | `fps2`, the packaged game, 2560x1440, a whole raid: 83 frames a second on average. 13 of 73 stretches fell below 60, all in one minute and a half outside the gate, as low as 31. The same place with more men alive gave 85 to 95 (`fps3`), so the PC's other programs are the likely cause | That cause is likely, not proven: it needs a quiet PC |
+| Performance | 9.0 | 9.0 | 9.2 | The final build, 2560x1440, a whole raid (`fps5`): 92 frames a second on average, the slowest eight seconds 72. Three minutes of the gate fight (`fps4`): 81 to 94. An earlier whole raid (`fps2`) averaged 83 but fell to 31 to 59 for a minute and a half outside the gate; that has not come back | Why it happened that once is not known: the PC's other programs are a guess |
 | Stability | 9.2 | 9.2 | 9.2 | Every packaged run ended by itself; the player's save unchanged in each | No long session by a person |
 
 **Average 9.1, and no category is a 9.5.** All the whole-raid wins were with a test player that cannot be hurt. What would raise the rest: the owner's answers on the

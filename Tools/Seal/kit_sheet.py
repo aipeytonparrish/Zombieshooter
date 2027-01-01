@@ -7,7 +7,7 @@ import numpy as np
 from mathutils import Matrix, Vector, Euler
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
 argv = sys.argv[sys.argv.index("--") + 1:]
-A = {"views": "front,q,side,back", "explode": "0", "pose": "none", "focus": "0.92", "size": "2.0", "res": "700", "tex": "2048", "clay": "0"}
+A = {"views": "front,q,side,back", "explode": "0", "pose": "none", "focus": "0.92", "size": "2.0", "res": "700", "tex": "2048", "clay": "0", "fbx": "0"}
 for i in range(0, len(argv) - 1, 2): A[argv[i].lstrip("-")] = argv[i + 1]
 bpy.ops.wm.read_factory_settings(use_empty=True); scene = bpy.context.scene
 lift = {"Head": 0.30, "Top": 0.12, "Legs": -0.06, "Hands": 0.0, "Feet": -0.2}
@@ -24,11 +24,25 @@ for w in A["wear"].split(","):
             scene.collection.objects.link(o); got.append(o); a = o.parent
             if a and a.name not in scene.collection.objects: scene.collection.objects.link(a); arms.append(a)
             if float(A["explode"]): o.delta_location.z += lift.get(w.rsplit("_", 1)[-1], 0) * float(A["explode"])
+if A["fbx"] == "1":      # (the cloth as the game gets it: fit_legs.py and waist_fit.py write only the .fbx)
+    for w in A["wear"].split(","):
+        b, p = w.rsplit("_", 1); f = ROOT + "/Saved/Blender/Meshy/%s/%s.fbx" % (b, w)
+        if not os.path.exists(f): continue
+        o0 = next((o for o in got if o.name.split(".")[0] == w), None)
+        if not o0:
+            with bpy.data.libraries.load(ROOT + "/Saved/Blender/Meshy/%s/%s_parts.blend" % (b, b)) as (src, dst): dst.objects = [n for n in src.objects if n == b + "_" + p.replace("Long", "").replace("In", "")]
+            o0 = dst.objects[0]
+        old = set(bpy.data.objects); mt = o0.data.materials[0]; bpy.ops.import_scene.fbx(filepath=f)
+        for o in set(bpy.data.objects) - old:
+            if o.type == "ARMATURE": arms.append(o)
+            else: o.data.materials.clear(); o.data.materials.append(mt); got.append(o)
+        if o0 in got: got.remove(o0); bpy.data.objects.remove(o0)
 bpy.context.view_layer.update()
 for im in bpy.data.images:
     if im.size[0] > int(A["tex"]): im.scale(int(A["tex"]), int(A["tex"]))
 if A["pose"] != "none":
-    R = {"aim": {"upperarm_l": (0, -35, 60), "upperarm_r": (0, 35, -50), "lowerarm_l": (0, 0, 60), "lowerarm_r": (0, 0, -80), "thigh_l": (-35, 0, 0), "calf_l": (45, 0, 0), "spine_02": (12, 0, 0), "head": (-10, 0, 25)}}[A["pose"]]
+    R = {"aim": {"upperarm_l": (0, -35, 60), "upperarm_r": (0, 35, -50), "lowerarm_l": (0, 0, 60), "lowerarm_r": (0, 0, -80), "thigh_l": (-35, 0, 0), "calf_l": (45, 0, 0), "spine_02": (12, 0, 0), "head": (-10, 0, 25)},
+         "run": {"spine_01": (10, 0, 0), "spine_02": (4, 0, 12), "upperarm_l": (0, -45, 55), "upperarm_r": (0, 45, -45), "lowerarm_l": (0, 0, 75), "lowerarm_r": (0, 0, -80), "thigh_l": (-60, 0, 0), "calf_l": (70, 0, 0), "foot_l": (-10, 0, 0), "thigh_r": (20, 0, 0), "calf_r": (45, 0, 0), "foot_r": (25, 0, 0)}}[A["pose"]]
     for a in arms:
         for n, e in R.items():      # (turned about the world's axes through the joint)
             pb = a.pose.bones[n]; M = a.matrix_world @ pb.matrix; q = Euler([math.radians(x) for x in e]).to_matrix().to_4x4()

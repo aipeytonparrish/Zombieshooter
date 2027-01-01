@@ -49,6 +49,7 @@
 #include "MaterialShared.h"
 #include "RHIShaderPlatform.h"
 #include "Components/CapsuleComponent.h"
+#include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -266,6 +267,43 @@ void AZSGameMode_Raid::UnregisterSoldier(AZSRaidSoldier* Soldier)
 	Soldiers.Remove(Soldier);
 }
 
+FVector AZSGameMode_Raid::BesideLoose(const FHitResult& Hit, const FVector& Ground, const FString& Who) const
+{
+	// Never on top of or inside something loose - pots, a table, a crate: beside it, on the same floor, where he has room.
+	auto Thing = [](const FHitResult& H) -> const UStaticMesh*
+	{
+		const UStaticMeshComponent* C = Cast<UStaticMeshComponent>(H.GetComponent());
+		const UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
+		return M && M->GetBounds().BoxExtent.GetMax() < 170.f ? M : nullptr;
+	};
+	auto Clear = [this](const FVector& Feet) { return !GetWorld()->OverlapBlockingTestByChannel(Feet + FVector(0.f, 0.f, 104.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f)); };
+	const UStaticMesh* On = Hit.bBlockingHit ? Thing(Hit) : nullptr;
+	if (!On)
+	{
+		// (On the floor, but standing in the middle of a thing the ray fell past: between the pots.)
+		TArray<FOverlapResult> Round;
+		GetWorld()->OverlapMultiByObjectType(Round, Ground + FVector(0.f, 0.f, 60.f), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(44.f, 48.f));
+		for (const FOverlapResult& O : Round)
+		{
+			const UStaticMeshComponent* C = Cast<UStaticMeshComponent>(O.GetComponent());
+			if (C && C->GetStaticMesh() && C->GetStaticMesh()->GetBounds().BoxExtent.GetMax() < 170.f) { On = C->GetStaticMesh(); break; }
+		}
+	}
+	if (!On) { return Ground; }
+	for (int32 i = 0; i < 48; ++i)
+	{
+		const FVector P = Ground + FRotator(0.f, i * 45.f + (i / 8) * 22.f, 0.f).Vector() * (45.f + 32.f * (i / 8));
+		FHitResult Down, Wall;
+		if (!GetWorld()->LineTraceSingleByChannel(Down, P + FVector(0.f, 0.f, 120.f), P - FVector(0.f, 0.f, 150.f), ECC_Visibility) || Thing(Down) || Down.ImpactNormal.Z < 0.8f || FMath::Abs(Down.ImpactPoint.Z - Ground.Z) > 90.f || !Clear(Down.ImpactPoint)) { continue; }
+		// (The same room: nothing between the two.)
+		if (GetWorld()->LineTraceSingleByChannel(Wall, Ground + FVector(0.f, 0.f, 130.f), Down.ImpactPoint + FVector(0.f, 0.f, 130.f), ECC_Visibility)) { continue; }
+		UE_LOG(LogZS, Log, TEXT("Raid: %s was to stand on %s at %s: put %.0f cm to the side."), *Who, *On->GetName(), *Ground.ToCompactString(), FVector::Dist2D(Ground, Down.ImpactPoint));
+		return Down.ImpactPoint;
+	}
+	UE_LOG(LogZS, Warning, TEXT("Raid: %s stands on %s at %s and there is no room beside it."), *Who, *On->GetName(), *Ground.ToCompactString());
+	return Ground;
+}
+
 AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign, bool bLeader, float Toughness)
 {
 	// On the floor at that height (a roof, a tower's deck, a room), else on the sand.
@@ -278,6 +316,34 @@ AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& 
 	else if (Where.Z > Ground.Z + 150.f)
 	{
 		UE_LOG(LogZS, Warning, TEXT("Raid: no floor under %s for %s: he is put on the sand below."), *Where.ToCompactString(), *CallSign.ToString());
+	}
+	Ground = BesideLoose(Hit, Ground, CallSign.ToString());
+	if (AZSRaidTerrain::IsSealTheatre() && Team == EZSRaidTeam::Hostile)
+	{
+		// Nobody starts inside a wall (a patrol's corner lay on one, and he crouched through it): the nearest clear ground at his own height.
+		auto Clear = [this](const FVector& Feet)
+		{
+			return !GetWorld()->OverlapAnyTestByObjectType(Feet + FVector(0.f, 0.f, 105.f), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeCapsule(20.f, 68.f));
+		};
+		if (!Clear(Ground))
+		{
+			bool bFound = false;
+			for (const float Out : { 60.f, 110.f, 170.f, 240.f })
+			{
+				for (int32 k = 0; k < 8 && !bFound; ++k)
+				{
+					const FVector P = Ground + FRotator(0.f, Yaw + 45.f * k, 0.f).RotateVector(FVector(Out, 0.f, 0.f));
+					FHitResult Floor;
+					if (!GetWorld()->LineTraceSingleByChannel(Floor, P + FVector(0.f, 0.f, 150.f), P - FVector(0.f, 0.f, 150.f), ECC_Visibility)
+						|| Floor.ImpactNormal.Z < 0.75f || FMath::Abs(Floor.ImpactPoint.Z - Ground.Z) > 20.f + 0.35f * Out || !Clear(Floor.ImpactPoint)) { continue; }
+					UE_LOG(LogZS, Log, TEXT("Raid: %s would start inside something at %s: %.0f cm to the side."), *CallSign.ToString(), *Ground.ToCompactString(), Out);
+					Ground = Floor.ImpactPoint;
+					bFound = true;
+				}
+				if (bFound) { break; }
+			}
+			if (!bFound) { UE_LOG(LogZS, Warning, TEXT("Raid: %s starts inside something at %s and there is no clear ground near it."), *CallSign.ToString(), *Ground.ToCompactString()); }
+		}
 	}
 	const FTransform At(FRotator(0.f, Yaw, 0.f), Ground + FVector(0.f, 0.f, 96.f));
 	AZSRaidSoldier* S = GetWorld()->SpawnActorDeferred<AZSRaidSoldier>(AZSRaidSoldier::StaticClass(), At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -877,6 +943,32 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
 		PC->SetViewTarget(Cam);
 	}
+	else if (What == TEXT("look"))
+	{
+		// "ZSRaid look N K [side]": a camera on soldier N (K 0) or villager N (K 1), and what is under his feet (the body check names them).
+		const FString Name = FString::Printf(TEXT("%s_%d"), B > 0.5f ? TEXT("ZSRaidCivilian") : TEXT("ZSRaidSoldier"), FMath::RoundToInt32(A));
+		for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->GetName() != Name) { continue; }
+			const FVector At = It->GetActorLocation(), Eye = At + It->GetActorRotation().RotateVector(FVector(230.f, C + 90.f, 20.f));
+			ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Eye, (At - FVector(0.f, 0.f, 25.f) - Eye).Rotation());
+			Cam->GetCameraComponent()->SetFieldOfView(60.f);
+			Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+			PC->SetViewTarget(Cam);
+			for (const FName Bone : { FName(TEXT("ball_l")), FName(TEXT("ball_r")) })
+			{
+				const FVector F = It->GetMesh()->GetBoneLocation(Bone);
+				const float Low = At.Z - It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+				TArray<FHitResult> Hits;
+				FCollisionQueryParams Q;
+				Q.AddIgnoredActor(*It);
+				GetWorld()->LineTraceMultiByObjectType(Hits, FVector(F.X, F.Y, Low + 45.f), FVector(F.X, F.Y, Low - 60.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q);
+				FString Under;
+				for (const FHitResult& H : Hits) { Under += FString::Printf(TEXT(" %s/%s at %.1f;"), *GetNameSafe(H.GetComponent()), H.GetComponent() && Cast<UStaticMeshComponent>(H.GetComponent()) ? *GetNameSafe(Cast<UStaticMeshComponent>(H.GetComponent())->GetStaticMesh()) : TEXT("-"), H.ImpactPoint.Z - Low); }
+				UE_LOG(LogZS, Log, TEXT("Raid look: %s %s %.1f over his capsule's foot; under it:%s; he stands on %s."), *Name, *Bone.ToString(), F.Z - Low, *Under, *GetNameSafe(It->GetCharacterMovement()->CurrentFloor.HitResult.GetComponent()));
+			}
+		}
+	}
 	else if (What == TEXT("bring"))
 	{
 		// "ZSRaid bring": the squad, to a few metres behind you (tests: pictures of what they do at a place you were put down).
@@ -1265,6 +1357,10 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			Var->Set(*FString::Printf(TEXT("%d %d"), FMath::RoundToInt32(A), FMath::RoundToInt32(B)), ECVF_SetByConsole);
 			Char->ApplyLook();
 		}
+	}
+	else if (What == TEXT("leanclick"))
+	{
+		Char->ClickLean(A < 0.f ? -1 : 1);   // (as the D-pad does it)
 	}
 	else if (What == TEXT("lean"))
 	{

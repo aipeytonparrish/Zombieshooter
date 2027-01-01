@@ -1,4 +1,4 @@
-# Scorecard: Operation COLD LANTERN
+# Scorecard: KESTREL
 
 10 is the best realistic military shooters on the market. A score only goes up with new evidence. Sound and feel stay
 provisional until the owner has played. "Safe run" means the test player could not be hurt; "real run" means it could.
@@ -213,3 +213,45 @@ spending credits). Performance waits for a run on a quiet PC.
 
 Also found this round: recordings asked for by a wrong name are silent and raise no error. The AK's magazine, bolt and draw made no sound, and
 the suppressed M4 and Mk 18 fell back to a plain one-layer shot. Both are fixed; the Mk 18 measures the same loudness as before (`gunrec`).
+
+## Round 7 (31 December 2026, evening)
+
+The owner played round 6's build and found the left hand beside the grip on the main-menu man, guns held out in front instead of across the
+chest, and shoes going through trousers. **So round 6 was scored too high again**, in the places it had just called fixed. The first
+number below is what that build deserved.
+
+What was done:
+
+- **Every gun has its own hold**, standing, running and aiming, drawn from how real soldiers carry (`Docs/SealHolds.md`). The owner chose among
+  three ways on the approval page and the game uses those picks. The left hand closes on a fitted grip and cups the barrel where there is
+  none. The pointing finger is on the trigger when a man aims. All 30 rows were photographed again at the end (`z1`, `z2`).
+- **A standard for bodies** (`Docs/BodyStandard.md`): one root bone for everybody, a file check, an asset check (279 assets, 0 wrong) and a watcher that
+  measures people in every test run. It found men standing on pots, a fighter inside a wall and clips that were not loaded yet; all are fixed.
+- **Clothes that fit each other.** Trousers hang over every low shoe and tuck into every tall boot, one waist for every top, a real neck on
+  every head. Sixteen mixed outfits seen standing and kneeling (`gear1`, `gear2`): nothing bled through.
+- **The lean stays** until the same direction is pressed again (`pl1`, `pd1`, packaged game: -1, 0 and +1 while aiming down the sight).
+- **The market**, before and after: kit 75 to 152, guns 12 to 24, attachments 12 to 27, gun finishes 11 to 23, cloth patterns 12 to 22, ready-made kits 8 to 16.
+- **A second operation**, NIGHT HERON: find the valley's doctor, free him, walk him out, fly him home. And a choice on the ride in: the door gun clears
+  the landing place, or holds fire for $1,500.
+
+| Category | Round 6 said | It deserved | Now | Evidence | What keeps it from 9.5 |
+|---|---|---|---|---|---|
+| Insertion scene | 9.3 | 9.3 | 9.4 | `pd1`: the crew chief's question, answered, and three men waiting | One flight path |
+| Map and environment | 9.4 | 9.4 | 9.4 | Unchanged | One map for both operations |
+| Lighting and atmosphere | 9.4 | 9.4 | 9.4 | Unchanged | The shaded side of walls close by goes flat |
+| SEALs and outfits | 9.2 | 8.3 | 9.3 | `gear1`, `gear2`, `pm1` | Two of sixteen necks were recoloured after the last game pictures; a few pieces still look modelled, not sewn |
+| Enemies | 9.2 | 9.0 | 9.3 | Own holds for their guns; robes stir in the wind | Fourteen men for about 75 |
+| Guns: look | 9.2 | 8.5 | 9.3 | `z1`, `z2`, `pm1` | The owner has not approved the second set of holds; the PKM is carried with its legs open |
+| Guns: feel | 8.0 | 8.0 | 8.0 (provisional) | Unchanged on purpose | Needs the owner's word |
+| Sound | 7.9 | 7.9 | 7.9 (provisional) | Each new gun has its own recordings | **No voice is heard: every line is only a subtitle.** Not judged by ear |
+| Animation | 9.1 | 8.6 | 9.2 | The watcher, four whole raids: 0.1 to 1.8 % of looks at people wrong, no body floating; the slips left are feet | Feet still slip now and then in sharp turns |
+| Enemy and squad AI | 9.2 | 9.2 | 9.2 | Unchanged but for the doctor, who keeps up over the whole way out (`doc3`, `doc4`) | Not yet judged by a person |
+| Mission flow and tension | 9.3 | 9.3 | 9.4 | Both operations played to the debrief in the packaged game: COLD LANTERN whole (`fps2`), NIGHT HERON from the house on (`pn1`), whole to the pickup in the editor's game (`nh1`) | Two operations in one valley |
+| Difficulty | 8.8 | 8.8 | 8.8 (provisional) | Not retuned. Real damage, HARDCORE, both lost in the village: COLD LANTERN after 4:21 with 39 of 76 down (`pr1`), NIGHT HERON after 3:02 with 30 of 77 down (`pr2`) | The player's own two raids were losses too. Only they can say if it is fair |
+| HUD and menus | 9.4 | 9.3 | 9.4 | `pm1`: fifteen pieces to a page, counts, what is below; the debrief's total no longer runs into the lines above | The mouse in the menus was not tested by a person |
+| Rewards | 9.1 | 9.1 | 9.3 | Twice the market, a second payday ($7,500), $1,500 for holding fire | Whether it keeps you playing needs many runs |
+| Performance | 9.0 | 9.0 | 9.0 | `fps2`, the packaged game, 2560x1440, a whole raid: 83 frames a second on average. 13 of 73 stretches fell below 60, all in one minute and a half outside the gate, as low as 31. The same place with more men alive gave 85 to 95 (`fps3`), so the PC's other programs are the likely cause | That cause is likely, not proven: it needs a quiet PC |
+| Stability | 9.2 | 9.2 | 9.2 | Every packaged run ended by itself; the player's save unchanged in each | No long session by a person |
+
+**Average 9.1, and no category is a 9.5.** All the whole-raid wins were with a test player that cannot be hurt. What would raise the rest: the owner's answers on the
+holds, their word on feel and difficulty, a yes or no on recorded voices, and a second valley.

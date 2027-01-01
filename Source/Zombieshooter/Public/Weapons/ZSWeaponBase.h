@@ -209,6 +209,11 @@ public:
 	 *  mesh's own space (bGripBarsInMeshSpace), which PrepareThirdPerson moves into weapon space. Unset ones are made
 	 *  from the wrist positions. */
 	FZSGripBar GripBar, GuardBar, ForeGripBar;
+	/** A grip that hangs under the barrel and is gripped like a handle (vertical, short, or with legs in it). */
+	bool HasForegrip() const;
+	/** The SEAL raid: an angled grip or a hand stop. The hand still cups the handguard, but at UnderX (0: none fitted), and
+	 *  round UnderDrop cm more of it. */
+	float UnderX = 0.f, UnderDrop = 0.f;
 	/** Those bars are where the model really has them (the raid's guns: Tools/Seal/hold_boxes.py). */
 	bool bTrueBars = false;
 	/** Round 5 (zs.Hold.PerGun): this gun's row of the per-gun hold table, the stock wrist it gives in place of GripBar (the
@@ -220,6 +225,12 @@ public:
 	 *  chest's turn (degrees, + = left shoulder forward), the lean back (degrees) and the firing elbow drawn back (0..1). */
 	mutable float HoldTwist = 0.f, HoldBackLean = 0.f, HoldElbowBack = 0.f, HoldPosture = 0.f, HoldRest = 0.f;
 	mutable float HoldRightTurn = 0.f;
+	/** Which of the gun's ways of being carried (ZSSealHold; -1 = the game's, the owner's own pick; 0 to 2 = ways A, B and C of the approval page). */
+	mutable int32 HoldOption = -1;
+	/** The front of the trigger's blade (weapon space), when it is known: the shooting finger goes to it. */
+	FVector TriggerAt = FVector::ZeroVector;
+	bool bTriggerAt = false;
+	static bool FindTrigger(const TCHAR* Gun, FVector& Out);
 	mutable bool bHoldRightTurn = false;
 	static const FZSGunHold* FindGunHold(const TCHAR* Gun);
 	static const FZSHandPoseData* LoadHandPose(const TCHAR* Gun);

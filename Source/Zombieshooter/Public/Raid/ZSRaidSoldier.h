@@ -169,6 +169,10 @@ public:
 	/** Dev pictures (ZSRaid holds): he only stands there with his gun, that far up (0..1). HoldReload: and changes magazines. */
 	void HoldStill(float Aim, bool bCrouch);
 	void HoldReload(float Seconds);
+	/** ...and runs on the spot at that speed (cm/s; 0 = stands). */
+	void HoldRun(float Speed) { DevRun = Speed; }
+	/** The pace he runs on the spot at for the pictures (0 = he does not). */
+	float GetHoldRun() const { return DevRun; }
 	int32 GetMenuPose() const { return MenuPose; }
 	/** A man sent after the team (the patrol on the way out): he goes where he is told they are, however far. */
 	void SetHunter(bool bNowHunter) { bHunter = bNowHunter; }
@@ -212,6 +216,8 @@ public:
 	/** Into the truck: whatever he was doing is over. */
 	void StandDown();
 	bool IsRiding() const { return bRiding; }
+	/** A filmed move, a reload on the knee or a menu pose has his body: the body watcher does not ask for hands on the gun or walking hips. */
+	bool IsInOwnMove() const;
 	/** He has reached the place that order sent him to (after that he fights from it as he sees fit). */
 	bool HasArrived(int32 OrderSerial) const { return ArrivedSerial == OrderSerial; }
 	void MarkArrived(int32 OrderSerial) { ArrivedSerial = OrderSerial; }
@@ -587,4 +593,5 @@ protected:
 	bool bButtLogged = false;
 	float DevAim = -1.f;   // (HoldStill)
 	bool bDevCrouch = false;
+	float DevRun = 0.f;    // (HoldRun)
 };

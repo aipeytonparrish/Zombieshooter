@@ -166,6 +166,10 @@ public:
 	float InsertionOutTime = -100.f;
 	/** The SEAL raid's ride: how much of the hold that skips it is done (0..1). */
 	float SkipHold = 0.f;
+	/** The ride's one decision: what is asked, when it was, and what he said (0 nothing yet, 1 fire, 2 hold). */
+	FString RideAsk;
+	float RideAskTime = -100.f;
+	int32 RideAnswer = 0;
 	/** The team is on the ground (the ride's last shot). */
 	bool bDismounted = false;
 	/** The squad's standing order, where it points, and when it was given. */
@@ -382,6 +386,8 @@ public:
 	/** Someone not a soldier that Team's soldiers fight as well (1947: the Dread Commander, for your squad). */
 	virtual AActor* GetExtraEnemy(EZSRaidTeam Team) const { return nullptr; }
 	/** Puts a fighter on whatever floor is at (or just under) Where: the sand, a roof, a tower's deck. */
+	/** The place on the floor beside a loose thing (pots, a table) he was to stand on or in; Ground itself when there is none. */
+	FVector BesideLoose(const FHitResult& Hit, const FVector& Ground, const FString& Who) const;
 	AZSRaidSoldier* SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign = FText(), bool bLeader = false, float Toughness = 1.f);
 	/**
 	 * A loud sound made at From by someone on Maker's side. The guards within Radius react: to the SEALs' noise they go

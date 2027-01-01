@@ -110,8 +110,8 @@ void AZSPlayerController::SetupInputComponent()
 		const UZSInputSet* Set = GetInputSet();
 		EIC->BindAction(Set->Pause, ETriggerEvent::Started, this, &ThisClass::Input_Pause);
 		EIC->BindAction(Set->MapToggle, ETriggerEvent::Started, this, &ThisClass::Input_MapToggle);
-		EIC->BindAction(Set->Flashlight, ETriggerEvent::Started, this, &ThisClass::Input_Flashlight);
-		EIC->BindAction(Set->NightVision, ETriggerEvent::Started, this, &ThisClass::Input_NightVision);
+		EIC->BindAction(Set->Flashlight, ETriggerEvent::Triggered, this, &ThisClass::Input_Flashlight);
+		EIC->BindAction(Set->NightVision, ETriggerEvent::Triggered, this, &ThisClass::Input_NightVision);
 		EIC->BindAction(Set->MenuConfirm, ETriggerEvent::Started, this, &ThisClass::Input_MenuConfirm);
 		EIC->BindAction(Set->MenuBack, ETriggerEvent::Started, this, &ThisClass::Input_MenuBack);
 		EIC->BindAction(Set->MenuUp, ETriggerEvent::Started, this, &ThisClass::Input_MenuUp);

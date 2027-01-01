@@ -18,8 +18,13 @@ GUNS = {
     "SF_CQB": ("SFCQB", [HOLO(-7, 10.35)]), "SF_M4": ("SFM4", [HOLO(-6, 11.5), SUP(37.5, 8.35)]), "SF_416": ("SF416", [HOLO(-5, 12.7), SUP(35.5, 8.9)]),
     "SF_SCAR": ("SFSCAR", [LP(-21.5, 10.4), SUP(37, 6.0)]), "SF_PDW": ("SFPDW", [HOLO(-3, 14.75)]), "SF_SHOT": ("SFShot", [HOLO(-6, 10.3)]), "SF_DMR": ("SFDMR", []),
     "SF_BOLT": ("SFBolt", [LP(-27, 8.9), ("SFBipod", (15, 0, 0.6), (0, -78, 0), (0, 0, -9.6))]), "SF_LMG": ("SFLMG", [HOLO(-9, 12.8)]), "SF_MK48": ("SFMK48", [scope("SFElcan", -15, 9.9, -7.7, -3.7, 0.5)]),
-    "SF_PISTOL": ("SFPistol", []), "SF_COMPACT": ("SFP27", []) }
-PARTS = {"OPT_HOLO": "SFHolo", "OPT_MICRO": "SFMicro", "OPT_PRISM": "SFPrism", "OPT_ELCAN": "SFElcan", "OPT_LPVO": "SFLPVO", "MUZ_SUPPRESSOR": "SFSupp", "MUZ_CAN": "SFCan", "UB_VGRIP": "SFVert", "UB_BIPOD": "SFBipod", "LAS_LASER": "SFLaser", "LAS_LIGHT": "SFLight"}
+    "SF_PISTOL": ("SFPistol", []), "SF_COMPACT": ("SFP27", []),
+    "SF_SMG": ("SFSMG", [HOLO(1, 11)]), "SF_BLK": ("SFBLK", [HOLO(-4, 10.1)]), "SF_AR10": ("SFAR10", [HOLO(-6, 10.3)]), "SF_LONG": ("SFLong", []), "SF_SPR": ("SFSPR", [LP(-23.5, 10), SUP(44.8, 6.5), ("SFBipod", (28, 0, 5.4), (0, -78, 0), (0, 0, -9.6))]),
+    "SF_EBR": ("SFEBR", [LP(-21.5, 9.1), ("SFBipod", (24, 0, 2.4), (0, -78, 0), (0, 0, -9.6))]), "SF_AUTO": ("SFAuto", [HOLO(-3, 9.3)]), "SF_FIFTY": ("SFFifty", [LP(-33, 10.2)]), "SF_MG60": ("SFMG60", []), "SF_AKS": ("SFAKS", []),
+    "SF_P45": ("SFP45", []), "SF_P1911": ("SFP1911", []) }
+PARTS = {"OPT_HOLO": "SFHolo", "OPT_MICRO": "SFMicro", "OPT_PRISM": "SFPrism", "OPT_ELCAN": "SFElcan", "OPT_LPVO": "SFLPVO", "MUZ_SUPPRESSOR": "SFSupp", "MUZ_CAN": "SFCan", "UB_VGRIP": "SFVert", "UB_BIPOD": "SFBipod", "LAS_LASER": "SFLaser", "LAS_LIGHT": "SFLight",
+         "OPT_REFLEX": "SFReflex", "OPT_TUBE": "SFTube", "OPT_HYBRID": "SFHybrid", "OPT_TEN": "SFTen", "OPT_PIGGY": "SFPiggy", "MUZ_BRAKE": "SFBrake", "MUZ_PRONG": "SFProng", "MUZ_SHORT": "SFShort",
+         "UB_ANGLED": "SFAngled", "UB_STUBBY": "SFStubby", "UB_STOP": "SFStop", "UB_POD": "SFPod", "LAS_MINI": "SFMini", "LAS_BIG": "SFBig", "LAS_DUAL": "SFDual"}
 want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 want = want or list(GUNS) + list(PARTS) + ["LAS_COMBO"]
 

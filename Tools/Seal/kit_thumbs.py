@@ -10,10 +10,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 OUT = ROOT + "/Saved/Blender/Seal/thumbs/"; os.makedirs(OUT, exist_ok=True)
 want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if not want:
-    want = [os.path.basename(f)[:-4] for f in sorted(glob.glob(ROOT + "/Saved/Blender/Seal/gear/g_*.fbx")) if not f.endswith(("_l.fbx", "belt_hip.fbx"))]
-    want += ["SK_ZS_Op%s_%s" % (b, p) for b in "ABCDEFGH" for p in ("Head", "Top", "Legs", "Hands", "Feet")]
+    want = [os.path.basename(f)[:-4] for f in sorted(glob.glob(ROOT + "/Saved/Blender/Seal/gear/g_*.fbx")) if not f.endswith(("_l.fbx", "belt_hip.fbx", "short.fbx", "defendrail.fbx", "defendover.fbx", "comrail.fbx", "comover.fbx", "turbomask.fbx", "gogglesmask.fbx"))]
+    want += ["SK_ZS_Op%s_%s" % (b, p) for b in "ABCDEFGHIJKLMNOP" for p in ("Head", "Top", "Legs", "Hands", "Feet")]
 TAN = (0.235, 0.165, 0.095)
-VIEW = {"g_pack": (0.55, 0.85, 0.12), "g_belt_dropleg": (0.9, -0.5, 0.05), "g_belt": (0.45, -0.85, 0.45), "g_nvg": (0.6, -0.8, 0.15), "g_head": (0.7, -0.75, 0.1), "g_eye": (0.5, -0.85, 0.15), "g_hat": (0.6, -0.8, 0.2), "g_helm": (0.75, -0.7, 0.14),
+VIEW = {"g_pack": (0.55, 0.85, 0.12), "g_belt_dropleg": (0.9, -0.5, 0.05), "g_belt": (0.45, -0.85, 0.45), "g_nvg": (0.6, -0.8, 0.15), "g_head": (0.7, -0.75, 0.1), "g_ears": (0.7, -0.75, 0.1), "g_hol": (0.9, -0.5, 0.05), "g_eye": (0.5, -0.85, 0.15), "g_hat": (0.6, -0.8, 0.2), "g_helm": (0.75, -0.7, 0.14),
         "Top": (0.18, -1, 0.04), "Legs": (0.22, -1, 0.03), "Feet": (0.8, -0.75, 0.32), "Hands": (0.75, -0.6, 0.15), "Head": (0.42, -0.9, 0.04)}
 
 
@@ -56,9 +56,9 @@ def mat(tex):
 
 
 for w in want:
-    f = ROOT + "/Saved/Blender/Seal/gear/" + w + ".blend"; tex = "g_belt_war" if w == "g_belt_slick" else w
+    f = ROOT + "/Saved/Blender/Seal/gear/" + w + ".blend"; tex = "g_belt_war" if w == "g_belt_slick" else "g_belt_patrol" if w == "g_belt_sapper" else w
     if not os.path.exists(f): tex = w.rsplit("_", 1)[0]; f = ROOT + "/Saved/Blender/Meshy/%s/%s_parts.blend" % (tex, tex)
-    names = [w] + ([tex + "_Top"] if w.endswith("_Head") else [])
+    names = [w] + ([tex + "_Top"] if w.endswith("_Head") else [tex + "_Legs"] if w.endswith("_Feet") and w[-6] in "IJKLMNOP" else [])      # (a low shoe is shown with the end of the trouser leg over it: it has no shaft of its own)
     with bpy.data.libraries.load(f) as (src, dst): dst.objects = [n for n in src.objects if n in names]
     obs = [o for o in dst.objects if o and o.type == "MESH"]
     for o in obs:
@@ -81,10 +81,14 @@ for w in want:
                 for e in x.link_edges:
                     y = e.other_vert(x)
                     if y not in seen: seen.add(y); q_.append(y)
-            if len(isle) < n * 0.02: DROP.extend(isle)
+            if len(isle) < n * (0.1 if w.endswith("_Hands") else 0.02): DROP.extend(isle)
         print("SHEET dead", len(dead), "crumbs", len(DROP)); bmesh.ops.delete(bm, geom=DROP, context="VERTS"); DROP.clear(); bm.to_mesh(main.data); bm.free()
     v = np.empty(len(main.data.vertices) * 3, np.float32); main.data.vertices.foreach_get("co", v); P = v.reshape(-1, 3) @ np.array(main.matrix_world.to_3x3()).T + np.array(main.matrix_world.translation)
     if w.endswith("_Hands") or w.endswith("_Feet"): P = P[P[:, 0] > 0] if w.endswith("_Hands") else P
+    for o in obs:
+        if o is not main and w.endswith("_Feet"):
+            bm = bmesh.new(); bm.from_mesh(o.data); M = o.matrix_world; Mi = M.inverted(); bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=Mi @ Vector((0, 0, 0.175)), plane_no=(M.to_3x3().transposed() @ Vector((0, 0, 1))).normalized(), clear_outer=True); bm.to_mesh(o.data); bm.free()
+            x = np.array([M @ y.co for y in o.data.vertices]); P = np.concatenate([P, x]) if len(x) else P
     if w.endswith("_Hands"):      # (one glove, back of the hand to the lens)
         bpy.context.view_layer.objects.active = main; main.select_set(True); bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="DESELECT"); bpy.ops.object.mode_set(mode="OBJECT")
         s = v.reshape(-1, 3)[:, 0] < 0; main.data.vertices.foreach_set("select", s); bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.delete(type="VERT"); bpy.ops.object.mode_set(mode="OBJECT")

@@ -65,6 +65,13 @@ protected:
 	virtual void TickMission(float DeltaSeconds) override;
 	virtual void TestEnd(bool bWon) override { Finish(bWon, bWon ? NSLOCTEXT("ZS", "SealTestWon", "The intel is out of the valley, and so are you.") : NSLOCTEXT("ZS", "SealTestLost", "Kestrel One is down.")); }
 	virtual FString MakeVerdict() const override;
+
+public:
+	// ---- Which operation: 0 COLD LANTERN (his records), 1 NIGHT HERON (the valley's doctor, whom he holds) ----
+	static bool IsRescue();
+	static void SetOperation(int32 Which) { Operation = Which; }
+	static const TCHAR* OperationTitle() { return IsRescue() ? TEXT("NIGHT HERON") : TEXT("COLD LANTERN"); }
+protected:
 	virtual bool TickIntro(float DeltaSeconds) override;
 	virtual void BeginInsertion() override;
 	virtual FVector BotGoal() const override;
@@ -72,6 +79,14 @@ protected:
 	virtual const TArray<FVector>& GetAmmoPoints() const override;
 
 private:
+	static int32 Operation;
+	/** The doctor: in a corner of the Quartermaster's room till he is cut loose, then behind you all the way home. */
+	UPROPERTY(Transient) TObjectPtr<class AZSRaidCivilian> Doctor;
+	void SpawnDoctor();
+	void TickDoctor(class AZSPlayerCharacter* Me, bool bAlive);
+	bool DoctorAt(const FVector& Where, float Within) const;
+	double DoctorNear = 0.0;
+	int32 DoctorBeat = 0;
 	void SetStage(EZSSealStage New);
 	/** While he reads the briefing: everybody's guns off the disk, one at a time. (All at once they stopped the game for a
 	 *  second at the push of the button.) */
@@ -127,6 +142,10 @@ private:
 	int32 CameraShot = -1;
 	int32 TalkBeat = 0;
 	bool bSkipKeyFresh = false;
+	/** Your call from the door: the gunner clears the post by the landing place, or leaves it to you (and it pays). */
+	void TickDoorCall(class APlayerController* PC, float FlightTime);
+	int32 DoorCall = 0;   // (0 not asked or not answered, 1 fire, 2 hold)
+	bool bDoorKeysFresh = false;
 	void SleepValley(bool bSleep);
 	float CardTime = 0.f;      // (what is brought in while the orders are read)
 	int32 CardBeat = 0;

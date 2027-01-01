@@ -49,6 +49,8 @@ struct FZSLayeredAnimProxy : public FAnimInstanceProxy
 	bool bLockRootTranslation = false;
 
 	void LockRoot(FCompactPose& Pose, const UAnimSequence* Clip, bool bAlways = false) const;
+	/** The hips of a clip made for another skeleton, from the clip itself. */
+	static void HipsOf(FCompactPose& Pose, const UAnimSequence* Clip, const FAnimExtractContext& Ctx);
 
 	/** Round 4: a crossfade out of the last pose shown (an inertial-style blend: cover in and out, the roll's start), over
 	 *  the time the instance asked for. Only proxies that set bKeepLastPose remember a pose (the player's body). */

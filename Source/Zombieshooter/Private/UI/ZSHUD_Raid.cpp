@@ -175,6 +175,28 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		}
 		else if (Out <= 0.f && T > 2.f && !GS->bDismounted)
 		{
+			if (!GS->RideAsk.IsEmpty())
+			{
+				// His one decision on the way in: what it is, and what each hand says.
+				const UCommonInputSubsystem* In = PlayerOwner ? UCommonInputSubsystem::Get(PlayerOwner->GetLocalPlayer()) : nullptr;
+				const bool bPadNow = In && In->GetCurrentInputType() == ECommonInputType::Gamepad;
+				const float A = FMath::Clamp((Now - GS->RideAskTime) / 0.3f, 0.f, 1.f) * (GS->RideAnswer != 0 ? FMath::Clamp((1.6f - (Now - GS->RideAskTime)) / 0.4f, 0.f, 1.f) : 1.f);
+				const float PW = 940.f * Scale, PH = 138.f * Scale, PX = W * 0.5f - PW * 0.5f, PY = H - Bar - PH - 26.f * Scale;
+				DrawRect(FLinearColor(0.008f, 0.012f, 0.014f, 0.62f * A), PX, PY, PW, PH);
+				DrawRect(FLinearColor(Amber.R, Amber.G, Amber.B, A), PX, PY, PW, 2.f * Scale);
+				float TW, TH;
+				GetTextSize(GS->RideAsk, TW, TH, Cond, 1.6f * Scale);
+				DrawText(GS->RideAsk, FLinearColor(Bone.R, Bone.G, Bone.B, A), W * 0.5f - TW * 0.5f, PY + 14.f * Scale, Cond, 1.6f * Scale);
+				const FString Say[] = { FString(bPadNow ? TEXT("LT") : TEXT("RIGHT MOUSE")) + TEXT("   HOLD FIRE   +$1,500"), FString(bPadNow ? TEXT("RT") : TEXT("LEFT MOUSE")) + TEXT("   DOOR GUN, FIRE") };
+				for (int32 i = 0; i < 2; ++i)
+				{
+					const bool bSaid = GS->RideAnswer == (i == 0 ? 2 : 1);
+					const float BW = PW * 0.5f - 24.f * Scale, BX = PX + 16.f * Scale + i * (BW + 16.f * Scale), BY = PY + 68.f * Scale, BH = 54.f * Scale;
+					DrawRect(bSaid ? FLinearColor(Amber.R, Amber.G, Amber.B, 0.92f * A) : FLinearColor(Bone.R, Bone.G, Bone.B, 0.10f * A), BX, BY, BW, BH);
+					GetTextSize(Say[i], TW, TH, Cond, 1.4f * Scale);
+					DrawText(Say[i], bSaid ? FLinearColor(0.01f, 0.01f, 0.01f, A) : FLinearColor(Bone.R, Bone.G, Bone.B, (GS->RideAnswer != 0 ? 0.35f : 0.95f) * A), BX + (BW - TW) * 0.5f, BY + (BH - TH) * 0.5f, Cond, 1.4f * Scale);
+				}
+			}
 			const AZSGameMode_Raid* Ride = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>();
 			const bool bHold = Ride && Ride->HoldsToSkip();
 			const TCHAR* Hint = bHold ? TEXT("HOLD ENTER / A TO SKIP") : TEXT("ENTER / A   skip");
@@ -1791,7 +1813,7 @@ void AZSHUD::DrawSealDebrief(const AZSGameState_Raid* GS, bool bWon, float A, fl
 	for (const TCHAR C : GS->OperationName) { Spaced.AppendChar(C); Spaced.AppendChar(TEXT(' ')); }
 	Put(Spaced, M, 0.075f * H, Cond, 1.05f * Scale, Col(Dim, A));
 	DrawRect(Col(Head, A), M, 0.105f * H, 90.f * Scale, 4.f * Scale);
-	Put(bWon ? TEXT("INTEL SECURED") : TEXT("MISSION FAILED"), M, 0.12f * H, Display, 3.6f * Scale, Col(bWon ? Bone : Red, A));
+	Put(bWon ? (AZSGameMode_Seal::IsRescue() ? TEXT("THE DOCTOR IS SAFE") : TEXT("INTEL SECURED")) : TEXT("MISSION FAILED"), M, 0.12f * H, Display, 3.6f * Scale, Col(bWon ? Bone : Red, A));
 	Put(GS->EndReason.ToString(), M, 0.205f * H, Body, 1.2f * Scale, Col(Bone, 0.9f * A));
 
 	const float Top = 0.275f * H, RowH = 40.f * Scale, Pad = 24.f * Scale;
@@ -1834,6 +1856,8 @@ void AZSHUD::DrawSealDebrief(const AZSGameState_Raid* GS, bool bWon, float A, fl
 	float Y = Top + 58.f * Scale;
 	int32 Shown = 0;
 	float At = 0.3f;
+	// (A good raid pays ten lines and they ran into the total: the more lines, the closer together.)
+	const float PayH = GM ? FMath::Min(RowH, (PanelH - 252.f * Scale) / FMath::Max(1, GM->GetPay().Num())) : RowH;
 	if (GM)
 	{
 		for (const TPair<FString, int32>& P : GM->GetPay())
@@ -1842,7 +1866,7 @@ void AZSHUD::DrawSealDebrief(const AZSGameState_Raid* GS, bool bWon, float A, fl
 			Row(M, Y, P.Key, TEXT("+") + Money(P.Value), Al, Bone);
 			Shown += FMath::RoundToInt32(P.Value * FMath::Clamp((T - At) / 0.4f, 0.f, 1.f));
 			At += 0.35f;
-			Y += RowH;
+			Y += PayH;
 		}
 	}
 	if (!bWon)

@@ -171,6 +171,13 @@ void AZSWeapon_SFPistol::DressRig()
 	const FTransform Place(FRotator::ZeroRotator, FVector(0.f, (V.Num() > 0 ? FCString::Atof(*V[0]) : 0.f) + Seat.X, (V.Num() > 1 ? FCString::Atof(*V[1]) : 0.f) + Seat.Y), FVector(K));
 	UStaticMeshComponent* Frame = HangOnRig(*FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_Frame.SM_%s_Frame"), Scan, Scan, Scan), TEXT("Pistol"), Place);
 	if (!Frame) { return; }   // (not imported on this PC: the pack's own pistol shows)
+	if (FVector At; FindTrigger(Scan, At))
+	{
+		// (The scan's own space has the muzzle along X; the rig's along Y.)
+		TriggerAt = Place.TransformPosition(FVector(-At.Y, At.X, At.Z));
+		if (!bGripBarsInMeshSpace) { TriggerAt = WeaponMesh->GetRelativeTransform().TransformPosition(TriggerAt); }
+		bTriggerAt = true;
+	}
 	HangOnRig(*FString::Printf(TEXT("/Game/ZS_Imported/Weapons/Collection/%s/SM_%s_Slide.SM_%s_Slide"), Scan, Scan, Scan), TEXT("Pistol_Slider"), Place);
 	// The magazine, inside the grip until the reload draws it (raked as the grip is).
 	UMaterialInterface* Steel = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS_Imported/Materials/M_ZS_GunSteel.M_ZS_GunSteel"), nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -187,6 +194,25 @@ AZSWeapon_SFCompact::AZSWeapon_SFCompact()
 	Stats.MagSize = 13;
 	Stats.MaxReserve = 78;
 	Stats.EquipTime *= 0.85f;
+}
+
+AZSWeapon_SFP45::AZSWeapon_SFP45()
+{
+	Scan = TEXT("SFP45");
+	Stats.DisplayName = NSLOCTEXT("ZS", "SFP45", "Full-Size .45 Pistol");
+	Stats.Damage = 48.f;
+	Stats.MagSize = 12;
+	Stats.MaxReserve = 72;
+	Stats.EquipTime *= 1.15f;
+}
+
+AZSWeapon_SFP1911::AZSWeapon_SFP1911()
+{
+	Scan = TEXT("SFP1911");
+	Stats.DisplayName = NSLOCTEXT("ZS", "SFP1911", "M1911 .45 Pistol");
+	Stats.Damage = 52.f;
+	Stats.MagSize = 8;
+	Stats.MaxReserve = 56;
 }
 
 void AZSWeapon_SFPistol::BeginPlay()

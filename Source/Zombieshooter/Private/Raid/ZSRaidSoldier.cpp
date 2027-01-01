@@ -1,4 +1,5 @@
 #include "Raid/ZSRaidSoldier.h"
+#include "Seal/ZSSealHold.h"
 #include "Seal/ZSSealKit.h"
 #include "Raid/ZSFaces.h"
 #include "Raid/ZSGameMode_Raid.h"
@@ -44,6 +45,10 @@
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 
+static TAutoConsoleVariable<FString> CVarSoldierBlade(TEXT("zs.Soldier.Blade"), TEXT("0:4:12"),
+	TEXT("SEAL raid: how far (degrees) a man aiming from the matched stance turns his chest behind the gun: carbines, long guns and shotguns, machine guns."));
+static TAutoConsoleVariable<float> CVarSoldierSeat(TEXT("zs.Soldier.ButtBack"), 12.f,
+	TEXT("SEAL raid: how far back (cm, at most) an aimed gun is drawn so that its butt lies in the shoulder and not in front of it."));
 static TAutoConsoleVariable<float> CVarSoldierButt(TEXT("zs.Soldier.Butt"), 3.f, TEXT("SEAL raid: aiming, a rifle's butt is at least this far (cm) in front of the shoulder joint."));
 static TAutoConsoleVariable<FString> CVarSoldierShoulder(TEXT("zs.Soldier.Shoulder"), TEXT("8 5 4"),
 	TEXT("A soldier's rifle at the shoulder: where its eye point sits from his head bone (cm forward, right, up)."));
@@ -3595,10 +3600,10 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 	if (BodyAnim)
 	{
 		FZSBodyAnimInput In;
-		In.LocalVelocity = GetActorRotation().UnrotateVector(GetVelocity());
+		In.LocalVelocity = DevRun > 0.f ? FVector(DevRun, 0.f, 0.f) : GetActorRotation().UnrotateVector(GetVelocity());
 		In.bCrouched = bIsCrouched;
 		In.bFalling = GetCharacterMovement()->IsFalling();
-		In.bSprinting = bRunning && !bWeaponUp && GetVelocity().SizeSquared2D() > FMath::Square(380.f);
+		In.bSprinting = DevRun > 380.f || (bRunning && !bWeaponUp && GetVelocity().SizeSquared2D() > FMath::Square(380.f));
 		In.AimPitch = FRotator::NormalizeAxis(AimRot.Pitch);
 		In.AimAlpha = AimAlpha;
 		In.YawRate = YawRate;
@@ -3626,8 +3631,9 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 		return;
 	}
 	// The same hold as the player's third-person body: cheek weld by the head, hands pinned on by IK.
-	const float Sprint = (bRunning && !bWeaponUp && GetVelocity().SizeSquared2D() > FMath::Square(380.f)) ? 1.f : 0.f;
+	const float Sprint = DevRun > 380.f || (bRunning && !bWeaponUp && GetVelocity().SizeSquared2D() > FMath::Square(380.f)) ? 1.f : 0.f;
 	const bool bPistol = Gun->Stats.WeaponClass == EZSWeaponClass::Pistol;   // (low in front of the chest, as the player's)
+	bool bOwnCarry = false;
 	float LR[6] = { 18.f, 17.f, -40.f, -24.f, 16.f, -8.f };
 	float SP[6] = { 14.f, 12.f, -38.f, -30.f, 38.f, -24.f };
 	ZSReadHold(TEXT("zs.Hold.LowReady"), LR);
@@ -3635,12 +3641,13 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 	{
 		// (zs.Hold.Period 1: the period carry, the grip placed from his pelvis, as the player's.)
 		float PeriodSP[6];
-		if (!bPistol && ZSPeriodCarry(Gun, Body, Yaw, bIsCrouched ? 1.f : 0.f, LR, PeriodSP))
+		bOwnCarry = ZSPeriodCarry(Gun, Body, Yaw, bIsCrouched ? 1.f : 0.f, LR, PeriodSP);
+		if (bOwnCarry)
 		{
 			for (int32 i = 0; i < 6; ++i) { SP[i] = PeriodSP[i]; }
 		}
 	}
-	const FVector Relaxed = bPistol ? FVector(2.f, 5.f, -13.f) : FVector(LR[0], LR[1], LR[2]);
+	const FVector Relaxed = bPistol && !bOwnCarry ? FVector(2.f, 5.f, -13.f) : FVector(LR[0], LR[1], LR[2]);
 	// (30 Dec: the owner - "not holding the guns correctly". They aimed from the collarbone, the sights at the chin: now at the
 	// eye, as the player's own body holds it, by each gun's own cheek weld.)
 	float SH[3] = { 8.f, 5.f, 4.f };
@@ -3650,10 +3657,19 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 	// (Round 6, holds-r6: the gun's stance - an MG 42 is fired from the hip, the chest bladed, the lean; as the player's.)
 	float StanceLean = 0.f;
 	ZSHoldR6Stance(Gun, Body, Yaw, AimRot, AimAlpha, Gun->Stats.WeaponClass == EZSWeaponClass::LMG ? AimAlpha : 0.f, Sprint, Local, StanceLean);
+	if (BodyAnim && !bPistol && AimAlpha > 0.01f && AZSRaidTerrain::IsSealTheatre())
+	{
+		// (31 Dec: the matched aiming stance stands square to the target, and a square man's left arm does not reach the front
+		// of a long gun. The chest is turned behind it: a little for a carbine, more for the long and the heavy ones.)
+		float Bl[3] = { 0.f, 4.f, 12.f };
+		ZSReadHold3(CVarSoldierBlade.GetValueOnGameThread(), Bl);
+		const EZSWeaponClass C = Gun->Stats.WeaponClass;
+		Gun->HoldTwist += (C == EZSWeaponClass::LMG ? Bl[2] : (C == EZSWeaponClass::Marksman || C == EZSWeaponClass::Shotgun) ? Bl[1] : Bl[0]) * AimAlpha * BodyAnim->GetMatchShare();
+	}
 	Local = FMath::Lerp(Local, FVector(SP[0], SP[1], SP[2]), Sprint * (1.f - AimAlpha));
 	FVector Anchor = HeadLoc + BodyYaw.RotateVector(Local);
 
-	const FRotator RelaxedRot = bPistol ? FRotator(-40.f, Yaw + 4.f, 0.f) : FRotator(LR[3], Yaw + LR[4], LR[5]);
+	const FRotator RelaxedRot = bPistol && !bOwnCarry ? FRotator(-40.f, Yaw + 4.f, 0.f) : FRotator(LR[3], Yaw + LR[4], LR[5]);
 	FQuat Q = FQuat::Slerp(RelaxedRot.Quaternion(), AimRot.Quaternion(), AimAlpha);
 	Q = FQuat::Slerp(Q, FRotator(SP[3], Yaw + SP[4], SP[5]).Quaternion(), Sprint * (1.f - AimAlpha));
 	if (!bHasHeldRotation)
@@ -3706,7 +3722,9 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 		// The butt goes into the front of the shoulder, not over it: a long-stocked rifle placed by its sights alone ran on
 		// behind his neck, the shooting hand under his chin (31 Dec). Forward along the bore, never back.
 		const float Short = CVarSoldierButt.GetValueOnGameThread() - float(FVector::DotProduct(WeaponToWorld.TransformPosition(FVector(Gun->GetButtX(), 0.f, 0.f)) - Body->GetSocketLocation(TEXT("upperarm_r")), Final.GetAxisX()));
-		if (Short > 0.f) { WeaponToWorld.AddToTranslation(Final.GetAxisX() * FMath::Min(Short, 24.f) * FMath::SmoothStep(0.f, 1.f, AimAlpha)); }
+		// (And back into it when the sights alone would leave it hanging in front of him: as far as the face allows.)
+		const float Seat = Short > 0.f ? FMath::Min(Short, 24.f) : FMath::Clamp(Short + 2.f, -CVarSoldierSeat.GetValueOnGameThread(), 0.f);
+		WeaponToWorld.AddToTranslation(Final.GetAxisX() * Seat * FMath::SmoothStep(0.f, 1.f, AimAlpha));
 		if (DevAim >= 0.99f && !bButtLogged && AimAlpha > 0.95f) { bButtLogged = true; UE_LOG(LogZS, Log, TEXT("Holds: %s butt at %.0f, forward %.1f cm to the shoulder."), *Gun->ItemId.ToString(), Gun->GetButtX(), Short); }
 	}
 	Gun->SetActorTransform(WeaponToWorld);
@@ -3778,6 +3796,11 @@ void AZSRaidSoldier::MountHands(FZSBodyHandIK& IK, const FTransform& BodyXf) con
 	IK.RightAlpha = IK.LeftAlpha = 1.f;
 	IK.TorsoTwist = IK.BackLean = IK.ElbowBack = 0.f;
 	IK.ForwardLean = 6.f;
+}
+
+bool AZSRaidSoldier::IsInOwnMove() const
+{
+	return FilmHands >= 0 || MenuPose > 0 || bReloadKnee || (BodyAnim && BodyAnim->IsPlayingOnce());
 }
 
 bool AZSRaidSoldier::PlayFilm(const TCHAR* Clip, int32 Hands, float From, bool bAnyway)
@@ -3877,9 +3900,6 @@ static TAutoConsoleVariable<FString> CVarSealHoldOut(TEXT("zs.Seal.HoldOut"), TE
 static TAutoConsoleVariable<FString> CVarMenuHoldHero(TEXT("zs.Menu.HoldHero"), TEXT("16:15:-8:-36:-58:-14"),
 	TEXT("Front end: the operator's portrait: the rifle low across him, stock by the right ribs, muzzle down past the left hip; it goes with his chest as he breathes. F:R:U from his breastbone:Pitch:Yaw:Roll."));
 
-static TAutoConsoleVariable<FString> CVarMenuSnug(TEXT("zs.Menu.Snug"), TEXT("3:-2:0"),
-	TEXT("Front end: on a rifle with a grip under its handguard, cm the left hand goes the way its palm faces, its fingers point, and along the grip (he stood with the fist closed beside it)."));
-
 bool AZSRaidSoldier::Rewear(const FString& NewWears)
 {
 	USkeletalMeshComponent* Body = GetMesh();
@@ -3964,19 +3984,12 @@ bool AZSRaidSoldier::UpdateMenuPose()
 	const FVector Feet = P >= 6 ? Body->GetBoneLocation(TEXT("spine_03")) : GetActorLocation() - FVector(0.f, 0.f, Half);
 	const FVector Anchor = Feet + Facing.RotateVector(FVector(V[0], V[1], V[2]) * BodyScale);
 	const FQuat Q = FRotator(V[3], Yaw + V[4], V[5]).Quaternion();
-	const FTransform WeaponToWorld(Q, Anchor - Q.RotateVector(Gun->TPEyeAnchor));
+	FTransform WeaponToWorld(Q, Anchor - Q.RotateVector(Gun->TPEyeAnchor));
+	// (Standing, he holds each gun as he carries it in the raid.)
+	if (P == 8 || P <= 2) { ZSSealHold::Place(Gun, Body, Yaw, WeaponToWorld); }
 	Gun->SetActorTransform(WeaponToWorld);
 	FZSBodyHandIK IK;
 	Gun->FillBodyHandIK(IK, WeaponToWorld, Body->GetComponentTransform(), BodyAnim->GetHandLength(), 0.f);   // (finger along the guard)
-	if ((bPort || P == 8) && Gun->ItemId == TEXT("SF_CQB"))
-	{
-		TArray<FString> Cm;
-		CVarMenuSnug.GetValueOnGameThread().Replace(TEXT("_"), TEXT(":")).ParseIntoArray(Cm, TEXT(":"));
-		const FVector Move = IK.LeftPalm.GetSafeNormal() * (Cm.Num() > 0 ? FCString::Atof(*Cm[0]) : 0.f) + IK.LeftFingers.GetSafeNormal() * (Cm.Num() > 1 ? FCString::Atof(*Cm[1]) : 0.f)
-			+ IK.LeftWrap.Axis.GetSafeNormal() * (Cm.Num() > 2 ? FCString::Atof(*Cm[2]) : 0.f);
-		IK.Left += Move;
-		IK.LeftWrap.Point += Move;
-	}
 	IK.RightAlpha = 1.f;
 	IK.LeftAlpha = 1.f;
 	BodyAnim->SetHandIK(IK);
@@ -4249,13 +4262,13 @@ void AZSRaidSoldier::MotionGunOffset(FVector& Anchor, FQuat& Rot, float Dt)
 	// The gun check, now and then while he waits: up to the chest, rolled to look at the action, a tug at the bolt.
 	const bool bWaiting = CVarSoldierIdles.GetValueOnGameThread() != 0 && AimAlpha < 0.2f && Speed < 20.f && !bRiding
 		&& (State == EZSRaidState::Guard || State == EZSRaidState::Follow || State == EZSRaidState::Hold || State == EZSRaidState::Patrol);
-	if (bWaiting && Now >= NextGunCheck && Now - GunCheckStart > 3.0)
+	if (bWaiting && DevAim < 0.f && Now >= NextGunCheck && Now - GunCheckStart > 3.0)
 	{
 		GunCheckStart = Now;
 		NextGunCheck = Now + FMath::FRandRange(14.f, 32.f);
 	}
 	const float GT = static_cast<float>(Now - GunCheckStart) / 2.6f;
-	const bool bChecking = GT >= 0.f && GT < 1.f;
+	const bool bChecking = DevAim < 0.f && GT >= 0.f && GT < 1.f;
 	CheckW = FMath::FInterpTo(CheckW, bChecking && (bWaiting || AimAlpha < 0.3f) ? FMath::Pow(FMath::Sin(PI * FMath::Clamp(GT, 0.f, 1.f)), 0.7f) : 0.f, Dt, 9.f);
 	if (CheckW > 0.01f)
 	{

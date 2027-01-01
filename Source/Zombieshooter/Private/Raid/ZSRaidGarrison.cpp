@@ -267,6 +267,7 @@ float AZSGameMode_Raid::PlayerStillFor() const
 
 bool AZSGameMode_Raid::MayFlank(const AZSRaidSoldier* Who, const AActor* Target) const
 {
+	if (IsInsertion()) { return false; }   // (nobody goes round the side of a helicopter: the team called it out from their seats)
 	const APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0);
 	// (In the valley a man will go round one of the leader's team as well: they fight as four, and are fought as four.)
 	const bool bMate = Target != Me && AZSRaidTerrain::IsSealTheatre() && Cast<AZSRaidSoldier>(Target) != nullptr;

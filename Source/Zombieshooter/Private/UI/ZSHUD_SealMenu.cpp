@@ -1,5 +1,6 @@
 #include "UI/ZSHUD.h"
 
+#include "Seal/ZSGameMode_Seal.h"
 #include "CommonInputSubsystem.h"
 #include "Engine/Canvas.h"
 #include "Engine/LocalPlayer.h"
@@ -163,15 +164,16 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 	DrawText(Wide(TEXT("ORDERS")), Fade(Bone, In), X0 + 42.f * K, 28.f * K, Cond, TS(Cond, 13.f));
 	DrawRect(Fade(Bone, 0.14f * In), X0, 60.f * K, W - X0 * 2.f, 1.f * K);
 	const float MS = 540.f * K, MX = W - X0 - MS, MY = 84.f * K, LW = MX - X0 - 44.f * K;
-	DrawText(TEXT("COLD LANTERN"), Fade(Bone, In), X0, 78.f * K, Cond, TS(Cond, 40.f));
+	DrawText(AZSGameMode_Seal::OperationTitle(), Fade(Bone, In), X0, 78.f * K, Cond, TS(Cond, 40.f));
 	DrawRect(Fade(Sand, In), X0, 135.f * K, 26.f * K, 2.f * K);
 	DrawText(Wide(FString(TEXT("EASTERN AFGHANISTAN  /  ")) + AZSRaidTerrain::SealClockText() + TEXT(" LOCAL")), Fade(SealMid, In), X0 + 36.f * K, 129.f * K, Cond, TS(Cond, 11.5f));
-	static const TCHAR* Paras[][2] = {
+	const bool bRescue = AZSGameMode_Seal::IsRescue();
+	const TCHAR* Paras[][2] = {
 		{ TEXT("SITUATION"), TEXT("A man they call the Quartermaster arms every cell in this valley from a walled compound above the village. Some seventy fighters: rifles, machine guns, rockets. Families live among them.") },
-		{ TEXT("MISSION"), TEXT("Find him and his records, and bring the records out. He sleeps in another house every night: main house, guest house or barracks.") },
+		{ TEXT("MISSION"), bRescue ? TEXT("He took the valley's only doctor nineteen days ago and keeps him in whichever house he sleeps in. Find them, and bring the doctor out alive. He will follow you.") : TEXT("Find him and his records, and bring the records out. He sleeps in another house every night: main house, guest house or barracks.") },
 		{ TEXT("EXECUTION"), TEXT("Longbow puts us down in the river bed. On foot through the village, in by the gate, house to house until you have him. Out by the east side, across the gully to the farm, and home. The radio mast and the arms store are yours if the chance comes.") },
 		{ TEXT("RULES"), TEXT("Fire on men who carry weapons and nobody else. Harm a civilian and it is over.") },
-		{ TEXT("SIGNAL"), TEXT("You are Kestrel One. Anchor is command, Longbow is the helicopter. JACKPOT: we have the records.") } };
+		{ TEXT("SIGNAL"), bRescue ? TEXT("You are Kestrel One. Anchor is command, Longbow is the helicopter. JACKPOT: we have the doctor.") : TEXT("You are Kestrel One. Anchor is command, Longbow is the helicopter. JACKPOT: we have the records.") } };
 	const float HS = TS(Cond, 13.f), BS = TS(Body, 13.f), LineH = 19.f * K;
 	float Y = 164.f * K;
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Paras); ++i)
@@ -408,7 +410,7 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		// ---- tiles: every piece as itself
 		const int32 C = Page.GridCols, N = Page.Items.Num(), Rows = (N + C - 1) / C;
 		const float Gap = 8.f * K, GW = 590.f * K, TW = (GW - Gap * (C - 1)) / C, Strip = 24.f * K, TH = TW / FMath::Max(0.3f, Page.TileAspect) + Strip;
-		const float DetailH = 92.f * K, Area = Foot - DetailH - Y;
+		const float DetailH = 100.f * K, Area = Foot - DetailH - Y;
 		const int32 Seen = FMath::Max(1, FMath::FloorToInt32((Area + Gap) / (TH + Gap)));
 		const int32 SelRow = Page.Index / C;
 		GridFirstRow = FMath::Clamp(GridFirstRow, FMath::Max(0, SelRow - Seen + 1), SelRow);
@@ -457,10 +459,20 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		if (Rows > Seen)
 		{
 			const float SX = X0 + GW + 8.f * K, SH = Seen * (TH + Gap) - Gap;
-			DrawRect(Fade(Bone, 0.12f), SX, Y, 2.f * K, SH);
-			DrawRect(Sand, SX, Y + SH * MenuSelY / Rows, 2.f * K, SH * Seen / Rows);
+			DrawRect(Fade(Bone, 0.16f), SX, Y, 4.f * K, SH);
+			DrawRect(Sand, SX, Y + SH * MenuSelY / Rows, 4.f * K, SH * Seen / Rows);
 		}
-		const float DY = Y + FMath::Min(Rows, Seen) * (TH + Gap) + 8.f * K;
+		float DY = Y + FMath::Min(Rows, Seen) * (TH + Gap) + 8.f * K;
+		if (Rows > Seen)
+		{
+			// (31 Dec: a long rack showed two rows and nothing said that there were more.)
+			const int32 Below = FMath::Max(0, N - (GridFirstRow + Seen) * C), Above = GridFirstRow * C;
+			const FString Where = FString::Printf(TEXT("%d OF %d"), Page.Index + 1, N), More = Below > 0 ? FString::Printf(TEXT("%d MORE BELOW"), Below) : FString::Printf(TEXT("%d MORE ABOVE"), Above);
+			const float MS = TS(Cond, 13.f); const FVector2D MM = Size(More, Cond, MS);
+			Text(Where, Fade(SealMid, Ease(Age / 0.25f)), X0, DY - 4.f * K, Cond, MS, true);
+			Text(More, Fade(Sand, Ease(Age / 0.25f)), X0 + Size(Where, Cond, MS).X + 16.f * K, DY - 4.f * K, Cond, MS, true);
+			DY += MM.Y + 4.f * K;
+		}
 		Detail(X0, DY, GW, Foot, true);
 	}
 	else
@@ -555,7 +567,7 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		}
 		if (bRoot)
 		{
-			const FString T = Wide(FString(TEXT("OPERATION COLD LANTERN  ")) + AZSRaidTerrain::SealClockText());
+			const FString T = Wide(FString(TEXT("OPERATION ")) + AZSGameMode_Seal::OperationTitle() + TEXT("  ") + AZSRaidTerrain::SealClockText());
 			Text(T, SealMid, W - X0 - Size(T, Cond, S).X, KY + 2.f * K, Cond, S, true);
 		}
 	}

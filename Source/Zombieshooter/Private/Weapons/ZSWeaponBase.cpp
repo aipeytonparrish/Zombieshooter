@@ -1,4 +1,5 @@
 #include "Weapons/ZSWeaponBase.h"
+#include "Seal/ZSSealHold.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Core/ZSGameUserSettings.h"
 #include "AnimationRuntime.h"
@@ -1786,6 +1787,7 @@ void AZSWeaponBase::PrepareThirdPerson()
 		GripBar = GripBar.Moved(MeshToWeapon);
 		GuardBar = GuardBar.Moved(MeshToWeapon);
 		ForeGripBar = ForeGripBar.Moved(MeshToWeapon);
+		if (bTriggerAt) { TriggerAt = MeshToWeapon.TransformPosition(TriggerAt); }
 		bGripBarsInMeshSpace = false;
 	}
 	FillMissingGripBars();
@@ -1962,6 +1964,7 @@ static TAutoConsoleVariable<float> CVarZSGripLeftBack(TEXT("zs.Grip.LeftBack"), 
 	TEXT("Third-person left hand on a handguard: cm drawn back toward the receiver from where it would be (0-20; never behind the handguard's start; the MG 42's bipod hold is left alone). A Fable review, 20 Dec: aimed, the left arm locked straight out."));
 static TAutoConsoleVariable<float> CVarZSGripPalmGap(TEXT("zs.Grip.PalmGap"), 0.14f,
 	TEXT("Third-person hands: the palm's surface this far out from the hand's bones, as a share of the hand's length."));
+static TAutoConsoleVariable<float> CVarZSGripPistolCant(TEXT("zs.Grip.PistolCant"), -20.f, TEXT("Pistols: degrees the support hand's fingers point down (-) or up from straight ahead."));
 static TAutoConsoleVariable<float> CVarZSGripCup(TEXT("zs.Grip.Cup"), 1.8f,
 	TEXT("Third-person pistol: the support hand wraps this much (cm) outside the grip, round the shooting hand's fingers."));
 static TAutoConsoleVariable<int32> CVarZSGripDebug(TEXT("zs.Grip.Debug"), 0,
@@ -2068,6 +2071,16 @@ void AZSWeaponBase::FillMissingGripBars()
 static TAutoConsoleVariable<int32> CVarZSGripTrue(TEXT("zs.Grip.True"), 1,
 	TEXT("Round 6: 1 = the raid's guns are held where their grip and handguard really are (Tools/Seal/hold_boxes.py), as rounded boxes, the fingers closing until they meet them; 0 = as before (centred ovals, corrected by the hold table, the right hand's fingers posed in Blender)."));
 
+bool AZSWeaponBase::FindTrigger(const TCHAR* Gun, FVector& Out)
+{
+	struct FTriggerRow { const TCHAR* Gun; FVector At; };
+	static const FTriggerRow Rows[] = {
+#include "ZSGunTriggers.inl"
+	};
+	for (const FTriggerRow& R : Rows) { if (FCString::Stricmp(R.Gun, Gun) == 0) { Out = R.At; return true; } }
+	return false;
+}
+
 bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 {
 	if (!GripBar.IsSet() || !GuardBar.IsSet())
@@ -2130,11 +2143,13 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 		H.B = Right.B + Cup;
 		H.Point = Right.Point - H.Axis * 1.2f;
 		H.Palm = Square(FVector(0.15f, 1.f, 0.f), H.Axis);
-		H.Fingers = (Ahead(H.Axis, H.Palm) * FMath::Cos(-0.35f) + H.Axis * FMath::Sin(-0.35f)).GetSafeNormal();
+		// (Canted down and forward over the other hand's fingers, as it is taught: the wrist straight behind it.)
+		const float Cant = FMath::DegreesToRadians(CVarZSGripPistolCant.GetValueOnGameThread());
+		H.Fingers = (Ahead(H.Axis, H.Palm) * FMath::Cos(Cant) + H.Axis * FMath::Sin(Cant)).GetSafeNormal();
 		H.Reach = Radius(H, -H.Palm) - Cup * 0.6f;
 		H.Along = CVarZSGripLeftAlong.GetValueOnGameThread();
 	}
-	else if (ForeGripBar.IsSet() && (bForeGripFixed || Attachments.Contains(TEXT("UB_VGRIP"))))
+	else if (ForeGripBar.IsSet() && (bForeGripFixed || HasForegrip()))
 	{
 		// A vertical grip: held like the pistol grip, mirrored.
 		OnBar(H, ForeGripBar);
@@ -2174,7 +2189,7 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 		const bool bModern = GH && FCString::Strncmp(GH->Gun, TEXT("SF"), 2) == 0;
 		if (bModern && Run > 1.f)
 		{
-			const float X = FMath::Min(GuardBar.From.X + Run * CVarZSGripModernAt.GetValueOnAnyThread(), GripBar.To.X + CVarZSGripModernReach.GetValueOnAnyThread() + (FCString::Stricmp(GH->Gun, TEXT("SFShot")) == 0 ? 11.f : 0.f));   // (the shotgun's: on the pump)
+			const float X = FMath::Min(GuardBar.From.X + Run * CVarZSGripModernAt.GetValueOnAnyThread(), GripBar.To.X + CVarZSGripModernReach.GetValueOnAnyThread() + (FCString::Stricmp(GH->Gun, TEXT("SFShot")) == 0 ? 14.f : 0.f));   // (the shotgun's: on the pump)
 			T = FMath::Clamp((X - GuardBar.From.X) / Run, 0.f, 1.f);
 		}
 		H.Point = FMath::Lerp(GuardBar.From, GuardBar.To, T);
@@ -2200,6 +2215,13 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 			H.B = GH->LeftHold[3];
 			if (GH->LeftHold[4] > 0.f) { UpDeg = GH->LeftHold[4]; }
 		}
+		if (UnderX > 0.f)
+		{
+			// (Behind the hand stop, or round the angled grip: where that sits, and as deep as the two together.)
+			H.Point.X = UnderX;
+			H.Point.Z -= UnderDrop * 0.5f;
+			H.B += UnderDrop * 0.5f;
+		}
 		const float Up = FMath::DegreesToRadians(UpDeg);
 		H.Palm = Square(FVector(0.f, FMath::Cos(Up), FMath::Sin(Up)), H.Axis);
 		FVector Round = FVector::CrossProduct(H.Axis, H.Palm).GetSafeNormal();
@@ -2213,6 +2235,12 @@ bool AZSWeaponBase::MakeHolds(FZSGripHold& Right, FZSGripHold& Left) const
 		H.Along = CVarZSGripLeftAlong.GetValueOnGameThread();
 	}
 	return true;
+}
+
+bool AZSWeaponBase::HasForegrip() const
+{
+	for (const TCHAR* A : { TEXT("UB_VGRIP"), TEXT("UB_STUBBY"), TEXT("UB_POD") }) { if (Attachments.Contains(FName(A))) { return true; } }
+	return false;
 }
 
 static TAutoConsoleVariable<int32> CVarZSGripTriggerAlways(TEXT("zs.Grip.TriggerAlways"), 1,
@@ -2342,6 +2370,10 @@ void ZSHoldR6Stance(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, 
 	}
 	W->HoldTwist = W->HoldBackLean = W->HoldElbowBack = W->HoldPosture = W->HoldRest = 0.f;
 	W->bHoldRightTurn = false;
+	if (ZSSealHold::Stance(W, Aim, Sprint))
+	{
+		return;
+	}
 	float V[ZSR6Num];
 	if (!Body || !ZSHoldR6Row(W, V) || !Body->DoesSocketExist(TEXT("pelvis")) || !Body->DoesSocketExist(TEXT("head")))
 	{
@@ -2428,6 +2460,11 @@ void ZSHoldR6Stance(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, 
 
 bool ZSPeriodCarry(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, float BodyYawDeg, float Crouch, float (&LR)[6], float (&SP)[6])
 {
+	// (The raid's guns: each its own way, ZSSealHoldTable.inl.)
+	if (ZSSealHold::Carry(W, Body, BodyYawDeg, Crouch, LR, SP))
+	{
+		return true;
+	}
 	// (Round 5: with zs.Hold.PerGun the gun's own row of the table gives the carry; the guns in zs.Hold.PerGunCarry take it
 	// even with zs.Hold.Period 0.)
 	const FZSGunHold* GH = (W && W->GunHold && CVarZSHoldPerGun.GetValueOnGameThread() != 0) ? W->GunHold : nullptr;
@@ -2514,6 +2551,9 @@ bool ZSPeriodCarry(const AZSWeaponBase* W, const USkeletalMeshComponent* Body, f
 	return true;
 }
 
+static TAutoConsoleVariable<int32> CVarZSGripBlade(TEXT("zs.Grip.Blade"), 1,
+	TEXT("31 Dec: 1 = aiming, the shooting finger goes to the gun's own trigger (ZSGunTriggers.inl) and the hand settles on the grip where it reaches; 0 = the fixed hook of zs.Grip.TriggerBend."));
+
 void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponToWorld, const FTransform& BodyXf, float HandLength, float Trigger) const
 {
 	const FQuat GunQ = WeaponToWorld.GetRotation();
@@ -2548,7 +2588,7 @@ void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponTo
 	// balance. Blended from the carry to the aim by Trigger, the gun coming up.)
 	// (Round 5, zs.Hold.PerGun: the same turns and the carry's hand place from the gun's own row, whatever zs.Hold.Period is.)
 	const FZSGunHold* GH = (GunHold && CVarZSHoldPerGun.GetValueOnAnyThread() != 0 && Stats.WeaponClass != EZSWeaponClass::Pistol) ? GunHold : nullptr;
-	const bool bHousingHold = ForeGripBar.IsSet() && (bForeGripFixed || Attachments.Contains(TEXT("UB_VGRIP")));
+	const bool bHousingHold = ForeGripBar.IsSet() && (bForeGripFixed || HasForegrip());
 	if ((CVarZSHoldPeriod.GetValueOnAnyThread() != 0 || GH) && Stats.WeaponClass != EZSWeaponClass::Pistol)
 	{
 		const float Up = FMath::Clamp(Trigger, 0.f, 1.f);
@@ -2620,6 +2660,16 @@ void AZSWeaponBase::FillBodyHandIK(FZSBodyHandIK& IK, const FTransform& WeaponTo
 		IK.bPoseLeft = CVarZSHoldPerGunLeft.GetValueOnAnyThread() != 0 && (!bHousingHold || bForeGripFixed);
 		IK.PoseAim = FMath::Clamp(Trigger, 0.f, 1.f);
 	}
+	IK.RightFit = bTrueBars && ZSSealHold::Has(this) ? 1 : 0;
+	if (bTriggerAt && CVarZSGripBlade.GetValueOnAnyThread() != 0)
+	{
+		// (Aiming, the pad of his pointing finger is on the trigger, and the hand sits as low on the grip as that takes.)
+		IK.TriggerPoint = At(TriggerAt);
+		IK.OnTrigger = FMath::Clamp(Trigger, 0.f, 1.f);
+		IK.HandLen = HandLength;
+		if (Stats.WeaponClass == EZSWeaponClass::Pistol && ZSSealHold::Has(this)) { IK.RightFit = 1; }
+	}
+	IK.bThumbsForward = Stats.WeaponClass == EZSWeaponClass::Pistol && ZSSealHold::Has(this);
 	IK.LeftFit = Stats.WeaponClass == EZSWeaponClass::Pistol ? 0 : (bHousingHold ? 2 : (GuardBar.IsSet() ? 1 : 0));
 	if (Stats.WeaponClass != EZSWeaponClass::Pistol && !bHousingHold && GuardBar.IsSet())
 	{

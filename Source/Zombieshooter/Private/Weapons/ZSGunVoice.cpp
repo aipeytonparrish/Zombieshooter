@@ -73,6 +73,17 @@ namespace
 		{ TEXT("SF_MK48"),     TEXT("MG"),  TEXT("MGM60"),     TEXT("MGM60"),     1.6f, CrackHeavy, 5, 0.90f, 0.08f, 0.95f, 1.06f, 0.95f, 0.92f, 1.15f, 1.1f, 0.90f, 0.92f, 0.94f },
 		{ TEXT("SF_BOLT"),     TEXT("DMR"), TEXT("DMRM82"),    TEXT("DMRM82"),    2.2f, CrackHeavy, 5, 1.00f, 0.13f, 0.95f, 1.06f, 1.00f, 0.90f, 1.20f, 0.9f, 0.90f, 0.95f, 1.00f },
 		{ TEXT("SF_PDW"),      TEXT("SMG"), TEXT("SMGPP2000"), TEXT("SMGPP2000"), 1.0f, CrackLight, 4, 0.75f, 0.06f, 1.10f, 1.08f, 1.05f, 1.20f, 0.70f, 0.9f, 1.15f, 0.98f, 1.05f },
+		// (31 Dec: the armoury's ten new long guns.)
+		{ TEXT("SF_SMG"),        TEXT("SMG"),  TEXT("SMGMP7"),      TEXT("SMGMP7"),      1.f, CrackLight, 4, 0.7f, 0.06f, 1.f, 1.05f, 0.96f, 1.1f, 0.75f, 1.f, 1.05f, 0.97f, 1.f },
+		{ TEXT("SF_BLK"),        TEXT("AR"),   TEXT("ARM416"),      TEXT("ARM416"),      1.4f, CrackDull, 5, 0.85f, 0.09f, 0.92f, 1.04f, 0.9f, 0.92f, 1.1f, 1.f, 0.96f, 0.94f, 0.96f },
+		{ TEXT("SF_LONG"),       TEXT("AR"),   TEXT("ARM16"),       TEXT("ARM16"),       1.4f, CrackSharp, 5, 0.95f, 0.09f, 1.f, 1.03f, 0.98f, 1.f, 1.05f, 1.f, 1.f, 0.94f, 1.f },
+		{ TEXT("SF_SPR"),        TEXT("DMR"),  TEXT("DMRMK12"),     TEXT("DMRMK12"),     1.6f, CrackSharp, 5, 0.95f, 0.08f, 1.06f, 1.03f, 1.04f, 1.02f, 0.95f, 1.f, 1.06f, 0.95f, 1.03f },
+		{ TEXT("SF_EBR"),        TEXT("SR"),   TEXT("SRM39"),       TEXT("SRM39"),       1.6f, CrackHeavy, 5, 1.f, 0.11f, 1.02f, 1.05f, 1.02f, 0.95f, 1.12f, 0.9f, 1.f, 0.95f, 1.03f },
+		{ TEXT("SF_AR10"),       TEXT("AR"),   TEXT("ARG3"),        TEXT("ARG3"),        1.4f, CrackHeavy, 5, 0.95f, 0.09f, 1.05f, 1.06f, 1.f, 0.96f, 1.12f, 1.f, 0.98f, 0.94f, 0.97f },
+		{ TEXT("SF_AUTO"),       TEXT("SG"),   TEXT("SGM1014"),     TEXT("SGM1014"),     1.4f, CrackHeavy, 5, 0.9f, 0.11f, 0.92f, 1.08f, 1.03f, 0.86f, 1.25f, 1.1f, 1.05f, 0.94f, 1.02f },
+		{ TEXT("SF_FIFTY"),      TEXT("DMR"),  TEXT("DMRM82"),      TEXT("DMRM82"),      2.2f, CrackHeavy, 5, 1.f, 0.15f, 0.82f, 1.12f, 0.86f, 0.72f, 1.5f, 0.9f, 0.8f, 0.95f, 0.88f },
+		{ TEXT("SF_MG60"),       TEXT("MG"),   TEXT("MGM240"),      TEXT("MGM240"),      1.6f, CrackHeavy, 5, 0.9f, 0.09f, 0.9f, 1.06f, 0.93f, 0.9f, 1.2f, 1.1f, 0.86f, 0.92f, 0.92f },
+		{ TEXT("SF_AKS"),        TEXT("AR"),   TEXT("ARAK74U"),     TEXT("ARAK74M"),     1.4f, CrackSharp, 5, 0.95f, 0.08f, 1.08f, 1.05f, 1.02f, 1.f, 1.f, 1.1f, 1.02f, 0.93f, 1.02f },
 		{ TEXT("SF_AK"),       TEXT("AR"),  TEXT("ARAK47"),    TEXT("ARAK74M"),   1.4f, CrackHeavy, 5, 0.90f, 0.09f, 1.00f, 1.05f, 0.97f, 0.92f, 1.10f, 1.1f, 0.90f, 0.93f, 0.95f },
 		{ TEXT("SF_PKM"),      TEXT("MG"),  TEXT("MGPKP"),     TEXT("MGPKP"),     1.4f, CrackHeavy, 5, 0.95f, 0.08f, 1.00f, 1.08f, 0.96f, 0.92f, 1.15f, 1.1f, 0.90f, 0.92f, 0.95f },
 		{ TEXT("SF_SVD"),      TEXT("DMR"), TEXT("DMRSVD"),    TEXT("DMRSVD"),    1.2f, CrackSharp, 5, 1.00f, 0.10f, 1.00f, 1.05f, 0.98f, 0.95f, 1.10f, 1.0f, 0.95f, 0.95f, 1.00f },
@@ -116,7 +127,9 @@ namespace
 	USoundBase* Body(const FGun& G) { return Load(FString::Printf(TEXT("/Game/WeaponVerse1/Source/Fires/Field/5M/%s/Audio/%s_Fire_5M"), G.Kind, G.Fire)); }
 	USoundBase* Tail(const FGun& G, bool bRoom)
 	{
-		return Load(FString::Printf(TEXT("/Game/WeaponVerse1/Source/Fires/Field/%s/%s/Audio/%s_Fire_%s"), bRoom ? TEXT("25M") : TEXT("100M"), G.Kind, G.Fire, bRoom ? TEXT("25M") : TEXT("100M")));
+		// (The pack keeps one of its far submachine guns in the shotguns' folder.)
+		const TCHAR* Kind = !bRoom && FString(G.Fire) == TEXT("SMGMP7") ? TEXT("SG") : G.Kind;
+		return Load(FString::Printf(TEXT("/Game/WeaponVerse1/Source/Fires/Field/%s/%s/Audio/%s_Fire_%s"), bRoom ? TEXT("25M") : TEXT("100M"), Kind, G.Fire, bRoom ? TEXT("25M") : TEXT("100M")));
 	}
 	USoundBase* Silenced(const FGun& G)
 	{
@@ -126,7 +139,7 @@ namespace
 		if (Name == TEXT("SMGUMP25")) { Name = TEXT("SMGUMP45"); }
 		else if (Name == TEXT("DMRM82")) { Name = TEXT("DMRSKS"); }
 		else if (Name == TEXT("ARM4")) { Name = TEXT("ARM4A1"); }
-		else if (Name == TEXT("ARAK47")) { Name = TEXT("ARAK74M"); }
+		else if (Name == TEXT("ARAK47") || Name == TEXT("ARAK74U")) { Name = TEXT("ARAK74M"); }
 		else if (Name.StartsWith(TEXT("SG"))) { return nullptr; }
 		return Load(FString::Printf(TEXT("/Game/WeaponVerse1/Source/Fires_Silencer/Dry/%s/Audio/%s_Fire_Sil"), G.Kind, *Name));
 	}

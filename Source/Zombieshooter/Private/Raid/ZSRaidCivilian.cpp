@@ -320,7 +320,7 @@ void AZSRaidCivilian::BeginPlay()
 
 bool UZSCivilianAnimInstance::SetJob(int32 Job)
 {
-	static const TCHAR* Clips[] = { nullptr, TEXT("CivTea"), TEXT("CivTalk"), TEXT("CivHoe"), TEXT("CivStall"), TEXT("CivKnead"), TEXT("CivElder") };
+	static const TCHAR* Clips[] = { nullptr, TEXT("CivTea"), TEXT("CivTalk"), TEXT("CivHoe"), TEXT("CivStall"), TEXT("CivKnead"), TEXT("CivElder"), TEXT("HeloSit") };
 	JobSeq = Job > 0 && Job < UE_ARRAY_COUNT(Clips) ? Load(*FString::Printf(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_%s.A_ZS_Seal_%s"), Clips[Job], Clips[Job])) : nullptr;
 	JobId = JobSeq ? Job : 0;
 	return JobSeq != nullptr;
@@ -523,6 +523,11 @@ void AZSRaidCivilian::StopMoving()
 
 void AZSRaidCivilian::HearShooting(const FVector& Where)
 {
+	if (bCaptive)
+	{
+		if (FVector::Dist(Where, GetActorLocation()) < 3500.f) { FearAt = GetWorld()->GetTimeSeconds(); }
+		return;
+	}
 	if (State == EZSCivState::Dead || State == EZSCivState::Cower || State == EZSCivState::Flee)
 	{
 		return;
@@ -558,6 +563,22 @@ void AZSRaidCivilian::Tick(float DeltaSeconds)
 	{
 		BodyAnim->Speed = GetVelocity().Size2D();
 		TickTool();
+		// (His capsule stands on the high side of a slope and left him a few centimetres in the air: down, or up, to the ground his own feet are over.)
+		if (GetMesh()->WasRecentlyRendered(0.3f) && GetCharacterMovement()->IsMovingOnGround())
+		{
+			const float Base = GetActorLocation().Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			float Off = 0.f;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSCivFeet), false, this);
+			for (const FName Bone : { FName(TEXT("ball_l")), FName(TEXT("ball_r")) })
+			{
+				const FVector F = GetMesh()->GetBoneLocation(Bone);
+				FHitResult Hit;
+				if (GetWorld()->LineTraceSingleByObjectType(Hit, FVector(F.X, F.Y, Base + 45.f), FVector(F.X, F.Y, Base - 45.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && !Hit.bStartPenetrating && !(Hit.GetComponent() && Hit.GetComponent()->CanCharacterStepUpOn == ECB_No)) { Off += 0.5f * FMath::Clamp(static_cast<float>(Hit.ImpactPoint.Z) - Base, -20.f, 30.f); }
+			}
+			FVector Rel = GetMesh()->GetRelativeLocation();
+			Rel.Z = FMath::FInterpTo(static_cast<float>(Rel.Z), static_cast<float>(GetBaseTranslationOffset().Z) + Off, DeltaSeconds, 8.f);
+			GetMesh()->SetRelativeLocation(Rel);
+		}
 	}
 	switch (State)
 	{
@@ -605,6 +626,9 @@ void AZSRaidCivilian::Tick(float DeltaSeconds)
 			WantYaw = (GetActorLocation() - FearFrom).Rotation().Yaw;
 		}
 		break;
+	case EZSCivState::Follow:
+		TickFollow(Now, bArrived);
+		break;
 	case EZSCivState::Cower:
 	{
 		const FRotator R = GetActorRotation();
@@ -633,7 +657,65 @@ float AZSRaidCivilian::TakeDamage(float Damage, const FDamageEvent& DamageEvent,
 		LastHitLocation = GetChestLocation();
 		LastHitDirection = DamageCauser ? (GetActorLocation() - DamageCauser->GetActorLocation()).GetSafeNormal() : -GetActorForwardVector();
 	}
+	// (He cannot keep his own head down as you do: a stray that was not meant for him costs him a third.)
+	if (bCaptive && !(EventInstigator && EventInstigator->IsPlayerController())) { Damage *= 0.33f; }
 	return Super::TakeDamage(Damage, DamageEvent, EventInstigator, DamageCauser);
+}
+
+void AZSRaidCivilian::Hold()
+{
+	bCaptive = true;
+	Health->MaxHealth = 180.f;
+	Health->Heal(180.f);
+	SetState(EZSCivState::Cower);
+}
+
+void AZSRaidCivilian::Free(AActor* Who)
+{
+	if (State == EZSCivState::Dead) { return; }
+	Lead = Who;
+	SetState(EZSCivState::Follow);
+}
+
+void AZSRaidCivilian::RideIn(AActor* Craft, const FVector& At, float Yaw)
+{
+	if (!Craft || State == EZSCivState::Dead) { return; }
+	StopMoving();
+	// (Sat on the bench like the team, and at once: he stood in the cabin with his hands up, through the man on the bench.)
+	if (BodyAnim) { BodyAnim->SetJob(7); BodyAnim->bCower = false; BodyAnim->Speed = 0.f; BodyAnim->SettleNow(); }
+	SetCanBeDamaged(false);
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SetActorTickEnabled(false);
+	AttachToActor(Craft, FAttachmentTransformRules::KeepWorldTransform);
+	SetActorRelativeLocation(At + FVector(0.f, 0.f, GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
+	SetActorRelativeRotation(FRotator(0.f, Yaw, 0.f));
+}
+
+void AZSRaidCivilian::TickFollow(double Now, bool bArrived)
+{
+	const AActor* Who = Lead.Get();
+	if (!Who) { return; }
+	const FVector To = Who->GetActorLocation() - GetActorLocation();
+	const float D = To.Size2D();
+	const bool bNear = D < 270.f && FMath::Abs(To.Z) < 170.f;
+	if (BodyAnim)
+	{
+		// (Low when his man is low, or when there is shooting about; up again to move.)
+		const ACharacter* Man = Cast<ACharacter>(Who);
+		BodyAnim->bCower = GetVelocity().Size2D() < 25.f && bNear && ((Man && Man->bIsCrouched) || Now - FearAt < 2.5);
+	}
+	if (bNear)
+	{
+		if (bMoving) { StopMoving(); }
+		const FRotator R = GetActorRotation();
+		SetActorRotation(FRotator(0.f, FMath::FixedTurn(R.Yaw, To.Rotation().Yaw, 140.f * GetWorld()->GetDeltaSeconds()), 0.f));
+		return;
+	}
+	if (Now < NextStep) { return; }
+	NextStep = Now + 0.45;
+	MoveTo(Who->GetActorLocation() - To.GetSafeNormal2D() * 170.f, D > 750.f ? 520.f : D > 420.f ? 370.f : 230.f);
 }
 
 void AZSRaidCivilian::HandleDamaged(UZSHealthComponent* HealthComp, float Damage, const UDamageType* DamageType, AController* InstigatedBy, AActor* DamageCauser)
@@ -645,6 +727,13 @@ void AZSRaidCivilian::HandleDamaged(UZSHealthComponent* HealthComp, float Damage
 	if (HealthComp && (HealthComp->IsDead() || HealthComp->GetHealth() <= 0.f))
 	{
 		return;   // (HandleDeath has it: the health is told of the damage before it marks him dead)
+	}
+	if (bCaptive)
+	{
+		// (On his feet still, or nobody gets him out; only your own round is on your record.)
+		FearAt = GetWorld()->GetTimeSeconds();
+		if (Raid.IsValid() && InstigatedBy && InstigatedBy->IsPlayerController()) { Raid->CivilianHurt(this, InstigatedBy, false); }
+		return;
 	}
 	// Hurt: down where he is, and the team leader hears about it.
 	StopMoving();

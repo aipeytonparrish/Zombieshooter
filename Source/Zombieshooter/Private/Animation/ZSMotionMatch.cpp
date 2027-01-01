@@ -536,7 +536,7 @@ bool Prepare()
 		return false;
 	}
 	const double From = FPlatformTime::Seconds();
-	while (NextName < UE_ARRAY_COUNT(Names) && FPlatformTime::Seconds() - From < 0.0015)
+	while (NextName < UE_ARRAY_COUNT(Names) && FPlatformTime::Seconds() - From < (NextName < 40 ? 0.0015 : 0.004))
 	{
 		const FString Short = FPaths::GetBaseFilename(Names[NextName]);
 		const FString Base = FString(TEXT("A_Manny_Rifle_")) + Short;

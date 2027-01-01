@@ -221,6 +221,13 @@ UInstancedStaticMeshComponent* AZSSealMap::AddGroup(UStaticMesh* Mesh, bool bSol
 	if (bSolid)
 	{
 		C->SetCollisionProfileName(TEXT("BlockAll"));
+		// (Things in a room are not its floor: men walked up onto the tea table and stood in the pots - 31 Dec, the body check.)
+		static const TSet<FString> Loose = { TEXT("SM_table_low"), TEXT("SM_pots"), TEXT("SM_sacks"), TEXT("SM_firewood"), TEXT("SM_jerrycans"), TEXT("SM_satdish"), TEXT("SM_weapon_rack"), TEXT("SM_motorbike"), TEXT("SM_generator"), TEXT("SM_oven"), TEXT("SM_pump"), TEXT("SM_cart"), TEXT("SM_radio_desk") };
+		if (Loose.Contains(Mesh->GetName()))
+		{
+			C->CanCharacterStepUpOn = ECB_No;
+			C->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.f));
+		}
 	}
 	else
 	{

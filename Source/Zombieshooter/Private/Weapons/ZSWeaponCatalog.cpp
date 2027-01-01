@@ -20,6 +20,10 @@ namespace ZSWeaponCatalog
 				NSLOCTEXT("ZS", "Cat_SFPistolD", "The team's sidearm: fifteen rounds of 9 mm and a light under the barrel.") });
 			E.Add({ TEXT("SF_COMPACT"), AZSWeapon_SFCompact::StaticClass(), NSLOCTEXT("ZS", "Cat_SFCompact", "MK27 Pistol"), false, false, 250, 1, {},
 				NSLOCTEXT("ZS", "Cat_SFCompactD", "Smaller, lighter, thirteen rounds of 9 mm.") });
+			E.Add({ TEXT("SF_P45"), AZSWeapon_SFP45::StaticClass(), NSLOCTEXT("ZS", "Cat_SFP45", "Full-Size .45 Pistol"), false, false, 250, 1, {},
+				NSLOCTEXT("ZS", "Cat_SFP45D", "Twelve rounds of .45 and a threaded barrel. Big, and it knows it.") });
+			E.Add({ TEXT("SF_P1911"), AZSWeapon_SFP1911::StaticClass(), NSLOCTEXT("ZS", "Cat_SFP1911", "M1911 .45 Pistol"), false, false, 250, 1, {},
+				NSLOCTEXT("ZS", "Cat_SFP1911D", "Eight rounds of .45 behind walnut. A hundred years old and still first choice for some.") });
 			E.Add({ TEXT("AR_M4"), AZSWeapon_TacticalAR::StaticClass(), NSLOCTEXT("ZS", "Cat_M4", "M4 Tactical"), true, true, 900, 1,
 				{ TEXT("OPT_REDDOT"), TEXT("MUZ_SUPPRESSOR"), TEXT("MUZ_BRAKE"), TEXT("UB_VGRIP"), TEXT("MAG_EXT"), TEXT("STK_LIGHT") },
 				NSLOCTEXT("ZS", "Cat_M4D", "Versatile 5.56 rifle. Auto / burst / semi, 30 rounds, controllable recoil.") });
@@ -114,6 +118,26 @@ namespace ZSWeaponCatalog
 				NSLOCTEXT("ZS", "Cat_SFBoltD", "Five rounds of .300 magnum and a bolt to work between them."));
 			Gun(TEXT("SF_PDW"), AZSWeapon_SFPDW::StaticClass(), NSLOCTEXT("ZS", "Cat_SFPDW", "Compact PDW"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFPDWD", "Small, quick, forty rounds."));
+			Gun(TEXT("SF_SMG"), AZSWeapon_SFSMG::StaticClass(), NSLOCTEXT("ZS", "Cat_SFSMG", "SD9 Submachine Gun"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFSMGD", "Nine millimetre with the suppressor built round the barrel. The bolt is the loudest part of it."));
+			Gun(TEXT("SF_BLK"), AZSWeapon_SFBLK::StaticClass(), NSLOCTEXT("ZS", "Cat_SFBLK", ".300 Quiet Carbine"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFBLKD", "A heavy slow bullet and a suppressor nobody takes off."));
+			Gun(TEXT("SF_LONG"), AZSWeapon_SFLong::StaticClass(), NSLOCTEXT("ZS", "Cat_SFLong", "M16A4 Rifle"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFLongD", "Twenty inches of barrel and a carrying handle. No glass, no rails, no trouble."));
+			Gun(TEXT("SF_SPR"), AZSWeapon_SFSPR::StaticClass(), NSLOCTEXT("ZS", "Cat_SFSPR", "MK12 Special Purpose Rifle"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFSPRD", "A 5.56 built for the far end of the orchard. Kicks like nothing at all."));
+			Gun(TEXT("SF_EBR"), AZSWeapon_SFEBR::StaticClass(), NSLOCTEXT("ZS", "Cat_SFEBR", "Scout Chassis Rifle"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFEBRD", "Ten rounds of 7.62 and a short bolt in an aluminium chassis. Half the weight of the big one."));
+			Gun(TEXT("SF_AR10"), AZSWeapon_SFAR10::StaticClass(), NSLOCTEXT("ZS", "Cat_SFAR10", "M110K Carbine"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFAR10D", "The carbine he already knows, in 7.62."));
+			Gun(TEXT("SF_AUTO"), AZSWeapon_SFAuto::StaticClass(), NSLOCTEXT("ZS", "Cat_SFAuto", "M1014 Shotgun"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFAutoD", "Seven shells as fast as he can pull. Nobody has to work the forend."));
+			Gun(TEXT("SF_FIFTY"), AZSWeapon_SFFifty::StaticClass(), NSLOCTEXT("ZS", "Cat_SFFifty", "M107 Anti-Materiel Rifle"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFFiftyD", "Half an inch across. It was made for engines."));
+			Gun(TEXT("SF_MG60"), AZSWeapon_SFMG60::StaticClass(), NSLOCTEXT("ZS", "Cat_SFMG60", "MK43 Machine Gun"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFMG60D", "The old Teams' gun, cut down, with a grip under the barrel. Slow, and it does not stop."));
+			Gun(TEXT("SF_AKS"), AZSWeapon_SFAKS::StaticClass(), NSLOCTEXT("ZS", "Cat_SFAKS", "Captured Short AK"), false, 2200, 1,
+				NSLOCTEXT("ZS", "Cat_SFAKSD", "Folded, it fits under a coat. It came out from under one."));
 			Gun(TEXT("SF_AK"), AZSWeapon_SFAK::StaticClass(), NSLOCTEXT("ZS", "Cat_SFAK", "AKM"), false, 2200, 1,
 				NSLOCTEXT("ZS", "Cat_SFAKD", "Taken off the valley's men: old wood, worn steel, still hits hard."));
 			Gun(TEXT("SF_PKM"), AZSWeapon_SFPKM::StaticClass(), NSLOCTEXT("ZS", "Cat_SFPKM", "PKM"), false, 2200, 1,
@@ -170,6 +194,20 @@ namespace ZSWeaponCatalog
 			A.Add({ TEXT("OPT_LPVO"), NSLOCTEXT("ZS", "Att_Lpvo", "Variable Scope"), EZSAttachmentSlot::Optic, 4200, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.1f; } });
 			A.Add({ TEXT("MUZ_CAN"), NSLOCTEXT("ZS", "Att_Can", "Heavy Suppressor"), EZSAttachmentSlot::Muzzle, 1800, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.04f; for (FVector2D& R : S.RecoilPattern) { R *= 0.95f; } } });
 			A.Add({ TEXT("UB_BIPOD"), NSLOCTEXT("ZS", "Att_Bipod", "Folding Bipod"), EZSAttachmentSlot::Underbarrel, 1400, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.05f; S.SwayScale *= 0.7f; } });
+			A.Add({ TEXT("OPT_REFLEX"), NSLOCTEXT("ZS", "Att_Reflex7", "Mini Reflex"), EZSAttachmentSlot::Optic, 1100, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.86f; } });
+			A.Add({ TEXT("OPT_TUBE"), NSLOCTEXT("ZS", "Att_Tube7", "Long Tube Red Dot"), EZSAttachmentSlot::Optic, 1300, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.93f; S.MoveSpread *= 0.92f; } });
+			A.Add({ TEXT("OPT_HYBRID"), NSLOCTEXT("ZS", "Att_Hybrid7", "Holo and Magnifier, 3x"), EZSAttachmentSlot::Optic, 2600, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.03f; } });
+			A.Add({ TEXT("OPT_PIGGY"), NSLOCTEXT("ZS", "Att_Piggy7", "Six-Power and Backup Dot"), EZSAttachmentSlot::Optic, 6200, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.12f; } });
+			A.Add({ TEXT("OPT_TEN"), NSLOCTEXT("ZS", "Att_Ten7", "Long Range Scope, 8x"), EZSAttachmentSlot::Optic, 7800, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.18f; S.SwayScale *= 0.9f; } });
+			A.Add({ TEXT("MUZ_SHORT"), NSLOCTEXT("ZS", "Att_Short7", "Short Suppressor"), EZSAttachmentSlot::Muzzle, 1500, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.97f; } });
+			A.Add({ TEXT("MUZ_PRONG"), NSLOCTEXT("ZS", "Att_Prong7", "Four-Prong Flash Hider"), EZSAttachmentSlot::Muzzle, 700, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.98f; } });
+			A.Add({ TEXT("UB_STUBBY"), NSLOCTEXT("ZS", "Att_Stubby7", "Stubby Grip"), EZSAttachmentSlot::Underbarrel, 700, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.96f; for (FVector2D& R : S.RecoilPattern) { R *= 0.93f; } } });
+			A.Add({ TEXT("UB_ANGLED"), NSLOCTEXT("ZS", "Att_Angled7", "Angled Grip"), EZSAttachmentSlot::Underbarrel, 950, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.93f; for (FVector2D& R : S.RecoilPattern) { R *= 0.95f; } } });
+			A.Add({ TEXT("UB_STOP"), NSLOCTEXT("ZS", "Att_Stop7", "Hand Stop"), EZSAttachmentSlot::Underbarrel, 450, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.95f; } });
+			A.Add({ TEXT("UB_POD"), NSLOCTEXT("ZS", "Att_Pod7", "Grip With Legs"), EZSAttachmentSlot::Underbarrel, 1900, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.03f; S.SwayScale *= 0.8f; for (FVector2D& R : S.RecoilPattern) { R *= 0.92f; } } });
+			A.Add({ TEXT("LAS_MINI"), NSLOCTEXT("ZS", "Att_Mini7", "Pocket Laser"), EZSAttachmentSlot::Laser, 700, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.bLaser = true; S.HipSpread *= 0.8f; } });
+			A.Add({ TEXT("LAS_DUAL"), NSLOCTEXT("ZS", "Att_Dual7", "Twin Beam Unit"), EZSAttachmentSlot::Laser, 3400, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.bLaser = true; S.bTacLight = true; S.HipSpread *= 0.7f; } });
+			A.Add({ TEXT("LAS_BIG"), NSLOCTEXT("ZS", "Att_Big7", "Long Throw Light"), EZSAttachmentSlot::Laser, 1700, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.bTacLight = true; S.HipSpread *= 0.92f; } });
 			A.Add({ TEXT("MUZ_BRAKE"), NSLOCTEXT("ZS", "Att_Brake", "Muzzle Brake"), EZSAttachmentSlot::Muzzle, 550, 4,
 				NSLOCTEXT("ZS", "Att_BrakeD", "-18 % vertical recoil."),
 				[](FZSWeaponStats& S) { for (FVector2D& R : S.RecoilPattern) { R.Y *= 0.82f; } } });

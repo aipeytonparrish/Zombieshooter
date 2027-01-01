@@ -49,6 +49,8 @@ namespace ZSSealKit
 	FString Text(const FKit& Kit);
 	/** Slots that cannot be left empty. */
 	bool Needed(ESlot S);
+	/** Whether night vision clips to this (a helmet with a shroud at the front). */
+	bool TakesNvg(FName Head);
 	bool Owns(const FZSSealState& St, const FItem& I);
 	bool OwnsDye(const FZSSealState& St, EDye Kind, const FDye& D);
 	FName DyeKey(EDye Kind, const FDye& D);

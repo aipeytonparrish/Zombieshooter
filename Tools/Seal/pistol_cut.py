@@ -5,7 +5,7 @@ import bmesh
 import sys
 
 ROOT = sys.argv[sys.argv.index("--") + 1]
-CUTS = {"SFPistol": 0.0262, "SFP27": 0.0398}      # (the slide's lower edge over the frame, metres)
+CUTS = {"SFPistol": 0.0262, "SFP27": 0.0398, "SFP45": 0.0432, "SFP1911": 0.0397}      # (the slide's lower edge over the frame, metres)
 for gun, CUT, part, inner in [(g, c, p, i) for g, c in CUTS.items() for p, i in (("Slide", True), ("Frame", False))]:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.fbx(filepath=ROOT + "/Saved/Blender/Meshy/SM_ZS_%s/SM_ZS_%s.fbx" % (gun, gun))

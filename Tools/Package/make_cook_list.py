@@ -13,7 +13,7 @@ FOLDERS = ["ZS_Imported/Seal", "ZS/Seal", "UltraDynamicSky/Sound/Environment/For
            "RealWeaponSoundFX/Bullet_Sound_FX", "Dodge_Animations/UE4/Animations/Roll", "textures"]
 # Everything these files name (scan(): the rest are the older games' own).
 OURS = re.compile(r"^(ZSSeal\w*|ZSBlast|ZSPlayer\w*|ZSWeapon\w*|ZSGun\w*|ZSRaid(GunFX|Soldier\w*|Terrain|Audio|Truck|Casualty|Civilian\w*|Mission|Squad|GunPickup)|ZSGameMode_Raid|ZSHUD\w*|ZSBlood\w*|ZSDroppedMag|ZSGrenade\w*|ZSCoverComponent|ZSForgedRounds|ZSCharacterCatalog|ZSMotionMatch|ZSGoreSubsystem|ZSRain|ZSFrontEndGameMode)\.")
-VOICES = re.compile(r"/Audio/(ARM4|ARM4A1|ARM416|ARSCAR|ARAK47|ARAK74M|DMRMK12|DMRM82|DMRSVD|DMRSKS|DMRQBU|MGM249|MGM240|MGRPK74M|MGM60|MGPKP|SGM1014|SMGPP2000|SMGMP7|PSP\w+?)_")
+VOICES = re.compile(r"/Audio/(ARM4|ARM4A1|ARM416|ARSCAR|ARAK47|ARAK74M|DMRMK12|DMRM82|DMRSVD|DMRSKS|DMRQBU|MGM249|MGM240|MGRPK74M|MGM60|MGPKP|SGM1014|SMGPP2000|SMGMP7|ARM16|SRM39|ARG3|ARAK74U|PSP\w+?)_")
 # The engine's own that nothing else asks for (the sky's clouds take theirs by name).
 ENGINE = ["/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst"]
 GUNS = re.compile(r"ZS_Imported/Weapons/Collection/SF")

@@ -119,6 +119,8 @@ public:
 	float GetLeanCameraRoll() const;
 	/** Hold a lean: -1 left, +1 right, 0 let go. The camera moves to that shoulder. (The lean buttons; tests.) */
 	void SetLeanHeld(int32 Side);
+	/** One click of a lean button: over to that side and stay, or back up when he is there already. */
+	void ClickLean(int32 Side);
 	/**
 	 * Where a point on the held gun is actually seen: the arms and gun are drawn with their own FOV and pulled toward
 	 * the eye, so world-space effects (muzzle flash) must be moved to match. Returns the point unchanged in third person.

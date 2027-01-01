@@ -680,7 +680,8 @@ void UZSPlayerBodyAnimInstance::UpdateFeet(float Dt)
 			}
 			const FVector F = Mesh->GetBoneLocation(Bone);
 			FHitResult Hit;
-			if (GetWorld()->LineTraceSingleByObjectType(Hit, FVector(F.X, F.Y, Base + 45.f), FVector(F.X, F.Y, Base - 50.f), Obj, Q) && !Hit.bStartPenetrating)
+			if (GetWorld()->LineTraceSingleByObjectType(Hit, FVector(F.X, F.Y, Base + 45.f), FVector(F.X, F.Y, Base - 50.f), Obj, Q) && !Hit.bStartPenetrating
+				&& !(Hit.GetComponent() && Hit.GetComponent()->CanCharacterStepUpOn == ECB_No))   // (a sack or a table by his knee is not the floor)
 			{
 				Out = FMath::Clamp(Hit.ImpactPoint.Z - Base, -40.f, 35.f) / Scale;
 				// (Ground, not the edge of a rock or a wall: up to about 32 degrees the sole lies on it, past that it stays as it is.)
@@ -690,8 +691,10 @@ void UZSPlayerBodyAnimInstance::UpdateFeet(float Dt)
 		Probe(TEXT("foot_l"), WantL, LieL);
 		Probe(TEXT("foot_r"), WantR, LieR);
 	}
-	FootOffL = FMath::FInterpTo(FootOffL, WantL, Dt, 14.f);
-	FootOffR = FMath::FInterpTo(FootOffR, WantR, Dt, 14.f);
+	// (Quicker the faster he goes: on a slope a running foot was up to seven centimetres in the ground, a step behind it.)
+	const float Keep = 14.f + 22.f * (Move ? FMath::Clamp((static_cast<float>(Move->Velocity.Size2D()) - 120.f) / 200.f, 0.f, 1.f) : 0.f);
+	FootOffL = FMath::FInterpTo(FootOffL, WantL, Dt, Keep);
+	FootOffR = FMath::FInterpTo(FootOffR, WantR, Dt, Keep);
 	GroundOffL = FMath::VInterpTo(GroundOffL, LieL, Dt, 11.f).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
 	GroundOffR = FMath::VInterpTo(GroundOffR, LieR, Dt, 11.f).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
 	// (The hips come down only as far as the lower foot needs, never up: a foot on a step bends its own knee.)
@@ -1154,10 +1157,13 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 		if (const ZSMotionMatch::FClip* C = ZSMotionMatch::GetClip(MatchState.Clip))
 		{
 			const int32 Before = Out.Num();
-			AddLayer(Out, C->Seq, MatchState.Time, (StandAll + (Input.bMatchCrouch ? Ground * CrouchAlpha * (1.f - ProneW) : 0.f)) * Matched, C->bLoop);
+			// (The SEAL raid, 31 Dec: standing still over the sights he keeps the rifle set's own stance - the knees soft, the
+			// chest behind the gun, the head down to it. The matched set's aiming idle stood him bolt upright, the sight at his chin.)
+			const bool bOwnStance = Input.bUpright && C->Kind == ZSMotionMatch::EKind::Idle && (C->Stance == ZSMotionMatch::EStance::StandAim || (C->Stance == ZSMotionMatch::EStance::CrouchAim && CrouchIdle));
+			AddLayer(Out, bOwnStance ? (C->Stance == ZSMotionMatch::EStance::CrouchAim ? CrouchIdle.Get() : Idle.Get()) : C->Seq, bOwnStance ? IdleTime : MatchState.Time, (StandAll + (Input.bMatchCrouch ? Ground * CrouchAlpha * (1.f - ProneW) : 0.f)) * Matched, C->bLoop);
 			if (Out.Num() > Before)
 			{
-				Out.Last().bLockRoot = true;   // (the capsule does the travelling)
+				Out.Last().bLockRoot = !bOwnStance;   // (the capsule does the travelling)
 			}
 		}
 	}
@@ -1344,6 +1350,11 @@ void UZSPlayerBodyAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 FAnimInstanceProxy* UZSPlayerBodyAnimInstance::CreateAnimInstanceProxy()
 {
 	return new FZSBodyAnimProxy(this);
+}
+
+float UZSPlayerBodyAnimInstance::GetTriggerGap() const
+{
+	return GetProxyOnAnyThread<FZSBodyAnimProxy>().TriggerOff;
 }
 
 float UZSPlayerBodyAnimInstance::GetRightGripGap() const
@@ -1666,6 +1677,95 @@ void ZSHandGrip::EaseLeft(const FZSBodyHandIK& IK, const FZSHandWrap& Wrap, cons
 	Fit.bSet = true;
 }
 
+static TAutoConsoleVariable<FString> CVarZSGripFitRight(TEXT("zs.Grip.FitRight"), TEXT("-14:14:-12:8"),
+	TEXT("The raid's guns: how far the shooting hand may settle on its grip to keep the wrist straight - round it (least:most degrees) and tipped along it (least:most; + = the fingers up). 0:0:0:0 = square on it."));
+
+namespace
+{
+	// (The same bar, the other hand: the hold's own fields in the left hand's place.)
+	FZSBodyHandIK AsLeft(const FZSBodyHandIK& IK)
+	{
+		FZSBodyHandIK M;
+		M.Gun = IK.Gun;
+		M.Left = IK.Right;
+		M.LeftFingers = IK.RightFingers;
+		M.LeftPalm = IK.RightPalm;
+		return M;
+	}
+}
+
+void ZSHandGrip::PlaceRight(FZSBodyHandIK& IK, const FFit& Fit)
+{
+	if (IK.RightFit == 0 || !Fit.bSet) { return; }
+	const FLeftBar Bar(AsLeft(IK), IK.RightWrap);
+	FVector Wrist, F, P;
+	IK.RightWrap.Point -= IK.RightWrap.Axis.GetSafeNormal() * Fit.Slide;
+	Bar.At(Fit.Roll, Fit.Slant, IK.RightWrap.Point, Wrist, F, P);
+	IK.Right = Wrist;
+	IK.RightFingers = F;
+	IK.RightPalm = P;
+}
+
+void ZSHandGrip::EaseRight(const FZSBodyHandIK& IK, const FVector& Elbow, float Dt, FFit& Fit)
+{
+	if (IK.RightFit == 0) { Fit = FFit(); return; }
+	const FLeftBar Bar(AsLeft(IK), IK.RightWrap);
+	float V[4] = { -14.f, 14.f, -12.f, 8.f };
+	{
+		TArray<FString> N;
+		CVarZSGripFitRight.GetValueOnAnyThread().Replace(TEXT("_"), TEXT(":")).ParseIntoArray(N, TEXT(":"));
+		for (int32 i = 0; i < 4 && i < N.Num(); ++i) { V[i] = FMath::Clamp(FCString::Atof(*N[i]), -45.f, 45.f); }
+	}
+	const FVector Axis = IK.RightWrap.Axis.GetSafeNormal();
+	auto BendOf = [&Elbow](const FVector& Wrist, const FVector& F) { return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(float(FVector::DotProduct((Wrist - Elbow).GetSafeNormal(), F)), -1.f, 1.f))); };
+	float Best = 1e9f, BestRoll = 0.f, BestSlant = 0.f, BestBend = 0.f, BestSlide = 0.f;
+	for (float Roll = V[0]; Roll <= V[1] + 0.1f; Roll += 4.f)
+	{
+		for (float Slant = V[2]; Slant <= V[3] + 0.1f; Slant += 4.f)
+		{
+			FVector Wrist, F, P;
+			Bar.At(Roll, Slant, IK.RightWrap.Point, Wrist, F, P);
+			const float Bend = BendOf(Wrist, F);
+			const float Cost = Bend * Bend + FMath::Square(Roll * 0.6f) + FMath::Square(Slant * 0.6f);
+			if (Cost < Best) { Best = Cost; BestRoll = Roll; BestSlant = Slant; BestBend = Bend; }
+		}
+	}
+	if (IK.OnTrigger > 0.01f && IK.HandLen > 1.f)
+	{
+		// (Aiming: also where the pointing finger, straight ahead of its knuckle and a little down, meets the trigger. The hand comes down
+		// the grip and the knuckles tip forward for it: before, it sat high with the finger lying along the gun, over the guard.)
+		float BR = 0.f, BS = 0.f, BD = 0.f, BB = 0.f;
+		Best = 1e9f;
+		for (float Slide = -0.8f; Slide <= 3.3f; Slide += 0.8f)
+		{
+			for (float Roll = -14.f; Roll <= 14.1f; Roll += 7.f)
+			{
+				for (float Slant = -34.f; Slant <= 8.1f; Slant += 6.f)
+				{
+					FVector Wrist, F, P;
+					Bar.At(Roll, Slant, IK.RightWrap.Point - Axis * Slide, Wrist, F, P);
+					FVector Up = (Axis - P * FVector::DotProduct(Axis, P) - F * FVector::DotProduct(Axis, F)).GetSafeNormal();
+					const FVector Knuckle = Wrist + F * (IK.HandLen * 0.97f) + Up * (IK.HandLen * 0.26f), D = IK.TriggerPoint - Knuckle;
+					const float Over = -float(FVector::DotProduct(D, Up)), Ahead = float(FVector::DotProduct(D, F)), Bend = BendOf(Wrist, F);
+					const float Cost = Bend * Bend + FMath::Square(Roll * 0.6f) + FMath::Square(Slant * 0.5f) + FMath::Square(Slide * 4.f)
+						+ FMath::Square(FMath::Max(0.f, FMath::Abs(Over - 0.4f) - 0.5f) * 18.f) + FMath::Square(FMath::Max(0.f, 3.4f - Ahead) * 9.f) + FMath::Square(FMath::Max(0.f, Ahead - 6.4f) * 12.f);
+					if (Cost < Best) { Best = Cost; BR = Roll; BS = Slant; BD = Slide; BB = Bend; }
+				}
+			}
+		}
+		BestRoll = FMath::Lerp(BestRoll, BR, IK.OnTrigger);
+		BestSlant = FMath::Lerp(BestSlant, BS, IK.OnTrigger);
+		BestSlide = BD * IK.OnTrigger;
+		BestBend = FMath::Lerp(BestBend, BB, IK.OnTrigger);
+	}
+	const float K = Fit.bSet ? FMath::Clamp(Dt * 9.f, 0.f, 1.f) : 1.f;
+	Fit.Roll = FMath::Lerp(Fit.Roll, BestRoll, K);
+	Fit.Slide = FMath::Lerp(Fit.Slide, BestSlide, K);
+	Fit.Slant = FMath::Lerp(Fit.Slant, BestSlant, K);
+	Fit.Bend = BestBend;
+	Fit.bSet = true;
+}
+
 void ZSHandGrip::Apply(FCSPose<FCompactPose>& CS, const FZSBodyHandIK& IK, const FZSHandWrap& LeftWrapUse)
 {
 	// (Lifted out of PostBlendHands, 22 Dec, so the first-person arms close their hands on each gun the way the body does.)
@@ -1820,6 +1920,26 @@ void ZSHandGrip::Apply(FCSPose<FCompactPose>& CS, const FZSBodyHandIK& IK, const
 					const bool bThin = Wrap.A < 1.f;   // (the rocket launcher's thin grip: the index closes round it with the others)
 					const bool bFit = bFitOn && Wrap.Round > 2.01f && !bThumb && Count == 3 && (!bTrigger || bThin);
 					float FitBend[3] = { 0.f, 0.f, 0.f };
+					if (bThumb && IK.bThumbsForward && Count >= 2)
+					{
+						// (31 Dec: both thumbs forward along the left of a pistol's frame, the shooting hand's above the other's.)
+						const FVector Gx = IK.Gun.GetAxisX(), Gy = IK.Gun.GetAxisY(), Gz = IK.Gun.GetAxisZ();
+						const float K = FMath::Clamp(Wrap.Alpha * Alpha, 0.f, 1.f), Clear = bRight ? -2.1f : -2.6f;
+						for (int32 j = 0; j < Count; ++j)
+						{
+							FTransform X = Bones.GetRefPoseTransform(Chain[j]) * Parent;
+							const FVector P = X.GetLocation();
+							const FVector EndLocal = j + 1 < Count ? Bones.GetRefPoseTransform(Chain[j + 1]).GetLocation() : Bones.GetRefPoseTransform(Chain[j]).GetLocation() * 0.8f;
+							const FVector Seg = X.TransformPosition(EndLocal) - P;
+							const float Len = float(Seg.Size());
+							FVector D = j == 0 ? (Seg.GetSafeNormal() * 0.45f + Gx * 0.75f - Gy * (bRight ? 0.5f : 0.f)).GetSafeNormal() : (Gx - Gz * (bRight ? 0.12f : 0.05f) + Gy * 0.15f).GetSafeNormal();
+							for (int32 n = 0; n < 14 && FVector::DotProduct(P + D * Len - Wrap.Point, Gy) > Clear; ++n) { D = (D - Gy * 0.1f).GetSafeNormal(); }
+							X.SetRotation((FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenVectors(Seg, D), K) * X.GetRotation()).GetNormalized());
+							FingerSet.Add(FBoneTransform(Chain[j], X));
+							Parent = X;
+						}
+						continue;
+					}
 					if (bThumb && !bRight && IK.LeftFit == 1 && bThumbWrap && Count >= 2)
 					{
 						// (30 Dec: on a handguard the support thumb lies forward along its side, over the top of the fist, pointing where
@@ -1836,9 +1956,15 @@ void ZSHandGrip::Apply(FCSPose<FCompactPose>& CS, const FZSBodyHandIK& IK, const
 							const FVector Q = P - Wrap.Point;
 							const FVector Out = (Q - Ax * FVector::DotProduct(Q, Ax)).GetSafeNormal();   // (off the bar, where this joint is)
 							const FVector Way = PalmN * 0.8f - FingersCS.GetSafeNormal() * 0.45f, Over = (Way - Ax * FVector::DotProduct(Way, Ax)).GetSafeNormal();   // (round it, the way the thumb goes)
-							FVector D = j == 0 ? (Seg.GetSafeNormal() * 0.75f + Ax * 0.8f).GetSafeNormal() : (Ax + Over * (j == 1 ? 0.35f : 0.2f) - Out * 0.45f).GetSafeNormal();
 							const float Len = float(Seg.Size());
-							for (int32 n = 0; n < 12 && Inside(P + D * Len, Pad * 0.9f); ++n) { D = (D + Out * 0.12f).GetSafeNormal(); }
+							// (31 Dec: laid ON it. Each joint leans in as far as the gun lets it; before, it stood a thumb's width off the rail.)
+							const FVector Along = j == 0 ? Seg.GetSafeNormal() * 0.75f + Ax * 0.8f : Ax + Over * (j == 1 ? 0.35f : 0.2f);
+							FVector D = Along.GetSafeNormal();
+							for (float In = j == 0 ? 1.15f : 1.4f; In > -0.9f; In -= 0.1f)
+							{
+								D = (Along - Out * In).GetSafeNormal();
+								if (!Inside(P + D * Len, Pad * 0.9f) && !Inside(P + D * (Len * 0.55f), Pad * 0.9f)) { break; }
+							}
 							X.SetRotation((FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenVectors(Seg, D), K) * X.GetRotation()).GetNormalized());
 							FingerSet.Add(FBoneTransform(Chain[j], X));
 							Parent = X;
@@ -1997,6 +2123,42 @@ void ZSHandGrip::Apply(FCSPose<FCompactPose>& CS, const FZSBodyHandIK& IK, const
 						}
 						FingerSet.Add(FBoneTransform(Chain[j], X));
 						Parent = X;
+					}
+					if (bTrigger && IK.OnTrigger > 0.01f && IK.HandLen > 1.f && Count == 3)
+					{
+						// (31 Dec: the pad of the finger on the trigger itself. The finger goes out past the side of the gun and hooks in, in
+						// one plane; the two far joints bend together, as much as the way there is shorter than the finger.)
+						FTransform Old[3];
+						for (int32 j = 0; j < 3; ++j) { Old[j] = FingerSet[FingerSet.Num() - 3 + j].Transform; }
+						const FVector Gx = IK.Gun.GetAxisX(), Gy = IK.Gun.GetAxisY(), P0 = Old[0].GetLocation();
+						const float L1 = float(FVector::Dist(P0, Old[1].GetLocation())), L2 = float(FVector::Dist(Old[1].GetLocation(), Old[2].GetLocation())), L3 = L2 * 0.62f;
+						const FVector Goal = IK.TriggerPoint + Gx * (Pad * 0.95f), To = Goal - P0;
+						const float Far = float(To.Size()), Most = (L1 + L2 + L3) * 0.995f;
+						const FVector Dn = To.GetSafeNormal(), Bulge = (Gy + Gx * 0.45f - Dn * FVector::DotProduct(Gy + Gx * 0.45f, Dn)).GetSafeNormal();
+						auto End = [&](float A, float& X, float& Y) { X = L1 + L2 * FMath::Cos(A) + L3 * FMath::Cos(1.6f * A); Y = L2 * FMath::Sin(A) + L3 * FMath::Sin(1.6f * A); };
+						float Lo = 0.f, Hi = FMath::DegreesToRadians(100.f), X2, Y2;
+						for (int32 k = 0; k < 14; ++k)
+						{
+							const float M = 0.5f * (Lo + Hi);
+							End(M, X2, Y2);
+							if (FMath::Sqrt(X2 * X2 + Y2 * Y2) > FMath::Min(Far, Most)) { Lo = M; } else { Hi = M; }
+						}
+						End(Lo, X2, Y2);
+						const float First = FMath::Atan2(Y2, X2), W = FMath::Clamp(IK.OnTrigger * Alpha, 0.f, 1.f);
+						const float Way[3] = { First, First - Lo, First - 1.6f * Lo };
+						FVector P = P0;
+						for (int32 j = 0; j < 3; ++j)
+						{
+							const FVector D = Dn * FMath::Cos(Way[j]) + Bulge * FMath::Sin(Way[j]);
+							const FVector EndLocal = j < 2 ? Bones.GetRefPoseTransform(Chain[j + 1]).GetLocation() : Bones.GetRefPoseTransform(Chain[2]).GetLocation() * 0.8f;
+							const FVector Was = Old[j].TransformVectorNoScale(EndLocal);
+							FTransform X = Old[j];
+							X.SetLocation(P);
+							X.SetRotation((FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenVectors(Was, D), W) * Old[j].GetRotation()).GetNormalized());
+							FingerSet[FingerSet.Num() - 3 + j].Transform = X;
+							if (j == 2) { IK.TriggerGap = float(FVector::Dist(P + X.TransformVectorNoScale(EndLocal).GetSafeNormal() * L3, Goal)); }
+							P += X.TransformVectorNoScale(EndLocal);
+						}
 					}
 					continue;
 				}
@@ -2610,7 +2772,18 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 		CS.SafeSetCSBoneTransforms(Set);
 		return FVector::Dist(TC.GetLocation(), Effector);
 	};
-	RightGap = Solve(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), IK.Right, IK.RightAlpha, IK.RightFingers, ElbowFollow, ElbowDownR, CVarZSGripElbowAngle.GetValueOnAnyThread(), IK.ElbowBack, 0.f, PoleOf(CVarZSGripPoleR, -1.f));
+	// (The shooting hand settled on its grip for a straight wrist, from where the elbow came out last.)
+	FZSBodyHandIK Settled = IK;
+	const bool bFitRight = IK.RightFit != 0 && IK.RightWrap.Alpha > 0.5f && IK.RightAlpha > 0.5f;
+	auto RightElbow = [&CS, &Find]()
+	{
+		const FCompactPoseBoneIndex E = Find(TEXT("lowerarm_r"));
+		return E.GetInt() == INDEX_NONE ? FVector::ZeroVector : CS.GetComponentSpaceTransform(E).GetLocation();
+	};
+	if (!bFitRight) { RightFit = ZSHandGrip::FFit(); }
+	else { ZSHandGrip::PlaceRight(Settled, RightFit); }
+	RightGap = Solve(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), Settled.Right, IK.RightAlpha, IK.RightFingers, ElbowFollow, ElbowDownR, CVarZSGripElbowAngle.GetValueOnAnyThread(), IK.ElbowBack, 0.f, PoleOf(CVarZSGripPoleR, -1.f));
+	if (bFitRight) { ZSHandGrip::EaseRight(IK, RightElbow(), FMath::Min(ProxyDelta, 0.1f), RightFit); }
 	// (Round 5, zs.Grip.LeftSlide: where the support arm cannot reach its hold - the gun low at the hip, a long handguard -
 	// the hand comes back along what it holds, toward the receiver, just far enough to reach, and the fingers close there:
 	// on the gun, not short of it in the air. The owner: the hands on the gun, always.)
@@ -2661,7 +2834,7 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 		}
 	}
 	// (The support arm half as far: a review saw the left elbow flare up to the chin at the full setting.)
-	FZSBodyHandIK Held = IK;
+	FZSBodyHandIK Held = Settled;
 	Held.Left = LeftTarget;
 	const FZSBodyHandIK Given = Held;
 	auto ElbowNow = [&CS, &Find]()
@@ -2691,6 +2864,9 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 	LeftGap = Solve(TEXT("upperarm_l"), TEXT("lowerarm_l"), TEXT("hand_l"), LeftTarget, IK.LeftAlpha, IK.LeftFingers, ElbowFollow * 0.5f, ElbowDownL, CVarZSGripElbowAngleL.GetValueOnAnyThread(), 0.f, IK.ElbowBack * FMath::Clamp(CVarZSGripLeftElbowOut.GetValueOnAnyThread(), 0.f, 1.5f), PoleOf(CVarZSGripPoleL, 1.f));
 
 	if (bFit) { ZSHandGrip::EaseLeft(Given, LeftWrapUse, ElbowNow(), FMath::Min(ProxyDelta, 0.1f), LeftFit); }
+	Held.RightWrap = Settled.RightWrap;
+	Held.TriggerGap = 0.f;
 	ZSHandGrip::Apply(CS, Held, LeftWrapUse);
+	TriggerOff = IK.OnTrigger > 0.98f ? Held.TriggerGap : 0.f;   // (on its way there it is not yet a fault)
 	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(CS, Output.Pose);
 }

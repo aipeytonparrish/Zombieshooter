@@ -15,7 +15,7 @@ A = {"body": "SK_ZS_OpA", "bake": "1", "over": "", "jacket": "0"}      # (--jack
 for i in range(0, len(argv) - 1, 2): A[argv[i].lstrip("-")] = argv[i + 1]
 N = A["name"]; NAME = "g_" + N; C = json.load(open(ROOT + "/Tools/Seal/gear.json"))[N]; CH = ROOT + "/Saved/Blender/Meshy/"
 OUT = ROOT + "/Saved/Blender/Seal/gear/"; os.makedirs(OUT, exist_ok=True); SRC = ROOT + "/SourceArt/ThirdParty/SealAfghan/glb/" + NAME
-JAC = A["jacket"] == "1"; TOPS = ["SK_ZS_Op" + c for c in ("DFH" if JAC else "ABCEG")]
+JAC = A["jacket"] == "1"; TOPS = ["SK_ZS_Op" + c for c in ("DFHJKMNOP" if JAC else "ABCEGIL")]
 def log(*a): print("GEAR %5.1fs %s: %s" % (time.time() - T0, N, " ".join(str(x) for x in a)), flush=True)
 def only(*objs, active=None):
     bpy.ops.object.select_all(action="DESELECT")
@@ -98,10 +98,33 @@ log("size %.3f x %.3f x %.3f m, anchor" % tuple(half * 2), np.round(anchor, 3), 
 if "strap" in C:      # (a chin strap hangs open in the picture: what is below this height is drawn up)
     zc = half[2] - C["strap"][0] * 2 * half[2]; k = G[:, 2] < zc; G[k, 2] = zc + (G[k, 2] - zc) * C["strap"][1]; G[k, 1] += C["strap"][2] * np.clip((zc - G[k, 2]) / 0.08, 0, 1)
 G = (G + anchor + at).astype(np.float32)
+def drop_(keep):
+    global G
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(lo.data); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[v for v in bm.verts if not keep[v.index]], context="VERTS"); G = G[keep]; bm.to_mesh(lo.data); bm.free()
+for b_ in C.get("drop", []):      # (loose scraps and what has no business there: boxes in shares of its own size, x y z)
+    u_ = (G - G.min(0)) / np.ptp(G, axis=0); k_ = np.all([(u_[:, i] >= b_[2 * i]) & (u_[:, i] <= b_[2 * i + 1]) for i in range(3)], 0); drop_(~k_); log("dropped", int(k_.sum()), "points")
+if "smoked" in C:      # (a visor modelled as grey glass: its faces take the colour of one dark, glossy spot. A box in shares, and the spot)
+    b_ = C["smoked"]; u_ = (G - G.min(0)) / np.ptp(G, axis=0); k_ = np.all([(u_[:, i] >= b_[2 * i]) & (u_[:, i] <= b_[2 * i + 1]) for i in range(3)], 0); ly_ = lo.data.uv_layers.active.data
+    im_ = bpy.data.images.load(OUT + NAME + "_BaseColor.png"); px_ = np.empty(im_.size[0] * im_.size[1] * 4, np.float32); im_.pixels.foreach_get(px_); px_ = px_.reshape(im_.size[1], im_.size[0], 4)[..., :3]; duv = None
+    for p_ in lo.data.polygons:      # (the darkest face that is not on it)
+        if any(k_[v] for v in p_.vertices): continue
+        q_ = np.mean([ly_[l].uv for l in p_.loop_indices], 0); c_ = float(px_[int(q_[1] % 1 * (im_.size[1] - 1)), int(q_[0] % 1 * (im_.size[0] - 1))].mean())
+        if duv is None or c_ < duv[0]: duv = (c_, q_)
+    n_ = 0
+    for p_ in lo.data.polygons:
+        if all(k_[v] for v in p_.vertices):
+            n_ += 1
+            for l in p_.loop_indices: ly_[l].uv = duv[1]
+    log("smoked", n_, "faces")
 if "trim" in C:      # (everything above this height, as a share of its own, is cut away)
     import bmesh
     z0, z1 = G[:, 2].min(), G[:, 2].max(); lim = z0 + (z1 - z0) * C["trim"]; bm = bmesh.new(); bm.from_mesh(lo.data); bm.verts.ensure_lookup_table()
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if G[v.index, 2] > lim], context="VERTS"); G = G[G[:, 2] <= lim]; bm.to_mesh(lo.data); bm.free(); log("trimmed to", len(G), "points")
+E0_ = np.empty(len(lo.data.edges) * 2, np.int32); lo.data.edges.foreach_get("vertices", E0_); E0_ = E0_.reshape(-1, 2); G0_ = G.copy()
+def torn(what):      # (edges pulled long: where a fit has frayed the model)
+    if len(G) != len(G0_): return
+    l0 = np.linalg.norm(G0_[E0_[:, 0]] - G0_[E0_[:, 1]], axis=1); l1 = np.linalg.norm(G[E0_[:, 0]] - G[E0_[:, 1]], axis=1); log("frayed after %s: %d edges, the longest %.1f cm" % (what, int(((l1 > 2.2 * l0) & (l1 > 0.006)).sum()), 100 * float(np.where(l1 > 2.2 * l0, l1, 0).max())))
 if on == "torso":      # worn close: all the way round, at every height, the vest goes in or out until its inside lies on the cloth. Whole columns move, so pouches keep their shape
     from mathutils.geometry import convex_hull_2d
     NA = 72; zs = np.arange(G[:, 2].min() - 0.005, shz + 0.01, 0.01); need_r = np.zeros((len(zs), NA)); ba = (np.arange(NA) + 0.5) * 2 * np.pi / NA; w = []; mid = np.array([0.0, cy])
@@ -128,9 +151,19 @@ if on == "torso":      # worn close: all the way round, at every height, the ves
         N_ = body_r + 0.004 - inner; N_[(ba[None] * 0 + zs[:, None]) > shz - 0.02] = np.nan
         M_ = soft(np.clip(N_, -0.10, 0.07), 3.0, 4.0) if turn == 0 else soft(np.where(np.isnan(N_), np.nan, np.clip(N_, 0, 0.05)), 1.6, 2.0) * 1.2
         fz_ = np.clip((G[:, 2] - zs[0]) / 0.01, 0, len(zs) - 1.001); i0 = fz_.astype(int); u = fz_ - i0; fa = a / (2 * np.pi) * NA - 0.5; j0 = np.floor(fa).astype(int); v_ = fa - j0; g2 = lambda ii, jj: M_[ii, jj % NA]
-        mv = (1 - u) * ((1 - v_) * g2(i0, j0) + v_ * g2(i0, j0 + 1)) + u * ((1 - v_) * g2(i0 + 1, j0) + v_ * g2(i0 + 1, j0 + 1)); G[:, :2] += (d / np.maximum(rr, 1e-4)[:, None]) * mv[:, None] * np.stack([np.clip((shz - 0.09 - G[:, 2]) / 0.06, 0, 1), np.ones(len(G))], 1)      # (the shoulder straps stay where they are across him)
+        mv = (1 - u) * ((1 - v_) * g2(i0, j0) + v_ * g2(i0, j0 + 1)) + u * ((1 - v_) * g2(i0 + 1, j0) + v_ * g2(i0 + 1, j0 + 1)); G[:, :2] += (d / np.maximum(rr, 1e-4)[:, None]) * mv[:, None] * np.stack([np.clip((shz - 0.09 - G[:, 2]) / 0.06, 0, 1), np.clip(rr / 0.06 - 0.5, 0, 1)], 1)      # (the shoulder straps stay where they are across him)
         if turn in (0, 4): log("round him: moved %.1f..%.1f cm; deepest still in %.1f cm" % (100 * mv.min(), 100 * mv.max(), 100 * np.nanmax(np.clip(N_, 0, 1))))
-    G = G.astype(np.float32)
+    # (column by column it frays what crosses from one to the next, most of all the straps: each lump of a few cm moves as one)
+    cell = 0.02; c_ = np.floor(G0_ / cell).astype(int); u_, inv = np.unique(c_, axis=0, return_inverse=True); inv = inv.ravel(); n0 = np.bincount(inv); at__ = {tuple(c): i for i, c in enumerate(u_.tolist())}
+    V_c = np.stack([np.bincount(inv, (G - G0_)[:, k], len(u_)) / n0 for k in range(3)], 1); nb = [[at__[k] for k in ((c[0] + x, c[1] + y, c[2] + z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)) if k in at__] for c in u_.tolist()]
+    for _ in range(3): V_c = np.array([V_c[b].mean(0) for b in nb])
+    P_ = G0_ / cell - 0.5; b0 = np.floor(P_).astype(int); fr = P_ - b0; D_ = np.zeros((len(G), 3)); W_ = np.zeros(len(G))
+    for x in (0, 1):
+        for y in (0, 1):
+            for z in (0, 1):
+                w_ = np.abs(1 - x - fr[:, 0]) * np.abs(1 - y - fr[:, 1]) * np.abs(1 - z - fr[:, 2]); idx = np.array([at__.get(tuple(k), -1) for k in (b0 + (x, y, z)).tolist()]); ok = idx >= 0; D_[ok] += V_c[idx[ok]] * w_[ok, None]; W_ += w_ * ok
+    torn("the columns"); G = G0_ + D_ / np.maximum(W_, 1e-6)[:, None]
+    G = G.astype(np.float32); torn("round him")
 
 if "hole" in C:      # (the eye slot: the model has cloth behind it. share of the width each side, heights as shares, how deep to leave the lip)
     import bmesh
@@ -141,7 +174,7 @@ if "hole" in C:      # (the eye slot: the model has cloth behind it. share of th
 
 # ---- on the heads: every face there is, put into one skin, so what fits it fits them all
 def heads(part, gear=()):
-    f = OUT + "_heads" + part + "".join("_" + g for g in gear) + ".npz"; src_ = [OUT + "g_%s.blend" % g for g in gear] + [CH + "SK_ZS_Op%s/SK_ZS_Op%s_parts.blend" % (c, c) for c in "ABCDEFGH"]; src_ = [s for s in src_ if os.path.exists(s)]
+    f = OUT + "_heads" + part + "".join("_" + g for g in gear) + ".npz"; src_ = [OUT + "g_%s.blend" % g for g in gear] + [CH + "SK_ZS_Op%s/SK_ZS_Op%s_parts.blend" % (c, c) for c in "ABCDEFGHIJKLMNOP"]; src_ = [s for s in src_ if os.path.exists(s)]
     if not os.path.exists(f) or os.path.getmtime(f) < max(os.path.getmtime(s) for s in src_):
         import bmesh
         whole = bmesh.new()
@@ -209,6 +242,8 @@ if "skin" in C:
     for r_ in range(C.get("rounds", 10)):
         d1, N_ = off(); k = d1 < gap; G = (G + even(np.where(k, gap + 0.0005 - d1, 0)[:, None] * N_ * on_[:, None], 8) * 1.8).astype(np.float32)
     log("on the heads: was %.1f cm in at the worst, stood off up to %.1f cm; now %.1f and %.1f" % (-100 * d0.min(), 100 * d0[far_].max(), -100 * d1.min(), 100 * d1[d1 < 5].max()))
+if "pinch" in C:      # (what hangs behind his ears made for a bigger head: narrower, from one y to another)
+    a_, b_, x_ = C["pinch"]; G[:, 0] *= 1 + (x_ - 1) * np.clip((G[:, 1] - a_) / (b_ - a_), 0, 1)
 if "boom" in C:      # a headset's microphone arm: bent out, the whole way along, until it clears every cheek with a gaiter on it. [gap, where it leaves the cup (y), below this height]
     gap_, y0, zt = C["boom"]; v_, t_ = heads("_HeadGait", ("face_gaiter",)); BT = BVHTree.FromPolygons([tuple(p) for p in v_.tolist()], [tuple(x) for x in t_.tolist()]); on_ = (G[:, 0] > 0) & (G[:, 1] < y0) & (G[:, 2] < zt)
     ys = np.arange(G[on_, 1].min(), y0 + 0.004, 0.004); need = np.zeros(len(ys)); nn = np.zeros((len(ys), 2))
@@ -257,7 +292,7 @@ if on not in ("head", "back", "eyes") or C.get("push"):
             if C.get("over") and not o.name.split(".")[0].endswith(C["over"]) or C.get("over") != "_HeadCap" and o.name.split(".")[0].endswith("_HeadCap") or on == "torso" and o.name.split(".")[0].endswith("_Head") or on in ("waist", "thigh_r") and not o.name.split(".")[0].endswith(("_Legs", "_Top")): continue
             scene.collection.objects.link(o); bpy.context.view_layer.update(); w = world(o); L = np.empty(len(o.data.polygons) * 3, np.int32); o.data.loops.foreach_get("vertex_index", L); L = L.reshape(-1, 3)
             trees.append(BVHTree.FromPolygons([tuple(p) for p in w.tolist()], [tuple(t) for t in L.tolist()])); bpy.data.objects.remove(o)
-    gap = C.get("gap", 0.004); rng = np.random.default_rng(1); pool = np.where(G[:, 2] > shz - 0.07)[0] if on == "torso" else np.arange(len(G)); pick = pool[rng.permutation(len(pool))[:2600]]      # (a vest: only its shoulder straps, the rest lies right already)
+    gap = C.get("gap", 0.004); rng = np.random.default_rng(1); pool = np.where(G[:, 2] > shz - 0.07)[0] if on == "torso" and not C.get("pushall") else np.arange(len(G)); pick = pool[rng.permutation(len(pool))[:2600]]      # (a vest: only its shoulder straps, the rest lies right already)
     reach = 0.035; worst = 0
     for it in range(8):
         need = np.zeros((len(pick), 3), np.float32); amt = np.zeros(len(pick), np.float32)
@@ -273,8 +308,33 @@ if on not in ("head", "back", "eyes") or C.get("push"):
         k = amt > 0.0005; Q, D, a = G[pick][k], need[k], amt[k]
         for c in range(0, len(G), 4000):
             g = G[c:c + 4000]; w = np.exp(-((g[:, None] - Q[None]) ** 2).sum(2) / (2 * reach ** 2)) * a[None]      # (the deepest speaks loudest)
-            s = w.sum(1); kz = np.clip((g[:, 2] - shz + 0.09) / 0.04, 0, 1)[:, None] if on == "torso" else 1.0; G[c:c + 4000] = g + kz * (w @ D) / np.maximum(s, 1e-6)[:, None] * np.clip(s / np.maximum(a.max() * 0.5, 1e-6), 0, 1)[:, None]
+            s = w.sum(1); kz = np.clip((g[:, 2] - shz + 0.09) / 0.04, 0, 1)[:, None] if on == "torso" and not C.get("pushall") else 1.0; G[c:c + 4000] = g + kz * (w @ D) / np.maximum(s, 1e-6)[:, None] * np.clip(s / np.maximum(a.max() * 0.5, 1e-6), 0, 1)[:, None]
+    torn("the push")
     log("pushed out: %.0f%% was inside, the deepest %.1f cm; %d rounds, left %.1f cm" % (100 * share, 100 * worst, it, 100 * float(amt.max() if len(amt) else 0)))
+if on == "torso" or "snug" in C:      # ---- and in to them: straps that arch over the shoulders or stand off the back come down until they lie on him, each stretch of them as one piece
+    lay = C.get("snug", 0.007); low = shz - 0.34 if on == "torso" else -9.0; sel = np.where(G[:, 2] > low)[0]; cell = 0.02
+    for turn in range(3):
+        d_ = np.full(len(sel), 9.0); n_ = np.zeros((len(sel), 3))
+        for j, i in enumerate(sel):
+            p = Vector(G[i].tolist())
+            for t in trees:
+                q, nrm, _, d = t.find_nearest(p, 0.12)
+                if q is None: continue
+                s = d if (p - q).dot(nrm) > 0 else -d
+                if s < d_[j]: d_[j] = s; n_[j] = nrm
+        c_ = np.floor(G[sel] / cell).astype(int); u_, inv = np.unique(c_, axis=0, return_inverse=True); inv = inv.ravel(); m = np.full(len(u_), 9.0); np.minimum.at(m, inv, d_); nn = np.stack([np.bincount(inv, n_[:, a], len(u_)) for a in range(3)], 1); at__ = {tuple(c): i for i, c in enumerate(u_.tolist())}
+        nb = [[at__[k] for k in ((c[0] + x, c[1] + y, c[2] + z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)) if k in at__] for c in u_.tolist()]
+        lo_ = np.array([m[b].min() for b in nb]); pull = np.where(lo_ < 5, np.clip(lo_ - lay, 0, 0.07), 0)
+        for _ in range(3): pull = np.array([pull[b].mean() for b in nb]); nn = np.array([nn[b].sum(0) for b in nb]); nn /= np.maximum(np.linalg.norm(nn, axis=1), 1e-6)[:, None]
+        # (from cells to points: the eight round each, by nearness)
+        P_ = G[sel] / cell - 0.5; b0 = np.floor(P_).astype(int); fr = P_ - b0; D_ = np.zeros((len(sel), 3)); W_ = np.zeros(len(sel)); V_c = -(nn * pull[:, None])
+        for x in (0, 1):
+            for y in (0, 1):
+                for z in (0, 1):
+                    w = np.abs(1 - x - fr[:, 0]) * np.abs(1 - y - fr[:, 1]) * np.abs(1 - z - fr[:, 2]); idx = np.array([at__.get(tuple(k), -1) for k in (b0 + (x, y, z)).tolist()]); ok = idx >= 0; D_[ok] += V_c[idx[ok]] * w[ok, None]; W_ += w * ok
+        ease = np.clip((G[sel][:, 2] - low) / 0.12, 0, 1) if on == "torso" else np.ones(len(sel)); D_ = D_ / np.maximum(W_, 1e-6)[:, None] * ease[:, None]; G[sel] += D_.astype(np.float32)
+        log("drawn in: up to %.1f cm" % (100 * np.linalg.norm(D_, axis=1).max()))
+    torn("the pull")
 lo.data.vertices.foreach_set("co", G.ravel()); lo.matrix_world = Matrix.Identity(4); lo.data.update()
 
 # ---- on his bones

@@ -433,3 +433,103 @@ class ZOMBIESHOOTER_API AZSWeapon_SFRPG : public AZSWeapon_Collection
 public:
 	AZSWeapon_SFRPG() { InitGun(TEXT("SFRPG")); }
 };
+
+/** The SEAL raid: the quiet nine. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFSMG : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFSMG() { InitGun(TEXT("SFSMG")); }
+};
+
+/** The SEAL raid: the quiet carbine. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFBLK : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFBLK() { InitGun(TEXT("SFBLK")); }
+};
+
+/** The SEAL raid: the long rifle with the carrying handle. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFLong : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFLong() { InitGun(TEXT("SFLong")); }
+};
+
+/** The SEAL raid: the 5.56 marksman's rifle. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFSPR : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFSPR() { InitGun(TEXT("SFSPR")); }
+};
+
+/** The SEAL raid: the light bolt gun. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFEBR : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFEBR() { InitGun(TEXT("SFEBR")); }
+};
+
+/** The SEAL raid: the 7.62 carbine. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFAR10 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFAR10() { InitGun(TEXT("SFAR10")); }
+};
+
+/** The SEAL raid: the self-loading shotgun. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFAuto : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFAuto() { InitGun(TEXT("SFAuto")); }
+};
+
+/** The SEAL raid: the .50. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFFifty : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFFifty() { InitGun(TEXT("SFFifty")); }
+};
+
+/** The SEAL raid: the old 7.62 machine gun. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFMG60 : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFMG60() { InitGun(TEXT("SFMG60")); }
+};
+
+/** The SEAL raid: the short Kalashnikov. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFAKS : public AZSWeapon_Collection
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFAKS() { InitGun(TEXT("SFAKS")); }
+};

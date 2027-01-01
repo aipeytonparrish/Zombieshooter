@@ -71,6 +71,7 @@ namespace ZSSealKit
 			if (!B) { B = &Here.Add(&I, FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(I.Slot == ESlot::Face ? MeshPath(I).Replace(TEXT("OpX"), TEXT("OpA")) : MeshPath(I)))); }
 			if (I.Slot == S && *B) { Out.Add(&I); }
 		}
+		if (S != ESlot::Face) { Out.StableSort([](const FItem& A, const FItem& B) { return A.Price < B.Price; }); }      // (what he is issued first, then dearer and dearer)
 		return Out;
 	}
 
@@ -91,7 +92,17 @@ namespace ZSSealKit
 			{ TEXT("M81"), TEXT("Old School Woodland"), ZS_CAMO("M81"), W, 85.f, 2500, 1 },
 			{ TEXT("BLACK"), TEXT("Black"), nullptr, FLinearColor(0.022f, 0.022f, 0.024f), 60.f, 3500, 2 },
 			{ TEXT("NAVY"), TEXT("Deep Navy"), nullptr, FLinearColor(0.025f, 0.034f, 0.062f), 60.f, 3500, 2 },
-			{ TEXT("SNOW"), TEXT("High Pass White"), nullptr, FLinearColor(0.56f, 0.56f, 0.54f), 60.f, 6000, 3 } };
+			{ TEXT("SNOW"), TEXT("High Pass White"), nullptr, FLinearColor(0.56f, 0.56f, 0.54f), 60.f, 6000, 3 },
+			{ TEXT("MARID"), TEXT("Arid Multi-Terrain"), ZS_CAMO("MultiArid"), W, 62.f, 1500, 1 },
+			{ TEXT("SIXCOL"), TEXT("Six-Colour Desert"), ZS_CAMO("SixColour"), W, 90.f, 2200, 1 },
+			{ TEXT("NGRID"), TEXT("Night Grid"), ZS_CAMO("NightGrid"), W, 46.f, 2200, 1 },
+			{ TEXT("FLECK"), TEXT("Forest Fleck"), ZS_CAMO("Fleck"), W, 60.f, 3000, 2 },
+			{ TEXT("BRUSH"), TEXT("Brushstroke"), ZS_CAMO("Brush"), W, 80.f, 3500, 2 },
+			{ TEXT("TIGER"), TEXT("Tiger Stripe"), ZS_CAMO("Tiger"), W, 70.f, 4000, 2 },
+			{ TEXT("MBLACK"), TEXT("Midnight Multi-Terrain"), ZS_CAMO("MultiBlack"), W, 62.f, 5000, 3 },
+			{ TEXT("ALPINE"), TEXT("Alpine Multi-Terrain"), ZS_CAMO("MultiAlpine"), W, 62.f, 6000, 3 },
+			{ TEXT("SLATE"), TEXT("Slate Blue"), nullptr, FLinearColor(0.075f, 0.105f, 0.15f), 60.f, 1200, 1 },
+			{ TEXT("BARK"), TEXT("Bark Brown"), nullptr, FLinearColor(0.085f, 0.052f, 0.03f), 60.f, 1200, 1 } };
 		static const TArray<FDye> Shirt = [W]() { TArray<FDye> A = { { TEXT("PLAIDR"), TEXT("Red Flannel"), ZS_CAMO("PlaidRed"), W, 56.f, 1500, 1 }, { TEXT("PLAIDG"), TEXT("Green Flannel"), ZS_CAMO("PlaidGreen"), W, 56.f, 1500, 1 } }; A.Append(Cloth); return A; }();
 		static const TArray<FDye> Glove = {
 			{ TEXT("ISSUE"), TEXT("As issued"), nullptr, FLinearColor(0.f, 0.f, 0.f, 0.f), 0.f, 0, 0 },
@@ -191,11 +202,21 @@ namespace ZSSealKit
 			{ TEXT("Communicator"), TEXT("The man with the long antenna. Everyone's way home."), TEXT("FACE=FACE_E/HEAD=HELM_BUMP:KHAKI/NVG=NVG_TWIN/EARS=EARS_RAIL:COYOTE/EYES=-/NECK=NECK_GAITER:KHAKI/TOP=TOP_ROLLED:KHAKI/VEST=PC_ASSAULT:MULTI/PACK=PACK_RADIO:MULTI/BELT=BELT_WAR:MULTI/HOLSTER=HOL_DROP:ISSUE/LEGS=LEGS_COMBAT:MULTI/HANDS=HANDS_FLIGHT:TAN/FEET=FEET_TALL:ISSUE") },
 			{ TEXT("Low Profile"), TEXT("T-shirt, ball cap and a slick carrier. From a distance, nobody."), TEXT("FACE=FACE_C/HEAD=HAT_BALLCAP:KHAKI/NVG=-/EARS=EARS_BAND:ISSUE/EYES=EYES_WRAP/NECK=-/TOP=TOP_TEE:WOLF/VEST=PC_COVERT:RANGER/PACK=-/BELT=-/HOLSTER=-/LEGS=LEGS_CARGO:KHAKI/HANDS=HANDS_BARE/FEET=FEET_TRAIL:ISSUE") },
 			{ TEXT("Night Raid"), TEXT("Four tubes and the hour before dawn."), TEXT("FACE=FACE_B/HEAD=HELM_HIGHCUT:AOR2/NVG=NVG_QUAD/EARS=EARS_RAIL:BLACK/EYES=-/NECK=NECK_GAITER:BLACK/TOP=TOP_COMBAT:AOR2/VEST=PC_SLIM:RANGER/PACK=PACK_HYDRO:RANGER/BELT=BELT_WAR:RANGER/HOLSTER=HOL_DROP:BLACK/LEGS=LEGS_COMBAT:AOR2/HANDS=HANDS_KNUCKLE:BLACK/FEET=FEET_HIKER:BLACK") },
-			{ TEXT("Mountain Team"), TEXT("Insulation, a wool cap and a long walk above the snow line."), TEXT("FACE=FACE_F/HEAD=HAT_BEANIE:COYOTE/NVG=-/EARS=EARS_BAND:COYOTE/EYES=-/NECK=-/TOP=TOP_PUFFER:RANGER/VEST=PC_SLIM:MULTI/PACK=PACK_ASSAULT:MULTI/BELT=-/HOLSTER=HOL_DROP:ISSUE/LEGS=LEGS_PADS:MULTI/HANDS=HANDS_LEATHER:ISSUE/FEET=FEET_TALL:BROWN") } };
+			{ TEXT("Mountain Team"), TEXT("Insulation, a wool cap and a long walk above the snow line."), TEXT("FACE=FACE_F/HEAD=HAT_BEANIE:COYOTE/NVG=-/EARS=EARS_BAND:COYOTE/EYES=-/NECK=-/TOP=TOP_PUFFER:RANGER/VEST=PC_SLIM:MULTI/PACK=PACK_ASSAULT:MULTI/BELT=-/HOLSTER=HOL_DROP:ISSUE/LEGS=LEGS_PADS:MULTI/HANDS=HANDS_LEATHER:ISSUE/FEET=FEET_TALL:BROWN") },
+			{ TEXT("Overwatch"), TEXT("Drag bag, desert cap and all day to wait."), TEXT("FACE=FACE_J/HEAD=HAT_FLAPCAP:DCU/NVG=-/EARS=-/EYES=EYES_SPORT/NECK=NECK_SCARF:KHAKI/TOP=TOP_SMOCK:DCU/VEST=RIG_RECCE:KHAKI/PACK=PACK_DRAG:KHAKI/BELT=BELT_PATROL:KHAKI/HOLSTER=-/LEGS=LEGS_BATTLE:DCU/HANDS=HANDS_FINGERLESS:TAN/FEET=FEET_TRAIL:ISSUE") },
+			{ TEXT("Boarding Team"), TEXT("For ships, rivers and anything else that floats."), TEXT("FACE=FACE_H/HEAD=HELM_CARBON:BLACK/NVG=NVG_FUSION/EARS=EARS_DEFEND:BLACK/EYES=-/NECK=NECK_HALF:BLACK/TOP=TOP_RAIN:NAVY/VEST=PC_MARITIME:SLATE/PACK=-/BELT=BELT_SLICK:BLACK/HOLSTER=HOL_MAGLIGHT:BLACK/LEGS=LEGS_RAIN:NAVY/HANDS=HANDS_FLIGHT:BLACK/FEET=FEET_ASSAULT:BLACK") },
+			{ TEXT("Machine Gunner"), TEXT("Five hundred rounds, and a man to carry them."), TEXT("FACE=FACE_M/HEAD=HELM_COVER:FLECK/NVG=NVG_TWIN/EARS=EARS_DEFEND:GREEN/EYES=EYES_GOGGLES/NECK=-/TOP=TOP_COMBAT:FLECK/VEST=PC_GUNNER:RANGER/PACK=PACK_AMMO:RANGER/BELT=BELT_WAR:RANGER/HOLSTER=HOL_DROP:GREEN/LEGS=LEGS_ASSAULT:FLECK/HANDS=HANDS_KNUCKLE:GREEN/FEET=FEET_HIKER:ISSUE") },
+			{ TEXT("Sapper"), TEXT("Ladder, tools, and a helmet that stops the door coming back."), TEXT("FACE=FACE_L/HEAD=HELM_VISOR:M81/NVG=-/EARS=EARS_RAIL:GREEN/EYES=-/NECK=-/TOP=TOP_FIELD:M81/VEST=PC_BREACHER:RANGER/PACK=PACK_LADDER:RANGER/BELT=BELT_SAPPER:RANGER/HOLSTER=HOL_DROP:BLACK/LEGS=LEGS_PATCH:M81/HANDS=HANDS_KNUCKLE:BLACK/FEET=FEET_LACE:ISSUE") },
+			{ TEXT("Old Frogman"), TEXT("Tiger stripe and a harness. He was doing this before the rails."), TEXT("FACE=FACE_I/HEAD=HAT_BANDANA:RANGER/NVG=-/EARS=-/EYES=EYES_AVIATOR/NECK=-/TOP=TOP_ROLLED:TIGER/VEST=RIG_BANDOLEER:RANGER/PACK=-/BELT=BELT_PATROL:RANGER/HOLSTER=HOL_LEATHER/LEGS=LEGS_BATTLE:TIGER/HANDS=HANDS_BARE/FEET=FEET_LACE:ISSUE") },
+			{ TEXT("Winter Patrol"), TEXT("Fur, fleece and rope, for the pass above the valley."), TEXT("FACE=FACE_N/HEAD=HAT_TRAPPER:WOLF/NVG=-/EARS=-/EYES=EYES_GLACIER/NECK=-/TOP=TOP_ANORAK:SNOW/VEST=PC_SLIM:WOLF/PACK=PACK_ROPE:WOLF/BELT=-/HOLSTER=HOL_DROP:BLACK/LEGS=LEGS_SOFTSHELL:SNOW/HANDS=HANDS_LEATHER:ISSUE/FEET=FEET_TALL:BLACK") },
+			{ TEXT("Drone Team"), TEXT("Eyes a mile up and a screen on his back."), TEXT("FACE=FACE_O/HEAD=HAT_CAPBACK:WOLF/NVG=-/EARS=EARS_BAND:BLACK/EYES=EYES_WRAP/NECK=NECK_BANDANA:WOLF/TOP=TOP_HOODIE:WOLF/VEST=PC_COVERT:WOLF/PACK=PACK_DRONE:WOLF/BELT=-/HOLSTER=-/LEGS=LEGS_CLIMB:KHAKI/HANDS=HANDS_FINGERLESS:BLACK/FEET=FEET_TRAIL:BLACK") },
+			{ TEXT("Direct Action"), TEXT("Jaw guard, side plates, black from the boots up."), TEXT("FACE=FACE_K/HEAD=HELM_MANDIBLE:MBLACK/NVG=NVG_QUAD/EARS=-/EYES=EYES_TURBO/NECK=-/TOP=TOP_COMBAT:MBLACK/VEST=PC_HEAVY:MBLACK/PACK=PACK_HYDRO:MBLACK/BELT=BELT_WAR:MBLACK/HOLSTER=HOL_DROP:BLACK/LEGS=LEGS_PADS:MBLACK/HANDS=HANDS_ASSAULT:BLACK/FEET=FEET_ASSAULT:BLACK") } };
 		return P;
 	}
 
 	bool Needed(ESlot S) { return S == ESlot::Face || S == ESlot::Top || S == ESlot::Legs || S == ESlot::Hands || S == ESlot::Feet; }
+
+	bool TakesNvg(FName Head) { return Head.ToString().StartsWith(TEXT("HELM_")) && Head != TEXT("HELM_VISOR") && Head != TEXT("HELM_NET") && Head != TEXT("HELM_CLIMB"); }
 
 	/** Puts right what cannot be: an empty shirt, goggles on a cap, a headband through a helmet. */
 	static FKit Sane(FKit K)
@@ -209,11 +230,16 @@ namespace ZSSealKit
 		}
 		const FString Head = K.Item[static_cast<int32>(ESlot::Head)].ToString();
 		const bool bHelm = Head.StartsWith(TEXT("HELM_"));
-		if (!bHelm) { K.Item[static_cast<int32>(ESlot::Nvg)] = NAME_None; }
+		if (!TakesNvg(FName(*Head))) { K.Item[static_cast<int32>(ESlot::Nvg)] = NAME_None; }
+		FName& Cloth = K.Item[static_cast<int32>(ESlot::Neck)];
+		FName& Glass = K.Item[static_cast<int32>(ESlot::Eyes)];
+		if (Cloth == TEXT("NECK_MASK")) { Glass = NAME_None; }      // (it has its own window)
+		if (Head == TEXT("HELM_MANDIBLE") && (Cloth == TEXT("NECK_MASK") || Cloth == TEXT("NECK_MESH") || Cloth == TEXT("NECK_HALF") || Cloth == TEXT("NECK_BANDANA"))) { Cloth = NAME_None; }      // (the jaw guard is where they would be)
+		if (Head == TEXT("HELM_VISOR") && (Glass == TEXT("EYES_GOGGLES") || Glass == TEXT("EYES_TURBO"))) { Glass = NAME_None; }
 		FName& Ears = K.Item[static_cast<int32>(ESlot::Ears)];
 		if (Ears == TEXT("EARS_BAND") && bHelm) { Ears = TEXT("EARS_RAIL"); }
 		if (Ears == TEXT("EARS_RAIL") && !bHelm) { Ears = TEXT("EARS_BAND"); }
-		if (Head == TEXT("HAT_GHILLIE")) { Ears = NAME_None; }
+		if (Head == TEXT("HAT_GHILLIE") || Head == TEXT("HAT_TRAPPER") || Head == TEXT("HAT_FLAPCAP") || Head == TEXT("HELM_MANDIBLE")) { Ears = NAME_None; }      // (these cover his ears themselves)
 		return K;
 	}
 
@@ -287,8 +313,35 @@ namespace ZSSealKit
 		case 'F': return FLinearColor(0.330f, 0.135f, 0.086f);
 		case 'G': return FLinearColor(0.440f, 0.200f, 0.140f);
 		case 'H': return FLinearColor(0.260f, 0.115f, 0.065f);
+		case 'I': return FLinearColor(0.440f, 0.215f, 0.155f);
+		case 'J': return FLinearColor(0.150f, 0.050f, 0.024f);
+		case 'K': return FLinearColor(0.480f, 0.225f, 0.165f);
+		case 'L': return FLinearColor(0.336f, 0.132f, 0.072f);
+		case 'M': return FLinearColor(0.510f, 0.220f, 0.158f);
+		case 'N': return FLinearColor(0.400f, 0.162f, 0.094f);
+		case 'O': return FLinearColor(0.450f, 0.208f, 0.122f);
+		case 'P': return FLinearColor(0.430f, 0.185f, 0.130f);
 		default: return FLinearColor(0.288f, 0.117f, 0.069f);
 		}
+	}
+
+	/** The skin a piece was scanned with. Arms and hands are not the colour of the same man's face (his hands were a shade darker and redder; on cut-off gloves only the fingertips count). */
+	static FLinearColor PieceSkin(const FString& Mesh, TCHAR Man)
+	{
+		const bool bHands = Mesh.EndsWith(TEXT("_Hands"));
+		if (bHands || Mesh.EndsWith(TEXT("_Top")))
+		{
+			switch (Man)
+			{
+			case 'C': return bHands ? FLinearColor(0.238f, 0.083f, 0.051f) : FLinearColor(0.263f, 0.098f, 0.053f);
+			case 'E': return bHands ? FLinearColor(0.505f, 0.270f, 0.225f) : FLinearColor(0.393f, 0.189f, 0.127f);
+			case 'G': return bHands ? FLinearColor(0.356f, 0.167f, 0.112f) : FLinearColor(0.387f, 0.182f, 0.121f);
+			case 'I': return bHands ? FLinearColor(0.575f, 0.278f, 0.235f) : Skin(Man);
+			case 'L': return bHands ? FLinearColor(0.280f, 0.105f, 0.059f) : FLinearColor(0.297f, 0.116f, 0.065f);
+			default: break;
+			}
+		}
+		return Skin(Man);
 	}
 
 	static void Paint(USkeletalMeshComponent* C, const FItem* I, FName DyeId, const FLinearColor& SkinTo)
@@ -299,12 +352,21 @@ namespace ZSSealKit
 		// (Which man's skin the piece was made with: Op<X>.)
 		const FString Name = C->GetSkeletalMeshAsset()->GetName();
 		const int32 At = Name.Find(TEXT("_Op"), ESearchCase::CaseSensitive);
-		const FLinearColor Own = At >= 0 ? Skin(Name[At + 3]) : SkinTo;
+		const FLinearColor Own = At >= 0 ? PieceSkin(Name, Name[At + 3]) : SkinTo;
 		for (int32 m = 0; m < C->GetNumMaterials(); ++m)
 		{
 			UMaterialInstanceDynamic* MID = C->CreateAndSetMaterialInstanceDynamic(m);
 			if (!MID) { continue; }
 			MID->SetVectorParameterValue(TEXT("SkinTint"), FLinearColor(SkinTo.R / Own.R, SkinTo.G / Own.G, SkinTo.B / Own.B));
+			if (I && (I->Slot == ESlot::Top || I->Slot == ESlot::Legs))
+			{
+				// (Hems and trouser legs move in the wind: how far in cm, below what height, eased in over what length.)
+				const bool bTop = I->Slot == ESlot::Top;
+				MID->SetScalarParameterValue(TEXT("Flutter"), bTop ? 0.7f : 0.6f);
+				MID->SetScalarParameterValue(TEXT("FlutterTop"), bTop ? 98.f : 62.f);
+				MID->SetScalarParameterValue(TEXT("FlutterSpan"), bTop ? 14.f : 34.f);
+				MID->SetScalarParameterValue(TEXT("FlutterPhase"), FMath::Frac(C->GetUniqueID() * 0.137f));
+			}
 			if (!D) { continue; }
 			if (I->Dye == EDye::Cloth || I->Dye == EDye::Shirt)
 			{
@@ -326,16 +388,24 @@ namespace ZSSealKit
 		TArray<FString> Out;
 		OutSlot.Reset();
 		const FName Hat = Kit.Item[static_cast<int32>(ESlot::Head)], Neck = Kit.Item[static_cast<int32>(ESlot::Neck)];
-		const bool bLow = Hat == TEXT("HAT_BEANIE"), bFace = Neck == TEXT("NECK_GAITER") || Neck == TEXT("NECK_MASK");
+		const bool bLow = Hat == TEXT("HAT_BEANIE"), bFace = Neck == TEXT("NECK_GAITER") || Neck == TEXT("NECK_MASK") || Neck == TEXT("NECK_BANDANA") || Neck == TEXT("NECK_HALF") || Neck == TEXT("NECK_MESH");
+		const bool bBrim = Hat == TEXT("HAT_BOONIE") || Hat == TEXT("HAT_PAKOL") || Hat == TEXT("HAT_STETSON");
 		// (Vests and belts come in two sizes: over a shirt, and "_l" over the thick tops - fit_gear.py --jacket, make_belt.py.)
 		const FName Top = Kit.Item[static_cast<int32>(ESlot::Top)];
-		const bool bJacket = Top == TEXT("TOP_SOFTSHELL") || Top == TEXT("TOP_PUFFER") || Top == TEXT("TOP_ANORAK");
+		const bool bJacket = Top == TEXT("TOP_SOFTSHELL") || Top == TEXT("TOP_PUFFER") || Top == TEXT("TOP_ANORAK") || Top == TEXT("TOP_SMOCK") || Top == TEXT("TOP_HOODIE") || Top == TEXT("TOP_CHORE") || Top == TEXT("TOP_RAIN") || Top == TEXT("TOP_GILET") || Top == TEXT("TOP_FLEECE");
 		auto Sized = [bJacket](const FString& Path)
 		{
 			if (!bJacket) { return Path; }
 			const FString Name = FPackageName::ObjectPathToObjectName(Path) + TEXT("_l"), Pkg = FPackageName::ObjectPathToPackageName(Path) + TEXT("_l");
 			return FPackageName::DoesPackageExist(Pkg) ? Pkg + TEXT(".") + Name : Path;
 		};
+		// (Trousers bloused into tall boots are let down for low shoes, and a tall boot under trousers that hang over it is drawn in: fit_legs.py.)
+		auto Refit = [](const FItem* I, const TCHAR* From, const TCHAR* To)
+		{
+			const FString Path = I ? MeshPath(*I).Replace(From, To, ESearchCase::CaseSensitive) : FString();
+			return !Path.IsEmpty() && FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Path)) ? Path : FString();
+		};
+		const FString Down = Refit(Find(Kit.Item[static_cast<int32>(ESlot::Legs)]), TEXT("_Legs"), TEXT("_LegsLong")), In = Refit(Find(Kit.Item[static_cast<int32>(ESlot::Feet)]), TEXT("_Feet"), TEXT("_FeetIn"));
 		// (The head's own pieces first: the player's are hidden from his own eyes on the sights.)
 		static const ESlot Order[] = { ESlot::Face, ESlot::Head, ESlot::Nvg, ESlot::Ears, ESlot::Eyes, ESlot::Neck, ESlot::Legs, ESlot::Vest, ESlot::Pack, ESlot::Belt, ESlot::Holster, ESlot::Hands, ESlot::Feet };
 		for (const ESlot S : Order)
@@ -351,11 +421,14 @@ namespace ZSSealKit
 				const FString Fitted = Path.Replace(TEXT("_Head"), Under);
 				Path = FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Fitted)) ? Fitted : Hat.IsNone() ? Path : Path.Replace(TEXT("_Head"), TEXT("_HeadCap"));
 			}
-			// (The headset's band goes over a soft cap, and under a brim; a pair of glasses ends at its cups, or under a knit cap's edge.)
-			if (I && S == ESlot::Ears && !Hat.IsNone() && Kit.Item[n] == TEXT("EARS_BAND")) { Path = Path.Replace(TEXT("g_head_comtac"), Hat == TEXT("HAT_BOONIE") || Hat == TEXT("HAT_PAKOL") ? TEXT("g_head_comrail") : TEXT("g_head_comover")); }
-			if (I && S == ESlot::Eyes && (bLow || !Kit.Item[static_cast<int32>(ESlot::Ears)].IsNone())) { Path = Path.Replace(TEXT("g_eye_wrap"), TEXT("g_eye_wrapshort")); }
-			if (I && S == ESlot::Eyes && Neck == TEXT("NECK_BALACLAVA")) { Path = Path.Replace(TEXT("g_eye_goggles"), TEXT("g_eye_gogglesmask")); }      // (their strap goes over the cloth)
+			// (The headset's band goes over a soft cap, and under a brim; a pair of glasses ends at its cups, under a knit cap's edge, or in a balaclava's cloth.)
+			if (I && S == ESlot::Ears && !Hat.IsNone() && Kit.Item[n] == TEXT("EARS_BAND")) { Path = Path.Replace(TEXT("g_head_comtac"), bBrim ? TEXT("g_head_comrail") : TEXT("g_head_comover")); }
+			if (I && S == ESlot::Ears && !Hat.IsNone() && Kit.Item[n] == TEXT("EARS_DEFEND")) { Path = Path.Replace(TEXT("g_ears_defend"), bBrim || Hat.ToString().StartsWith(TEXT("HELM_")) ? TEXT("g_ears_defendrail") : TEXT("g_ears_defendover")); }
+			if (I && S == ESlot::Eyes && (bLow || Neck == TEXT("NECK_BALACLAVA") || !Kit.Item[static_cast<int32>(ESlot::Ears)].IsNone())) { for (const TCHAR* G : { TEXT("g_eye_wrap"), TEXT("g_eye_sport"), TEXT("g_eye_aviator"), TEXT("g_eye_glacier") }) { Path = Path.Replace(G, *(FString(G) + TEXT("short"))); } }
+			if (I && S == ESlot::Eyes && Neck == TEXT("NECK_BALACLAVA")) { Path = Path.Replace(TEXT("g_eye_goggles"), TEXT("g_eye_gogglesmask")).Replace(TEXT("g_eye_turbo"), TEXT("g_eye_turbomask")); }      // (their strap goes over the cloth)
 			if (I && (S == ESlot::Vest || S == ESlot::Belt)) { Path = Sized(Path); }
+			if (S == ESlot::Legs && !Down.IsEmpty() && In.IsEmpty()) { Path = Down; }
+			if (S == ESlot::Feet && !In.IsEmpty() && Down.IsEmpty()) { Path = In; }
 			Out.Add(Path);
 			OutSlot.Add(n);
 		}
@@ -443,12 +516,15 @@ namespace ZSSealKit
 	void Arms(const FKit& Kit, int32& OutSet, FLinearColor& OutGlove, FLinearColor& OutSleeve)
 	{
 		const FName H = Kit.Item[static_cast<int32>(ESlot::Hands)];
-		OutSet = H == TEXT("HANDS_FINGERLESS") || H == TEXT("HANDS_BARE") ? 2 : H == TEXT("HANDS_LEATHER") ? 3 : H == TEXT("HANDS_KNUCKLE") ? 7 : H == TEXT("HANDS_FLIGHT") ? 1 : H == TEXT("HANDS_WINTER") ? 8 : H == TEXT("HANDS_MECHANIC") ? 9 : 0;
+		auto Is = [H](std::initializer_list<const TCHAR*> Names) { for (const TCHAR* N : Names) { if (H == N) { return true; } } return false; };
+		OutSet = Is({ TEXT("HANDS_FINGERLESS"), TEXT("HANDS_BARE"), TEXT("HANDS_SHOOTING") }) ? 2 : Is({ TEXT("HANDS_LEATHER"), TEXT("HANDS_ROPE"), TEXT("HANDS_RAWHIDE") }) ? 3 : Is({ TEXT("HANDS_KNUCKLE"), TEXT("HANDS_ARMOUR") }) ? 7
+			: Is({ TEXT("HANDS_FLIGHT"), TEXT("HANDS_MEDICAL"), TEXT("HANDS_WOOL") }) ? 1 : Is({ TEXT("HANDS_WINTER"), TEXT("HANDS_DIVE") }) ? 8 : Is({ TEXT("HANDS_MECHANIC"), TEXT("HANDS_KNIT") }) ? 9 : 0;
 		const FDye* G = FindDye(EDye::Glove, Kit.Dye[static_cast<int32>(ESlot::Hands)]);
 		OutGlove = G ? G->Colour : FLinearColor(0.f, 0.f, 0.f, 0.f);
 		if (OutGlove.A <= 0.f)      // (as issued: each pair's own colour, read off its scan)
 		{
-			OutGlove = H == TEXT("HANDS_FLIGHT") ? FLinearColor(0.24f, 0.165f, 0.10f) : H == TEXT("HANDS_KNUCKLE") ? FLinearColor(0.022f, 0.021f, 0.02f) : H == TEXT("HANDS_FINGERLESS") || H == TEXT("HANDS_BARE") ? FLinearColor(0.085f, 0.078f, 0.04f)
+			OutGlove = Is({ TEXT("HANDS_ROPE"), TEXT("HANDS_RAWHIDE") }) ? FLinearColor(0.40f, 0.21f, 0.08f) : Is({ TEXT("HANDS_ARMOUR"), TEXT("HANDS_MEDICAL"), TEXT("HANDS_DIVE") }) ? FLinearColor(0.02f, 0.02f, 0.021f) : H == TEXT("HANDS_WOOL") ? FLinearColor(0.10f, 0.09f, 0.055f)
+				: H == TEXT("HANDS_KNIT") ? FLinearColor(0.05f, 0.052f, 0.055f) : H == TEXT("HANDS_SHOOTING") ? FLinearColor(0.12f, 0.07f, 0.035f) : H == TEXT("HANDS_FLIGHT") ? FLinearColor(0.24f, 0.165f, 0.10f) : H == TEXT("HANDS_KNUCKLE") ? FLinearColor(0.022f, 0.021f, 0.02f) : H == TEXT("HANDS_FINGERLESS") || H == TEXT("HANDS_BARE") ? FLinearColor(0.085f, 0.078f, 0.04f)
 				: H == TEXT("HANDS_LEATHER") ? FLinearColor(0.42f, 0.19f, 0.055f) : H == TEXT("HANDS_MECHANIC") ? FLinearColor(0.02f, 0.02f, 0.02f) : H == TEXT("HANDS_WINTER") ? FLinearColor(0.20f, 0.135f, 0.075f) : FLinearColor(0.058f, 0.034f, 0.023f);
 		}
 		const FItem* Top = Find(Kit.Item[static_cast<int32>(ESlot::Top)]);

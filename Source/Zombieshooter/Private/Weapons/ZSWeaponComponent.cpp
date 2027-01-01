@@ -2949,8 +2949,8 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 	// (zs.Hold.Period 1, round 4: the period carry measured off the Blender reference - the grip placed from the pelvis by
 	// kind of gun, so the butt is by the right hip on every gun whatever its length; crouched and sprinting included.)
 	float PeriodSP[6] = {};
-	const bool bPeriod = !bPistol && ZSPeriodCarry(W, Body, BodyYaw.Yaw, Char->GetBodyAnim() ? Char->GetBodyAnim()->GetCrouchAlpha() : 0.f, LR, PeriodSP);
-	const FVector Relaxed = bPistol ? FVector(2.f, 5.f, -13.f) : FVector(LR[0], LR[1], LR[2]);     // low ready
+	const bool bPeriod = ZSPeriodCarry(W, Body, BodyYaw.Yaw, Char->GetBodyAnim() ? Char->GetBodyAnim()->GetCrouchAlpha() : 0.f, LR, PeriodSP);
+	const FVector Relaxed = bPistol && !bPeriod ? FVector(2.f, 5.f, -13.f) : FVector(LR[0], LR[1], LR[2]);     // low ready
 	const FVector Ready(14.f, 11.f, -17.f);       // up and pointed, hip fire
 	// (Cheek on the stock, aiming: 4 cm higher than it was, the sights at the eye and not at the chin - and the head
 	// comes over and down onto the comb, zs.Aim.Cheek.)
@@ -3000,7 +3000,7 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 	{
 		for (int32 i = 0; i < 6; ++i) { SP[i] = PeriodSP[i]; }
 	}
-	Local = FMath::Lerp(Local, bPistol ? FVector(0.f, 6.f, -16.f) : FVector(SP[0], SP[1], SP[2]), SprintAlpha * (1.f - Aim));
+	Local = FMath::Lerp(Local, bPistol && !bPeriod ? FVector(0.f, 6.f, -16.f) : FVector(SP[0], SP[1], SP[2]), SprintAlpha * (1.f - Aim));
 	// Sliding (not aiming): the rifle comes up in front of the chest, muzzle high - kept out of the dirt and ready. Under
 	// the sprint's carry it pointed at the ground by the knee.
 	{
@@ -3045,9 +3045,9 @@ void UZSWeaponComponent::UpdateViewModel(float DeltaTime, const FRotator& Player
 		AimRot = FQuat::Slerp(AimRot.Quaternion(), GetPC()->GetControlRotation().Quaternion(), EaseInOut(SightAlpha)).Rotator();
 	}
 	const float LookPitch = FMath::Clamp(FRotator::NormalizeAxis(AimRot.Pitch), -30.f, 30.f) * 0.3f;
-	const FRotator RelaxedRot = bPistol ? FRotator(-40.f + LookPitch, BodyYaw.Yaw + 4.f, 0.f) : FRotator(LR[3] + LookPitch, BodyYaw.Yaw + LR[4], LR[5]);
+	const FRotator RelaxedRot = bPistol && !bPeriod ? FRotator(-40.f + LookPitch, BodyYaw.Yaw + 4.f, 0.f) : FRotator(LR[3] + LookPitch, BodyYaw.Yaw + LR[4], LR[5]);
 	FQuat Q = FQuat::Slerp(RelaxedRot.Quaternion(), AimRot.Quaternion(), FMath::Max(Aim, ProneHold));
-	Q = FQuat::Slerp(Q, (bPistol ? FRotator(-50.f, BodyYaw.Yaw + 8.f, 0.f) : FRotator(SP[3], BodyYaw.Yaw + SP[4], SP[5])).Quaternion(), SprintAlpha * (1.f - Aim));
+	Q = FQuat::Slerp(Q, (bPistol && !bPeriod ? FRotator(-50.f, BodyYaw.Yaw + 8.f, 0.f) : FRotator(SP[3], BodyYaw.Yaw + SP[4], SP[5])).Quaternion(), SprintAlpha * (1.f - Aim));
 	Q = FQuat::Slerp(Q, FRotator(28.f, BodyYaw.Yaw - 14.f, 0.f).Quaternion(), SlideK);
 	// A touch of lag so fast turns swing the gun instead of snapping it.
 	if (!bHasHeldRotation)

@@ -14,6 +14,8 @@ import unreal
 
 sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Import"))
 import zs_import_common as zs  # noqa: E402
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Body"))
+import body_standard  # noqa: E402      (Docs/BodyStandard.md: every body has its root, or it does not come in)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
 SPEC = json.load(open(ROOT + "/Tools/Seal/assets.json"))
@@ -105,8 +107,21 @@ class G:
         mel.recompile_material(self.m); eal.save_loaded_asset(self.m); return self.m
 
 
-def prop_master():
-    g = G("/Game/ZS/Materials/M_ZS_SealProp", used_with_nanite=True, used_with_instanced_static_meshes=True, used_with_skeletal_mesh=True, used_with_morph_targets=True)
+def air(g, cm, top, span):
+    """Loose cloth in the wind: what hangs below Top (cm up the man as he was modelled) lifts off him and settles, in waves that
+    run down it, never inwards, so nothing under it can come through. The cloth nearest the ground (his boots) is left alone."""
+    w = g.n("Custom", output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, description="wind", code="float z=P.z; float m=saturate((Top-z)/Span); m=m*m*(3-2*m)*saturate((z-12)/8);\n"
+            "float t=Tm+Ph*17; float gust=0.35+0.65*saturate(0.5+0.35*sin(t*0.61)+0.3*sin(t*1.37+1.3)); float w=0.5+0.32*sin(t*6.3+z*0.17+P.x*0.13)+0.18*sin(t*10.7+z*0.31-P.y*0.23+P.x*0.08);\nreturn N*(Cm*m*gust*w);")
+    L_ = []
+    for nm in ("P", "N", "Tm", "Ph", "Cm", "Top", "Span"):
+        i = unreal.CustomInput(); i.set_editor_property("input_name", nm); L_.append(i)
+    w.set_editor_property("inputs", L_)
+    for nm, e in (("P", g.n("PreSkinnedPosition")), ("N", g.n("VertexNormalWS")), ("Tm", g.n("Time")), ("Ph", g.s("FlutterPhase", 0.0)), ("Cm", g.s("Flutter", cm)), ("Top", g.s("FlutterTop", top)), ("Span", g.s("FlutterSpan", span))): g.link(e, w, nm)
+    return w
+
+
+def prop_master(robe=False):
+    g = G("/Game/ZS/Materials/M_ZS_SealRobe", used_with_skeletal_mesh=True, used_with_morph_targets=True) if robe else G("/Game/ZS/Materials/M_ZS_SealProp", used_with_nanite=True, used_with_instanced_static_meshes=True, used_with_skeletal_mesh=True, used_with_morph_targets=True)
     c = g.tex("BaseColor", "color"); n = g.tex("Normal", "normal"); r = g.tex("Roughness", "gray"); m = g.tex("Metallic", "gray"); ao = g.tex("AO", "gray")
     lum = g.op("DotProduct", (c, "RGB"), g.n("Constant3Vector", constant=unreal.LinearColor(0.3, 0.59, 0.11, 1)))
     sat = g.op("Max", g.op("LinearInterpolate", lum, (c, "RGB"), g.s("Saturation", 1.0)), None, const_b=0.0)
@@ -123,6 +138,7 @@ def prop_master():
     g.out(g.op("LinearInterpolate", rr, None, d, const_b=0.95), "ROUGHNESS")
     g.out(g.op("Multiply", (m, "R"), g.op("Multiply", g.s("MetalScale", 1.0), g.op("OneMinus", d))), "METALLIC")
     g.out(g.s("Specular", 0.45), "SPECULAR")
+    if robe: g.out(air(g, 0.9, 98.0, 40.0), "WORLD_POSITION_OFFSET")
     return g.done()
 
 
@@ -307,6 +323,7 @@ def mat(name, builder):
 PROP = mat("M_ZS_SealProp", prop_master)
 if not PROP.get_editor_property("used_with_morph_targets"):      # (without it a face that moves is drawn in the engine's plain black-grey)
     PROP.set_editor_property("used_with_morph_targets", True); mel.recompile_material(PROP); eal.save_loaded_asset(PROP); log("prop material: morph targets on")
+ROBE = mat("M_ZS_SealRobe", lambda: prop_master(True))      # (the same, on men whose clothes hang loose: they move in the wind)
 TILE = mat("M_ZS_SealTile", tile_master)
 ADOBEM = mat("M_ZS_SealAdobe", adobe_master)
 GROUNDM = mat("M_ZS_SealGround", ground_master)
@@ -439,7 +456,7 @@ for name, s in SPEC.get("meshes", {}).items():     # our own Blender architectur
     log("mesh %s: %s; slots %s" % (name, zs.describe_mesh(mesh), slots))
 
 GUNM = unreal.load_asset("/Game/ZS/Materials/M_ZS_SealGun") if eal.does_asset_exist("/Game/ZS/Materials/M_ZS_SealGun") else unreal.load_asset("/Game/ZS/Materials/M_ZS_SealProp")
-MAGS = ROOT + "/Saved/Blender/Mags/"
+MAGS = ROOT + "/Saved/Blender/Mags/"; PISTOLS = ("SFPistol", "SFP27", "SFP45", "SFP1911")     # (cut into slide and frame: pistol_cut.py)
 for name, gun in SPEC.get("guns", {}).items():     # the body, the body without its magazine (_NM) and the magazine (_Mag)
     dest = "/Game/ZS_Imported/Weapons/Collection/" + gun; src = CHAR + name + "/"
     if not need(name, dest + "/SM_%s_Body" % gun, src + name + ".fbx"):
@@ -448,7 +465,7 @@ for name, gun in SPEC.get("guns", {}).items():     # the body, the body without 
          "Roughness": texture(src + name + "_Roughness.png", dest, "gray"), "Metallic": texture(src + name + "_Metallic.png", dest, "gray"), "AO": texture(src + name + "_AO.png", dest, "gray")}
     mi = instance(dest + "/MI_" + name, GUNM, t)
     for part, fbx in (("Body", src + name + ".fbx"), ("NM", MAGS + name + "_NM.fbx"), ("Mag", MAGS + name + "_Mag.fbx"), ("Reticle", PREP + "holo_ring.fbx" if gun == "SFHolo" else ""),
-                      ("Slide", PREP + {"SFPistol": "pistol_Slide.fbx", "SFP27": "pistol_SFP27_Slide.fbx"}[gun] if gun in ("SFPistol", "SFP27") else ""), ("Frame", PREP + {"SFPistol": "pistol_Frame.fbx", "SFP27": "pistol_SFP27_Frame.fbx"}[gun] if gun in ("SFPistol", "SFP27") else "")):
+                      ("Slide", PREP + ("pistol_Slide.fbx" if gun == "SFPistol" else "pistol_%s_Slide.fbx" % gun) if gun in PISTOLS else ""), ("Frame", PREP + ("pistol_Frame.fbx" if gun == "SFPistol" else "pistol_%s_Frame.fbx" % gun) if gun in PISTOLS else "")):
         if not os.path.exists(fbx):
             continue
         objs = zs.import_files([fbx], dest + "/tmp", zs.static_mesh_fbx_options())
@@ -546,16 +563,16 @@ skel = unreal.load_asset("/Game/RifleAnimsetPro/UE4_Mannequin/Mesh/UE4_Mannequin
 for name, s in SPEC.get("chars", {}).items():
     dest = "/Game/ZS_Imported/Meshy/" + name; src = CHAR + name + "/"
     if "coats" in ONLY:      # (only the colour of what they wear)
-        instance(dest + "/MI_" + name, PROP, {}, s.get("scalars"), s.get("vectors")); log("coat " + name); continue
+        instance(dest + "/MI_" + name, ROBE, {}, s.get("scalars"), s.get("vectors")); log("coat " + name); continue
     if "ao" in ONLY:         # (only the shading map: Tools/Seal/rebake_ao.py)
-        instance(dest + "/MI_" + name, PROP, {"AO": texture(src + name + "_AO.png", dest, "gray")}); log("shading " + name); continue
+        instance(dest + "/MI_" + name, ROBE, {"AO": texture(src + name + "_AO.png", dest, "gray")}); log("shading " + name); continue
     shapes = "shapes" in ONLY      # (only the body again, with the shapes of its face: its pictures stay)
     if shapes and len(ONLY) > 1 and name not in ONLY: continue
     if not shapes and not need(name, dest + "/" + name, src + name + ".fbx"):
         continue
     t = {} if shapes else {"BaseColor": texture(src + name + "_BaseColor.png", dest, "color", cap=s.get("tex", 8192)), "Normal": texture(src + name + "_Normal.png", dest, "normal"),
          "Roughness": texture(src + name + "_Roughness.png", dest, "gray", cap=2048), "Metallic": texture(src + name + "_Metallic.png", dest, "gray", cap=2048), "AO": texture(src + name + "_AO.png", dest, "gray")}
-    mi = instance(dest + "/MI_" + name, PROP, t, s.get("scalars"), s.get("vectors"))
+    mi = instance(dest + "/MI_" + name, ROBE, t, s.get("scalars"), s.get("vectors"))
     ui = unreal.FbxImportUI(); ui.import_mesh = True; ui.import_as_skeletal = True; ui.import_materials = False; ui.import_textures = False
     ui.import_animations = False; ui.create_physics_asset = False; ui.skeleton = skel; ui.mesh_type_to_import = unreal.FBXImportType.FBXIT_SKELETAL_MESH
     sk = ui.skeletal_mesh_import_data
@@ -563,11 +580,14 @@ for name, s in SPEC.get("chars", {}).items():
     sk.set_editor_property("convert_scene", True); sk.set_editor_property("import_morph_targets", faced); sk.set_editor_property("use_t0_as_ref_pose", False)
     if faced:
         import shutil
-        os.makedirs(PREP + "faced", exist_ok=True); shutil.copyfile(src + name + "_face.fbx", PREP + "faced/" + name + ".fbx")      # (the asset takes the file's name)
+        os.makedirs(PREP + "faced", exist_ok=True); body_standard.ready(src + name + "_face.fbx", PREP + "faced/" + name + ".fbx")      # (the asset takes the file's name)
+    if not faced: body_standard.ready(src + name + ".fbx")
     objs = zs.import_files([PREP + "faced/" + name + ".fbx" if faced else src + name + ".fbx"], dest, ui)
     mesh = next((a for a in (eal.load_asset(o) for o in objs) if isinstance(a, unreal.SkeletalMesh)), None)
     if not mesh:
         log("FAILED char %s %s" % (name, objs)); continue
+    wrong = body_standard.refuse(mesh)
+    if wrong: log("REFUSED char %s: %s" % (name, wrong)); continue
     mesh.set_editor_property("physics_asset", unreal.load_asset("/Game/RifleAnimsetPro/UE4_Mannequin/Mesh/SK_Mannequin_PhysicsAsset"))
     try:
         unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).regenerate_lod(mesh, 4, False, False)

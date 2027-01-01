@@ -30,6 +30,8 @@ public:
 	int32 IdleVariant = 0;
 	/** What he is busy with, as filmed (EZSCivJob, 1 on): instead of an idle. False = that clip is not on this PC. */
 	bool SetJob(int32 Job);
+	// Into what he does standing still, with no blend (he was put there, he did not walk).
+	void SettleNow() { IdleW = 1.f; WalkW = RunW = CowerW = 0.f; }
 	/** How much of him is at his work (0 = running or afraid): the glass or the hoe is in his hands while this is up. */
 	float JobWeight() const { return JobSeq && !Death ? IdleW : 0.f; }
 
@@ -81,6 +83,8 @@ enum class EZSCivState : uint8
 	Flee,
 	/** Down low and staying there. */
 	Cower,
+	/** The captive, cut loose: keeps close behind whoever freed him, down when he is down. */
+	Follow,
 	Dead,
 };
 
@@ -112,6 +116,14 @@ public:
 	bool bStays = false;
 	EZSCivJob Job = EZSCivJob::None;
 
+	/** Held by them (operation NIGHT HERON): on the floor where they keep him till he is cut loose; strays do him less harm. */
+	bool bCaptive = false;
+	/** Cut loose: up, and after this man from now on. */
+	void Free(AActor* Who);
+	void Hold();
+	/** Aboard: down on the cabin's floor, and carried along. */
+	void RideIn(AActor* Craft, const FVector& At, float Yaw);
+
 	bool IsAlive() const { return State != EZSCivState::Dead; }
 	/** Already counted among the wounded (so a man wounded and then killed is one person, not two). */
 	bool bWoundCounted = false;
@@ -142,6 +154,9 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Clothes;
 	UPROPERTY(Transient) TObjectPtr<UZSCivilianAnimInstance> BodyAnim;
 	TWeakObjectPtr<AZSGameMode_Raid> Raid;
+	TWeakObjectPtr<AActor> Lead;
+	double NextStep = 0.0, FearAt = -100.0;
+	void TickFollow(double Now, bool bArrived);
 
 	EZSCivState State = EZSCivState::Idle;
 	double StateTime = 0.0;

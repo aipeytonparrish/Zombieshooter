@@ -1,4 +1,5 @@
 #include "Seal/ZSSealMenus.h"
+#include "Seal/ZSGameMode_Seal.h"
 #include "Bunker/ZSBunkerMenus.h"
 #include "Bunker/ZSFrontEndGameMode.h"
 #include "Core/ZSCharacterCatalog.h"
@@ -192,7 +193,7 @@ namespace ZSSealMenus
 		if (!PC.IsValid()) { return; }
 		const FName Shot(Slot(S).Id);
 		FZSMenuPage Page;
-		Page.GridCols = 4;
+		Page.GridCols = 5;      // (three rows of five at a time: the racks have up to twenty things on them)
 		Page.TileAspect = 1.15f;
 		Page.bTurnSurvivor = true;
 		Page.Title = FText::FromString(Slot(S).Name);
@@ -227,7 +228,7 @@ namespace ZSSealMenus
 			{
 				const bool bHave = Owns(*St, *I);
 				FString Line = I->Line;
-				if (S == ESlot::Nvg && !Kit.Item[static_cast<int32>(ESlot::Head)].ToString().StartsWith(TEXT("HELM_"))) { Line += TEXT(" Needs a helmet: he is not wearing one."); }
+				if (S == ESlot::Nvg && !TakesNvg(Kit.Item[static_cast<int32>(ESlot::Head)])) { Line += TEXT(" Needs a helmet with a mount at the front."); }
 				FZSMenuItem& T = P.Items.Emplace_GetRef(FText::FromString(FString(I->Name).ToUpper()), [PC, n, I]()
 				{
 					FZSSealState* St2 = State(PC.Get());
@@ -328,7 +329,7 @@ namespace ZSSealMenus
 			Count(All, Looks, Mine, St);
 			P.Subtitle = FText::Format(NSLOCTEXT("ZS", "SealOperatorSub2", "{0} pieces of kit, {1} ways to colour them. You own {2}."), FText::AsNumber(All), FText::AsNumber(Looks), FText::AsNumber(Mine));
 			const FKit Kit = Current(PC.Get());
-			FZSMenuItem& Pre = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "SealPresetsT", "READY-MADE KITS"), [PC]() { OpenPresets(PC); }, FText::GetEmpty(), NSLOCTEXT("ZS", "SealPresetsD", "READY-MADE KITS\nEight whole kits, helmet to boots, for eight different jobs."));
+			FZSMenuItem& Pre = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "SealPresetsT", "READY-MADE KITS"), [PC]() { OpenPresets(PC); }, FText::GetEmpty(), NSLOCTEXT("ZS", "SealPresetsD", "READY-MADE KITS\nSixteen whole kits, helmet to boots, for sixteen different jobs."));
 			Pre.Icon = UiPic(TEXT("Brief"));
 			Pre.OnFocus = [PC]() { Show(PC, FString(), NAME_None, TEXT("KIT")); };
 			for (int32 i = 0; i < Slots; ++i)
@@ -364,7 +365,7 @@ namespace ZSSealMenus
 	{
 		if (!PC.IsValid()) { return; }
 		FZSMenuPage Page;
-		Page.GridCols = 4;
+		Page.GridCols = 5;
 		Page.TileAspect = 1.25f;
 		Page.bTurnSurvivor = Page.bGunPage = true;
 		Page.Title = FText::FromString(ZSSealGuns::PlaceName(Place));
@@ -419,7 +420,7 @@ namespace ZSSealMenus
 	{
 		if (!PC.IsValid()) { return; }
 		FZSMenuPage Page;
-		Page.GridCols = 3;
+		Page.GridCols = 4;
 		Page.TileAspect = 1.7f;
 		Page.bTurnSurvivor = Page.bGunPage = true;
 		Page.Title = bSidearm ? NSLOCTEXT("ZS", "SealSidearm", "SIDEARM") : NSLOCTEXT("ZS", "SealPrimary", "PRIMARY WEAPON");
@@ -538,7 +539,7 @@ namespace ZSSealMenus
 		if (PC->PlayerCameraManager) { PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, 0.25f, FLinearColor::Black, false, true); }
 		if (AZSHUD* Hud = bCard ? Cast<AZSHUD>(PC->GetHUD()) : nullptr)
 		{
-			Hud->ShowDeployCard(TEXT("OPERATION COLD LANTERN"), FString(TEXT("EASTERN AFGHANISTAN  -  ")) + AZSRaidTerrain::SealClockText(), TEXT("Kestrel. Four men, one helicopter. The Quartermaster's records are in the big house. Bring them out."));
+			Hud->ShowDeployCard(FString(TEXT("OPERATION ")) + AZSGameMode_Seal::OperationTitle(), FString(TEXT("EASTERN AFGHANISTAN  -  ")) + AZSRaidTerrain::SealClockText(), AZSGameMode_Seal::IsRescue() ? TEXT("Kestrel. Four men, one helicopter. The valley's doctor is held in the compound. Bring him out alive.") : TEXT("Kestrel. Four men, one helicopter. The Quartermaster's records are in the compound. Bring them out."));
 		}
 		FTimerHandle Go;
 		const FString Opt = Options;
@@ -567,8 +568,14 @@ namespace ZSSealMenus
 		Page.Refresh = [PC](FZSMenuPage& P)
 		{
 			P.Items.Reset();
+			const bool bRescue = AZSGameMode_Seal::IsRescue();
+			P.Title = Word(AZSGameMode_Seal::OperationTitle());
 			P.Items.Emplace(NSLOCTEXT("ZS", "SealGo", "BOARD THE HELICOPTER"), [PC]() { Travel(PC, TEXT("game=Seal"), true); }, FText::GetEmpty(),
-				NSLOCTEXT("ZS", "SealGoD2", "THE JOB\nA man they call the Quartermaster arms every cell in this valley. He keeps his records beside him in a walled compound above the village, and sleeps in another house every night. Find him. Bring them out.\n\nSome seventy fighters: rifles, machine guns, a marksman, rockets. They are not in uniform. Families live here. Harm one and the mission is over.\n\nYou have one life. Lose, and nothing you picked up comes home."));
+				bRescue ? NSLOCTEXT("ZS", "SealGoD3", "THE JOB\nThis valley had one doctor. Nineteen days ago the Quartermaster took him out of his clinic to patch up wounded fighters. He keeps him close, in whichever house he sleeps in. Find them. Deal with the one and bring the other home alive.\n\nThe doctor will follow you out, and he cannot shoot back. Some seventy fighters: rifles, machine guns, a marksman, rockets. Families live here. Harm one and the mission is over.\n\nYou have one life.")
+				: NSLOCTEXT("ZS", "SealGoD2", "THE JOB\nA man they call the Quartermaster arms every cell in this valley. He keeps his records beside him in a walled compound above the village, and sleeps in another house every night. Find him. Bring them out.\n\nSome seventy fighters: rifles, machine guns, a marksman, rockets. They are not in uniform. Families live here. Harm one and the mission is over.\n\nYou have one life. Lose, and nothing you picked up comes home."));
+			P.Items.Emplace(NSLOCTEXT("ZS", "SealOper", "OPERATION"), [bRescue]() { AZSGameMode_Seal::SetOperation(bRescue ? 0 : 1); }, Word(AZSGameMode_Seal::OperationTitle()),
+				bRescue ? NSLOCTEXT("ZS", "SealOper1", "NIGHT HERON\nBring the doctor home. He walks behind you from the moment you cut him loose, so clear the way before you take him down it. Pays $7,500.")
+				: NSLOCTEXT("ZS", "SealOper0", "COLD LANTERN\nTake the Quartermaster's records. Get in, get them, get out. Pays $6,000."));
 			const int32 Hour = AZSRaidTerrain::GetSealHour();
 			static const TCHAR* HourName[] = { TEXT("FIRST LIGHT"), TEXT("END OF THE DAY"), TEXT("BEFORE DAWN"), TEXT("DUST WIND") };
 			static const TCHAR* HourLine[] = { TEXT("05:54\nThe sun is just over the ridge to the east. Long shadows, cold air, half the valley still at breakfast."),
@@ -595,6 +602,55 @@ namespace ZSSealMenus
 		for (float X : Steps) { if (X > Now + 0.01f) { return X; } }
 		return *Steps.begin();
 	}
+	/** Every button and what it does, for the pad or for the keyboard. */
+	static void OpenButtons(const FWeakPC& PC, bool bPad)
+	{
+		if (!PC.IsValid()) { return; }
+		static const TCHAR* Pad[][3] = {
+			{ TEXT("AIM / FIRE"), TEXT("LT / RT"), TEXT("Down the sights he steadies. Squeeze.") },
+			{ TEXT("LEAN LEFT"), TEXT("D-PAD LEFT"), TEXT("Click once and he stays leaned out. Click again and he stands straight.") },
+			{ TEXT("LEAN RIGHT"), TEXT("D-PAD RIGHT"), TEXT("Click once and he stays leaned out. Click again and he stands straight.") },
+			{ TEXT("FIRE SELECTOR"), TEXT("D-PAD UP"), TEXT("Automatic or single shots, on the guns that have both.") },
+			{ TEXT("LIGHT"), TEXT("D-PAD DOWN"), TEXT("Tap for the light on the gun.") },
+			{ TEXT("NIGHT VISION"), TEXT("HOLD D-PAD DOWN"), TEXT("Night raids: the goggles down or up.") },
+			{ TEXT("RELOAD / TAKE"), TEXT("X"), TEXT("Tap to reload. Hold it over something to pick it up.") },
+			{ TEXT("CHANGE GUN"), TEXT("Y"), TEXT("Rifle to pistol and back.") },
+			{ TEXT("CROUCH / LIE DOWN"), TEXT("B"), TEXT("Press to crouch, hold to lie down.") },
+			{ TEXT("CLIMB / JUMP"), TEXT("A"), TEXT("Over a wall, or up onto it.") },
+			{ TEXT("SPRINT"), TEXT("LEFT STICK CLICK"), TEXT("Gun across the chest and go.") },
+			{ TEXT("GRENADE"), TEXT("RB"), TEXT("Mind the families.") },
+			{ TEXT("STRIKE"), TEXT("RIGHT STICK CLICK"), TEXT("The butt of the gun.") },
+			{ TEXT("MAP"), TEXT("VIEW"), TEXT("The valley and what is known of it.") } };
+		static const TCHAR* Keys[][3] = {
+			{ TEXT("AIM / FIRE"), TEXT("RIGHT / LEFT MOUSE"), TEXT("Down the sights he steadies. Squeeze.") },
+			{ TEXT("LEAN LEFT"), TEXT("Q"), TEXT("Press once and he stays leaned out. Press again and he stands straight.") },
+			{ TEXT("LEAN RIGHT"), TEXT("E OR X"), TEXT("Press once and he stays leaned out. Press again and he stands straight.") },
+			{ TEXT("FIRE SELECTOR"), TEXT("B"), TEXT("Automatic or single shots, on the guns that have both.") },
+			{ TEXT("LIGHT"), TEXT("L"), TEXT("The light on the gun.") },
+			{ TEXT("NIGHT VISION"), TEXT("N"), TEXT("Night raids: the goggles down or up.") },
+			{ TEXT("RELOAD"), TEXT("R"), TEXT("A fresh magazine.") },
+			{ TEXT("TAKE / OPEN"), TEXT("E"), TEXT("When there is something in front of you to use.") },
+			{ TEXT("CHANGE GUN"), TEXT("MOUSE WHEEL"), TEXT("Rifle to pistol and back.") },
+			{ TEXT("CROUCH"), TEXT("C OR LEFT CTRL"), TEXT("Smaller, steadier, slower.") },
+			{ TEXT("LIE DOWN"), TEXT("Z"), TEXT("Flat on the ground.") },
+			{ TEXT("CLIMB / JUMP"), TEXT("SPACE"), TEXT("Over a wall, or up onto it.") },
+			{ TEXT("SPRINT"), TEXT("LEFT SHIFT"), TEXT("Gun across the chest and go.") },
+			{ TEXT("GRENADE"), TEXT("G"), TEXT("Mind the families.") },
+			{ TEXT("STRIKE"), TEXT("V"), TEXT("The butt of the gun.") },
+			{ TEXT("MAP"), TEXT("M OR TAB"), TEXT("The valley and what is known of it.") } };
+		FZSMenuPage Page;
+		Page.Title = Word(bPad ? TEXT("CONTROLLER BUTTONS") : TEXT("KEYBOARD AND MOUSE"));
+		Page.bPausesGame = !PC->IsFrontEnd();
+		const int32 Num = bPad ? UE_ARRAY_COUNT(Pad) : UE_ARRAY_COUNT(Keys);
+		for (int32 i = 0; i < Num; ++i)
+		{
+			const TCHAR* const* R = bPad ? Pad[i] : Keys[i];
+			Page.Items.Emplace(Word(R[0]), []() {}, Word(R[1]), Word(R[2]));
+		}
+		Page.Items.Add(Back(PC));
+		PC->PushMenu(Page);
+	}
+
 	static void OpenSettingsPage(const FWeakPC& PC, int32 Which)
 	{
 		if (!PC.IsValid()) { return; }
@@ -647,6 +703,8 @@ namespace ZSSealMenus
 			else if (Which == 2)
 			{
 				auto One = [](float V) { return FText::FromString(FString::Printf(TEXT("%.1f"), V)); };
+				P.Items.Emplace(Word(TEXT("CONTROLLER BUTTONS")), [PC]() { OpenButtons(PC, true); }, FText::GetEmpty(), Word(TEXT("What every button does.")));
+				P.Items.Emplace(Word(TEXT("KEYBOARD AND MOUSE")), [PC]() { OpenButtons(PC, false); }, FText::GetEmpty(), Word(TEXT("What every key does.")));
 				Row(TEXT("MOUSE SENSITIVITY"), One(S->MouseSensitivity), TEXT("From the hip."), [](UZSGameUserSettings* X) { X->SetMouseSensitivity(NextOf(X->MouseSensitivity, { 0.4f, 0.6f, 0.8f, 1.f, 1.2f, 1.5f, 2.f })); });
 				Row(TEXT("MOUSE ON THE SIGHTS"), One(S->MouseADSSensitivity), TEXT("A share of the speed above."), [](UZSGameUserSettings* X) { X->MouseADSSensitivity = NextOf(X->MouseADSSensitivity, { 0.4f, 0.55f, 0.7f, 0.85f, 1.f }); });
 				Row(TEXT("INVERT MOUSE"), OnOff(S->bInvertMouseY), TEXT("Up is down."), [](UZSGameUserSettings* X) { X->bInvertMouseY = !X->bInvertMouseY; });
@@ -729,7 +787,7 @@ namespace ZSSealMenus
 		const FZSSealState* St = State(PC.Get());
 		if (!St) { return; }
 		Carry(PC);
-		FZSMenuItem& Go = P.Items.Emplace_GetRef(NSLOCTEXT("ZS", "SealBrief", "COLD LANTERN"), [PC]() { OpenBrief(PC); }, NSLOCTEXT("ZS", "SealDeploy2", "DEPLOY"), FText::GetEmpty());
+		FZSMenuItem& Go = P.Items.Emplace_GetRef(Word(AZSGameMode_Seal::OperationTitle()), [PC]() { OpenBrief(PC); }, NSLOCTEXT("ZS", "SealDeploy2", "DEPLOY"), FText::GetEmpty());
 		Go.Image = UiPic(TEXT("Operation"));
 		P.Items.Emplace(NSLOCTEXT("ZS", "SealOperator", "OPERATOR"), [PC]() { OpenOperator(PC); }, FText::GetEmpty(), NSLOCTEXT("ZS", "SealOperD3", "WHAT YOU WEAR\nHelmets, carriers, clothing, gloves and boots, piece by piece."));
 		P.Items.Emplace(NSLOCTEXT("ZS", "SealWeapons", "WEAPONS"), [PC]() { OpenLoadout(PC); }, FText::FromString(GunName(Primary(PC.Get())).ToString().ToUpper()), NSLOCTEXT("ZS", "SealLoadD3", "WHAT YOU CARRY\nRifles, machine guns and what goes on them."));
@@ -745,7 +803,7 @@ namespace ZSSealMenus
 		Page.MapImage = UiPic(TEXT("Recon"));
 		Page.MapMid = FVector2D(-5000.f, 6000.f);
 		Page.MapSpan = 42000.0;
-		Page.MapMarks = { { FVector2D(-22600.f, -3400.f), TEXT("LANDING ZONE") }, { FVector2D(-6000.f, -200.f), TEXT("VILLAGE") }, { FVector2D(7400.f, 400.f), TEXT("COMPOUND GATE") }, { FVector2D(10900.f, 40.f), TEXT("RECORDS") }, { FVector2D(10500.f, 4400.f), TEXT("EAST GATE") }, { FVector2D(3400.f, 16800.f), TEXT("PICKUP") } };
+		Page.MapMarks = { { FVector2D(-22600.f, -3400.f), TEXT("LANDING ZONE") }, { FVector2D(-6000.f, -200.f), TEXT("VILLAGE") }, { FVector2D(7400.f, 400.f), TEXT("COMPOUND GATE") }, { FVector2D(10900.f, 40.f), TEXT("THE TARGET") }, { FVector2D(10500.f, 4400.f), TEXT("EAST GATE") }, { FVector2D(3400.f, 16800.f), TEXT("PICKUP") } };
 		Page.MapNote = TEXT("OVERHEAD, THIS MORNING.  NORTH IS UP.  GRID 70 M.");
 	}
 

@@ -60,7 +60,9 @@ bool AZSRaidSoldier::MatchesCrouch()
 void AZSRaidSoldier::UpdateMatchInput(FZSBodyAnimInput& In)
 {
 	UCharacterMovementComponent* Move = GetCharacterMovement();
-	const bool bOn = CVarSoldierMatch.GetValueOnGameThread() != 0 && MotionOn() && MenuPose == 0 && !bRiding && ZSMotionMatch::Prepare();
+	// (Asked first, so the clips load while he still rides in: they were not ready for the first steps off the helicopter.)
+	const bool bReady = CVarSoldierMatch.GetValueOnGameThread() != 0 && ZSMotionMatch::Prepare();
+	const bool bOn = bReady && MotionOn() && MenuPose == 0 && !bRiding;
 	// (The settings read once a frame for all of them.)
 	static uint64 Frame = 0;
 	static FVector2D Weight(800.0, 900.0), Near(4500.0, 30.0);
@@ -104,6 +106,18 @@ void AZSRaidSoldier::UpdateMatchInput(FZSBodyAnimInput& In)
 	In.bMatchCrouch = CVarSoldierMatchCrouch.GetValueOnGameThread() != 0;
 	In.bMatchNear = GetMesh()->WasRecentlyRendered(0.3f) && FVector::DistSquared(Eye, GetActorLocation()) < FMath::Square(Near.X) && NearUsed < static_cast<int32>(Near.Y);
 	NearUsed += In.bMatchNear ? 1 : 0;
+
+	if (DevRun > 0.f)
+	{
+		// (Running on the spot for a picture: the feet are not held to the ground.)
+		In.bMatchNear = false;
+		for (int32 i = 0; i < ZSMotionMatch::TrajNum; ++i)
+		{
+			In.TrajPos[i] = FVector2f(DevRun * ZSMotionMatch::TrajTimes[i], 0.f);
+			In.TrajYaw[i] = 0.f;
+		}
+		return;
+	}
 
 	// Ahead in tenths of a second: along his path at the speed he may go, slowing for its end; or knocked back; or to a
 	// stop. The turn at the rate he is turning now, toward where he is going to face.

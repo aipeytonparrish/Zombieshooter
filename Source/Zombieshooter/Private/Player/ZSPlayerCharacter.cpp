@@ -1441,7 +1441,7 @@ void AZSPlayerCharacter::UpdateCameraRig(float DeltaSeconds)
 			Controller->SetControlRotation(FRotator(FMath::FInterpTo(FRotator::NormalizeAxis(R.Pitch), -48.f, DeltaSeconds, 0.8f), R.Yaw + 9.f * DeltaSeconds, 0.f));
 		}
 	}
-	if (bRaid && LeanAlpha != 0.f && !bScopedFP)
+	if (bRaid && LeanAlpha != 0.f)
 	{
 		// Leaning: the camera goes out with the head, and down a touch as the body tips.
 		Offset.Y += LeanAlpha * FMath::Clamp(CVarRaidLeanCam.GetValueOnGameThread(), 0.f, 90.f);
@@ -3002,9 +3002,8 @@ void AZSPlayerCharacter::Input_ShoulderSwap(const FInputActionValue& Value)
 	}
 	if (bRaid)
 	{
-		// The SEAL mission: held = lean right (and the camera goes to the right shoulder; lean left puts it back).
-		bLeanRightHeld = true;
-		bRightShoulder = true;
+		// The SEAL mission: a click leans him right, and there he stays until the next one.
+		ClickLean(1);
 		return;
 	}
 	SwapShoulder();
@@ -3012,14 +3011,22 @@ void AZSPlayerCharacter::Input_ShoulderSwap(const FInputActionValue& Value)
 
 void AZSPlayerCharacter::Input_ShoulderSwapReleased(const FInputActionValue& Value)
 {
-	bLeanRightHeld = false;
+}
+
+void AZSPlayerCharacter::ClickLean(int32 Side)
+{
+	// (31 Dec, the owner: "they should stay there until we click the left D-pad again". The same side again stands him up; the
+	// other side takes him straight across. Sprinting, sliding and climbing hold it off and it comes back after.)
+	const int32 Now = (bLeanRightHeld || bLeanRightKeyHeld ? 1 : 0) - (bLeanLeftHeld ? 1 : 0);
+	SetLeanHeld(Now == Side ? 0 : Side);
 }
 
 void AZSPlayerCharacter::DisableInput(APlayerController* PlayerController)
 {
 	Super::DisableInput(PlayerController);
 	// Death, menus: a lean key let go while the pawn is not listening would never be seen to come up.
-	bLeanLeftHeld = bLeanRightHeld = bLeanRightKeyHeld = false;
+	// (In the SEAL mission a lean is clicked on and off, so a pause keeps it; only going down ends it.)
+	if (!bRaid || (HealthComponent && HealthComponent->IsDead())) { bLeanLeftHeld = bLeanRightHeld = bLeanRightKeyHeld = false; }
 	// (Nor would a held Interact: a rifle half taken stays on the ground.)
 	HoldTarget = nullptr;
 	bReloadOnTap = false;
@@ -3051,14 +3058,12 @@ void AZSPlayerCharacter::Input_LeanLeftStarted(const FInputActionValue& Value)
 {
 	if (bRaid)
 	{
-		bLeanLeftHeld = true;
-		bRightShoulder = false;
+		ClickLean(-1);
 	}
 }
 
 void AZSPlayerCharacter::Input_LeanLeftCompleted(const FInputActionValue& Value)
 {
-	bLeanLeftHeld = false;
 }
 
 void AZSPlayerCharacter::Input_LeanRightKeyStarted(const FInputActionValue& Value)
@@ -3067,14 +3072,12 @@ void AZSPlayerCharacter::Input_LeanRightKeyStarted(const FInputActionValue& Valu
 	// handler runs first and stamps the frame when it used the press).
 	if (bRaid && !(Interaction && Interaction->GetFocused()) && InteractUsedFrame != GFrameCounter)
 	{
-		bLeanRightKeyHeld = true;
-		bRightShoulder = true;
+		ClickLean(1);
 	}
 }
 
 void AZSPlayerCharacter::Input_LeanRightKeyCompleted(const FInputActionValue& Value)
 {
-	bLeanRightKeyHeld = false;
 }
 
 void AZSPlayerCharacter::SetLeanHeld(int32 Side)
@@ -3110,10 +3113,10 @@ void AZSPlayerCharacter::UpdateLean(float DeltaSeconds)
 	if (bRaid && (bLeanLeftHeld || bRightHeld))
 	{
 		// Feet planted or walking: not at a sprint, in the air, sliding, vaulting, in the cover system's own peek,
-		// through a scope (that view has no shoulder to lean from), held by something, or dead.
+		// held by something, or dead. (A scope keeps the lean since 31 Dec: it stays until it is clicked off.)
 		const UZSMovementComponent* Move = GetZSMovement();
 		const bool bCan = Move && Move->IsMovingOnGround() && !Move->IsSprinting() && !Move->IsSliding() &&
-			!(Cover && (Cover->IsInCover() || Cover->IsVaulting())) && !bScopedFP && !(HealthComponent && HealthComponent->IsDead());
+			!(Cover && (Cover->IsInCover() || Cover->IsVaulting())) && !(HealthComponent && HealthComponent->IsDead());
 		if (bCan)
 		{
 			Want = (bRightHeld ? 1.f : 0.f) - (bLeanLeftHeld ? 1.f : 0.f);

@@ -121,6 +121,14 @@ namespace
 		if (Id == TEXT("AR_M4") || Id == TEXT("SF_CQB") || Id == TEXT("SF_M4")) { return TEXT("ARM4"); }
 		if (Id == TEXT("SF_SCAR")) { return TEXT("ARSCAR"); }
 		if (Id == TEXT("SF_AK")) { return TEXT("ARAK47"); }
+		if (Id == TEXT("SF_SMG")) { return TEXT("SMGMP7"); }
+		if (Id == TEXT("SF_BLK")) { return TEXT("ARM416"); }
+		if (Id == TEXT("SF_LONG")) { return TEXT("ARM16"); }
+		if (Id == TEXT("SF_EBR")) { return TEXT("SRM39"); }
+		if (Id == TEXT("SF_AR10")) { return TEXT("ARG3"); }
+		if (Id == TEXT("SF_FIFTY")) { return TEXT("DMRM82"); }
+		if (Id == TEXT("SF_MG60")) { return TEXT("MGM240"); }
+		if (Id == TEXT("SF_AKS")) { return TEXT("ARAK74U"); }
 		if (Id == TEXT("SF_416")) { return TEXT("ARM416"); }
 		if (Id == TEXT("SF_MK48")) { return TEXT("MGM60"); }
 		if (Id == TEXT("SF_BOLT")) { return TEXT("DMRM82"); }

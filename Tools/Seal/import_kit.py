@@ -10,6 +10,7 @@ import json
 import os
 import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "Body")); import body_standard      # (Docs/BodyStandard.md: every body has its root, or it does not come in)
 _src = open(os.path.join(HERE, "import_seal.py"), encoding="utf-8").read()
 _ns = {"__name__": "kit", "__file__": os.path.join(HERE, "import_seal.py")}
 exec(compile(_src[:_src.index("def prop_master")], "import_seal.py", "exec"), _ns)
@@ -49,6 +50,7 @@ def material():
     r = g.op("LinearInterpolate", g.op("Saturate", g.op("Multiply", (m, "G"), g.s("RoughnessScale", 1.0))), g.op("Max", (m, "G"), None, const_b=0.80), fab)
     r = g.op("LinearInterpolate", r, None, d, const_b=0.95)
     g.out(col, "BASE_COLOR"); g.out((n, "RGB"), "NORMAL"); g.out((m, "R"), "AMBIENT_OCCLUSION"); g.out(r, "ROUGHNESS"); g.out(g.op("Multiply", (m, "B"), g.op("OneMinus", d)), "METALLIC"); g.out(g.s("Specular", 0.4), "SPECULAR")
+    g.out(air(g, 0.0, 96.0, 14.0), "WORLD_POSITION_OFFSET")      # (nothing moves until ZSSealKit says this piece hangs loose)
     return g.done()
 
 
@@ -150,10 +152,10 @@ if "textures" in SETS:      # (only pictures that are newer on disk: the meshes 
     NAMES = NAMES or ["(none)"]
 skel = unreal.load_asset("/Game/RifleAnimsetPro/UE4_Mannequin/Mesh/UE4_Mannequin_Skeleton")
 todo = []
-for f in sorted(glob.glob(PREP + "gear/g_*.fbx")): n_ = os.path.basename(f)[:-4]; t_ = n_[:-2] if n_.endswith("_l") else n_; todo.append((n_, f, "g_belt_war" if t_ in ("g_belt_slick", "g_belt_hip") else t_, None))      # (_l: the size over a jacket, same pictures)
+for f in sorted(glob.glob(PREP + "gear/g_*.fbx")): n_ = os.path.basename(f)[:-4]; t_ = n_[:-2] if n_.endswith("_l") else n_; todo.append((n_, f, "g_belt_war" if t_ in ("g_belt_slick", "g_belt_hip") else "g_belt_patrol" if t_ == "g_belt_sapper" else t_, None))      # (_l: the size over a jacket, same pictures)
 for d in sorted(glob.glob(CHAR + "SK_ZS_Op?")):
     b = os.path.basename(d)
-    for part in ("Head", "HeadCap", "HeadLow", "HeadMask", "HeadGait", "HeadGaitCap", "HeadGaitLow", "Top", "Legs", "Hands", "Feet"): todo.append(("%s_%s" % (b, part), "%s/%s_%s.fbx" % (d, b, part), b, part))
+    for part in ("Head", "HeadCap", "HeadLow", "HeadMask", "HeadGait", "HeadGaitCap", "HeadGaitLow", "Top", "Legs", "LegsLong", "Hands", "Feet", "FeetIn"): todo.append(("%s_%s" % (b, part), "%s/%s_%s.fbx" % (d, b, part), b, part))
 done_tex = set()
 for name, fbx, t, part in todo:
     asset = KIT + "/" + (name if part else "SK_ZS_" + name)
@@ -167,16 +169,18 @@ for name, fbx, t, part in todo:
             if new_(s): texture(TEX + "T_%s_%s.png" % (t, s), td, k)
         done_tex.add(t)
     inf = info[t]; kj = json.load(open(CHAR + t + "/kit.json")) if part else {}; L = lambda v: lin([v])[0]
-    sc = {"ClothOn": 0.0 if part and part.startswith(("Head", "Hands", "Feet")) or inf["share"] < 0.02 else 1.0, "ClothLum": max(0.03, L(inf["cloth"])), "TintLum": max(0.012, L(kj.get("lum" + part, inf["other"]) if part else inf["other"])), "TintOn": 0.0,
+    sc = {"ClothOn": 0.0 if part and part.startswith(("Head", "Hands", "Feet")) or inf["share"] < 0.02 else 1.0, "ClothLum": max(0.03, L(inf["cloth"])), "TintLum": max(0.012, L(kj.get("lum" + part.replace("In", ""), inf["other"]) if part else inf["other"])), "TintOn": 0.0,
           "Dust": 0.0 if part and part.startswith("Head") else 0.3, "AOInColour": 0.35 if part and part.startswith("Head") else 0.6}
     mi = instance(KIT + "/MI_" + name, master, {"BaseColor": have("C"), "Normal": have("N"), "Masks": have("M")}, sc)
     ui = unreal.FbxImportUI(); ui.import_mesh = True; ui.import_as_skeletal = True; ui.import_materials = False; ui.import_textures = False
     ui.import_animations = False; ui.create_physics_asset = False; ui.skeleton = skel; ui.mesh_type_to_import = unreal.FBXImportType.FBXIT_SKELETAL_MESH
     sk = ui.skeletal_mesh_import_data; sk.set_editor_property("convert_scene", True); sk.set_editor_property("import_morph_targets", False); sk.set_editor_property("use_t0_as_ref_pose", False)
     import shutil
-    os.makedirs(PREP + "kit/fbx", exist_ok=True); put = PREP + "kit/fbx/" + asset.rsplit("/", 1)[1] + ".fbx"; shutil.copyfile(fbx, put)      # (the asset takes the file's name)
+    os.makedirs(PREP + "kit/fbx", exist_ok=True); put = PREP + "kit/fbx/" + asset.rsplit("/", 1)[1] + ".fbx"; body_standard.ready(fbx, put)      # (the asset takes the file's name)
     objs = zs.import_files([put], KIT, ui); mesh = next((a for a in (eal.load_asset(o) for o in objs) if isinstance(a, unreal.SkeletalMesh)), None)
     if not mesh: log("FAILED kit %s %s" % (name, objs)); continue
+    wrong = body_standard.refuse(mesh)
+    if wrong: log("REFUSED kit %s: %s" % (name, wrong)); continue
     if part == "Top": mesh.set_editor_property("physics_asset", unreal.load_asset("/Game/RifleAnimsetPro/UE4_Mannequin/Mesh/SK_Mannequin_PhysicsAsset"))
     try: unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).regenerate_lod(mesh, 4, False, False)
     except Exception as e: log("lod skipped " + str(e))

@@ -123,9 +123,17 @@ void UZSInputSet::Build()
 	MapKey(FireMode,            EKeys::Gamepad_DPad_Up);
 	MapKey(Pause,               EKeys::Gamepad_Special_Right);
 	MapKey(MapToggle,           EKeys::Gamepad_Special_Left);
-	MapKey(Flashlight,          EKeys::Gamepad_DPad_Down);   // (the movement debug overlay is F3 only)
+	{
+		// (A tap is the light; held down, the night vision goggles. Until 31 Dec they shared D-pad right with the lean.)
+		UInputTriggerTap* Tap = NewObject<UInputTriggerTap>(GameplayContext);
+		Tap->TapReleaseTimeThreshold = 0.35f;
+		GameplayContext->MapKey(Flashlight, EKeys::Gamepad_DPad_Down).Triggers.Add(Tap);
+		UInputTriggerHold* Goggles = NewObject<UInputTriggerHold>(GameplayContext);
+		Goggles->HoldTimeThreshold = 0.35f;
+		Goggles->bIsOneShot = true;
+		GameplayContext->MapKey(NightVision, EKeys::Gamepad_DPad_Down).Triggers.Add(Goggles);
+	}
 	MapKey(ShoulderSwap,        EKeys::Gamepad_DPad_Right);
-	MapKey(NightVision,         EKeys::Gamepad_DPad_Right);   // (first person: there is no shoulder to swap)
 	MapKey(MenuConfirm,         EKeys::Gamepad_FaceButton_Bottom);
 	MapKey(MenuBack,            EKeys::Gamepad_FaceButton_Right);
 	MapKey(MenuUp,              EKeys::Gamepad_DPad_Up);
@@ -161,8 +169,9 @@ void UZSInputSet::Build()
 	MapKey(Pause,               EKeys::Escape);
 	MapKey(MapToggle,           EKeys::M);
 	MapKey(MapToggle,           EKeys::Tab);
-	MapKey(Flashlight,          EKeys::L);
-	MapKey(NightVision,         EKeys::N);
+	// (Their pad mappings tell a tap from a hold, so these two fire on Triggered: once a press here, not every frame.)
+	GameplayContext->MapKey(Flashlight, EKeys::L).Triggers.Add(NewObject<UInputTriggerPressed>(GameplayContext));
+	GameplayContext->MapKey(NightVision, EKeys::N).Triggers.Add(NewObject<UInputTriggerPressed>(GameplayContext));
 	MapKey(ToggleMovementDebug, EKeys::F3);
 	MapKey(Cover,               EKeys::F);
 	MapKey(ShoulderSwap,        EKeys::X);

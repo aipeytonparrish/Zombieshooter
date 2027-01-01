@@ -147,6 +147,7 @@ for s in "lr":
 jaw = H["head"][2] + 0.02; low = H["neck_01"][2] - 0.05
 k = (fz[:, 2] > low) & (np.hypot(fz[:, 0], fz[:, 1] - H["head"][1]) < 0.17) & (fw(armw) < 0.35)
 hd = k & (~grey | (fz[:, 2] > jaw + 0.05)); hd = k & (smooth(hd, 5) | (fz[:, 2] > jaw + 0.06)); lab[hd] = HEAD
+if float(A.get("beard", 0)): lab[(fz[:, 2] > float(A["beard"])) & (np.hypot(fz[:, 0], fz[:, 1] - H["head"][1]) < 0.17) & (fw(armw) < 0.35) & (fz[:, 1] < H["head"][1] - 0.05)] = HEAD      # (a grey beard counts as cloth: all in front of his neck above this height is his)
 # a shirt modelled over a second one: the inner one shows in rags where it is a hair further out, so it goes
 if A["unlayer"] == "1":
     from mathutils.bvhtree import BVHTree as _B

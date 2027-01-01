@@ -287,7 +287,7 @@ void FZSFPAnimProxy::PostBlendGrip(FPoseContext& Output)
 	auto At = [&GunXf](FVector& P) { P = GunXf.TransformPosition(P); };
 	auto Dir = [&GunXf](FVector& V) { V = GunXf.TransformVectorNoScale(V); };
 	G.Gun = GunXf.GetRotation() * G.Gun;
-	At(G.Right); At(G.Left);
+	At(G.Right); At(G.Left); At(G.TriggerPoint);
 	Dir(G.RightFingers); Dir(G.RightPalm); Dir(G.LeftFingers); Dir(G.LeftPalm);
 	for (FZSHandWrap* W : { &G.RightWrap, &G.LeftWrap })
 	{
@@ -353,6 +353,7 @@ void FZSFPAnimProxy::PostBlendGrip(FPoseContext& Output)
 			LeftWrap.Point += Back * S;
 		}
 	}
+	G.bThumbsForward = false;   // (the first-person clips have their own thumbs)
 	const FZSBodyHandIK Given = G;
 	const bool bFit = LeftW > 0.5f && LeftWrap.Alpha > 0.5f && G.LeftFit != 0;
 	if (bFit) { ZSHandGrip::PlaceLeft(G, LeftWrap, LeftFit); } else { LeftFit = ZSHandGrip::FFit(); }

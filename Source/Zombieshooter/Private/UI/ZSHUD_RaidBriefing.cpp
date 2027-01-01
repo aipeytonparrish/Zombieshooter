@@ -41,7 +41,7 @@ namespace
 			TEXT("You are Kestrel One. Mako, Brick and Doc go where you go and shoot what you shoot. They call what they see: listen to them."),
 			TEXT("Your orders to them:  1 follow me.  2 hold here.  3 move up to where I am looking.  4 breach where I am looking."),
 			TEXT("Their rifles kill as fast as yours. Four or five hits and you are finished, and nobody is coming to pick you up. A guard goes down to three or four rounds, fewer to the head."),
-			TEXT("So use the walls. Lean round a corner with Q and E before you step past it. Aim to steady the camera. A quiet approach buys you the first shots; the first loud one wakes the whole compound."),
+			TEXT("So use the walls. Lean round a corner with Q or E (left or right on the D-pad) before you step past it: press once to stay there, again to stand straight. Aim to steady the camera. A quiet approach buys you the first shots; the first loud one wakes the whole compound."),
 			TEXT("Good hunting, Kestrel. Anchor out.") } } };
 }
 

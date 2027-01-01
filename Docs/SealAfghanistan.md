@@ -1,4 +1,4 @@
-# SEALs in Afghanistan (Operation COLD LANTERN)
+# SEALs in Afghanistan (Operations COLD LANTERN and NIGHT HERON)
 
 The game since 29 December 2026: a photorealistic, hardcore extraction shooter. A Navy SEAL team flies into an Afghan
 valley, takes the intel from a walled compound and flies out. In the code the mode is **Seal**
@@ -9,12 +9,13 @@ theirs is left in play, and their files are kept out of the packaged game. The s
 ## 1. The run
 
 1. **Front end.** Your operator stands in front of the valley and wears exactly what you picked. Behind the menu are the
-   operator's locker, the armoury, the service record and the settings. The deploy page has the map and three choices:
+   operator's locker, the armoury, the service record and the settings. The deploy page has the map and four choices: the operation,
    the hour (first light, the end of the day, before dawn, or a dust wind), the opposition (hardcore or standard) and your guns.
    Then one page of orders, read while the valley is made ready.
 2. **Insertion.** About 37 seconds: the helicopter comes over the last ridge, then you sit in its open door next to a
    team mate, with the valley and the village below and a second helicopter alongside. You can look around. It lands in the dry river bed, two of the
-   team jump off beside you, and you follow them out with control.
+   team jump off beside you, and you follow them out with control. On the way in the crew chief sees three men at the landing place and
+   asks you: the door gun clears them (loud), or it holds fire and you deal with them yourself for $1,500 (`TickDoorCall`).
 3. **The fields and the village (GRANITE).** Patrols, men on roofs and in houses, and eight villagers at their work (hoeing,
    tea, a stall, bread, talk). Goats, hens, two donkeys and three dogs wander, step out of your way and bolt from shots,
    and vultures circle overhead by day (`ZSSealAnimal`). Hurting a civilian fails the mission. The compound and the houses along the way are open and furnished, 59 rooms in all.
@@ -27,7 +28,11 @@ theirs is left in play, and their files are kept out of the packaged game. The s
 6. **The way out.** Cross the gully to the farm, mark the pad with violet smoke and **hold the farm** while the helicopter
    flies in (`zs.Seal.HeloEta`). They come from every side in three roles: some keep you pinned, some rush, some go
    round. A pickup with a machine gun on its bed drives up over the plain (`ZSSealTruck`). When it is down, get aboard; the last of the team climbs in after you.
-7. **Debrief.** What you earned, line by line, the team's numbers, your level and what you unlock next.
+7. **NIGHT HERON** (round 7) is the second operation, chosen on the deploy page (`zs.Seal.Operation 1`). The Quartermaster has taken the
+   valley's only doctor and keeps him in whichever house he sleeps in. Find them, deal with the one, cut the other loose. The doctor
+   walks behind you from then on, gets low when you do or when there is shooting close by, and cannot fight. Strays hurt him less than they
+   would you, but if he dies the mission is lost. The helicopter waits until he is beside you. It pays $7,500 instead of $6,000.
+8. **Debrief.** What you earned, line by line, the team's numbers, your level and what you unlock next.
 
 How they fight: a man may go round the side of you or of a team mate (one every 9 seconds at most), machine gunners
 fire on where you last were, and a few carry rocket launchers. The debrief's log line counts them.
@@ -41,10 +46,10 @@ vision goggles [N]: the guards see far less, the squad's lasers show, and a stro
 
 ## 2. The operator, the guns and the rewards
 
-- **75 pieces in 14 places** (face, headgear, goggles, headset, eyewear, neck, shirt, carrier, pack, belt, holster, trousers,
-  gloves, boots), each with its own colours: twelve for cloth, three to seven for the rest. Eight ready-made sets. The gloves and
+- **152 pieces in 14 places** (75 before round 7) (face, headgear, goggles, headset, eyewear, neck, shirt, carrier, pack, belt, holster, trousers,
+  gloves, boots), each with its own colours: twenty-two for cloth, three to seven for the rest. Sixteen ready-made sets. The gloves and
   sleeves you pick are the ones you see in first person. Code: `ZSSealKit`, list: `ZSSealKitItems.inl`.
-- **12 guns, 12 attachments and 12 finishes** (`ZSSealGuns`). Attachments are real parts on the gun: sights you look through,
+- **24 guns, 27 attachments and 23 finishes** (`ZSSealGuns`; 12, 12 and 11 before round 7). Attachments are real parts on the gun: sights you look through,
   suppressors, bipod, grip, laser and light [L].
 - **Pay** for the intel, the Quartermaster, each man down, the team home whole and no harm to civilians. Hardcore adds $2,000 and
   a combat load $1,000. Experience raises your level; levels and pay open the rest.
@@ -102,15 +107,25 @@ ignored). From a clone the mode starts, but without its art.
 - **Bodies** (round 6). Fourteen fighters and five villagers. `weld_weights.py` stops cloth from tearing at a seam, `gun_tone.py`
   sets the guns' colour, `hold_boxes.py` finds where a hand can close on each gun and `find_loop.py` finds a clip's best loop.
 
+- **Holds** (round 7). Every gun, yours and theirs, has its own row: how it is carried standing, how running, and where the left hand goes.
+  `Docs/SealHolds.md` explains them and `ZSSealHoldTable.inl` holds them. The left hand follows what is fitted under the barrel: it closes on
+  a grip, and cups the barrel's underside when there is none.
+- **Clothes that fit each other** (round 7). `fit_legs.py` sets every shoe flat and hangs every trouser leg over every low shoe, or tucks
+  it into every tall boot; `waist_fit.py` gives all sixteen tops and trousers one waist; `neck_make.py` (after `neck_fix.py`) builds every head a round neck of
+  his own skin, where an open collar used to show a plain pipe with a ragged edge. `fit_check.py` measures what still pokes through, for every pair of pieces, standing, running, crouched and aiming.
+- **Cloth in the wind** (round 7). Shirt hems, trouser legs and the fighters' robes stir (`Flutter` in `M_ZS_SealKit`, `M_ZS_SealRobe`).
+
 ## 4. Credits used
 
-| Account | Start | Rounds 1-2 | Round 3 | Round 4 | Round 5 | Round 6 | This mode in all | Balance now |
-|---|---|---|---|---|---|---|---|---|
-| Meshy | 13,804 | 4,862 | 352 | 267 | 846 (kit, guns, attachments) | 1,577 (bodies, kit, plants, animals, truck, motion) | 7,904 | 22,332 |
-| Higgsfield | 2,118.9 | 235 | 0 | 4.5 | 157 (pictures of kit, interface art, three stance films) | 227.25 (filming, plant and performer pictures) | 623.75 | 4,922.4 |
+| Account | Start | Rounds 1-2 | Round 3 | Round 4 | Round 5 | Round 6 | Round 7 | This mode in all | Balance now |
+|---|---|---|---|---|---|---|---|---|---|
+| Meshy | 13,804 | 4,862 | 352 | 267 | 846 (kit, guns, attachments) | 1,577 (bodies, kit, plants, animals, truck, motion) | 2,670 (77 pieces of kit, 12 guns, 15 attachments) | 10,574 | 19,281 |
+| Higgsfield | 2,118.9 | 235 | 0 | 4.5 | 157 (pictures of kit, interface art, three stance films) | 227.25 (filming, plant and performer pictures) | 170 (pictures of the same) | 793.75 | 4,560.9 |
 
 Balances read on 31 December. Round 6 is the fall from 23,909 (Meshy) and 5,149.65 (Higgsfield) at its start. Credits were added to
 both accounts between the rounds, not by this work: it bought none and changed no plan. ElevenLabs was not used.
+Round 7's numbers are the sum of its own jobs. The balances fell by 3,051 and 361.5 over the same hours: the rest went on something else
+on the same accounts, not on this game's round.
 
 ## 5. What is still a stand-in
 
@@ -154,9 +169,12 @@ kit that the code names in full is found by itself; `make_cook_list.py --scan` s
   or throw grenades. With `-ZSAutoGod` it cannot be hurt, and a win only proves the mission can be finished.
 - `ZSRaid+parade+0|1|2` stands the team, the fighters or the outfits in a row, `ZSRaid+bring` puts the squad behind you.
 - **Joints and holds.** `ZSRaid+holds+MODE+WHO` photographs every gun in a man's hands from eight sides (0 carry, 1 aim, 2 and 3 the
-  same crouched, 4 reload, 5 heads, 6 to 8 legs and feet); `Tools/Test/stack.py` lays the pictures side by side. `zs.Soldier.Course+1`
+  same crouched, 4 reload, 5 heads, 6 to 8 legs and feet, 9 to 11 the approval pictures standing, running and aiming, 12 to 15 whole outfits
+  standing, running, crouched and aiming: one outfit a line in `Saved/WearRow.txt`; `zs.Holds.Parts=UB_ANGLED` fits a part to every gun); `Tools/Test/stack.py` lays the pictures side by side. `zs.Soldier.Course+1`
   runs a man through starts, stops, side steps and turns and measures how far his feet slide
   (round 6: 35 cm a step to 15 standing, 28 to 12 crouched). `Tools/Test/strip.py` turns pictures of it into a film strip.
+- Do not run Blender jobs while the game takes test pictures: starved of the processor it loads too slowly and the test's own timer ends it.
+- `ZSRaid+leanclick+-1|1` presses the lean button, `ZSRaid+doorcall+1|2` answers the crew chief (1 fire, 2 hold).
 - On ground steeper than about 23 degrees nobody kneels, and the hips of a crouched man settle between his feet.
 - `ZSRaid+parade+3` shows the whole wardrobe, `ZSRaid+steep+R` finds a slope to stand him on, `-ZSRaidEmpty -ZSRaidPeople` leaves only
   the villagers and animals.

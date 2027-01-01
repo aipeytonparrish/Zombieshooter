@@ -70,6 +70,7 @@ AZSRaidCivilian* AZSGameMode_Raid::SpawnCivilian(const FVector2D& Home, float Ya
 	{
 		Ground = Hit.ImpactPoint;
 	}
+	Ground = BesideLoose(Hit, Ground, TEXT("a villager"));
 	const FTransform Where(FRotator(0.f, Yaw, 0.f), Ground + FVector(0.f, 0.f, 92.f));
 	AZSRaidCivilian* Civ = GetWorld()->SpawnActorDeferred<AZSRaidCivilian>(AZSRaidCivilian::StaticClass(), Where, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Civ)

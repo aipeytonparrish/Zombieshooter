@@ -135,6 +135,14 @@ struct FZSBodyHandIK
 	float LeftSlideMax = 0.f;
 	/** 30 Dec (zs.Grip.FitLeft): what the support hand may roll and slant on to keep its wrist straight - 0 nothing (as placed), 1 a handguard, 2 a vertical grip. */
 	int32 LeftFit = 0;
+	/** The shooting hand settles on its grip the same way (1): a little round it and up or down it, for a straight wrist. */
+	int32 RightFit = 0;
+	/** A pistol in both hands: the thumbs lie forward along the left of its frame, one above the other. */
+	bool bThumbsForward = false;
+	/** The front of the trigger's blade, how far the finger has gone to it (0 .. 1), the hand's length, and how far short of it the finger ended (cm, written by Apply). */
+	FVector TriggerPoint = FVector::ZeroVector;
+	float OnTrigger = 0.f, HandLen = 0.f;
+	mutable float TriggerGap = 0.f;
 	/** Sideways lean of the upper body from the hips (degrees, + = to the body's right): peeking round a corner. */
 	float Lean = 0.f;
 	/** Degrees the upper body bends forward over the gun (the MG 42 fired from the hip). */
@@ -159,11 +167,14 @@ namespace ZSHandGrip
 {
 	void Apply(FCSPose<FCompactPose>& CS, const FZSBodyHandIK& IK, const FZSHandWrap& LeftWrapUse);
 	/** The support hand's own turn on what it holds: rolled round the bar and slanted along it (degrees, eased). */
-	struct FFit { float Roll = 0.f, Slant = 0.f; bool bSet = false; float Bend = 0.f; };
+	struct FFit { float Roll = 0.f, Slant = 0.f, Slide = 0.f; bool bSet = false; float Bend = 0.f; };
 	/** The left wrist, fingers and palm for that turn, the palm staying on the bar. */
 	void PlaceLeft(FZSBodyHandIK& IK, const FZSHandWrap& Wrap, const FFit& Fit);
 	/** From where the elbow came out: ease toward the turn that bends the wrist least. IK and Wrap as given by the gun. */
 	void EaseLeft(const FZSBodyHandIK& IK, const FZSHandWrap& Wrap, const FVector& Elbow, float Dt, FFit& Fit);
+	/** The shooting hand's. */
+	void PlaceRight(FZSBodyHandIK& IK, const FFit& Fit);
+	void EaseRight(const FZSBodyHandIK& IK, const FVector& Elbow, float Dt, FFit& Fit);
 }
 
 /** Worker-thread side: blends the layers, then pins both hands onto the gun. */
@@ -194,10 +205,10 @@ struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 	 *  right, so the man shoulders it on the left (the gun itself is placed at the mirror of its hold). */
 	float Lefty = 0.f;
 	/** Written by the arms: how far (cm) the shooting hand ended short of its grip on the gun last update (0 = on it). */
-	float RightGap = 0.f;
+	float RightGap = 0.f, TriggerOff = 0.f;
 	/** Round 5: the same for the support hand, and how far (cm) it slid back along the handguard to reach. */
 	float LeftGap = 0.f, LeftSlid = 0.f;
-	ZSHandGrip::FFit LeftFit;
+	ZSHandGrip::FFit LeftFit, RightFit;
 	/** Round 5: the legs' yaw off the body (degrees about up, + = right, before the lefty mirror) - the orientation warp
 	 *  toward the way he goes, or the feet still planted while the body turned (turn in place). The spine takes it back
 	 *  out, so the chest, the head and the gun stay on the aim. */
@@ -223,7 +234,14 @@ struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 	float MatchTall = 0.f, MatchRise = 0.f;
 	float GoLean = 0.f;   // (how much of that forward lean is on)
 	float MatchOver = 0.f, MatchHips = 0.f;   // (standing, gun low: how far the hips are brought in over the feet, cm)
-	struct FPlant { bool bDown = false; FVector At = FVector::ZeroVector; float Yaw = 0.f; FVector Off = FVector::ZeroVector; float YawOff = 0.f; float Lift = 0.f; };
+	struct FPlant {
+		float Rest = -1.f;                   // (the ball's own height as he stands)
+		float Step = 1.f;                    // (0..1: a short step back under him from where it was held)
+		FVector StepFrom = FVector::ZeroVector;
+		float StepYaw = 0.f;
+		FVector Shown = FVector::ZeroVector; // (the ball of the foot as last drawn, in the world)
+		float Pace = 0.f;                    // (how fast it travels, cm/s)
+		bool bDown = false; FVector At = FVector::ZeroVector; float Yaw = 0.f; FVector Off = FVector::ZeroVector; float YawOff = 0.f; float Lift = 0.f; };
 	FPlant Plants[2];
 
 private:
@@ -365,9 +383,15 @@ public:
 	float GetHandLength() const { return HandLength; }
 	/** How far (cm) the shooting hand ended short of the gun's grip at the last update (0 = on it): dev checks. */
 	float GetRightGripGap() const;
+	/** Dev: cm the pointing finger ended off the trigger, last update (0 when it is not asked for). */
+	float GetTriggerGap() const;
 	/** Motion matching: how far the body stood forward over its feet at the last update (cm), for the gun to go with it. */
 	float GetMatchHips() const;
 	float GetLeftGripGap() const;
+	/** What the legs are playing (tests). */
+	FString GetMatchText() const;
+	/** How much of the standing body is the matched clip's (0..1). */
+	float GetMatchShare() const;
 	float GetLeftGripSlide() const;
 
 	virtual void GatherLayers(FZSAnimLayerArray& Out) const override;

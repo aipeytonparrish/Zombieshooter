@@ -43,3 +43,23 @@ class ZOMBIESHOOTER_API AZSWeapon_SFCompact : public AZSWeapon_SFPistol
 public:
 	AZSWeapon_SFCompact();
 };
+
+/** ...the big .45. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFP45 : public AZSWeapon_SFPistol
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFP45();
+};
+
+/** ...the old one. */
+UCLASS()
+class ZOMBIESHOOTER_API AZSWeapon_SFP1911 : public AZSWeapon_SFPistol
+{
+	GENERATED_BODY()
+
+public:
+	AZSWeapon_SFP1911();
+};

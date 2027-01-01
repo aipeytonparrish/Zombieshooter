@@ -17,6 +17,19 @@ float UZSPlayerBodyAnimInstance::GetMatchWeight() const
 		* (Action.Clip != INDEX_NONE && Action.bFullBody ? 1.f - FMath::Clamp(Action.Weight, 0.f, 1.f) : 1.f);
 }
 
+float UZSPlayerBodyAnimInstance::GetMatchShare() const
+{
+	// (Not while he stands in the rifle set's own aiming stance: it has the chest turned already.)
+	const ZSMotionMatch::FClip* C = ZSMotionMatch::GetClip(MatchState.Clip);
+	return !C || (Input.bUpright && C->Kind == ZSMotionMatch::EKind::Idle && (C->Stance == ZSMotionMatch::EStance::StandAim || C->Stance == ZSMotionMatch::EStance::CrouchAim)) ? 0.f : MatchState.Weight;
+}
+
+FString UZSPlayerBodyAnimInstance::GetMatchText() const
+{
+	const ZSMotionMatch::FClip* C = ZSMotionMatch::GetClip(MatchState.Clip);
+	return FString::Printf(TEXT("%s at %.1f s, weight %.2f, upright %.2f, aim %.2f, idle %.1f s"), C ? *C->Name : TEXT("no clip"), MatchState.Time, MatchState.Weight, UprightW, Input.AimAlpha, IdleTime);
+}
+
 void UZSPlayerBodyAnimInstance::UpdateMatch(float Dt, float Speed, bool bAir)
 {
 	const bool bWant = Input.bMotionMatch && !Input.bPlayerMotion && !bAir && ProneMode == 0 && !Input.bSliding && !Input.bMantling && !DeathClip && !PoseClip
@@ -99,7 +112,7 @@ void FZSBodyAnimProxy::PlantFeet(FCSPose<FCompactPose>& CS, FVector (&FootAt)[2]
 		const FVector ToeW = World.TransformVectorNoScale(Toe);
 		const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(static_cast<float>(ToeW.Y), static_cast<float>(ToeW.X)));
 		const bool bDown = bPlant && MaxOff > 0.f && (MatchFeet & (1 << i)) != 0 && ProxyDelta < 0.25f;
-		if (bDown && !L.bDown && L.Off.SizeSquared2D() < FMath::Square(6.f))
+		if (bDown && !L.bDown && L.Step >= 1.f && L.Off.SizeSquared2D() < FMath::Square(6.f))
 		{
 			// (Where it is shown now, with what is left of the last hold.)
 			L.bDown = true;
@@ -111,9 +124,18 @@ void FZSBodyAnimProxy::PlantFeet(FCSPose<FCompactPose>& CS, FVector (&FootAt)[2]
 			FVector Off = L.At - At;
 			Off.Z = 0.f;
 			const float YawOff = FMath::FindDeltaAngleDegrees(Yaw, L.Yaw);
-			if (!bDown || Off.SizeSquared() > FMath::Square(MaxOff) || FMath::Abs(YawOff) > MaxTurn)
+			// (One foot at a time: while the other is on its way this one holds on a little longer.)
+			const float Give = Plants[1 - i].Step < 1.f ? 1.6f : 1.f;
+			if (!bDown || Off.SizeSquared() > FMath::Square(MaxOff * Give) || FMath::Abs(YawOff) > MaxTurn * Give)
 			{
 				L.bDown = false;
+				if (bDown && Off.SizeSquared() < FMath::Square(80.f))
+				{
+					// He has turned or shifted too far over it: it is picked up and put down again under him, not dragged.
+					L.Step = 0.f;
+					L.StepFrom = L.At;   // (in the world: the pose itself may be on its way elsewhere, as when he drops to a knee)
+					L.StepYaw = L.Yaw;
+				}
 			}
 			else
 			{
@@ -121,21 +143,41 @@ void FZSBodyAnimProxy::PlantFeet(FCSPose<FCompactPose>& CS, FVector (&FootAt)[2]
 				L.YawOff = YawOff;
 			}
 		}
-		if (!L.bDown)
+		float StepLift = 0.f;
+		if (L.Step < 1.f)
+		{
+			L.Step = bPlant ? FMath::Min(1.f, L.Step + Dt / 0.26f) : 1.f;
+			const float K = 1.f - FMath::SmoothStep(0.1f, 0.9f, L.Step);
+			L.Off = (L.StepFrom - At) * K;
+			L.Off.Z = 0.f;
+			L.YawOff = FMath::FindDeltaAngleDegrees(Yaw, L.StepYaw) * K;
+			StepLift = FMath::Sin(L.Step * UE_PI) * FMath::Clamp(static_cast<float>(FVector::Dist2D(L.StepFrom, At)) * 0.3f + 2.f, 4.f, 7.f);
+		}
+		else if (!L.bDown)
 		{
 			// Let go: back to the clip's own place, off the ground a little if that is any way.
 			const float K = FMath::Exp(-Dt / 0.07f);
 			L.Off *= K;
 			L.YawOff *= K;
 		}
-		const float LiftWant = !L.bDown && (MatchFeet & (1 << i)) ? FMath::Min(static_cast<float>(L.Off.Size2D()) * 0.35f, 5.f) : 0.f;
-		L.Lift = FMath::FInterpTo(L.Lift, LiftWant, Dt, 25.f);
-		if (L.Off.SizeSquared2D() < 0.01f && FMath::Abs(L.YawOff) < 0.1f && L.Lift < 0.05f)
+		// A foot that travels clears the ground: many of the clips bring it through or set it down so low that on these bodies
+		// the sole scraped along (31 Dec, seen by the body check). The faster it goes, up to three centimetres of daylight.
+		const FVector Shown = At + L.Off;
+		const float Went = Dt > 0.001f && !L.Shown.IsZero() ? static_cast<float>(FVector::Dist2D(Shown, L.Shown)) / Dt : 0.f;
+		L.Pace = Went < 1500.f ? FMath::FInterpTo(L.Pace, Went, Dt, 40.f) : 0.f;
+		L.Shown = Shown;
+		if (L.Rest < 0.f) { L.Rest = 0.f; FTransform X = FTransform::Identity; for (int32 b = BallMesh; b != INDEX_NONE; b = Ref.GetParentIndex(b)) { X = X * Ref.GetRefBonePose()[b]; } L.Rest = static_cast<float>(X.GetLocation().Z); }
+		const float Over = static_cast<float>((FootAt[i] + Toe).Z) - L.Rest;
+		const float Clear = bPlant && !L.bDown ? FMath::Max(0.f, 3.f + 2.f * FMath::Clamp((L.Pace - 200.f) / 200.f, 0.f, 1.f) - Over) * FMath::Clamp((L.Pace - 25.f) / 50.f, 0.f, 1.f) : 0.f;
+		L.Lift = FMath::Max(FMath::FInterpTo(L.Lift, FMath::Min(Clear, 6.f), Dt, Clear > L.Lift ? 45.f : 18.f), StepLift);
+		// (And never into the ground, however the pose is changing.)
+		const float Up = bPlant ? FMath::Max(L.Lift, FMath::Min(-Over - 0.5f, 14.f)) : L.Lift;
+		if (L.Off.SizeSquared2D() < 0.01f && FMath::Abs(L.YawOff) < 0.1f && Up < 0.05f)
 		{
 			continue;
 		}
 		const FQuat Spin(FVector::ZAxisVector, FMath::DegreesToRadians(L.YawOff));
 		FootTurn[i] = Spin;   // (the mesh stands upright: the same turn in its own space)
-		FootAt[i] += World.InverseTransformVector(L.Off) + Toe - Spin.RotateVector(Toe) + FVector(0.f, 0.f, L.Lift);
+		FootAt[i] += World.InverseTransformVector(L.Off) + Toe - Spin.RotateVector(Toe) + FVector(0.f, 0.f, Up);
 	}
 }

@@ -82,6 +82,72 @@ namespace
 
 static TAutoConsoleVariable<int32> CVarSealHideout(TEXT("zs.Seal.Hideout"), -1, TEXT("SEAL raid: where the Quartermaster and his records are: 0 the main house, 1 the guest house, 2 the barracks, -1 drawn anew each raid."));
 
+static TAutoConsoleVariable<int32> CVarSealOperation(TEXT("zs.Seal.Operation"), -1, TEXT("SEAL raid: 0 COLD LANTERN (the records), 1 NIGHT HERON (bring the doctor home), -1 as chosen at the briefing."));
+int32 AZSGameMode_Seal::Operation = 0;
+bool AZSGameMode_Seal::IsRescue()
+{
+	const int32 V = CVarSealOperation.GetValueOnGameThread();
+	return (V >= 0 ? V : Operation) == 1;
+}
+
+// In the corner of the room furthest from the man himself and from the door side: on the floor, his back to the wall.
+void AZSGameMode_Seal::SpawnDoctor()
+{
+	if (!IsRescue() || Doctor) { return; }
+	const FHideout& H = GHideouts[Hideout()];
+	const FVector Boss = IsValid(Broker) ? Broker->GetActorLocation() : FVector(H.Room, H.Z);
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	FVector Best(H.Room, H.Z);
+	double BestD = -1.0;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const FVector At(H.Room.X + H.Half.X * (i & 1 ? 0.62 : -0.62), H.Room.Y + H.Half.Y * (i & 2 ? 0.62 : -0.62), H.Z);
+		FNavLocation On;
+		if (!Nav || !Nav->ProjectPointToNavigation(At, On, FVector(90.f, 90.f, 90.f))) { continue; }
+		const double D = FVector::Dist2D(On.Location, Boss) + 0.4 * FVector::Dist2D(On.Location, FVector(H.Stand, H.Z));
+		if (D > BestD) { BestD = D; Best = On.Location; }
+	}
+	const float Yaw = (FVector(H.Room, H.Z) - Best).Rotation().Yaw;
+	Doctor = SpawnCivilian(FVector2D(Best), Yaw, FVector2D(Best), true, TArray<FVector2D>(), 2, float(Best.Z), 0);   // (the old man of the five)
+	if (Doctor) { Doctor->Hold(); }
+	UE_LOG(LogZS, Log, TEXT("Seal: the doctor is held in the %s, at %s."), H.Label, *Best.ToCompactString());
+}
+
+bool AZSGameMode_Seal::DoctorAt(const FVector& Where, float Within) const
+{
+	return !IsRescue() || (IsValid(Doctor) && Doctor->IsAlive() && FVector::Dist2D(Doctor->GetActorLocation(), Where) < Within);
+}
+
+void AZSGameMode_Seal::TickDoctor(AZSPlayerCharacter* Me, bool bAlive)
+{
+	if (!IsRescue() || Stage >= EZSSealStage::Outro) { return; }
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!IsValid(Doctor) || !Doctor->IsAlive())
+	{
+		if (!Doctor) { return; }
+		Radio(SquadVoice(), TEXT("Anchor, Kestrel. The doctor is dead. We lost him."));
+		Finish(false, LOCTEXT("FailDoctor", "The doctor is dead. He was the only one this valley had."));
+		return;
+	}
+	if (Stage < EZSSealStage::Exfil) { return; }
+	if (DoctorBeat == 0 && Now - StageTime > 2.4 && Stage == EZSSealStage::Exfil)
+	{
+		DoctorBeat = 1;
+		Radio(TEXT("THE DOCTOR"), TEXT("I can walk. I will stay behind you. Please, go."));
+	}
+	// (Left behind by a wall or a gap he cannot take: he turns up again close behind, out of your sight.)
+	const FVector P = Me->GetActorLocation();
+	if (DoctorAt(P, 1400.f)) { DoctorNear = Now; return; }
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	FNavLocation On;
+	if (bAlive && Nav && Now - DoctorNear > 7.0 && Nav->ProjectPointToNavigation(P - Me->GetControlRotation().Vector().GetSafeNormal2D() * 650.0, On, FVector(300.f, 300.f, 400.f)))
+	{
+		Doctor->SetActorLocation(On.Location + FVector(0.f, 0.f, 94.f), false, nullptr, ETeleportType::TeleportPhysics);
+		DoctorNear = Now;
+		UE_LOG(LogZS, Log, TEXT("Seal: the doctor had fallen behind; he is with you again."));
+	}
+}
+
 int32 AZSGameMode_Seal::Hideout()
 {
 	if (HideoutIdx < 0)
@@ -96,12 +162,14 @@ int32 AZSGameMode_Seal::Hideout()
 FVector AZSGameMode_Seal::IntelAt()
 {
 	const FHideout& H = GHideouts[Hideout()];
+	if (IsValid(Doctor)) { return Doctor->GetActorLocation() - FVector(0.f, 0.f, 32.f); }
 	return HideoutIdx == 0 ? AZSSealMap::Layout().Point(TEXT("intel")) : FVector(H.Table, H.Z + 60.f);
 }
 
 FVector AZSGameMode_Seal::IntelStandAt()
 {
 	const FHideout& H = GHideouts[Hideout()];
+	if (IsValid(Doctor)) { return Doctor->GetActorLocation() - FVector(0.f, 0.f, 90.f); }
 	return HideoutIdx == 0 ? AZSSealMap::Layout().Point(TEXT("intel_stand")) : FVector(H.Stand, H.Z);
 }
 
@@ -117,7 +185,7 @@ void AZSGameMode_Seal::PointAtHideout(const FVector& From)
 	if (bHideoutKnown)
 	{
 		const FHideout& H = GHideouts[Hideout()];
-		SetObjective(FText::Format(LOCTEXT("ObjTake", "Take the records from {0}"), FText::FromString(H.Spoken)), FText::FromString(H.Label), IntelAt() + FVector(0.f, 0.f, 60.f));
+		SetObjective(FText::Format(IsRescue() ? LOCTEXT("ObjFree", "Free the doctor in {0}") : LOCTEXT("ObjTake", "Take the records from {0}"), FText::FromString(H.Spoken)), FText::FromString(H.Label), IntelAt() + FVector(0.f, 0.f, 60.f));
 		return;
 	}
 	int32 Best = -1;
@@ -129,7 +197,7 @@ void AZSGameMode_Seal::PointAtHideout(const FVector& From)
 	}
 	SearchIdx = Best < 0 ? Hideout() : Best;
 	const FHideout& H = GHideouts[SearchIdx];
-	SetObjective(LOCTEXT("ObjSearch", "Find the Quartermaster and his records"), FText::FromString(H.Label), FVector(H.Room, H.Z + 120.f));
+	SetObjective(IsRescue() ? LOCTEXT("ObjSearch2", "Find the Quartermaster and the doctor he holds") : LOCTEXT("ObjSearch", "Find the Quartermaster and his records"), FText::FromString(H.Label), FVector(H.Room, H.Z + 120.f));
 }
 
 void AZSGameMode_Seal::TickSearch(const FVector& P, bool bAlive)
@@ -143,7 +211,7 @@ void AZSGameMode_Seal::TickSearch(const FVector& P, bool bAlive)
 		if (i == Hideout())
 		{
 			bHideoutKnown = true;
-			Radio(SquadVoice(), TEXT("This is his room. Records are on the table."));
+			Radio(SquadVoice(), IsRescue() ? TEXT("This is the room. The doctor is in the corner, alive.") : TEXT("This is his room. Records are on the table."));
 		}
 		else
 		{
@@ -277,7 +345,7 @@ void AZSGameMode_Seal::InitGameState()
 	Super::InitGameState();
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
 	{
-		GS->OperationName = TEXT("OPERATION COLD LANTERN");
+		GS->OperationName = FString(TEXT("OPERATION ")) + OperationTitle();
 		GS->InsertionPlace = TEXT("EASTERN AFGHANISTAN");
 		GS->InsertionClock = AZSRaidTerrain::IsSealDust() ? TEXT("15:06 LOCAL") : AZSRaidTerrain::IsSealNight() ? TEXT("04:18 LOCAL") : AZSRaidTerrain::GetSealHour() == 1 ? TEXT("17:24 LOCAL") : TEXT("05:52 LOCAL");
 	}
@@ -511,12 +579,14 @@ void AZSGameMode_Seal::StartMission()
 	AimedShootersHere = FMath::Max(1, CVarSealAimed.GetValueOnGameThread() - (Hardcore() ? 0 : 1));
 	SpawnGarrison();
 	SpawnCivilians();
+	SpawnDoctor();
 	SpawnSquad();
 	bSquadHeadingSet = false;
 	// (The door gun has been over the post at the ford: nobody is left standing 45 m from where a helicopter just put down.)
+	// (Unless he told it to hold: then they are his, and they are coming.)
 	for (AZSRaidSoldier* S : TrackPost)
 	{
-		if (IsValid(S) && S->IsFit()) { S->TakeDamage(5000.f, FDamageEvent(), nullptr, nullptr); }
+		if (DoorCall != 2 && IsValid(S) && S->IsFit()) { S->TakeDamage(5000.f, FDamageEvent(), nullptr, nullptr); }
 	}
 	for (AZSRaidSoldier* S : Squad)
 	{
@@ -583,7 +653,7 @@ void AZSGameMode_Seal::SetStage(EZSSealStage New)
 		if (AZSRaidTerrain::IsSealNight())
 		{
 			AZSRaidTerrain::SetNightVision(true);
-			AZSHUD::Toast(UGameplayStatics::GetPlayerPawn(this, 0), LOCTEXT("NvgHint", "[N] NIGHT VISION"));
+			AZSHUD::Toast(UGameplayStatics::GetPlayerPawn(this, 0), LOCTEXT("NvgHint2", "[N] OR HOLD D-PAD DOWN: NIGHT VISION"));
 		}
 		SetObjective(LOCTEXT("ObjFields", "Move up through the fields to the village"), LOCTEXT("LblVillage", "VILLAGE"), L.Point(TEXT("village")) + FVector(0.f, 0.f, 150.f));
 		Radio(TEXT("ANCHOR"), TEXT("Kestrel, Anchor. You're on the ground. Village is north. Up the track is quick and open. The orchard on your left is slow, and quiet."));
@@ -610,9 +680,10 @@ void AZSGameMode_Seal::SetStage(EZSSealStage New)
 		GS->MuleEta = -1.f;
 		WavesSent = 0;
 		NextWave = StageTime + 6.0;
-		SetObjective(LOCTEXT("ObjExfil", "Get to the farm across the gully and mark the pad"), LOCTEXT("LblPz", "FARM"), L.Point(TEXT("mark")) + FVector(0.f, 0.f, 150.f));
-		CodeWord(TEXT("JACKPOT"), TEXT("the intel is in hand"));
-		Radio(TEXT("KESTREL ONE"), TEXT("Anchor, Kestrel. JACKPOT. We have the records. Coming out east."));
+		if (IsValid(Doctor)) { Doctor->Free(UGameplayStatics::GetPlayerPawn(this, 0)); DoctorNear = GetWorld()->GetTimeSeconds(); }
+		SetObjective(IsRescue() ? LOCTEXT("ObjExfil2", "Bring the doctor to the farm across the gully and mark the pad") : LOCTEXT("ObjExfil", "Get to the farm across the gully and mark the pad"), LOCTEXT("LblPz", "FARM"), L.Point(TEXT("mark")) + FVector(0.f, 0.f, 150.f));
+		CodeWord(TEXT("JACKPOT"), IsRescue() ? TEXT("the doctor is with us") : TEXT("the intel is in hand"));
+		Radio(TEXT("KESTREL ONE"), IsRescue() ? TEXT("Anchor, Kestrel. JACKPOT. We have the doctor and he can walk. Coming out east.") : TEXT("Anchor, Kestrel. JACKPOT. We have the records. Coming out east."));
 		break;
 	case EZSSealStage::Hold:
 	{
@@ -646,7 +717,7 @@ void AZSGameMode_Seal::SetStage(EZSSealStage New)
 	case EZSSealStage::Board:
 		GS->bMuleWaiting = true;
 		GS->MuleEta = 0.f;
-		SetObjective(LOCTEXT("ObjBoard", "Get aboard"), LOCTEXT("LblHelo", "LONGBOW"), BotExfilGoal() + FVector(0.f, 0.f, 150.f));
+		SetObjective(IsRescue() ? LOCTEXT("ObjBoard2", "Get the doctor aboard") : LOCTEXT("ObjBoard", "Get aboard"), LOCTEXT("LblHelo", "LONGBOW"), BotExfilGoal() + FVector(0.f, 0.f, 150.f));
 		GS->PrevObjective = FText::GetEmpty();
 		break;
 	default:
@@ -1073,6 +1144,8 @@ void AZSGameMode_Seal::TickMission(float DeltaSeconds)
 	TickLoot(DeltaSeconds, Me, bAlive);
 	TickJobs(DeltaSeconds, Me, bAlive);
 	TickDoor(Me, bAlive, DeltaSeconds);
+	TickDoctor(Me, bAlive);
+	if (IsMissionOver()) { return; }
 	const FZSSealLayout& L = AZSSealMap::Layout();
 	const TArray<double>* Wall = L.Points.Find(TEXT("compound"));
 	const bool bInside = Wall && Wall->Num() >= 4 && P.X > (*Wall)[0] && P.X < (*Wall)[1] && P.Y > (*Wall)[2] && P.Y < (*Wall)[3];
@@ -1112,12 +1185,12 @@ void AZSGameMode_Seal::TickMission(float DeltaSeconds)
 		GS->bObjectivePoint = !bHideoutKnown || Reach > 260.f || FMath::Abs(P.Z - Stand.Z) > 260.f;
 		if (JobHeld > 0.f) { break; }
 		const bool bThere = bAlive && FMath::Min(Reach, FlatDist(P, Intel)) < 190.f && FMath::Abs(P.Z - Stand.Z) < 230.f && GS->bBrokerDown;
-		if (bThere && !bFilmedIntel)
+		if (bThere && !bFilmedIntel && !IsRescue())
 		{
 			// (One of the team goes through the table while he takes the drive.)
 			bFilmedIntel = Film(TEXT("TakeIntel"), 2, Stand, 500.f, 0.f, &Intel) != nullptr;
 		}
-		if (Hold(DeltaSeconds, bThere, 4.f, TEXT("TAKING THE INTEL"))) { SetStage(EZSSealStage::Exfil); }
+		if (Hold(DeltaSeconds, bThere, 4.f, IsRescue() ? TEXT("CUTTING HIM LOOSE") : TEXT("TAKING THE INTEL"))) { SetStage(EZSSealStage::Exfil); }
 		break;
 	}
 	case EZSSealStage::Exfil:
@@ -1188,7 +1261,7 @@ void AZSGameMode_Seal::TickMission(float DeltaSeconds)
 			++HoldAttacks;
 			NextWave = Now + 24.0;
 		}
-		if (Hold(DeltaSeconds, bAlive && FlatDist(P, BotExfilGoal()) < 300.f, 1.0f, TEXT("GETTING ABOARD")))
+		if (Hold(DeltaSeconds, bAlive && FlatDist(P, BotExfilGoal()) < 300.f && DoctorAt(P, 900.f), 1.0f, TEXT("GETTING ABOARD")))
 		{
 			BeginOutro(Me);
 		}
@@ -1270,7 +1343,7 @@ bool AZSGameMode_Seal::HandlePlayerDeath(AZSPlayerCharacter* Player)
 	if (!GS || IsMissionOver() || Stage >= EZSSealStage::Outro) { return true; }
 	if (Helo) { Helo->SetGunner(false, nullptr); }
 	Radio(SquadVoice(), TEXT("Anchor, Kestrel. One is down. I say again, Kestrel One is down."));
-	Finish(false, GS->bIntelTaken ? LOCTEXT("FailIntel", "You went down with the intel on you. It is still in the valley.") : LOCTEXT("Fail", "Kestrel One is down. The team pulled out without the intel."));
+	Finish(false, IsRescue() ? LOCTEXT("FailRescue", "Kestrel One is down. The doctor is still theirs.") : GS->bIntelTaken ? LOCTEXT("FailIntel", "You went down with the intel on you. It is still in the valley.") : LOCTEXT("Fail", "Kestrel One is down. The team pulled out without the intel."));
 	GS->DeathCamTime = GetWorld()->GetTimeSeconds();
 	GS->EndTime = GS->DeathCamTime + 2.8f;
 	return true;
@@ -1288,12 +1361,14 @@ void AZSGameMode_Seal::WorkOutPay(bool bWon)
 	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	Pay.Reset();
 	if (!GS || !bWon) { return; }
-	Pay.Emplace(TEXT("INTEL RECOVERED"), 6000);
+	if (IsRescue()) { Pay.Emplace(TEXT("THE DOCTOR HOME"), 7500); }
+	else { Pay.Emplace(TEXT("INTEL RECOVERED"), 6000); }
 	if (GS->bBrokerDown) { Pay.Emplace(TEXT("THE QUARTERMASTER"), 2500); }
 	Pay.Emplace(FString::Printf(TEXT("FIGHTERS DOWN  %d"), GS->KillsByYou), GS->KillsByYou * 60);
 	if (bRadioCut) { Pay.Emplace(TEXT("RADIO MAST"), 800); }
 	if (bCacheBlown) { Pay.Emplace(TEXT("ARMS STORE"), 1200); }
 	if (bQuietIn) { Pay.Emplace(TEXT("QUIET TO THE GATE"), 1000); }
+	if (DoorCall == 2) { Pay.Emplace(TEXT("DOOR GUN HELD"), 1500); }
 	if (LootTaken > 0) { Pay.Emplace(FString::Printf(TEXT("EXTRA INTEL  %d OF 3"), LootTaken), LootTaken * 900); }
 	if (GS->SquadUp >= GS->SquadTotal) { Pay.Emplace(TEXT("EVERYONE HOME"), 1500); }
 	if (GS->CiviliansHurt == 0) { Pay.Emplace(TEXT("NO CIVILIAN HARM"), 1000); }
@@ -1324,8 +1399,9 @@ FString AZSGameMode_Seal::MakeVerdict() const
 {
 	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	if (!GS) { return FString(); }
-	if (GS->Phase != EZSRaidPhase::Success) { return TEXT("The records are still in that compound. We go again."); }
+	if (GS->Phase != EZSRaidPhase::Success) { return IsRescue() ? TEXT("He is still in there. We go again.") : TEXT("The records are still in that compound. We go again."); }
 	if (GS->SquadUp < GS->SquadTotal) { return TEXT("We have what we came for. It cost us."); }
+	if (IsRescue()) { return TEXT("He is asking when he can go back to his clinic. Good work, Kestrel."); }
 	return LootTaken >= 3 ? TEXT("Every scrap of it, and everyone home. That is how it is done.") : TEXT("Good work, Kestrel. Analysts already have the drive.");
 }
 
@@ -1524,8 +1600,8 @@ void AZSGameMode_Seal::BeginInsertion()
 	IntroStage = 2;
 	InsertionBeat = 5;   // (the raid's ending of the intro must not look for a truck to get out of)
 	bInsertionSkipped = false;
-	bSkipKeyFresh = false;
-	TalkBeat = 0;
+	bSkipKeyFresh = bDoorKeysFresh = false;
+	TalkBeat = DoorCall = 0;
 	CameraShot = -1;
 	DownAt = -1.0;
 	if (!GS || !Me || !PC) { return; }
@@ -1596,6 +1672,39 @@ bool AZSGameMode_Seal::DevExtra(const FString& What, float A)
 	{
 		// "ZSRaid ride 34": the ride in from its 34th second on, not skipped (tests: the landing and the climb out).
 		if (IntroStage == 2 && Helo && DownAt < 0.0) { Helo->JumpTo(A); if (IsValid(Wing)) { Wing->JumpTo(A); } }
+		return true;
+	}
+	if (What == TEXT("doctor"))
+	{
+		// "ZSRaid doctor 1": a camera that goes along with the doctor; "doctor 0": back to your own eyes (tests: pictures of him).
+		APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+		if (!PC || !IsValid(Doctor)) { return true; }
+		if (A < 0.5f) { PC->SetViewTarget(PC->GetPawn()); return true; }
+		if (A > 1.5f) { if (PC->GetPawn()) { PC->GetPawn()->SetActorLocation(Doctor->GetActorLocation() + Doctor->GetActorForwardVector() * 110.f, false, nullptr, ETeleportType::TeleportPhysics); } return true; }      // (2: you, to him)
+		const FVector At = Doctor->GetActorLocation();
+		FVector Eye = At;
+		float Far = 0.f;
+		for (const float Turn : { 30.f, -30.f, 75.f, -75.f, 130.f, -130.f, 180.f })
+		{
+			const FVector To = At + FRotator(0.f, Doctor->GetActorRotation().Yaw + Turn, 0.f).RotateVector(FVector(330.f, 0.f, 35.f));
+			FHitResult Hit;
+			const bool bWall = GetWorld()->LineTraceSingleByObjectType(Hit, At, To, FCollisionObjectQueryParams(ECC_WorldStatic));
+			const float D = bWall ? Hit.Distance - 25.f : 330.f;
+			if (D > Far + 20.f) { Far = D; Eye = At + (To - At).GetSafeNormal() * D; }
+		}
+		ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Eye, (At - Eye).Rotation());
+		Cam->GetCameraComponent()->SetFieldOfView(70.f);
+		Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+		Cam->SetLifeSpan(8.f);
+		PC->SetViewTarget(Cam);
+		UE_LOG(LogZS, Log, TEXT("Seal: the doctor is %.0f m from you, at %s."), FVector::Dist(At, PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : At) / 100.f, *At.ToCompactString());
+		return true;
+	}
+	if (What == TEXT("doorcall"))
+	{
+		// "ZSRaid doorcall 1|2": his word to the door gunner, fire or hold (tests).
+		DoorCall = FMath::Clamp(FMath::RoundToInt32(A), 0, 2);
+		if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->RideAnswer = DoorCall; GS->RideAskTime = GetWorld()->GetTimeSeconds(); }
 		return true;
 	}
 	if (What == TEXT("truck"))
@@ -1702,23 +1811,31 @@ bool AZSGameMode_Seal::TickIntro(float DeltaSeconds)
 		struct FTalk { float At; const TCHAR* Who; const TCHAR* Line; };
 		const FTalk Talk[] = {
 			{ 5.4f, TEXT("LONGBOW"), TEXT("Kestrel, Longbow. Over the last ridge. One minute out.") },
-			{ 11.5f, TEXT("ANCHOR"), TEXT("Kestrel, Anchor. The Quartermaster is in the compound, and his records are with him. Which house, we do not know.") },
+			{ 11.5f, TEXT("ANCHOR"), IsRescue() ? TEXT("Kestrel, Anchor. The Quartermaster has the valley's doctor with him, to patch his wounded. Which house, we do not know. Bring him out alive.") : TEXT("Kestrel, Anchor. The Quartermaster is in the compound, and his records are with him. Which house, we do not know.") },
 			{ 18.5f, TEXT("MAKO"), AZSRaidTerrain::IsSealDust() ? TEXT("Cannot see past the first wall. Families in there. Know what you shoot at.") : AZSRaidTerrain::IsSealNight() ? TEXT("Goggles down. Lamps on in the village, families in there. Watch your shots.") : AZSRaidTerrain::GetSealHour() == 1 ? TEXT("Cook fires going. Families in there. Watch your shots.") : TEXT("Village is waking up. Families in there. Watch your shots.") },
 			{ 21.8f, TEXT("LONGBOW TWO"), TEXT("Two is breaking west. We hold behind the ridge until you call.") },
-			{ 28.6f, TEXT("LONGBOW"), TEXT("Post is down. River bed, right side. The village will have heard that.") },
+			{ 28.6f, TEXT("LONGBOW"), DoorCall == 2 ? TEXT("Gun is cold. River bed, right side. Three of them, forty metres, and they have seen us.") : TEXT("Post is down. River bed, right side. The village will have heard that.") },
 			{ 32.2f, TEXT("LONGBOW"), TEXT("Dust coming up. Ten feet. Five.") } };
 		if (TalkBeat < UE_ARRAY_COUNT(Talk) && T > Talk[TalkBeat].At && !bInsertionSkipped)
 		{
 			Radio(Talk[TalkBeat].Who, Talk[TalkBeat].Line);
 			++TalkBeat;
 		}
-		if (Beat == 0 && T > 24.5f && !bInsertionSkipped && TrackPost.Num() > 0)
+		TickDoorCall(PC, T);
+		if (Beat == 0 && T > 25.4f && DoorCall == 2)
+		{
+			// (Held: they stay where they are until his boots are on the ground, or they would shoot at men still in their seats.)
+			Beat = 1;
+			for (AZSRaidSoldier* S : TrackPost) { if (IsValid(S)) { S->SetActorTickEnabled(false); } }
+			Radio(TEXT("LONGBOW"), TEXT("Copy, gun is cold. They are all yours, Kestrel."));
+		}
+		if (Beat == 0 && T > 25.4f && !bInsertionSkipped && TrackPost.Num() > 0)
 		{
 			Beat = 1;
 			Helo->OnlyThese.Reset();
 			for (AZSRaidSoldier* S : TrackPost) { Helo->OnlyThese.Add(S); }
 			Helo->SetGunner(true, this);
-			Radio(TEXT("LONGBOW"), TEXT("Three on the track post. Right gun, clear to fire."));
+			Radio(TEXT("LONGBOW"), DoorCall == 1 ? TEXT("Your word. Right gun, clear to fire.") : TEXT("Three on the track post. Right gun, clear to fire."));
 		}
 		if (Helo->IsDown())
 		{
@@ -1759,6 +1876,31 @@ bool AZSGameMode_Seal::TickIntro(float DeltaSeconds)
 	return true;
 }
 
+void AZSGameMode_Seal::TickDoorCall(APlayerController* PC, float T)
+{
+	// The seat used to be a film. Now the man in it has a say: three fighters by the landing place, and a gun over them.
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (!GS || TrackPost.Num() == 0 || bInsertionSkipped) { if (GS) { GS->RideAsk.Reset(); } return; }
+	if (T < 16.2f || T > 25.3f || DoorCall != 0)
+	{
+		if (T > 25.3f || (DoorCall != 0 && GetWorld()->GetTimeSeconds() - GS->RideAskTime > 1.6)) { GS->RideAsk.Reset(); }
+		return;
+	}
+	if (GS->RideAsk.IsEmpty())
+	{
+		GS->RideAsk = TEXT("THREE MEN AT THE LANDING PLACE. YOUR CALL.");
+		GS->RideAskTime = GetWorld()->GetTimeSeconds();
+		GS->RideAnswer = 0;
+	}
+	const bool bFire = PC->IsInputKeyDown(EKeys::LeftMouseButton) || PC->IsInputKeyDown(EKeys::Gamepad_RightTrigger);
+	const bool bHold = PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->IsInputKeyDown(EKeys::Gamepad_LeftTrigger);
+	if (!bFire && !bHold) { bDoorKeysFresh = true; return; }
+	if (!bDoorKeysFresh || bFire == bHold) { return; }
+	DoorCall = GS->RideAnswer = bFire ? 1 : 2;
+	GS->RideAskTime = GetWorld()->GetTimeSeconds();
+	UE_LOG(LogZS, Log, TEXT("Seal: the door gun is told to %s."), bFire ? TEXT("fire") : TEXT("hold"));
+}
+
 void AZSGameMode_Seal::BeginOutro(AZSPlayerCharacter* Me)
 {
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
@@ -1790,9 +1932,10 @@ void AZSGameMode_Seal::BeginOutro(AZSPlayerCharacter* Me)
 	GS->SquadUp = Home;
 	if (!Helo)
 	{
-		Finish(true, LOCTEXT("Won", "The intel is out of the valley, and so are you."));
+		Finish(true, IsRescue() ? LOCTEXT("Won2", "The doctor is out of the valley, and so are you.") : LOCTEXT("Won", "The intel is out of the valley, and so are you."));
 		return;
 	}
+	if (IsValid(Doctor)) { Doctor->RideIn(Helo, FVector(-92.f, 34.f, 102.f), 0.f); }
 	RideAlong(Me, true);
 	Helo->SetInside(true);
 	FActorSpawnParameters Params;
@@ -1809,7 +1952,7 @@ void AZSGameMode_Seal::BeginOutro(AZSPlayerCharacter* Me)
 		PC->SetViewTarget(IntroCam);
 	}
 	CodeWord(TEXT("EMBER"), TEXT("extracted"));
-	Radio(TEXT("KESTREL ONE"), Home >= Squad.Num() ? TEXT("Anchor, Kestrel. EMBER. All four of us, coming home.") : (Home > 0 ? TEXT("Anchor, Kestrel. EMBER. We are coming home short.") : TEXT("Anchor, Kestrel One. EMBER. I am the only one coming home.")));
+	Radio(TEXT("KESTREL ONE"), Home >= Squad.Num() ? (IsRescue() ? TEXT("Anchor, Kestrel. EMBER. All four of us and the doctor, coming home.") : TEXT("Anchor, Kestrel. EMBER. All four of us, coming home.")) : (Home > 0 ? TEXT("Anchor, Kestrel. EMBER. We are coming home short.") : TEXT("Anchor, Kestrel One. EMBER. I am the only one coming home.")));
 	UE_LOG(LogZS, Log, TEXT("Seal: aboard with %d of %d of the squad."), Home, Squad.Num());
 }
 
@@ -1858,7 +2001,7 @@ void AZSGameMode_Seal::TickOutro()
 	if (OutroBeat == 2 && Since > 21.5)
 	{
 		OutroBeat = 3;
-		Finish(true, LOCTEXT("Won", "The intel is out of the valley, and so are you."));
+		Finish(true, IsRescue() ? LOCTEXT("Won2", "The doctor is out of the valley, and so are you.") : LOCTEXT("Won", "The intel is out of the valley, and so are you."));
 	}
 }
 

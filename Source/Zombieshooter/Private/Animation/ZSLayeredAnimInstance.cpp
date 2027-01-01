@@ -1,4 +1,6 @@
 #include "Animation/ZSLayeredAnimInstance.h"
+
+#include "Animation/ZSBodyStandard.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimNodeBase.h"
 #include "AnimationRuntime.h"
@@ -30,10 +32,44 @@ void FZSLayeredAnimProxy::LockRoot(FCompactPose& Pose, const UAnimSequence* Clip
 		return;
 	}
 	const FCompactPoseBoneIndex Root(0);
+	// (Only ever a root. A body without one starts at the hips: pinned, those stood at full height and dead ahead in every matched
+	// clip, and he floated. Every body has its root since 31 Dec - Docs/BodyStandard.md - and this stays in case one does not.)
+	if (!ZSBody::HasRoot(Pose.GetBoneContainer().GetReferenceSkeleton()))
+	{
+		return;
+	}
 	FTransform& T = Pose[Root];
 	T.SetTranslation(Pose.GetRefPose(Root).GetTranslation());
 	// The root's yaw is motion too (a fall that turns the body): keep only the reference orientation.
 	T.SetRotation(Pose.GetRefPose(Root).GetRotation());
+}
+
+void FZSLayeredAnimProxy::HipsOf(FCompactPose& Pose, const UAnimSequence* Clip, const FAnimExtractContext& Ctx)
+{
+	// A clip made for another skeleton (the matched rifle set) came out with the hips at this body's standing height however low
+	// the clip goes: nobody's hips dipped as he walked, and a man bent low hung 20 to 45 cm over the ground with his legs folded
+	// under him (31 Dec). The hips straight from the clip, scaled to this body.
+	const FBoneContainer& Bones = Pose.GetBoneContainer();
+	const USkeleton* Theirs = Clip ? Clip->GetSkeleton() : nullptr;
+	if (!Theirs || Theirs == Bones.GetSkeletonAsset() || Clip->IsValidAdditive())
+	{
+		return;
+	}
+	static const FName HipsName(TEXT("pelvis"));
+	const int32 From = Theirs->GetReferenceSkeleton().FindBoneIndex(HipsName);
+	const int32 To = Bones.GetPoseBoneIndexForBoneName(HipsName);
+	const FCompactPoseBoneIndex P = To == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(To));
+	if (From == INDEX_NONE || P.GetInt() == INDEX_NONE)
+	{
+		return;
+	}
+	const double Was = Theirs->GetReferenceSkeleton().GetRefBonePose()[From].GetTranslation().Size(), Is = Pose.GetRefPose(P).GetTranslation().Size();
+	if (Was > 1.0)
+	{
+		FTransform T;
+		Clip->GetBoneTransform(T, FSkeletonPoseBoneIndex(From), Ctx, false);
+		Pose[P].SetTranslation(T.GetTranslation() * (Is / Was));
+	}
 }
 
 void FZSLayeredAnimProxy::EaseInertia(FCompactPose& Pose)
@@ -105,6 +141,7 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 		{
 			FAnimationPoseData OutData(Output);
 			L.Anim->GetAnimationPose(OutData, Ctx);
+			HipsOf(Output.Pose, L.Anim, Ctx);
 			LockRoot(Output.Pose, L.Anim, L.bLockRoot);
 			Accumulated = L.Weight;
 		}
@@ -113,6 +150,7 @@ bool FZSLayeredAnimProxy::Evaluate(FPoseContext& Output)
 			FPoseContext Temp(Output);
 			FAnimationPoseData TempData(Temp);
 			L.Anim->GetAnimationPose(TempData, Ctx);
+			HipsOf(Temp.Pose, L.Anim, Ctx);
 			LockRoot(Temp.Pose, L.Anim, L.bLockRoot);
 			FAnimationPoseData OutData(Output);
 			const float Total = Accumulated + L.Weight;

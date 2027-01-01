@@ -138,6 +138,17 @@ namespace
 		{ TEXT("SFMK48"), ZS_PARTS(SFMK48), TEXT("MK48 Machine Gun"), EZSWeaponClass::LMG, 54.f, 700.f, 100, 0.82f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("SFBolt"), ZS_PARTS(SFBolt), TEXT("MK13 Sniper Rifle"), EZSWeaponClass::Marksman, 150.f, 42.f, 5, 0.8f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
 		{ TEXT("SFPDW"), ZS_PARTS(SFPDW), TEXT("Compact PDW"), EZSWeaponClass::SMG, 27.f, 950.f, 40, 0.82f, TEXT("WeaponSubMG007/Combined_Cues/Cue_WpnSubMG007_Shot_Single"), FVector::ZeroVector },
+		// (31 Dec: twelve more for the armoury.)
+		{ TEXT("SFSMG"), ZS_PARTS(SFSMG), TEXT("SD9 Submachine Gun"), EZSWeaponClass::SMG, 26.f, 800.f, 30, 0.82f, TEXT("WeaponSubMG007/Combined_Cues/Cue_WpnSubMG007_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFBLK"), ZS_PARTS(SFBLK), TEXT(".300 Quiet Carbine"), EZSWeaponClass::AssaultRifle, 43.f, 720.f, 30, 0.8f, TEXT("WeaponARifle002/Combined_Cues/Cue_WpnARifle002_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFLong"), ZS_PARTS(SFLong), TEXT("M16A4 Rifle"), EZSWeaponClass::AssaultRifle, 42.f, 750.f, 30, 0.86f, TEXT("WeaponARifle002/Combined_Cues/Cue_WpnARifle002_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFSPR"), ZS_PARTS(SFSPR), TEXT("MK12 Special Purpose Rifle"), EZSWeaponClass::Marksman, 62.f, 400.f, 20, 0.8f, TEXT("WeaponARifle002/Combined_Cues/Cue_WpnARifle002_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFEBR"), ZS_PARTS(SFEBR), TEXT("Scout Chassis Rifle"), EZSWeaponClass::Marksman, 112.f, 58.f, 10, 0.8f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
+		{ TEXT("SFAR10"), ZS_PARTS(SFAR10), TEXT("M110K Carbine"), EZSWeaponClass::AssaultRifle, 56.f, 600.f, 20, 0.8f, TEXT("WeaponARifle005/Combined_Cues/Cue_WpnARifle005_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFAuto"), ZS_PARTS(SFAuto), TEXT("M1014 Shotgun"), EZSWeaponClass::Shotgun, 15.f, 210.f, 7, 0.86f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
+		{ TEXT("SFFifty"), ZS_PARTS(SFFifty), TEXT("M107 Anti-Materiel Rifle"), EZSWeaponClass::Marksman, 240.f, 80.f, 10, 0.8f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
+		{ TEXT("SFMG60"), ZS_PARTS(SFMG60), TEXT("MK43 Machine Gun"), EZSWeaponClass::LMG, 52.f, 560.f, 100, 0.86f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector },
+		{ TEXT("SFAKS"), ZS_PARTS(SFAKS), TEXT("Captured Short AK"), EZSWeaponClass::AssaultRifle, 41.f, 650.f, 30, 0.86f, TEXT("WeaponARifle003/Combined_Cues/Cue_WpnARifle003_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("SFAK"), ZS_PARTS(SFAK), TEXT("AKM"), EZSWeaponClass::AssaultRifle, 44.f, 600.f, 30, 0.86f, TEXT("WeaponARifle003/Combined_Cues/Cue_WpnARifle003_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("SFPKM"), ZS_PARTS(SFPKM), TEXT("PKM"), EZSWeaponClass::LMG, 46.f, 680.f, 100, 0.86f, TEXT("WeaponARifle004/Combined_Cues/Cue_WpnARifle004_Shot_Single"), FVector::ZeroVector },
 		{ TEXT("SFSVD"), ZS_PARTS(SFSVD), TEXT("SVD"), EZSWeaponClass::Marksman, 80.f, 220.f, 10, 0.32f, TEXT("WeaponSniperRifle001/Combined_Cues/Cue_Sniper_Rifle_Single_Shot"), FVector::ZeroVector },
@@ -234,6 +245,10 @@ namespace
 		// ...and its two fixed four-powers.
 		{ TEXT("PRISM"), TEXT("/Game/ZS_Imported/Weapons/Collection/SFPrism/SM_SFPrism_Body.SM_SFPrism_Body"), 4.f, false, FVector(-7.45f, 0.f, 1.0f), 1.15f, FVector(5.5f, 0.f, 1.15f), -3.7f, 0.5f, 0, 6.5f },
 		{ TEXT("ELCAN"), TEXT("/Game/ZS_Imported/Weapons/Collection/SFElcan/SM_SFElcan_Body.SM_SFElcan_Body"), 4.f, false, FVector(-7.7f, -0.6f, 0.5f), 1.1f, FVector(7.7f, -0.6f, 0.6f), -3.7f, 0.5f, 0, 6.5f },
+		// Round 7: a holographic sight with a magnifier swung in behind it, a six-power with a small sight on its back, and the long glass.
+		{ TEXT("HYBRID"), TEXT("/Game/ZS_Imported/Weapons/Collection/SFHybrid/SM_SFHybrid_Body.SM_SFHybrid_Body"), 3.f, false, FVector(-8.45f, -0.43f, 1.05f), 0.98f, FVector(-1.7f, -0.43f, 1.05f), -2.77f, 0.3f, 0, 6.f },
+		{ TEXT("PIGGY"), TEXT("/Game/ZS_Imported/Weapons/Collection/SFPiggy/SM_SFPiggy_Body.SM_SFPiggy_Body"), 6.f, false, FVector(-13.05f, -0.05f, -0.19f), 1.8f, FVector(13.f, -0.05f, -0.38f), -5.85f, 0.35f, 0, 8.5f },
+		{ TEXT("TEN"), TEXT("/Game/ZS_Imported/Weapons/Collection/SFTen/SM_SFTen_Body.SM_SFTen_Body"), 8.f, false, FVector(-18.05f, 0.15f, -0.21f), 1.55f, FVector(18.f, 0.16f, 0.f), -4.16f, 0.35f, 0, 8.f },
 	};
 
 	/** Where a scope sits on each gun that takes one (weapon space, cm): the top of the receiver where its own sight was cut
@@ -251,7 +266,8 @@ namespace
 	 *  its back edge sits on the barrel, and the bore's height. */
 	struct FSuppPlace { const TCHAR* Gun; float X; float BoreZ; bool bMoulded; };   // (moulded: the scan was made with one on)
 	const FSuppPlace SuppPlaces[] = { { TEXT("SFCQB"), 26.f, 7.05f, true }, { TEXT("SFSCAR"), 37.f, 6.0f, false }, { TEXT("SFDMR"), 34.f, 3.4f, true },
-		{ TEXT("SFM4"), 37.5f, 8.35f, false }, { TEXT("SF416"), 35.5f, 8.9f, false }, { TEXT("SFPDW"), 25.f, 9.3f, false }, { TEXT("SFBolt"), 47.f, 5.8f, false }, { TEXT("SFLMG"), 43.5f, 8.f, false }, { TEXT("SFMK48"), 44.5f, 5.1f, false } };
+		{ TEXT("SFM4"), 37.5f, 8.35f, false }, { TEXT("SF416"), 35.5f, 8.9f, false }, { TEXT("SFPDW"), 25.f, 9.3f, false }, { TEXT("SFBolt"), 47.f, 5.8f, false }, { TEXT("SFLMG"), 43.5f, 8.f, false }, { TEXT("SFMK48"), 44.5f, 5.1f, false },
+		{ TEXT("SFSMG"), 24.4f, 7.5f, true }, { TEXT("SFBLK"), 26.2f, 7.2f, true }, { TEXT("SFLong"), 45.f, 6.1f, false }, { TEXT("SFSPR"), 44.8f, 6.5f, false }, { TEXT("SFEBR"), 42.4f, 5.5f, false }, { TEXT("SFAR10"), 41.f, 6.4f, false } };
 	const FSuppPlace* SuppPlace(const TCHAR* Gun)
 	{
 		for (const FSuppPlace& P : SuppPlaces) { if (FCString::Stricmp(P.Gun, Gun) == 0) { return &P; } }
@@ -351,7 +367,7 @@ namespace
 				S.Parts.Add(G);
 			};
 			AddGlass(TEXT("GlassRear"), OpticToGun(*Model, Model->Eyepiece, Origin), Model->Glass);
-			AddGlass(TEXT("GlassFront"), OpticToGun(*Model, Model->Objective, Origin), FCString::Strcmp(Model->Id, TEXT("LPVO")) == 0 ? 1.35f : Model->Glass * 1.1f);
+			AddGlass(TEXT("GlassFront"), OpticToGun(*Model, Model->Objective, Origin), FCString::Strcmp(Model->Id, TEXT("LPVO")) == 0 ? 1.35f : FCString::Strcmp(Model->Id, TEXT("PIGGY")) == 0 ? 1.4f : FCString::Strcmp(Model->Id, TEXT("TEN")) == 0 ? 2.5f : Model->Glass * 1.1f);
 		}
 		S.Parts.Add(Part);
 		S.OpticPower = Model->Power;
@@ -684,6 +700,17 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 			{ TEXT("SFMK48"),   0.7f,  0.46f, 0.004f, 0.08f,  0.22f, 0.7f,  28.f,  8.5f,  0.66f, 3.f,  2.1f },
 			{ TEXT("SFBolt"),   2.8f,  2.8f,  0.f,    0.1f,   0.3f,  0.7f,  36.f,  6.5f,  0.9f,  5.8f, 5.f },
 			{ TEXT("SFPDW"),    0.24f, 0.15f, 0.003f, 0.03f,  0.08f, 0.74f, 24.f,  14.f,  0.85f, 1.3f, 1.f },
+			// (31 Dec.) The quiet ones a push, the 7.62 carbine a shove, the light bolt gun and the .50 one blow each.
+			{ TEXT("SFSMG"),    0.24f, 0.16f, 0.003f, 0.03f,  0.07f, 0.74f, 24.f,  13.f,  0.85f, 1.4f, 1.f },
+			{ TEXT("SFBLK"),    0.46f, 0.32f, 0.004f, 0.04f,  0.1f,  0.7f,  26.f,  11.f,  0.8f,  2.1f, 1.5f },
+			{ TEXT("SFLong"),   0.38f, 0.25f, 0.004f, 0.03f,  0.08f, 0.72f, 28.f,  12.f,  0.82f, 1.9f, 1.3f },
+			{ TEXT("SFSPR"),    0.7f,  0.7f,  0.f,    0.04f,  0.12f, 0.62f, 32.f,  10.f,  0.9f,  2.4f, 1.8f },
+			{ TEXT("SFEBR"),    2.1f,  2.1f,  0.f,    0.08f,  0.26f, 0.66f, 36.f,  7.5f,  0.9f,  4.8f, 4.f },
+			{ TEXT("SFAR10"),   0.88f, 0.62f, 0.006f, 0.08f,  0.17f, 0.68f, 30.f,  9.5f,  0.75f, 3.f,  2.3f },
+			{ TEXT("SFAuto"),   2.7f,  2.7f,  0.f,    0.12f,  0.45f, 0.7f,  36.f,  8.f,   0.82f, 4.8f, 4.2f },
+			{ TEXT("SFFifty"),  4.2f,  4.2f,  0.f,    0.14f,  0.4f,  0.7f,  38.f,  5.5f,  0.9f,  7.5f, 6.5f },
+			{ TEXT("SFMG60"),   0.72f, 0.5f,  0.004f, 0.1f,   0.24f, 0.7f,  28.f,  8.f,   0.66f, 3.1f, 2.2f },
+			{ TEXT("SFAKS"),    0.62f, 0.46f, 0.007f, 0.12f,  0.22f, 0.74f, 28.f,  10.f,  0.7f,  2.4f, 1.9f },
 			{ TEXT("SFAK"),     0.66f, 0.46f, 0.006f, 0.1f,   0.18f, 0.72f, 28.f,  10.f,  0.72f, 2.6f, 2.f },
 			{ TEXT("SFPKM"),    0.6f,  0.42f, 0.004f, 0.1f,   0.22f, 0.72f, 30.f,  8.5f,  0.68f, 2.8f, 2.f },
 			{ TEXT("SFSVD"),    1.3f,  1.3f,  0.f,   -0.06f,  0.2f,  0.62f, 34.f,  8.f,   0.86f, 3.8f, 3.f },
@@ -1136,6 +1163,7 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	// (Round 5, zs.Hold.PerGun: this gun's row of the per-gun hold table, the stock wrist it gives where the grip box above
 	// is not the part really held - the Gewehr 41s' sat on the trigger guard - and the finger poses made for it in Blender.)
 	bTrueBars = FCString::Strncmp(Gun, TEXT("SF"), 2) == 0;
+	bTriggerAt = FindTrigger(Gun, TriggerAt);
 	GunHold = FindGunHold(Gun);   // (the finger poses are loaded in AZSWeaponBase::BeginPlay: this runs in constructors)
 	WristBar5 = FZSGripBar();
 	if (GunHold && (GunHold->Wrist[0] != 0.f || GunHold->Wrist[2] != 0.f))

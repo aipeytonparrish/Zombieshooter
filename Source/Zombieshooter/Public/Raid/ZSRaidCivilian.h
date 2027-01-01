@@ -26,6 +26,8 @@ public:
 	/** Crouched down, head low (afraid). */
 	bool bCower = false;
 	bool HandsUp() const { return bHandsUp; }
+	/** A telephone in his right hand: at his ear, or held up before his eyes (0..1 each). The arm is bent to it, whatever the rest of him does. */
+	float PhoneAtEar = 0.f, PhoneAtEyes = 0.f;
 	/** Which of the idles he stands in (any number: it wraps). */
 	int32 IdleVariant = 0;
 	/** What he is busy with, as filmed (EZSCivJob, 1 on): instead of an idle. False = that clip is not on this PC. */
@@ -66,7 +68,7 @@ private:
 	float IdleW = 1.f, WalkW = 0.f, RunW = 0.f, CowerW = 0.f, DeathW = 0.f;
 	bool bHandsUp = false;
 	float CowerDir = 1.f;
-	float RunPace = 360.f;   // (the ground speed the run was made at)
+	float RunPace = 386.f;   // (the ground speed the run was made at)
 };
 
 /** What a villager is doing when the team comes by (filmed or made in Meshy: A_ZS_Seal_CivTea, CivTalk, CivHoe, CivStall, CivKnead, CivElder). */
@@ -137,7 +139,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float Damage, const struct FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
-private:
+protected:
 	UFUNCTION() void HandleDamaged(UZSHealthComponent* HealthComp, float Damage, const UDamageType* DamageType, AController* InstigatedBy, AActor* DamageCauser);
 	UFUNCTION() void HandleDeath(UZSHealthComponent* HealthComp, AController* Killer, AActor* DamageCauser);
 

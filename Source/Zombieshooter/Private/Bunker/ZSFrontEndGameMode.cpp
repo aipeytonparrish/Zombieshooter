@@ -158,6 +158,7 @@ void AZSFrontEndGameMode::InitGame(const FString& MapName, const FString& Option
 	}
 	else if (IsSealFront())
 	{
+		AZSSealMap::SetPlace(0);
 		if (AZSSealMap* Valley = World->SpawnActor<AZSSealMap>(AZSSealMap::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params)) { Valley->Build(); }
 	}
 	else

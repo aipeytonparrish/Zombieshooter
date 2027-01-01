@@ -161,15 +161,16 @@ void FZSBodyAnimProxy::PlantFeet(FCSPose<FCompactPose>& CS, FVector (&FootAt)[2]
 			L.YawOff *= K;
 		}
 		// A foot that travels clears the ground: many of the clips bring it through or set it down so low that on these bodies
-		// the sole scraped along (31 Dec, seen by the body check). The faster it goes, up to three centimetres of daylight.
+		// the sole scraped along (31 Dec, seen by the body check). The faster it goes, up to three centimetres of daylight;
+		// a runner's at once, as it leaves the ground (1 Jan: a frame or two late, it dragged).
 		const FVector Shown = At + L.Off;
 		const float Went = Dt > 0.001f && !L.Shown.IsZero() ? static_cast<float>(FVector::Dist2D(Shown, L.Shown)) / Dt : 0.f;
-		L.Pace = Went < 1500.f ? FMath::FInterpTo(L.Pace, Went, Dt, 40.f) : 0.f;
+		L.Pace = Went < 1500.f ? FMath::FInterpTo(L.Pace, Went, Dt, Went > L.Pace ? 90.f : 40.f) : 0.f;
 		L.Shown = Shown;
 		if (L.Rest < 0.f) { L.Rest = 0.f; FTransform X = FTransform::Identity; for (int32 b = BallMesh; b != INDEX_NONE; b = Ref.GetParentIndex(b)) { X = X * Ref.GetRefBonePose()[b]; } L.Rest = static_cast<float>(X.GetLocation().Z); }
 		const float Over = static_cast<float>((FootAt[i] + Toe).Z) - L.Rest;
 		const float Clear = bPlant && !L.bDown ? FMath::Max(0.f, 3.f + 2.f * FMath::Clamp((L.Pace - 200.f) / 200.f, 0.f, 1.f) - Over) * FMath::Clamp((L.Pace - 25.f) / 50.f, 0.f, 1.f) : 0.f;
-		L.Lift = FMath::Max(FMath::FInterpTo(L.Lift, FMath::Min(Clear, 6.f), Dt, Clear > L.Lift ? 45.f : 18.f), StepLift);
+		L.Lift = FMath::Max(FMath::FInterpTo(L.Lift, FMath::Min(Clear, 6.f), Dt, Clear > L.Lift ? (L.Pace > 200.f ? 120.f : 45.f) : 18.f), StepLift);
 		// (And never into the ground, however the pose is changing.)
 		const float Up = bPlant ? FMath::Max(L.Lift, FMath::Min(-Over - 0.5f, 14.f)) : L.Lift;
 		if (L.Off.SizeSquared2D() < 0.01f && FMath::Abs(L.YawOff) < 0.1f && Up < 0.05f)

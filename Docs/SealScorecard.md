@@ -257,3 +257,49 @@ What was done:
 
 **Average 9.1, and no category is a 9.5.** All the whole-raid wins were with a test player that cannot be hurt. What would raise the rest: the owner's answers on the
 holds, their word on feel and difficulty, a yes or no on recorded voices, and a second valley.
+
+## Round 8 (1 January 2027)
+
+The owner played round 7's build and found four faults: the A button fired when they wanted to climb, shots at far men did nothing, the scope was blurred and slow, and
+straps and hats did not fit every head. All four had been scored as good. The first number below is what that build deserved.
+
+What was done:
+
+- **The A button.** It was read as a mouse click as well as a jump, so it fired. Now it climbs: 10 of 10 low walls (56 to 120 cm, `a2`) and 10 of 10 sandbag stacks
+  (58 to 109 cm, `a5`) in the packaged game without one shot fired.
+- **Far shots.** Rounds now reach across the map and keep their strength. One round each in the packaged game: MK11 at 300 and 800 m, MK13 at 400, 800 and 1,000 m, all
+  down (`a3`, `a4`). In the editor's game the MK11 left one man standing at 800 m and the MK13 missed twice in four there, so a far shot is not certain.
+- **The scope** is now the game's own picture magnified, not a second small picture: full sharpness, a larger glass, and no cost in frame rate (74 to 76 a second out of
+  it, 73 to 79 in it; the old way cost 5 to 10). Sniper scopes change power with the switch-weapon button while you look through them.
+- **Headgear and clothes.** 22 outfits, every piece of headgear among them, on all sixteen heads, close up, in the game. Chin straps were rebuilt for each helmet; hats,
+  glasses, masks and hoods refitted; nine men got a new neck under their face coverings; vests come in two sizes.
+- **PAPER KITE, the city** ([SealCities.md](SealCities.md)): 640 people and 60 moving cars on a cold grey day, a man with a telephone who starts somewhere else every time.
+- **LONG DUSK, the rooftop:** two snipers among the buildings at dusk, bullets that fall and drift, three minutes for both together.
+- **Both new missions played from the main menu to the debrief in the packaged game.** The rooftop with a test player that could be hurt: won twice (`mr1`, `mr2`), each time
+  with two rounds and under a minute. The city with one that could not: won in 4:21, no civilian hurt (`mc3`). The city with one that could: lost in the planner's yard
+  after 4:33 (`mc2`). Three such plays in the editor's game were lost too: two in the yard, one because he saw the rifle and set the bomb off.
+- **Never the same twice.** In more than twenty starts of the city he began 140 to 434 m away, in different streets, with other faces, packs and planner's
+  houses. The rooftop's snipers came 196 to 302 m away, 4 to 40 seconds in, in the three plays with the final list of places.
+
+| Category | Round 7 said | It deserved | Now | Evidence | What keeps it from 9.5 |
+|---|---|---|---|---|---|
+| Insertion scene | 9.4 | 9.4 | 9.4 | Unchanged in the valley | The two city missions begin on foot and on the roof: no ride in |
+| Map and environment | 9.4 | 9.4 | 9.4 | Three places instead of one: `mc3`, `mr2` | The same houses come back in the city; few can be entered |
+| Lighting and atmosphere | 9.4 | 9.4 | 9.4 | A cold grey day and a dusk beside the valley's sun and night | Shaded walls close by go flat and very dark in the city |
+| SEALs and outfits | 9.3 | 8.6 | 9.3 | 22 outfits on sixteen heads, close up (`H1` to `H22`); 456 body files checked, 0 wrong | A fingernail of light cloth shows inside the T-shirt's collar; a few pieces look modelled, not sewn |
+| Enemies | 9.3 | 9.3 | 9.3 | Unchanged; five street people and the planner are new | Five bodies for 640 people: twins are seen |
+| Guns: look | 9.3 | 8.7 | 9.3 | The new scopes at 2560x1440 | The owner has not approved the second set of holds |
+| Guns: feel | 8.0 | 7.0 | 8.0 (provisional) | Far shots land; bullet drop and wind on the rooftop only | Needs the owner's word |
+| Sound | 7.9 | 7.9 | 7.9 (provisional) | The street has traffic, voices and panic, made in code | **No voice is heard: every line is only a subtitle.** Nobody has listened to the new sounds |
+| Animation | 9.2 | 9.2 | 9.2 | Packaged city, whole mission: 145 looks at people, 1 wrong (`mc3`); the bomb team on the road: 115 looks, 0 wrong (`rd`). A runner's foot now lifts at once | Feet still slip now and then as a running man turns or stops |
+| Enemy and squad AI | 9.2 | 9.2 | 9.2 | The team keeps up across the city and names the right man | The crowd runs and ducks, but does not think; not judged by a person |
+| Mission flow and tension | 9.4 | 9.2 | 9.4 | Three main missions; the two new ones from the menu in the packaged game | The city's search is long walking between two calls; not yet judged by a person |
+| Difficulty | 8.8 | 8.5 | 8.5 (provisional) | Could be hurt: the rooftop won every time in under a minute (but that player aims perfectly), lost when he only watched or missed three times; the city lost in all four plays | Nobody has won the city with real damage. Only the owner can say if it is fair |
+| HUD and menus | 9.4 | 8.8 | 9.4 | A opens and B goes back without a shot; range and wind in the glass | The mouse in the menus was not tested by a person |
+| Rewards | 9.3 | 9.3 | 9.3 | Two more paydays ($9,000 to $16,000) | Whether it keeps you playing needs many runs |
+| Performance | 9.2 | 8.8 | 9.0 | Packaged, 2560x1440, held to 60: 58 to 60 a second in both cities. Not held, in the editor's game: mostly 58 to 78, 43 to 50 for about eight seconds near the start | The city is slower than the valley (92 on average). A hitch of up to two seconds as a mission loads |
+| Stability | 9.2 | 9.2 | 9.0 | Packaged runs ended by themselves; the player's save unchanged in each | **The PC lost power at 05:01 on 1 January, six seconds into an unlimited frame-rate test.** Windows and the graphics card logged no fault; whether the load or the mains did it is not known. Tests are held to 60 since |
+
+**Average 9.1, the same as round 7, and no category is a 9.5.** The round fixed what had been scored too high and added two missions; it did not raise the average. The wins in the city
+were with a test player that cannot be hurt: they show it can be finished, not that it is fair. What would raise the rest: the owner's word on feel, sound and difficulty, their
+answers on the holds, and a yes or no on recorded voices.

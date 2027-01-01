@@ -17,7 +17,7 @@ paths = zs.import_files([w for w in sorted(glob.glob(os.path.join(SRC, "*.wav"))
 for p in paths:
     sw = unreal.load_asset(p)
     if isinstance(sw, unreal.SoundWave):
-        sw.set_editor_property("looping", "Helicopter" in p or "Engine" in p)
+        sw.set_editor_property("looping", "Helicopter" in p or "Engine" in p or "Loop" in p)
         sw.set_editor_property("volume", 1.0)
         unreal.EditorAssetLibrary.save_loaded_asset(sw)
 zs.log("expedition audio: imported %d sounds: %s" % (len(paths), paths))

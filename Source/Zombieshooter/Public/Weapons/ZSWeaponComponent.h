@@ -19,6 +19,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FZSOnWeaponChanged, AZSWeaponBase*, 
  * first-person view model (hip/ADS placement, sway, bob, sprint pose, kick, reload motion, equip motion) that
  * also drives the IK arms.
  */
+/** Magnified scopes are the view itself (zs.Optic.View), not a second picture in the glass. */
+bool ZSScopeIsView();
+
 UCLASS(ClassGroup = (ZS), meta = (BlueprintSpawnableComponent))
 class ZOMBIESHOOTER_API UZSWeaponComponent : public UActorComponent
 {
@@ -77,6 +80,10 @@ public:
 	bool IsSightView() const { return bSightView; }
 	/** 0 over the shoulder .. 1 the eye on the sights. */
 	float GetSightAlpha() const { return SightAlpha; }
+	/** The power the scope in hand is turned to (0 = none), and turning it: the weapon-switch key while looking through it. */
+	float GetScopePower() const;
+	bool TurnScope();
+	bool CanTurnScope() const;
 	/** Where the eye sits behind the sights this frame (world); false when the gun is not held in third person. */
 	bool GetSightEye(FVector& OutEye) const { OutEye = SightEye; return bSightEyeValid; }
 	/** How far in a high-power scope's picture is: the sight view in the mission's third person, else aiming. */
@@ -228,6 +235,31 @@ private:
 	void UpdateFiring(float DeltaTime);
 	void FireShot();
 	void TraceBullet(const FVector& Start, const FVector& Direction, float BaseDamage);
+	/** A round on its way: where it is, what it has left and whom it has gone through already. */
+	struct FRound
+	{
+		TWeakObjectPtr<AZSWeaponBase> Gun;
+		FVector At = FVector::ZeroVector, Velocity = FVector::ZeroVector;
+		float Travelled = 0.f, Damage = 0.f, DepthLeft = 0.f;
+		int32 Penetrations = 0;
+		TArray<AActor*> Passed;
+		FCollisionQueryParams Params;
+	};
+	/** Takes it Distance (cm) further along Direction; false once it has stopped. */
+	bool FlyRound(FRound& R, const FVector& Direction, float Distance);
+	/** Where rounds fall and drift (FZSBallistics): those in the air, moved on each frame. */
+	void TickRounds(float DeltaTime);
+	TArray<FRound> Rounds;
+public:
+	/** 0 outside a magnified scope, 1 with the eye through it (from the sight view's own alpha). */
+	static float ScopeThrough(float Sight);
+	/** The gun's rounds, metres a second. */
+	float GetMuzzleSpeed() const;
+	/** Rounds fired, and rounds that struck a man, since the mission began. */
+	int32 RoundsOut = 0, RoundsIn = 0;
+	/** Fired and still on their way (only where rounds take their time: FZSBallistics). */
+	int32 RoundsInAir() const { return Rounds.Num(); }
+private:
 	void BeginReload();
 	void CancelReload();
 
@@ -260,7 +292,9 @@ private:
 
 	/** Bullet magnetism: a shot that just misses a zombie is bent onto it (mouse and pad). */
 	FVector MagnetizeShot(const FVector& Eye, const FVector& Dir, float Range) const;
+public:
 	bool IsUsingGamepad() const;
+private:
 	void Rumble(float Intensity, float Duration) const;
 	void PlayHitConfirm(bool bKill, bool bHead);
 	/** Kill feel: the victim freezes for a few frames, then is knocked back; the camera punches in. */
@@ -347,6 +381,7 @@ private:
 	bool bSightView = false;
 	TWeakObjectPtr<AZSWeaponBase> SightGlowGun;   // (the gun whose glow the sight view last dimmed)
 	float SightAlpha = 0.f;
+	float ScopeZoomNow = 0.f;
 	double ADSPressedAt = -100.0;
 	bool bPressLeftSight = false;   // (this press of aim ended the sight view: its release is not a tap)
 	FVector SightEye = FVector::ZeroVector;

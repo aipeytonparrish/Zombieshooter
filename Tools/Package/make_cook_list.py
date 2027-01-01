@@ -7,7 +7,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CONTENT = os.path.join(ROOT, "Content")
 LISTS = os.path.join(ROOT, "Saved", "LoadLists")
 # Whole folders: the code builds the names inside them.
-FOLDERS = ["ZS_Imported/Seal", "ZS/Seal", "UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Birds", "UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Insects", "ZS/Audio/Footsteps", "ZS/Audio/Distant", "ZS/Audio/GunEcho", "ZS/Audio/UI", "ZS/Textures/FX", "ZS/Textures/Raid",
+FOLDERS = ["ZS_Imported/Seal", "ZS_Imported/City", "ZS/Seal", "UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Birds", "UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Insects", "ZS/Audio/Footsteps", "ZS/Audio/Distant", "ZS/Audio/GunEcho", "ZS/Audio/UI", "ZS/Textures/FX", "ZS/Textures/Raid",
            "AAA_FPS_Gloves/Modules", "AAA_FPS_Gloves_Vol2/Modules", "ZS_Imported/Animations/Seal", "ZS_Imported/Animations/Hands", "ZS_Imported/Animations/Deaths", "ZS_Imported/Animations/Deaths_r6",
            "ZS/Audio/Weapons", "ZS/Audio/Breathing", "ZS/Audio/Expedition", "blooddecals", "RealisticBlood/_Commons/Materials/Decals", "GunFX/NiagaraSystem", "GunSoundsPackVol1/Foley/wav", "GunSoundsPackVol1/Bonus",
            "RealWeaponSoundFX/Bullet_Sound_FX", "Dodge_Animations/UE4/Animations/Roll", "textures"]

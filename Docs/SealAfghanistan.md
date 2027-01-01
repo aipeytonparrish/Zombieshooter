@@ -1,4 +1,4 @@
-# SEALs in Afghanistan (Operations COLD LANTERN and NIGHT HERON)
+# SEALs in Afghanistan (Operations COLD LANTERN, NIGHT HERON, PAPER KITE and LONG DUSK)
 
 The game since 29 December 2026: a photorealistic, hardcore extraction shooter. A Navy SEAL team flies into an Afghan
 valley, takes the intel from a walled compound and flies out. In the code the mode is **Seal**
@@ -43,6 +43,32 @@ the Quartermaster. No real group, nationality or faith is named for them.
 
 **Hardcore** is the default. **Standard** gives the enemy slower, wilder and weaker fire. **Before dawn** is played through night
 vision goggles [N]: the guards see far less, the squad's lasers show, and a strobe marks the pickup.
+
+## 1b. The two cities (round 8)
+
+Both are played on the same level as the valley with another plan on it (`Tools/City/plan.py city` and `roof`), and both are in
+`ZSGameMode_Ops.cpp`. The people and the cars are `ZSStreetLife`.
+
+**PAPER KITE** (the city, a cold overcast day). A man somewhere in the streets will set off a bomb with his telephone. Anchor says what he
+wears and what he carries, and now and then how near he is to a mark. Other men with telephones look something like him: one thing right
+and one thing wrong. Find him, take him when nobody is behind him, take the telephone, go to the planner's yard (one of four), kill him and
+the armed men round him, and leave by car. He starts somewhere else every time. Killing any civilian ends it. If he notices the team he runs,
+and sets it off some seconds later. Rounds fly straight here.
+
+**LONG DUSK** (the rooftop, another city, dusk). The player stays on one roof and covers three men clearing a bomb in the road. Two
+riflemen come at their own times to places drawn from every window and roof edge that sees both the bomb and the player. Their first
+shot always misses and gives them away; a glint in the glass comes before each shot. Rounds drop and drift: the glass shows range and wind,
+and STANDARD also shows where to hold. At the third miss they have found the player and shoot back. Two men lost at the bomb, or the
+clock running out, loses it.
+
+Numbers that are easy to change (console names): `zs.City.Clock` 420 s, `zs.City.Trigger` 14 s, `zs.City.LookAlikes` 11, `zs.City.People` 420,
+`zs.City.Cars` 60; `zs.Roof.Clock` 180 s **for both riflemen together** (`zs.Roof.PerSniper 1` starts it again for the second), `zs.Roof.Misses` 3,
+`zs.Roof.Wind` (-1 = drawn anew, 2 to 7 m/s), `zs.Roof.Drop` 1, `zs.Roof.Far` 340 m.
+
+**How hundreds of people are cheap.** They are not actors: one instanced skinned mesh for each of five bodies, one animation track each,
+worked out on the graphics card. Walkers who are far off and out of sight turn up again round a corner nearer by (`zs.City.Gather`). A round
+that meets one of them puts a real civilian in his place, and the rules do the rest. The street's sounds (murmur, panic, traffic, engines,
+horns) are made in code by `Tools/Audio/gen_city.py`.
 
 ## 2. The operator, the guns and the rewards
 
@@ -118,12 +144,12 @@ ignored). From a clone the mode starts, but without its art.
 
 ## 4. Credits used
 
-| Account | Start | Rounds 1-2 | Round 3 | Round 4 | Round 5 | Round 6 | Round 7 | This mode in all | Balance now |
-|---|---|---|---|---|---|---|---|---|---|
-| Meshy | 13,804 | 4,862 | 352 | 267 | 846 (kit, guns, attachments) | 1,577 (bodies, kit, plants, animals, truck, motion) | 2,670 (77 pieces of kit, 12 guns, 15 attachments) | 10,574 | 19,281 |
-| Higgsfield | 2,118.9 | 235 | 0 | 4.5 | 157 (pictures of kit, interface art, three stance films) | 227.25 (filming, plant and performer pictures) | 170 (pictures of the same) | 793.75 | 4,560.9 |
+| Account | Start | Rounds 1-2 | Round 3 | Round 4 | Round 5 | Round 6 | Round 7 | Round 8 | This mode in all | Balance now |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Meshy | 13,804 | 4,862 | 352 | 267 | 846 (kit, guns, attachments) | 1,577 (bodies, kit, plants, animals, truck, motion) | 2,670 (77 pieces of kit, 12 guns, 15 attachments) | 429 (cars, stalls, backpack, tiles) | 11,003 | 18,852 |
+| Higgsfield | 2,118.9 | 235 | 0 | 4.5 | 157 (pictures of kit, interface art, three stance films) | 227.25 (filming, plant and performer pictures) | 170 (pictures of the same) | 0 | 793.75 | 4,560.9 |
 
-Balances read on 31 December. Round 6 is the fall from 23,909 (Meshy) and 5,149.65 (Higgsfield) at its start. Credits were added to
+Meshy's balance read on 1 January 2027 at 01:28 (Higgsfield's on 31 December; round 8 has not used it). Round 6 is the fall from 23,909 (Meshy) and 5,149.65 (Higgsfield) at its start. Credits were added to
 both accounts between the rounds, not by this work: it bought none and changed no plan. ElevenLabs was not used.
 Round 7's numbers are the sum of its own jobs. The balances fell by 3,051 and 361.5 over the same hours: the rest went on something else
 on the same accounts, not on this game's round.

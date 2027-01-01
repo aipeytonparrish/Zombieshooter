@@ -111,6 +111,12 @@ private:
 	void DrawMissionTracker(float Scale);
 	/** The SEAL mission: objective, radio, code words, the end screens. */
 	void DrawRaid(const class AZSGameState_Raid* GS, const class AZSPlayerCharacter* Char, float Scale);
+	/** The city's and the rooftop's own: the clock, the man they look for, the wind (ZSHUD_Ops.cpp). */
+	void DrawOps(const class AZSGameState_Raid* GS, const class AZSPlayerCharacter* Char, float Scale);
+	/** What was last said on the radio, that far down the screen. */
+	void DrawRadioLine(const class AZSGameState_Raid* GS, float Scale, float YShare);
+	/** A scope's glass had the screen in the last frame. */
+	bool bGlassUp = false;
 	/** 1947: a bar over each tank in sight (its name, its armour, a warning when it is about to blow) and, after a round
 	 *  of yours strikes one, whether it glanced off or found the engine deck. */
 	void DrawTankBars(const class AZSGameState_Raid* GS, const FVector& CamAt, float Scale);
@@ -198,6 +204,8 @@ private:
 	void DrawSightReticle(const class AZSWeaponBase* Gun, float Alpha, float Scale);
 	/** Round 5: the magnified picture in a mounted 3D scope's eyepiece (Stats.OpticPower, zs.Optic.PIP): a scene capture
 	 *  drawn in the glass where it is on screen, the reticle over it. False if the glass is not in view. */
+	/** Round 8: the scope drawn round the one, magnified view (zs.Optic.View): its glass, housing and reticle. */
+	bool DrawScopeView(const class AZSWeaponBase* Gun, float Alpha, float Scale);
 	bool DrawOpticPIP(const class AZSWeaponBase* Gun, float Alpha, float Scale);
 	UPROPERTY(Transient) TObjectPtr<class USceneCaptureComponent2D> OpticCapture;
 	/** How far below the screen's middle the crosshair's bottom tick reached last drawn (the reload bar keeps under it). */

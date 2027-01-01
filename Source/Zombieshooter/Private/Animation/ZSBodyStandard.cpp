@@ -102,6 +102,7 @@ void UZSBodyWatch::Close(const ACharacter* Who, const USkeletalMeshComponent* Bo
 		{
 			FVector2f& S = Slides.FindOrAdd(Doing);
 			S += FVector2f(P.Slide, P.SlideTime);
+			if (bOwnMove && Doing.Contains(TEXT("running")) && P.Slide / P.SlideTime > 90.f) { UE_LOG(LogZS, Log, TEXT("BODY NOTE: %s, %s: foot slides %.0f cm a second over %.2f s; going %.0f."), *Who->GetName(), *Doing, P.Slide / P.SlideTime, P.SlideTime, Who->GetVelocity().Size2D()); }
 			if (!bOwnMove && P.Slide / P.SlideTime > (Doing.Contains(TEXT("running")) ? SlideMostRun : SlideMost)) { Fault(Who, Body, Doing, TEXT("planted foot slides, cm a second"), P.Slide / P.SlideTime); }
 		}
 	}
@@ -206,7 +207,11 @@ void UZSBodyWatch::Tick(float DeltaTime)
 
 void UZSBodyWatch::Sum(bool bEnd)
 {
-	if (Windows == 0) { return; }
+	if (Windows == 0)
+	{
+		if (bEnd && Judged.Num() > 0) { UE_LOG(LogZS, Log, TEXT("BODY CHECK: nobody was near enough to be looked at (45 m); %d bodies, %d break the standard (end)."), Judged.Num(), BadBodies); }
+		return;
+	}
 	Wrong.ValueSort([](int32 A, int32 B) { return A > B; });
 	FString Text, Slid;
 	for (const TPair<FString, int32>& W : Wrong) { Text += FString::Printf(TEXT(" [%s: %d]"), *W.Key, W.Value); }

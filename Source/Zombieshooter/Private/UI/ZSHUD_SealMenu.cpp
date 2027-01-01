@@ -166,7 +166,7 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 	const float MS = 540.f * K, MX = W - X0 - MS, MY = 84.f * K, LW = MX - X0 - 44.f * K;
 	DrawText(AZSGameMode_Seal::OperationTitle(), Fade(Bone, In), X0, 78.f * K, Cond, TS(Cond, 40.f));
 	DrawRect(Fade(Sand, In), X0, 135.f * K, 26.f * K, 2.f * K);
-	DrawText(Wide(FString(TEXT("EASTERN AFGHANISTAN  /  ")) + AZSRaidTerrain::SealClockText() + TEXT(" LOCAL")), Fade(SealMid, In), X0 + 36.f * K, 129.f * K, Cond, TS(Cond, 11.5f));
+	DrawText(Wide(FString(AZSGameMode_Seal::OperationPlace()) + TEXT("  /  ") + AZSGameMode_Seal::OperationClock() + TEXT(" LOCAL")), Fade(SealMid, In), X0 + 36.f * K, 129.f * K, Cond, TS(Cond, 11.5f));
 	const bool bRescue = AZSGameMode_Seal::IsRescue();
 	const TCHAR* Paras[][2] = {
 		{ TEXT("SITUATION"), TEXT("A man they call the Quartermaster arms every cell in this valley from a walled compound above the village. Some seventy fighters: rifles, machine guns, rockets. Families live among them.") },
@@ -174,6 +174,19 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 		{ TEXT("EXECUTION"), TEXT("Longbow puts us down in the river bed. On foot through the village, in by the gate, house to house until you have him. Out by the east side, across the gully to the farm, and home. The radio mast and the arms store are yours if the chance comes.") },
 		{ TEXT("RULES"), TEXT("Fire on men who carry weapons and nobody else. Harm a civilian and it is over.") },
 		{ TEXT("SIGNAL"), bRescue ? TEXT("You are Kestrel One. Anchor is command, Longbow is the helicopter. JACKPOT: we have the doctor.") : TEXT("You are Kestrel One. Anchor is command, Longbow is the helicopter. JACKPOT: we have the records.") } };
+	static const TCHAR* City[][2] = {
+		{ TEXT("SITUATION"), TEXT("A man is walking through this city with a bomb somewhere ahead of him and the trigger on his telephone. He means to set it off where the street is fullest. Hundreds of people are out. None of them know.") },
+		{ TEXT("MISSION"), TEXT("Find him and kill him before he makes the call. Take the telephone. It will lead to the man who planned it. Kill him too.") },
+		{ TEXT("EXECUTION"), TEXT("Every call he makes puts a mark on your compass, and each mark is closer. Look at men through your sights for a second and Mako will say whether one fits. Keep your rifle down until you are sure. If he sees it coming he will run, and then you have seconds.") },
+		{ TEXT("RULES"), TEXT("One civilian harmed and it is over. Look at what is behind him before you shoot.") },
+		{ TEXT("SIGNAL"), TEXT("You are Kestrel One. Anchor is command. TALLOW: we have the telephone. PAPER KITE: the planner is dead.") } };
+	static const TCHAR* Roof[][2] = {
+		{ TEXT("SITUATION"), TEXT("There is a bomb in the middle of the road and Doc is taking it apart. Two rifles are somewhere in the buildings around him. They are there to stop him.") },
+		{ TEXT("MISSION"), TEXT("Find both rifles and kill them before they kill our men. You have three minutes for the two of them.") },
+		{ TEXT("EXECUTION"), TEXT("You stay on your roof. Look along the roof edges for a shape, a glint or a flash. Range and wind are in your glass. Rounds fall and the wind carries them: hold high, and hold into the wind. Three misses and they will know where you are. Then get down between shots.") },
+		{ TEXT("RULES"), TEXT("People still live in those houses. Harm one and it is over.") },
+		{ TEXT("SIGNAL"), TEXT("You are Kestrel One. Mako is on the next roof with the big glass. LONG DUSK: both rifles are down.") } };
+	if (const int32 Op = AZSGameMode_Seal::GetOperation(); Op >= 2) { for (int32 i = 0; i < 5; ++i) { for (int32 j = 0; j < 2; ++j) { Paras[i][j] = Op == 3 ? Roof[i][j] : City[i][j]; } } }
 	const float HS = TS(Cond, 13.f), BS = TS(Body, 13.f), LineH = 19.f * K;
 	float Y = 164.f * K;
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Paras); ++i)
@@ -199,7 +212,7 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 	const float FY = H - 50.f * K, S = TS(Cond, 13.f);
 	if (Ready < 1.f)
 	{
-		DrawText(Wide(TEXT("ROTORS TURNING")), Fade(SealMid, In), X0, FY, Cond, S);
+		DrawText(Wide(AZSGameMode_Seal::GetOperation() >= 2 ? TEXT("GETTING INTO PLACE") : TEXT("ROTORS TURNING")), Fade(SealMid, In), X0, FY, Cond, S);
 		DrawRect(Fade(Bone, 0.12f * In), X0, FY + 23.f * K, 220.f * K, 2.f * K);
 		DrawRect(Fade(Sand, In), X0, FY + 23.f * K, 220.f * K * FMath::Clamp(Ready, 0.f, 1.f), 2.f * K);
 	}
@@ -211,7 +224,7 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 		const float Beat = 0.86f + 0.14f * FMath::Sin(Age * 3.4f);
 		DrawRect(Fade(Bone, Beat), X0, FY - 2.f * K, KM.X + 14.f * K, KM.Y + 5.f * K);
 		DrawText(Key, Ink, X0 + 7.f * K, FY, Cond, S);
-		DrawText(TEXT("BOARD THE HELICOPTER"), Fade(Bone, Beat), X0 + KM.X + 26.f * K, FY, Cond, S);
+		DrawText(AZSGameMode_Seal::GetOperation() == 3 ? TEXT("TAKE THE ROOF") : AZSGameMode_Seal::GetOperation() == 2 ? TEXT("GO IN ON FOOT") : TEXT("BOARD THE HELICOPTER"), Fade(Bone, Beat), X0 + KM.X + 26.f * K, FY, Cond, S);
 	}
 }
 
@@ -567,7 +580,7 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		}
 		if (bRoot)
 		{
-			const FString T = Wide(FString(TEXT("OPERATION ")) + AZSGameMode_Seal::OperationTitle() + TEXT("  ") + AZSRaidTerrain::SealClockText());
+			const FString T = Wide(FString(TEXT("OPERATION ")) + AZSGameMode_Seal::OperationTitle() + TEXT("  ") + AZSGameMode_Seal::OperationClock());
 			Text(T, SealMid, W - X0 - Size(T, Cond, S).X, KY + 2.f * K, Cond, S, true);
 		}
 	}

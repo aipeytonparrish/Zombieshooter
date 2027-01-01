@@ -53,9 +53,9 @@ namespace ZSSealGuns
 			{ TEXT("OPT_HYBRID"), EPlace::Optic, TEXT("Holo and Magnifier, 3x"), TEXT("The holographic sight, and a magnifier swung in behind it."), 2600, 1 },
 			{ TEXT("OPT_PRISM"), EPlace::Optic, TEXT("Compact 4x Prism"), TEXT("Fixed four-power. No batteries, no knobs, no excuses."), 2200, 1 },
 			{ TEXT("OPT_ELCAN"), EPlace::Optic, TEXT("Combat Scope, 4x"), TEXT("The big armoured one. Made for a gun that hammers."), 3600, 2 },
-			{ TEXT("OPT_LPVO"), EPlace::Optic, TEXT("Variable Scope"), TEXT("Turned up to four. Made for the far side of a field."), 4200, 2 },
+			{ TEXT("OPT_LPVO"), EPlace::Optic, TEXT("Variable Scope"), TEXT("Four power, or eight with a turn of the ring. Made for the far side of a field."), 4200, 2 },
 			{ TEXT("OPT_PIGGY"), EPlace::Optic, TEXT("Six-Power and Backup Dot"), TEXT("Six power for the ridge, and a small sight on its back for the doorway."), 6200, 3 },
-			{ TEXT("OPT_TEN"), EPlace::Optic, TEXT("Long Range Scope, 8x"), TEXT("A foot of glass. He can count the buttons before he decides."), 7800, 3 },
+			{ TEXT("OPT_TEN"), EPlace::Optic, TEXT("Long Range Scope, 8 to 12x"), TEXT("A foot of glass. He can count the buttons before he decides."), 7800, 3 },
 
 			{ TEXT("MUZ_NONE"), EPlace::Muzzle, TEXT("Bare Muzzle"), TEXT("Shorter, lighter, and everybody hears it."), 0, 0 },
 			{ TEXT("MUZ_SUPPRESSOR"), EPlace::Muzzle, TEXT("Rifle Suppressor"), TEXT("Takes the flash and the worst of the crack. The next house may not wake."), 0, 0 },

@@ -46,8 +46,8 @@ namespace
 		{ TEXT("d_right"), 90.f, 400.f, 120.f, 50.f, 0 }, { TEXT("e_back"), 180.f, 400.f, 130.f, 50.f, 0 },
 		{ TEXT("f_lhand"), -62.f, 85.f, 12.f, 40.f, 1 }, { TEXT("g_lunder"), 25.f, 85.f, -18.f, 40.f, 1 }, { TEXT("h_rhand"), 75.f, 85.f, 14.f, 40.f, 2 } };
 	const FHoldView HeadViews[] = {
-		{ TEXT("a_frontleft"), -38.f, 78.f, 6.f, 38.f, 3 }, { TEXT("b_front"), 0.f, 78.f, 0.f, 38.f, 3 }, { TEXT("c_left"), -90.f, 78.f, 4.f, 38.f, 3 }, { TEXT("d_backleft"), -145.f, 78.f, 14.f, 38.f, 3 },
-		{ TEXT("e_right"), 90.f, 78.f, 4.f, 38.f, 3 }, { TEXT("f_top"), 40.f, 60.f, 48.f, 38.f, 3 } };
+		{ TEXT("a_frontleft"), -38.f, 104.f, 6.f, 38.f, 3 }, { TEXT("b_front"), 0.f, 104.f, 0.f, 38.f, 3 }, { TEXT("c_left"), -90.f, 104.f, 4.f, 38.f, 3 }, { TEXT("d_backleft"), -145.f, 104.f, 14.f, 38.f, 3 },
+		{ TEXT("e_right"), 90.f, 104.f, 4.f, 38.f, 3 }, { TEXT("f_top"), 40.f, 78.f, 62.f, 38.f, 3 } };
 	const FHoldView LegViews[] = {
 		{ TEXT("a_front"), 12.f, 230.f, 60.f, 38.f, 4 }, { TEXT("b_left"), -90.f, 230.f, 50.f, 38.f, 4 }, { TEXT("c_back"), 172.f, 230.f, 60.f, 38.f, 4 }, { TEXT("d_right"), 90.f, 230.f, 50.f, 38.f, 4 },
 		{ TEXT("e_footl"), -50.f, 75.f, 26.f, 42.f, 5 }, { TEXT("f_footr"), 50.f, 75.f, 26.f, 42.f, 6 } };
@@ -63,6 +63,7 @@ namespace
 		TEXT("Dev pictures (ZSRaid holds 9-11): which ways of carrying to take, \"-1\" the game's own, \"0:1:2\" all three."));
 	static TAutoConsoleVariable<float> CVarHoldsWall(TEXT("zs.Holds.Wall"), 1.6f, TEXT("Dev pictures (ZSRaid holds 9-11): how bright the wall behind him is."));
 	static TAutoConsoleVariable<FString> CVarHoldsOnly(TEXT("zs.Holds.Only"), TEXT(""), TEXT("Dev pictures: only the guns named in here (SF_RPG:SF_PISTOL)."));
+	static TAutoConsoleVariable<FString> CVarHoldsViews(TEXT("zs.Holds.Views"), TEXT(""), TEXT("Dev pictures: only the views whose letters are in here (acd); all when empty."));
 	static TAutoConsoleVariable<FString> CVarHoldsParts(TEXT("zs.Holds.Parts"), TEXT(""), TEXT("Dev pictures: these parts on every gun, whatever it has (UB_ANGLED:OPT_TUBE); what a gun cannot take is left off."));
 	static TAutoConsoleVariable<float> CVarHoldsFill(TEXT("zs.Holds.Fill"), 90.f, TEXT("Dev pictures (ZSRaid holds 9-11): candelas of the soft light beside the camera."));
 	struct FHoldRun
@@ -151,7 +152,7 @@ namespace
 			const USkeletalMeshComponent* Body = S->GetMesh();
 			const FVector Feet = S->GetActorLocation() - FVector(0.f, 0.f, S->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 			FVector Look = Feet + FVector(0.f, 0.f, S->bIsCrouched ? 66.f : 94.f);
-			if (V.Focus == 3) { Look = Body->GetBoneLocation(TEXT("head")) + FVector(0.f, 0.f, 7.f); }
+			if (V.Focus == 3) { const FVector H = Body->GetBoneLocation(TEXT("head")); Look = H + (H - Body->GetBoneLocation(TEXT("neck_01"))).GetSafeNormal() * 5.f + S->GetActorForwardVector() * 7.f; }
 			else if (V.Focus == 4) { Look = (Body->GetBoneLocation(TEXT("calf_l")) + Body->GetBoneLocation(TEXT("calf_r"))) * 0.5f - FVector(0.f, 0.f, GHold.Mode >= 12 ? 26.f : 0.f); }
 			else if (V.Focus > 4) { Look = Body->GetBoneLocation(V.Focus == 5 ? TEXT("ball_l") : TEXT("ball_r")); }
 			else if (V.Focus > 0)
@@ -183,7 +184,9 @@ namespace
 		if (FScreenshotRequest::IsScreenshotRequested()) { return true; }
 		GHold.bAsked = false;
 		GHold.Wait = 0;
-		if (++GHold.View >= (GHold.bStudio || bReload || GHold.Mode >= 5 ? 6 : int32(UE_ARRAY_COUNT(Views)))) { GHold.View = 0; ++GHold.Man; }
+		const int32 Of = GHold.bStudio || bReload || GHold.Mode >= 5 ? 6 : int32(UE_ARRAY_COUNT(Views));
+		const FString Want = CVarHoldsViews.GetValueOnGameThread();
+		do { if (++GHold.View >= Of) { GHold.View = 0; ++GHold.Man; } } while (!Want.IsEmpty() && GHold.View > 0 && !Want.Contains(FString(ViewNow().Name).Left(1)));   // (the first always: it waits for him to settle)
 		return true;
 	}
 }

@@ -307,7 +307,7 @@ void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desire
 		DesiredView.Rotation.Roll += FallChar->GetDeathViewRoll();
 	}
 	DesiredView.Rotation += Punch;
-	DesiredView.FOV += PunchFOV;
+	DesiredView.FOV += PunchFOV * FMath::Min(1.f, ADSFOVMultiplier);   // (in a scope a degree is a tenth of the picture)
 	if (BodyCamAmount > 0.f)
 	{
 		DesiredView.Location += YawOnly.RotateVector(FVector(0.f, BodyCamOffset.Y, 0.f)) + FVector(0.f, 0.f, BodyCamOffset.Z);
@@ -355,7 +355,7 @@ void UZSCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desire
 			// from the blur wanted at the rear sight, so it holds at any field of view and any screen.
 			const AZSWeaponBase* Gun = WC->GetCurrentWeapon();
 			const float BlurPx = CVarZSAimDOF.GetValueOnGameThread();
-			if (Gun && BlurPx > 0.f && (Gun->Stats.bIronSights || (Gun->Stats.OpticPower > 0.f && !Gun->Stats.bSightScope && CVarZSAimDOFOptic.GetValueOnGameThread() > 0.f)))
+			if (Gun && BlurPx > 0.f && (Gun->Stats.bIronSights || (Gun->Stats.OpticPower > 0.f && !ZSScopeIsView() && !Gun->Stats.bSightScope && CVarZSAimDOFOptic.GetValueOnGameThread() > 0.f)))
 			{
 				const bool bOptic = !Gun->Stats.bIronSights;
 				// (cm from the eye to the rear sight / the scope's eyepiece)
@@ -396,6 +396,6 @@ FTransform UZSCameraComponent::GetViewFeelLocalTransform() const
 
 void UZSCameraComponent::SetADSFOVMultiplier(float Multiplier, float InADSAlpha)
 {
-	ADSFOVMultiplier = FMath::Clamp(Multiplier, 0.2f, 1.f);
+	ADSFOVMultiplier = FMath::Clamp(Multiplier, 0.05f, 1.f);
 	ADSAlpha = FMath::Clamp(InADSAlpha, 0.f, 1.f);
 }

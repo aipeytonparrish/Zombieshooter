@@ -139,6 +139,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ZS|Weapon")
 	bool bScopeOverlay = false;
 	bool IsScopedView() const { return bScopedView; }
+	int8 ScopeTurned = -1;   // (its power ring: 1 up, 0 down, -1 as it came)
 
 	/** Upgraded at the Forge (AZSUpgradeStation): harder hitting, bigger mags, glowing finish. Once per gun. */
 	bool IsForged() const { return bForged; }

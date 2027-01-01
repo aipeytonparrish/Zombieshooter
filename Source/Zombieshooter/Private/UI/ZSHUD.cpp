@@ -238,7 +238,9 @@ void AZSHUD::DrawHUD()
 	}
 	if (const AZSGameState_Raid* RaidGS = GetWorld()->GetGameState<AZSGameState_Raid>())
 	{
+		bGlassUp = GOpticGlassFrame + 1 >= GFrameCounter && GFrameCounter > 2;
 		DrawRaid(RaidGS, Char, Scale);
+		if (!bGlassUp) { DrawOps(RaidGS, Char, Scale); }
 		if (RaidGS->Phase == EZSRaidPhase::Success || RaidGS->Phase == EZSRaidPhase::Failed || bRaidIntro || RaidGS->IsRetrying(GetWorld()->GetTimeSeconds()))
 		{
 			return;   // the end screen / the briefing / the way back to a checkpoint has it
@@ -264,6 +266,11 @@ void AZSHUD::DrawHUD()
 	{
 		DrawCrosshair(Weapons, Scale);
 		DrawBreath(Weapons, Scale);
+	}
+	if (bGlassUp && RaidState)      // (what he needs while he looks through it, on the dark round the glass)
+	{
+		DrawOps(RaidState, Char, Scale);
+		DrawRadioLine(RaidState, Scale, 0.95f);
 	}
 	DrawStamina(Char, Scale);
 	DrawGrab(Char, Scale);
@@ -1808,6 +1815,116 @@ bool AZSHUD::DrawOpticPIP(const AZSWeaponBase* Gun, float Alpha, float Scale)
 	return true;
 }
 
+static TAutoConsoleVariable<float> CVarScopeSize(TEXT("zs.Optic.Size"), 0.435f,
+	TEXT("The scope's glass: its radius as a share of the screen's height (0.25-0.49). Round 7's was about 0.24."));
+
+bool AZSHUD::DrawScopeView(const AZSWeaponBase* Gun, float Alpha, float Scale)
+{
+	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(GetOwningPawn());
+	const UZSWeaponComponent* WC = Me ? Me->GetWeaponComponent() : nullptr;
+	APlayerController* PC = GetOwningPlayerController();
+	if (!Gun || !WC || !PC || !PC->PlayerCameraManager) { return false; }
+	const float Through = UZSWeaponComponent::ScopeThrough(Alpha);
+	// The eye comes up to the glass: a dark ring closes in, and opens again on the magnified picture.
+	const float Shut = FMath::SmoothStep(0.34f, 0.54f, Alpha);
+	if (Shut <= 0.f) { return true; }
+	const float W = Canvas->ClipX, H = Canvas->ClipY, Px = FMath::Max(1.f, H / 1080.f);
+	const float R = H * FMath::Clamp(CVarScopeSize.GetValueOnGameThread(), 0.25f, 0.49f);
+	const FVector2D Ct = GetAimScreenPoint();   // (where the rounds go: the reticle's middle is the truth)
+	const float Far = FMath::Sqrt(W * W + H * H) * 1.2f;
+	const float Open = FMath::Clamp((Through - 0.35f) / 0.65f, 0.f, 1.f);
+	const FLinearColor None(0.f, 0.f, 0.f, 0.f);
+	auto Black = [](float A) { return FLinearColor(0.002f, 0.002f, 0.0025f, A); };
+	ZSSight::FTris G;
+	// Inside the glass: black until the eye is through.
+	if (Open < 0.999f) { ZSSight::SoftDisc(G, Ct, R * 1.01f, Black(Shut * (1.f - Open)), 1.f * Px, 96); }
+	// The housing: the eyepiece's rubber lip, its inner wall catching a little light from above, then the dark round it.
+	ZSSight::Ring(G, Ct, R * 0.90f, R * 0.975f, None, Black(0.28f * Shut), 128);
+	ZSSight::Ring(G, Ct, R * 0.975f, R, Black(0.28f * Shut), Black(0.97f * Shut), 128);
+	ZSSight::Ring(G, Ct, R, R * 1.055f, FLinearColor(0.020f, 0.021f, 0.023f, Shut), FLinearColor(0.006f, 0.006f, 0.007f, Shut), 128);
+	ZSSight::Ring(G, Ct, R * 1.055f, R * 1.16f, FLinearColor(0.013f, 0.013f, 0.014f, Shut), FLinearColor(0.004f, 0.004f, 0.004f, Shut), 128);
+	ZSSight::Ring(G, Ct, R * 1.16f, Far, Black(0.995f * Shut), Black(Shut), 96);
+	for (int32 i = 0; i < 48; ++i)
+	{
+		const float A0 = FMath::DegreesToRadians(205.f + 130.f * i / 48.f), A1 = FMath::DegreesToRadians(205.f + 130.f * (i + 1) / 48.f);
+		const float L0 = FMath::Sin(PI * i / 48.f), L1 = FMath::Sin(PI * (i + 1) / 48.f);
+		const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
+		const FLinearColor C0(0.42f, 0.44f, 0.48f, 0.10f * L0 * Shut), C1(0.42f, 0.44f, 0.48f, 0.10f * L1 * Shut);
+		G.Quad(Ct + D0 * R * 1.048f, Ct + D0 * R * 1.062f, Ct + D1 * R * 1.062f, Ct + D1 * R * 1.048f, ZSSight::Clear(C0), C0, C1, ZSSight::Clear(C1));
+	}
+	// The coating's thin colour at the very edge.
+	ZSSight::Ring(G, Ct, R * 0.968f, R * 0.988f, FLinearColor(0.25f, 0.5f, 1.f, 0.f), FLinearColor(0.25f, 0.5f, 1.f, 0.06f * Open), 128);
+	// The shot, a jolt: the eye leaves the axis for a moment and the edge darkens from one side.
+	{
+		const FTransform ToWorld = Gun->GetWeaponSpaceToWorld();
+		const FRotator Lie = (ToWorld.TransformPosition(Gun->Stats.OpticObjective) - ToWorld.TransformPosition(Gun->Stats.OpticEyepiece)).Rotation();
+		const FRotator Rel = (Lie - PC->GetControlRotation()).GetNormalized();
+		static FRotator Base = FRotator::ZeroRotator;
+		static uint64 BaseFrame = 0;
+		if (GFrameCounter - BaseFrame > 2) { Base = Rel; }
+		BaseFrame = GFrameCounter;
+		Base = FMath::RInterpTo(Base, Rel, GetWorld()->GetDeltaSeconds(), 3.f);
+		const FRotator Quick = (Rel - Base).GetNormalized();
+		const FVector2D Off(Quick.Yaw, -Quick.Pitch);
+		const float Shade = FMath::Clamp(float(Off.Size()) * 0.45f, 0.f, 1.f);
+		if (Shade > 0.02f)
+		{
+			const FVector2D Dir = Off.GetSafeNormal();
+			constexpr int32 Seg = 96;
+			auto In = [&](const FVector2D& D) { return R * (1.f - 0.55f * Shade * FMath::Square(FMath::Max(0.f, float(FVector2D::DotProduct(D, -Dir)) * 0.5f + 0.5f))); };
+			for (int32 i = 0; i < Seg; ++i)
+			{
+				const float A0 = 2.f * PI * i / Seg, A1 = 2.f * PI * (i + 1) / Seg;
+				const FVector2D D0(FMath::Cos(A0), FMath::Sin(A0)), D1(FMath::Cos(A1), FMath::Sin(A1));
+				G.Quad(Ct + D0 * In(D0), Ct + D0 * R, Ct + D1 * R, Ct + D1 * In(D1), None, Black(0.9f * Shade), Black(0.9f * Shade), None);
+			}
+		}
+	}
+	// The reticle: fine lines and marks a thousandth apart (a metre at a kilometre), true at this magnification, so a hold of two
+	// marks is a hold of two marks.
+	if (Open > 0.01f)
+	{
+		const float PerMil = 0.001f * (0.5f * W) / FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(PC->PlayerCameraManager->GetFOVAngle(), 1.f, 150.f) * 0.5f));
+		const FLinearColor Ink(0.006f, 0.006f, 0.008f, 0.94f * Open);
+		const float Fine = FMath::Max(1.3f * Px, 0.0032f * R), F = 0.8f * Px;
+		const float Step = PerMil >= 14.f * Px ? 1.f : PerMil >= 6.f * Px ? 2.f : 5.f;   // (mils between marks: what there is room for)
+		const float Post = R * 0.72f;
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			const FVector2D D(Side == 0 ? 1.f : Side == 1 ? -1.f : 0.f, Side == 2 ? 1.f : Side == 3 ? -1.f : 0.f), N(-D.Y, D.X);
+			const float Gap = FMath::Max(3.5f * Px, 0.012f * R);
+			ZSSight::SoftLine(G, Ct + D * Gap, Ct + D * Post, Fine, Ink, F);
+			ZSSight::SoftLine(G, Ct + D * Post, Ct + D * R * 0.99f, FMath::Max(4.f * Px, 0.014f * R), Ink, F);
+			if (Side == 3) { continue; }   // (nobody holds under)
+			for (int32 k = 1; k < 40; ++k)
+			{
+				const float At = k * Step * PerMil;
+				if (At > Post - 6.f * Px) { break; }
+				const float Half = (k % 5 == 0 ? 0.026f : 0.013f) * R;
+				ZSSight::SoftLine(G, Ct + D * At - N * Half, Ct + D * At + N * Half, Fine, Ink, F);
+			}
+		}
+		// The lit middle.
+		ZSSight::SoftDisc(G, Ct, FMath::Max(1.7f * Px, 0.0042f * R), FLinearColor(1.f, 0.16f, 0.09f, 0.95f * Open), 0.8f * Px, 20);
+	}
+	G.Flush(Canvas);
+	// What the scope is turned to, and how to turn it, beside the glass.
+	if (Open > 0.9f)
+	{
+		UFont* Font = ZSFonts::Condensed();
+		const float X = Ct.X + R * 1.2f, Y = Ct.Y - 12.f * Scale;
+		DrawText(FString::Printf(TEXT("%.0fx"), WC->GetScopePower()), FLinearColor(0.92f, 0.9f, 0.84f, 0.9f), X, Y, Font, 1.5f * Scale);
+		if (WC->CanTurnScope()) { DrawText(WC->IsUsingGamepad() ? TEXT("SWITCH WEAPON BUTTON: TURN THE SCOPE") : TEXT("MOUSE WHEEL: TURN THE SCOPE"), FLinearColor(0.8f, 0.78f, 0.72f, 0.6f), X, Y + 30.f * Scale, Font, 0.85f * Scale); }
+	}
+	SightHoloRect = FBox2D(Ct - FVector2D(R * 1.06f), Ct + FVector2D(R * 1.06f));
+	SightHoloFrame = GFrameCounter;
+	CrossBottom = (Ct.Y + R - H * 0.5f) + 10.f * Scale;
+	GOpticGlassBottom = FMath::Min(Ct.Y + R * 1.02f, H - 40.f * Scale);
+	GOpticGlassFrame = GFrameCounter;
+	GOpticGlassCentre = Ct;
+	return true;
+}
+
 static TAutoConsoleVariable<float> CVarHudIronPin(TEXT("zs.Hud.IronPin"), 0.55f,
 	TEXT("Round 6: down real iron sights, how strong the pin-prick at the point of aim is (0 = none: the front post alone; 1 = as on the old sights)."));
 
@@ -1822,7 +1939,7 @@ void AZSHUD::DrawCrosshair(UZSWeaponComponent* Weapons, float Scale)
 	if (Cur && Cur->Stats.OpticPower > 0.f && !Cur->Stats.bSightScope && Weapons->GetSightAlpha() > 0.35f)
 	{
 		// (Round 5: looking into a mounted 3D scope - the magnified picture in its glass.)
-		if (DrawOpticPIP(Cur, Weapons->GetSightAlpha(), Scale))
+		if (ZSScopeIsView() ? DrawScopeView(Cur, Weapons->GetSightAlpha(), Scale) : DrawOpticPIP(Cur, Weapons->GetSightAlpha(), Scale))
 		{
 			return;
 		}

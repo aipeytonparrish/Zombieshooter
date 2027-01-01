@@ -1,4 +1,5 @@
 #include "Player/ZSPlayerController.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Seal/ZSSealMenus.h"
 #include "Zombies/ZSPackSubsystem.h"
@@ -420,6 +421,9 @@ void AZSPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	StartAutoShotIfRequested();
+	// (The pad's A. CommonUI's pad cursor turned every press of it into a left mouse click and kept the press: in the raid A fired the
+	// gun and never jumped. The owner, 31 December. This game's menus listen for A themselves, so the click is not wanted anywhere.)
+	if (IConsoleVariable* Click = IConsoleManager::Get().FindConsoleVariable(TEXT("CommonUI.ShouldVirtualAcceptSimulateMouseButton"))) { Click->Set(0, ECVF_SetByCode); }
 	if (IsLocalController()) { UZSGameUserSettings::Get()->ApplySound(this); }
 
 	// Once per launch: a full-screen game must actually run at the monitor's native size (a saved windowed size made
@@ -2050,6 +2054,21 @@ void AZSPlayerController::ZSRaid(const FString& What, float A, float B, float C)
 	if (AZSGameMode_Raid* Raid = GetWorld()->GetAuthGameMode<AZSGameMode_Raid>())
 	{
 		Raid->DevCommand(this, What, A, B, C);
+	}
+	else if (What == TEXT("press") && FSlateApplication::IsInitialized())
+	{
+		// (The menus: the pad's A, 1 its B, 2 down, 3 up, through the window as a real press comes.)
+		const FKey Keys[] = { EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_FaceButton_Right, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_DPad_Up };
+		const FKeyEvent Press(Keys[FMath::Clamp(FMath::RoundToInt32(A), 0, 3)], FModifierKeysState(), 0, false, 0, 0);
+		const FString Was = MenuStack.Num() ? MenuStack.Last().Title.ToString() : FString(TEXT("no menu"));
+		FSlateApplication::Get().ProcessKeyDownEvent(Press);
+		FTimerHandle Up;
+		TWeakObjectPtr<AZSPlayerController> Me(this);
+		GetWorldTimerManager().SetTimer(Up, FTimerDelegate::CreateLambda([Press, Was, Me]()
+		{
+			if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().ProcessKeyUpEvent(Press); }
+			if (Me.IsValid()) { UE_LOG(LogZS, Log, TEXT("Menu press %s: '%s' -> '%s' row %d"), *Press.GetKey().ToString(), *Was, Me->MenuStack.Num() ? *Me->MenuStack.Last().Title.ToString() : TEXT("no menu"), Me->MenuStack.Num() ? Me->MenuStack.Last().Index : -1); }
+		}), 0.12f, false);
 	}
 #endif
 }

@@ -138,6 +138,28 @@ public:
 	/** Jobs nobody ordered (the SEAL raid): small marks on the HUD while they are near and not done. */
 	struct FSideJob { FVector At = FVector::ZeroVector; FString Label; bool bOn = false; };
 	TArray<FSideJob> SideJobs;
+	// ---- The city and the rooftop (AZSGameMode_City, AZSGameMode_Roof): drawn by AZSHUD::DrawOps ----
+	/** A clock that runs out (world seconds; below zero: none), and what happens then. */
+	double OpsClockEnd = -1.0;
+	FString OpsClockLabel;
+	/** What is known of the man they are after, a line each; and the last word on the one in the sights (1 it is him, -1 it is not). */
+	TArray<FString> OpsNotes;
+	/** What the end page says of this operation in place of the valley's Quartermaster and alarm: what, how it went, and was that good. */
+	struct FOpsFact { FString What, How; bool bGood = true; };
+	TArray<FOpsFact> OpsFacts;
+	FString OpsVerdict;
+	int32 OpsVerdictKind = 0;
+	double OpsVerdictTime = -100.0;
+	/** The part of the city his telephone was last heard in. */
+	FVector OpsArea = FVector::ZeroVector;
+	float OpsAreaRadius = 0.f;
+	/** The rooftop: the wind (m/s, the way it blows), and what the rangefinder says (m; 0 = nothing). */
+	bool bOpsWind = false;
+	FVector OpsWind = FVector::ZeroVector;
+	float OpsRange = 0.f;
+	/** ...the hold worked out for him (STANDARD only), in mils: down, and into the wind. */
+	FVector2D OpsHold = FVector2D::ZeroVector;
+	bool bOpsHold = false;
 	/** When the team got in the truck (the mission's last picture). */
 	float OutroTime = -100.f;
 	/** The last thing said on the radio, and when (world seconds). */
@@ -305,7 +327,7 @@ public:
 	// ---- Civilians and the rules of engagement (ZSRaidCivilians.cpp) ----
 	/** A civilian hit (bKilled: killed) by By's fire. The leader's rounds: a "check fire" the first time, the end of
 	 *  the operation after that or for a death (zs.Raid.CheckFires). */
-	void CivilianHurt(AZSRaidCivilian* Civilian, AController* By, bool bKilled);
+	virtual void CivilianHurt(AZSRaidCivilian* Civilian, AController* By, bool bKilled);
 	/** A living civilian within Margin of the line From -> To (short of To): the team holds its fire. */
 	bool IsCivilianInLine(const FVector& From, const FVector& To, float Margin) const;
 	const TArray<TObjectPtr<AZSRaidCivilian>>& GetCivilians() const { return Civilians; }
@@ -711,6 +733,8 @@ protected:
 	/** Going for the ship: since when he has stood to fight without moving on, and till when he walks past whoever is close. */
 	double BotOutFightSince = -1.0, BotWalkOnUntil = -1.0;
 	double BotSkipUntil = 0.0;
+	double BotSideAt = 0.0;                     // (the test player, side-stepping to a clear shot)
+	FVector BotSide = FVector::ZeroVector;
 	double BotNextPath = 0.0;
 	/** Unsticking: where he was last time he checked, since when he has not got anywhere, and a sidestep under way. */
 	FVector BotStuckAt = FVector::ZeroVector;
@@ -747,6 +771,8 @@ protected:
 	void TickBot(float DeltaSeconds);
 	/** Where the test bot is going when there is nobody to shoot. */
 	virtual FVector BotGoal() const;
+	/** Somebody who is no soldier, or too far for the bot's own eyes, to be shot at now: where to point the gun. */
+	virtual bool BotMark(FVector& Out) const { return false; }
 	/** Where the test bot heads once the mission is on its way out (the raid: the truck, or the pickup point). */
 	virtual FVector BotExfilGoal() const;
 	/** Something is about to go off beside the test bot: true, and where to run to (it stops shooting and goes). */

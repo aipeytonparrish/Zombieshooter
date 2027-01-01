@@ -1334,10 +1334,11 @@ bool UZSMovementComponent::TryStartMantle()
 	FHitResult WallHit;
 	bool bFoundWall = false;
 	const float Reach = Radius + MantleReach;
-	const int32 NumSamples = 4;
+	const int32 NumSamples = bVaultThinWalls ? 7 : 4;
+	const float Lowest = bVaultThinWalls ? FMath::Min(MantleMinHeight, 36.f) : MantleMinHeight;   // (a knee-high wall is stepped over as well)
 	for (int32 i = 0; i < NumSamples && !bFoundWall; ++i)
 	{
-		const float SampleHeight = FMath::Lerp(MantleMinHeight, MantleMaxHeight - 10.f, static_cast<float>(i) / (NumSamples - 1));
+		const float SampleHeight = FMath::Lerp(Lowest, MantleMaxHeight - 10.f, static_cast<float>(i) / (NumSamples - 1));
 		const FVector Start(Location.X, Location.Y, FeetZ + SampleHeight);
 		if (World->LineTraceSingleByChannel(WallHit, Start, Start + Forward * Reach, Channel, Params, ResponseParams)
 			&& !IsWalkable(WallHit)
@@ -1357,6 +1358,13 @@ bool UZSMovementComponent::TryStartMantle()
 		return false; // too glancing
 	}
 	const FVector IntoWall = -WallNormal;
+
+	// A thin wall or barrier in the missions: over it in one movement, down on the far side. (Until 31 December only a top wide enough to
+	// stand on was climbed, so the village's walls could not be crossed at all.)
+	if (bVaultThinWalls && TryStartVault(WallHit.ImpactPoint, IntoWall, Channel, Params, ResponseParams))
+	{
+		return true;
+	}
 
 	// 2) Find the top surface just beyond the wall face.
 	const FVector TopXY = WallHit.ImpactPoint + IntoWall * (Radius + 4.f);
@@ -1437,6 +1445,51 @@ bool UZSMovementComponent::TryStartMantle()
 	DashTimeRemaining = 0.f;
 	Velocity = FVector::ZeroVector;
 	SetCustomMode(EZSCustomMovementMode::Mantle);
+	return true;
+}
+
+bool UZSMovementComponent::TryStartVault(const FVector& Face, const FVector& Into, ECollisionChannel Channel, const FCollisionQueryParams& Params, const FCollisionResponseParams& Response)
+{
+	UWorld* World = GetWorld();
+	const float Radius = GetCapsuleRadius(), Half = GetCapsuleHalfHeight();
+	const FVector Here = UpdatedComponent->GetComponentLocation();
+	const float FeetZ = Here.Z - Half;
+	// How high and how thick: the top felt along the way over it.
+	constexpr float Step = 8.f, Thickest = 104.f;
+	float TopZ = -BIG_NUMBER, Far = -1.f;
+	for (float D = 3.f; D <= Thickest; D += Step)
+	{
+		const FVector At(Face.X + Into.X * D, Face.Y + Into.Y * D, 0.f);
+		FHitResult Down;
+		const bool bHit = World->LineTraceSingleByChannel(Down, FVector(At.X, At.Y, FeetZ + MantleMaxHeight + 5.f), FVector(At.X, At.Y, FeetZ + 24.f), Channel, Params, Response);
+		if (bHit && Down.bStartPenetrating) { return false; }   // (taller than he can reach)
+		if (!bHit || Down.ImpactPoint.Z < TopZ - 45.f)
+		{
+			if (TopZ > -BIG_NUMBER) { Far = D; break; }
+			continue;
+		}
+		TopZ = FMath::Max(TopZ, float(Down.ImpactPoint.Z));
+	}
+	if (Far < 0.f || TopZ - FeetZ < 36.f) { return false; }
+	// Somewhere to come down on the far side, room for him there, and nothing over the wall.
+	const FVector Over(Face.X + Into.X * (Far + Radius + 6.f), Face.Y + Into.Y * (Far + Radius + 6.f), TopZ + Half + 4.f);
+	FHitResult Ground;
+	if (!World->LineTraceSingleByChannel(Ground, Over, FVector(Over.X, Over.Y, FeetZ - 320.f), Channel, Params, Response) || Ground.bStartPenetrating) { return false; }
+	const FCollisionShape Body = FCollisionShape::MakeCapsule(Radius - 2.f, Half - 2.f);
+	FHitResult Block;
+	const FVector Up(Here.X, Here.Y, Over.Z);
+	if (World->SweepSingleByChannel(Block, Here + FVector(0.f, 0.f, 4.f), Up, FQuat::Identity, Channel, Body, Params, Response)
+		|| World->SweepSingleByChannel(Block, Up, Over, FQuat::Identity, Channel, Body, Params, Response)) { return false; }
+	if (IsSliding()) { bWantsToCrouch = false; }
+	MantleStartLocation = Here;
+	MantleTargetLocation = Over;
+	MantleForward = Into;
+	MantleElapsed = 0.f;
+	MantleDuration = FMath::Lerp(0.42f, 0.85f, FMath::Clamp(FMath::GetRangePct(MantleMinHeight, MantleMaxHeight, TopZ - FeetZ), 0.f, 1.f));
+	DashTimeRemaining = 0.f;
+	Velocity = FVector::ZeroVector;
+	SetCustomMode(EZSCustomMovementMode::Mantle);
+	UE_LOG(LogZS, Log, TEXT("Over a wall %.0f cm high and %.0f cm thick."), TopZ - FeetZ, Far);
 	return true;
 }
 

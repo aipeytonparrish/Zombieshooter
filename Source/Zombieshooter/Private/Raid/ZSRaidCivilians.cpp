@@ -3,6 +3,7 @@
 
 #include "Raid/ZSGameMode_Raid.h"
 #include "Raid/ZSRaidCivilian.h"
+#include "Seal/ZSStreetLife.h"
 #include "Raid/ZSRaidCompound.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSRaidTerrain.h"
@@ -223,6 +224,7 @@ bool AZSGameMode_Raid::IsCivilianInLine(const FVector& From, const FVector& To, 
 	{
 		return false;
 	}
+	if (const AZSStreetLife* Street = AZSStreetLife::Get(GetWorld()); Street && Street->InLine(From, To, Margin)) { return true; }
 	for (const AZSRaidCivilian* Civ : Civilians)
 	{
 		if (!Civ || !Civ->IsAlive())

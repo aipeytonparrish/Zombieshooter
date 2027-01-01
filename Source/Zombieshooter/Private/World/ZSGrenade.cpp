@@ -1,4 +1,5 @@
 #include "World/ZSGrenade.h"
+#include "Seal/ZSStreetLife.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -146,6 +147,7 @@ void AZSGrenade::Explode()
 	if (Raid)
 	{
 		Raid->GrenadeBlast(C, Radius, By, this);
+		if (AZSStreetLife* Street = AZSStreetLife::Get(GetWorld())) { Street->Burst(C, Radius, By, this); }
 	}
 	// The thrower: it stings if you stand on it. (In the raid a grenade with nobody behind it was a guard's who has
 	// since been shot: the mission has already dealt with what it does to you.)

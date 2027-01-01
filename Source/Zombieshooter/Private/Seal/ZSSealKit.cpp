@@ -418,7 +418,10 @@ namespace ZSSealKit
 				// (Under a hat, a gaiter or a balaclava his hair, beard and ears lie flat: cut_body.py makes a head for each.)
 				Path = Path.Replace(TEXT("OpX"), *FString::Printf(TEXT("Op%c"), I->Id[5]));
 				const TCHAR* Under = Neck == TEXT("NECK_BALACLAVA") ? TEXT("_HeadMask") : bFace ? (Hat.IsNone() ? TEXT("_HeadGait") : bLow ? TEXT("_HeadGaitLow") : TEXT("_HeadGaitCap")) : Hat.IsNone() ? TEXT("_Head") : bLow ? TEXT("_HeadLow") : TEXT("_HeadCap");
-				const FString Fitted = Path.Replace(TEXT("_Head"), Under);
+				FString Fitted = Path.Replace(TEXT("_Head"), Under);
+				// (Round 8: a tube of cloth has nothing under it that could come through when he turns his head: head_tuck.py.)
+				if (const FString Tucked = Neck == TEXT("NECK_GAITER") ? Fitted.Replace(TEXT("_HeadGait"), TEXT("_HeadTube")) : Neck == TEXT("NECK_BALACLAVA") ? Fitted.Replace(TEXT("_HeadMask"), TEXT("_HeadHood")) : FString();
+					!Tucked.IsEmpty() && FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Tucked))) { Fitted = Tucked; }
 				Path = FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Fitted)) ? Fitted : Hat.IsNone() ? Path : Path.Replace(TEXT("_Head"), TEXT("_HeadCap"));
 			}
 			// (The headset's band goes over a soft cap, and under a brim; a pair of glasses ends at its cups, under a knit cap's edge, or in a balaclava's cloth.)
@@ -427,10 +430,32 @@ namespace ZSSealKit
 			if (I && S == ESlot::Eyes && (bLow || Neck == TEXT("NECK_BALACLAVA") || !Kit.Item[static_cast<int32>(ESlot::Ears)].IsNone())) { for (const TCHAR* G : { TEXT("g_eye_wrap"), TEXT("g_eye_sport"), TEXT("g_eye_aviator"), TEXT("g_eye_glacier") }) { Path = Path.Replace(G, *(FString(G) + TEXT("short"))); } }
 			if (I && S == ESlot::Eyes && Neck == TEXT("NECK_BALACLAVA")) { Path = Path.Replace(TEXT("g_eye_goggles"), TEXT("g_eye_gogglesmask")).Replace(TEXT("g_eye_turbo"), TEXT("g_eye_turbomask")); }      // (their strap goes over the cloth)
 			if (I && (S == ESlot::Vest || S == ESlot::Belt)) { Path = Sized(Path); }
+			// (A ghillie hood goes over the hood or the high collar of a jacket in a wider cut of its own: ghillie_over.py.)
+			if (I && S == ESlot::Head && Hat == TEXT("HAT_GHILLIE"))
+			{
+				const FItem* T = Find(Top);
+				const FString Worn = T ? MeshPath(*T) : FString();
+				int32 At = Worn.Find(TEXT("SK_ZS_Op"), ESearchCase::CaseSensitive, ESearchDir::FromEnd), Ch = 0;
+				if (At != INDEX_NONE && Worn.IsValidIndex(At + 8) && FString(TEXT("ABDHKMO")).FindChar(Worn[At + 8], Ch))
+				{
+					const FString Wide = Path.Replace(TEXT("g_hat_ghillie"), TEXT("g_hat_ghillie_l"));
+					if (FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Wide))) { Path = Wide; }
+				}
+			}
 			if (S == ESlot::Legs && !Down.IsEmpty() && In.IsEmpty()) { Path = Down; }
 			if (S == ESlot::Feet && !In.IsEmpty() && Down.IsEmpty()) { Path = In; }
 			Out.Add(Path);
 			OutSlot.Add(n);
+			if (S == ESlot::Head)
+			{
+				// (Round 8: the chin strap is each man's own, pulled tight round his jaw and round whatever covers it: chin_strap.py. Never dyed.)
+				const FItem* Face = Find(Kit.Item[static_cast<int32>(ESlot::Face)]);
+				const FString Over = Neck.ToString();
+				const TCHAR* Kind = Over == TEXT("NECK_GAITER") ? TEXT("_gaiter") : Over == TEXT("NECK_BALACLAVA") ? TEXT("_balaclava") : Over == TEXT("NECK_MASK") ? TEXT("_mask") : Over == TEXT("NECK_BANDANA") ? TEXT("_bandana") : Over == TEXT("NECK_HALF") ? TEXT("_half") : Over == TEXT("NECK_MESH") ? TEXT("_mesh") : TEXT("");
+				const FString Name = Face ? FString::Printf(TEXT("SK_ZS_g_strap_%c%s"), Face->Id[5], Kind) : FString();
+				Out.Add(Face && Hat.ToString().StartsWith(TEXT("HELM_")) && Hat != TEXT("HELM_MANDIBLE") ? FString::Printf(TEXT("/Game/ZS_Imported/Seal/Kit/%s.%s"), *Name, *Name) : FString());
+				OutSlot.Add(-1);
+			}
 		}
 		// (A belt with nothing on the thigh carries the sidearm on the hip; always the last part, worn or not.)
 		const bool bHip = !Kit.Item[static_cast<int32>(ESlot::Belt)].IsNone() && Kit.Item[static_cast<int32>(ESlot::Holster)].IsNone();
@@ -474,10 +499,12 @@ namespace ZSSealKit
 				C->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 			}
 			C->SetSkeletalMeshAsset(Mesh);
+			// (A smooth neck threw the short contact shadows on itself, in rows of little dark squares: pieces still throw them on him.)
+			C->SetCastContactShadow(!Paths[i].Contains(TEXT("_Head")) && !Paths[i].Contains(TEXT("trapper")));      // (and the fur hat speckled the whole face)
 			C->SetLeaderPoseComponent(Body, true);
 			C->SetLightingChannels(Body->LightingChannels.bChannel0, Body->LightingChannels.bChannel1, Body->LightingChannels.bChannel2);
 			C->SetVisibility(Body->IsVisible());
-			Paint(C, Find(Kit.Item[SlotOf[i]]), Kit.Dye[SlotOf[i]], Tone);
+			Paint(C, SlotOf[i] < 0 ? nullptr : Find(Kit.Item[SlotOf[i]]), SlotOf[i] < 0 ? NAME_None : Kit.Dye[SlotOf[i]], Tone);
 		}
 	}
 

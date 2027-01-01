@@ -539,7 +539,8 @@ namespace ZSSealMenus
 		if (PC->PlayerCameraManager) { PC->PlayerCameraManager->StartCameraFade(0.f, 1.f, 0.25f, FLinearColor::Black, false, true); }
 		if (AZSHUD* Hud = bCard ? Cast<AZSHUD>(PC->GetHUD()) : nullptr)
 		{
-			Hud->ShowDeployCard(FString(TEXT("OPERATION ")) + AZSGameMode_Seal::OperationTitle(), FString(TEXT("EASTERN AFGHANISTAN  -  ")) + AZSRaidTerrain::SealClockText(), AZSGameMode_Seal::IsRescue() ? TEXT("Kestrel. Four men, one helicopter. The valley's doctor is held in the compound. Bring him out alive.") : TEXT("Kestrel. Four men, one helicopter. The Quartermaster's records are in the compound. Bring them out."));
+			Hud->ShowDeployCard(FString(TEXT("OPERATION ")) + AZSGameMode_Seal::OperationTitle(), FString(AZSGameMode_Seal::OperationPlace()) + TEXT("  -  ") + AZSGameMode_Seal::OperationClock(),
+				AZSGameMode_Seal::GetOperation() == 3 ? TEXT("Kestrel. One roof, one rifle. Two men out there mean to kill our team at the bomb. Find them first.") : AZSGameMode_Seal::GetOperation() == 2 ? TEXT("Kestrel. Four men in a crowd of hundreds. One of them has the trigger. Find him.") : AZSGameMode_Seal::IsRescue() ? TEXT("Kestrel. Four men, one helicopter. The valley's doctor is held in the compound. Bring him out alive.") : TEXT("Kestrel. Four men, one helicopter. The Quartermaster's records are in the compound. Bring them out."));
 		}
 		FTimerHandle Go;
 		const FString Opt = Options;
@@ -564,17 +565,22 @@ namespace ZSSealMenus
 		FZSMenuPage Page;
 		Page.Title = NSLOCTEXT("ZS", "SealBrief", "COLD LANTERN");
 		Page.Subtitle = NSLOCTEXT("ZS", "SealBriefSub2", "Eastern Afghanistan. Raid and recovery. Four men, one helicopter, one life.");
-		FillMap(Page);
 		Page.Refresh = [PC](FZSMenuPage& P)
 		{
 			P.Items.Reset();
+			FillMap(P);
+			const int32 Op = AZSGameMode_Seal::GetOperation();
 			const bool bRescue = AZSGameMode_Seal::IsRescue();
+			P.Subtitle = Op == 3 ? NSLOCTEXT("ZS", "RoofBriefSub", "The Gulf coast, at dusk. One roof, one rifle, one life.") : Op == 2 ? NSLOCTEXT("ZS", "CityBriefSub", "Northern Afghanistan, a cold grey morning. Four men on foot, one life.") : NSLOCTEXT("ZS", "SealBriefSub2", "Eastern Afghanistan. Raid and recovery. Four men, one helicopter, one life.");
 			P.Title = Word(AZSGameMode_Seal::OperationTitle());
-			P.Items.Emplace(NSLOCTEXT("ZS", "SealGo", "BOARD THE HELICOPTER"), [PC]() { Travel(PC, TEXT("game=Seal"), true); }, FText::GetEmpty(),
-				bRescue ? NSLOCTEXT("ZS", "SealGoD3", "THE JOB\nThis valley had one doctor. Nineteen days ago the Quartermaster took him out of his clinic to patch up wounded fighters. He keeps him close, in whichever house he sleeps in. Find them. Deal with the one and bring the other home alive.\n\nThe doctor will follow you out, and he cannot shoot back. Some seventy fighters: rifles, machine guns, a marksman, rockets. Families live here. Harm one and the mission is over.\n\nYou have one life.")
+			P.Items.Emplace(Op == 3 ? NSLOCTEXT("ZS", "RoofGo", "TAKE THE ROOF") : Op == 2 ? NSLOCTEXT("ZS", "CityGo", "GO IN ON FOOT") : NSLOCTEXT("ZS", "SealGo", "BOARD THE HELICOPTER"), [PC]() { Travel(PC, AZSGameMode_Seal::OperationLevel(), true); }, FText::GetEmpty(),
+				Op == 3 ? NSLOCTEXT("ZS", "RoofGoD", "THE JOB\nA bomb in the middle of a city street, and our men taking it apart. Two rifles somewhere in the buildings mean to stop them. You have a roof, a good glass and three minutes.\n\nRounds fall and the wind moves them. Miss three times and they will come looking for you. They are somewhere else every time.")
+				: Op == 2 ? NSLOCTEXT("ZS", "CityGoD", "THE JOB\nSomewhere in this crowd a man is carrying the trigger to a bomb. Anchor hears his telephone each time he uses it. Find him, stop him, take the telephone, and it will lead you to the man who planned it.\n\nHundreds of people are out. Harm one and it is over. He is somewhere else every time.")
+				: bRescue ? NSLOCTEXT("ZS", "SealGoD3", "THE JOB\nThis valley had one doctor. Nineteen days ago the Quartermaster took him out of his clinic to patch up wounded fighters. He keeps him close, in whichever house he sleeps in. Find them. Deal with the one and bring the other home alive.\n\nThe doctor will follow you out, and he cannot shoot back. Some seventy fighters: rifles, machine guns, a marksman, rockets. Families live here. Harm one and the mission is over.\n\nYou have one life.")
 				: NSLOCTEXT("ZS", "SealGoD2", "THE JOB\nA man they call the Quartermaster arms every cell in this valley. He keeps his records beside him in a walled compound above the village, and sleeps in another house every night. Find him. Bring them out.\n\nSome seventy fighters: rifles, machine guns, a marksman, rockets. They are not in uniform. Families live here. Harm one and the mission is over.\n\nYou have one life. Lose, and nothing you picked up comes home."));
-			P.Items.Emplace(NSLOCTEXT("ZS", "SealOper", "OPERATION"), [bRescue]() { AZSGameMode_Seal::SetOperation(bRescue ? 0 : 1); }, Word(AZSGameMode_Seal::OperationTitle()),
-				bRescue ? NSLOCTEXT("ZS", "SealOper1", "NIGHT HERON\nBring the doctor home. He walks behind you from the moment you cut him loose, so clear the way before you take him down it. Pays $7,500.")
+			P.Items.Emplace(NSLOCTEXT("ZS", "SealOper", "OPERATION"), [Op]() { static const int32 After[] = { 2, 0, 3, 1 }; const IConsoleVariable* All = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Ops.All")); AZSGameMode_Seal::SetOperation(All && All->GetInt() == 0 ? (Op == 0 ? 1 : 0) : After[Op]); }, Word(AZSGameMode_Seal::OperationTitle()),
+				Op == 3 ? NSLOCTEXT("ZS", "RoofOper", "LONG DUSK\nTwo snipers, one roof. Wind, drop and a clock. Pays $9,000.") : Op == 2 ? NSLOCTEXT("ZS", "CityOper", "PAPER KITE\nOne man in a crowd, then the man who sent him. Pays $10,000.")
+				: bRescue ? NSLOCTEXT("ZS", "SealOper1", "NIGHT HERON\nBring the doctor home. He walks behind you from the moment you cut him loose, so clear the way before you take him down it. Pays $7,500.")
 				: NSLOCTEXT("ZS", "SealOper0", "COLD LANTERN\nTake the Quartermaster's records. Get in, get them, get out. Pays $6,000."));
 			const int32 Hour = AZSRaidTerrain::GetSealHour();
 			static const TCHAR* HourName[] = { TEXT("FIRST LIGHT"), TEXT("END OF THE DAY"), TEXT("BEFORE DAWN"), TEXT("DUST WIND") };
@@ -582,7 +588,7 @@ namespace ZSSealMenus
 				TEXT("17:26\nThe sun is going down behind you. Gold light, long shadows, and the dust of the day still hanging over the valley."),
 				TEXT("04:20\nA half moon and the odd lamp. Goggles down (N), lights off. They will not see you far away in this, until you give them a reason to look."),
 				TEXT("15:08\nThe afternoon wind has the valley in the air. The sun is a pale coin and a man is a shadow at a hundred meters. You will not see them far away. They will not see you.") };
-			P.Items.Emplace(NSLOCTEXT("ZS", "SealHour", "HOUR"), [Hour]() { AZSRaidTerrain::SetSealHour((Hour + 1) % 4); }, Word(HourName[Hour]), Word(HourLine[Hour]));
+			if (Op < 2) P.Items.Emplace(NSLOCTEXT("ZS", "SealHour", "HOUR"), [Hour]() { AZSRaidTerrain::SetSealHour((Hour + 1) % 4); }, Word(HourName[Hour]), Word(HourLine[Hour]));
 			const bool bHard = UZSGameUserSettings::Get()->bHardcoreRaid;
 			P.Items.Emplace(NSLOCTEXT("ZS", "SealOppo", "OPPOSITION"), [PC, bHard]() { UZSGameUserSettings::Get()->bHardcoreRaid = !bHard; KeepSettings(PC); }, Word(bHard ? TEXT("HARDCORE") : TEXT("STANDARD")),
 				bHard ? NSLOCTEXT("ZS", "SealOppo1", "HARDCORE\nThey see well, shoot straight and come round the side. Two or three hits and you are finished. Pays $2,000 more.")
@@ -788,7 +794,7 @@ namespace ZSSealMenus
 		if (!St) { return; }
 		Carry(PC);
 		FZSMenuItem& Go = P.Items.Emplace_GetRef(Word(AZSGameMode_Seal::OperationTitle()), [PC]() { OpenBrief(PC); }, NSLOCTEXT("ZS", "SealDeploy2", "DEPLOY"), FText::GetEmpty());
-		Go.Image = UiPic(TEXT("Operation"));
+		Go.Image = UiPic(AZSGameMode_Seal::GetOperation() == 2 ? TEXT("OperationCity") : AZSGameMode_Seal::GetOperation() == 3 ? TEXT("OperationRoof") : TEXT("Operation"));
 		P.Items.Emplace(NSLOCTEXT("ZS", "SealOperator", "OPERATOR"), [PC]() { OpenOperator(PC); }, FText::GetEmpty(), NSLOCTEXT("ZS", "SealOperD3", "WHAT YOU WEAR\nHelmets, carriers, clothing, gloves and boots, piece by piece."));
 		P.Items.Emplace(NSLOCTEXT("ZS", "SealWeapons", "WEAPONS"), [PC]() { OpenLoadout(PC); }, FText::FromString(GunName(Primary(PC.Get())).ToString().ToUpper()), NSLOCTEXT("ZS", "SealLoadD3", "WHAT YOU CARRY\nRifles, machine guns and what goes on them."));
 		P.Items.Emplace(NSLOCTEXT("ZS", "SealRecord", "SERVICE RECORD"), [PC]() { OpenRecord(PC); }, St->Runs == 0 ? FText::GetEmpty() : FText::Format(NSLOCTEXT("ZS", "SealRecordV", "{0} OF {1}"), FText::AsNumber(St->Won), FText::AsNumber(St->Runs)),
@@ -800,6 +806,17 @@ namespace ZSSealMenus
 	void FillMap(FZSMenuPage& Page)
 	{
 		Page.bTheatreMap = true;
+		if (const int32 Op = AZSGameMode_Seal::GetOperation(); Op >= 2)
+		{
+			Page.MapImage = UiPic(Op == 3 ? TEXT("ReconRoof") : TEXT("ReconCity"));
+			Page.MapMid = Op == 3 ? FVector2D(4000.f, -6000.f) : FVector2D(0.f, 0.f);
+			Page.MapSpan = Op == 3 ? 36000.0 : 40000.0;
+			Page.MapMarks.Reset();
+			if (Op == 3) { Page.MapMarks = { { FVector2D(7340.f, -14200.f), TEXT("YOUR ROOF") }, { FVector2D(9000.f, -5800.f), TEXT("THE BOMB") } }; }
+			else { Page.MapMarks = { { FVector2D(-9480.f, -18300.f), TEXT("YOU GO IN HERE") }, { FVector2D(-8060.f, 1670.f), TEXT("MARKET") } }; }
+			Page.MapNote = Op == 3 ? TEXT("OVERHEAD, THIS AFTERNOON.  NORTH IS UP.") : TEXT("OVERHEAD, THIS MORNING.  NORTH IS UP.  HE COULD BE IN ANY OF THESE STREETS.");
+			return;
+		}
 		Page.MapImage = UiPic(TEXT("Recon"));
 		Page.MapMid = FVector2D(-5000.f, 6000.f);
 		Page.MapSpan = 42000.0;

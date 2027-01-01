@@ -152,10 +152,10 @@ if "textures" in SETS:      # (only pictures that are newer on disk: the meshes 
     NAMES = NAMES or ["(none)"]
 skel = unreal.load_asset("/Game/RifleAnimsetPro/UE4_Mannequin/Mesh/UE4_Mannequin_Skeleton")
 todo = []
-for f in sorted(glob.glob(PREP + "gear/g_*.fbx")): n_ = os.path.basename(f)[:-4]; t_ = n_[:-2] if n_.endswith("_l") else n_; todo.append((n_, f, "g_belt_war" if t_ in ("g_belt_slick", "g_belt_hip") else "g_belt_patrol" if t_ == "g_belt_sapper" else t_, None))      # (_l: the size over a jacket, same pictures)
+for f in sorted(glob.glob(PREP + "gear/g_*.fbx")): n_ = os.path.basename(f)[:-4]; t_ = n_[:-2] if n_.endswith("_l") else n_; todo.append((n_, f, "g_belt_war" if t_ in ("g_belt_slick", "g_belt_hip") else "g_belt_patrol" if t_ == "g_belt_sapper" else "g_strap" if t_.startswith("g_strap_") else t_, None))      # (_l: the size over a jacket, same pictures)
 for d in sorted(glob.glob(CHAR + "SK_ZS_Op?")):
     b = os.path.basename(d)
-    for part in ("Head", "HeadCap", "HeadLow", "HeadMask", "HeadGait", "HeadGaitCap", "HeadGaitLow", "Top", "Legs", "LegsLong", "Hands", "Feet", "FeetIn"): todo.append(("%s_%s" % (b, part), "%s/%s_%s.fbx" % (d, b, part), b, part))
+    for part in ("Head", "HeadCap", "HeadLow", "HeadMask", "HeadGait", "HeadGaitCap", "HeadGaitLow", "HeadTube", "HeadTubeCap", "HeadTubeLow", "HeadHood", "Top", "Legs", "LegsLong", "Hands", "Feet", "FeetIn"): todo.append(("%s_%s" % (b, part), "%s/%s_%s.fbx" % (d, b, part), b, part))
 done_tex = set()
 for name, fbx, t, part in todo:
     asset = KIT + "/" + (name if part else "SK_ZS_" + name)

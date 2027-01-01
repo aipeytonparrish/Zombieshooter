@@ -377,6 +377,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Mantle", meta = (ForceUnits = "cm"))
 	float MantleMinHeight = 50.f;
 
+	/** A jump at a thin wall goes over it (set in the missions). */
+	bool bVaultThinWalls = false;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ZS|Movement|Mantle", meta = (ForceUnits = "cm"))
 	float MantleMaxHeight = 230.f;
 
@@ -518,6 +521,8 @@ private:
 
 	// Mantle
 	bool TryStartMantle();
+	/** Over a wall too thin to stand on, to the far side (the missions). Face: where he touches it, Into: the way over. */
+	bool TryStartVault(const FVector& Face, const FVector& Into, ECollisionChannel Channel, const FCollisionQueryParams& Params, const FCollisionResponseParams& Response);
 	void PhysMantle(float DeltaTime, int32 Iterations);
 
 	// Dash

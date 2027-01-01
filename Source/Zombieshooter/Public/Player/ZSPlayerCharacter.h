@@ -325,8 +325,10 @@ private:
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, FScopeWas> ScopeHidden;
 	TWeakObjectPtr<AActor> ScopeGun;
 	void ShowScopeHidden();
-	/** The scope view: hides you and the gun from your own camera while it is up (UpdateCameraRig, last). */
+public:
+	/** The scope view: hides you and the gun from your own camera while it is up (UpdateCameraRig, last; in first person by the weapons, once the aim has moved). */
 	void UpdateScopeHide(class UZSWeaponComponent* WC);
+private:
 	bool bDevInspecting = false;   // (dev: zs.CamInspect was on last frame)
 	bool bCrouchPressWasCover = false;
 	bool bBodyRunning = false;

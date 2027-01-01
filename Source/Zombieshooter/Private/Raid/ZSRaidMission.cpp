@@ -338,7 +338,7 @@ void AZSGameMode_Raid::EnemyShout(const AZSRaidSoldier* Who, EShout Kind)
 	{
 		return;
 	}
-	// Plain, short, what men in a fight actually shout; in Pashto, given here as the subtitle would give it.
+	// Plain, short, what men in a fight actually shout; in their own tongue, given here as the subtitle would give it.
 	static const TCHAR* Contact[] = { TEXT("There! By the wall!"), TEXT("They're here! Get up, get up!"), TEXT("Soldiers! Shoot!"), TEXT("Over there, in the open!") };
 	static const TCHAR* Reload[] = { TEXT("Reloading! Cover me!"), TEXT("I'm empty! Cover!"), TEXT("Magazine! Keep shooting!") };
 	static const TCHAR* Grenade[] = { TEXT("Grenade! Throwing!"), TEXT("Take this! Grenade!") };
@@ -1177,6 +1177,46 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 			BossAt = At;
 			BossD = D;
 		}
+	}
+	if (FVector Mark; !Best && bMission && BotMark(Mark))
+	{
+		// (The man with the telephone; a rifle three hundred metres off: one aimed shot at a time, and never through anybody.)
+		const FRotator Want = (Mark - From).Rotation();
+		PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, DeltaSeconds, 12.f));
+		const float Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, Want.Vector()), -1.0, 1.0)));
+		const double D = FVector::Dist(Mark, From);
+		Weapons->SetADSHeld(true);
+		if (Move) { Move->SetSprintInput(false); }
+		Weapons->SetTriggerHeld(Weapons->GetADSAlpha() > 0.95f && Off < FMath::Clamp((D < 6000.0 ? 500.0 : 1100.0) / D, 0.03, 0.8) && FMath::Fmod(Now, D < 6000.0 ? 0.55 : 1.6) < 0.1 && !IsCivilianInLine(From, Mark + (Mark - From).GetSafeNormal() * 1200.0, 75.f));
+		// (Somebody in the way: he does not stand and wait, he walks to where the shot is clear.)
+		auto Foul = [this, &Mark](const FVector& Eye) { return IsCivilianInLine(Eye, Mark + (Mark - Eye).GetSafeNormal() * 1200.0, 75.f); };
+		if (D < 6000.0 && Foul(From))
+		{
+			if (Now >= BotSideAt)
+			{
+				BotSideAt = Now + 0.8;
+				BotSide = FVector::ZeroVector;
+				const FVector Here = Char->GetActorLocation();
+				FCollisionQueryParams Q = SquadQ;
+				for (const double R : { 200.0, 400.0, 700.0, 1100.0 })
+				{
+					for (int32 k = 0; k < 16 && BotSide.IsZero(); ++k)
+					{
+						const FVector Step = FRotator(0.0, k * 22.5, 0.0).Vector() * R, Eye = From + Step;
+						FHitResult Hit;
+						if (Foul(Eye) || FVector::Dist2D(Eye, Mark) < 500.0) { continue; }
+						if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Mark - (Mark - Eye).GetSafeNormal() * 60.0, ECC_Visibility, Q)) { continue; }
+						if (GetWorld()->SweepSingleByChannel(Hit, Here + FVector(0.0, 0.0, 25.0), Here + Step + FVector(0.0, 0.0, 25.0), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 60.f), Q)) { continue; }
+						BotSide = Here + Step;
+					}
+					if (!BotSide.IsZero()) { break; }
+				}
+				if (BotSide.IsZero() && D > 900.0) { BotSide = Mark; }
+			}
+			if (!BotSide.IsZero()) { Char->AddMovementInput((BotSide - Char->GetActorLocation()).GetSafeNormal2D()); }
+		}
+		if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); W && W->GetAmmoInMag() <= 0) { Weapons->RequestReload(); }
+		return;
 	}
 	// Playing the mission: a fight that is going nowhere (nobody dropped for a while) is not a reason to stand in the
 	// open for ever: move on for a few seconds, then look again.

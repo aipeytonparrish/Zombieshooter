@@ -586,7 +586,9 @@ void Update(FState& S, const FQuery& Q, float Dt, float YawRate, bool bNear)
 	const bool bWrongStance = C && C->Stance != Q.Stance && !(Q.Stance == EStance::StandEasy && C->Stance == EStance::StandAim && !Q.bStill)
 		&& !(Q.Stance == EStance::CrouchEasy && C->Stance == EStance::CrouchAim && !Q.bStill);
 	const bool bUnidle = C && C->Kind == EKind::Idle && !Q.bStill;
-	const bool bMust = !C || bEnded || (bWrongStance && S.SinceSwitch > 0.2f) || bUnidle || (Q.bStill && !bSettling && !bIdling);
+	// (He goes much faster than these steps can be stretched to, as when he runs on out of a stop or a turn: other steps at once, or his feet drag. 1 Jan.)
+	const bool bOutrun = C && !Q.bStill && !C->bLoop && S.SinceSwitch > 0.25f && Q.Vel.Size() > 200.f && Q.Vel.Size() > 1.7f * C->Vel[FMath::Clamp(FMath::RoundToInt32(S.Time * Rate), 0, C->Num - 1)].Size();
+	const bool bMust = !C || bEnded || bOutrun || (bWrongStance && S.SinceSwitch > 0.2f) || bUnidle || (Q.bStill && !bSettling && !bIdling);
 	if (bMust || (S.NextSearch <= 0.f && S.SinceSwitch > 0.15f && !bSettling && !bIdling))
 	{
 		S.NextSearch = FMath::Clamp(CVarZSMMSearch.GetValueOnGameThread(), 0.02f, 1.f) * (bNear ? 1.f : 3.f);

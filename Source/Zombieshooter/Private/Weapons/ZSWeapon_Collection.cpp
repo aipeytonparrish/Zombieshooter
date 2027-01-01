@@ -6,6 +6,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/PackageName.h"
 #include "Seal/ZSSealGuns.h"
+#include "Weapons/ZSWeaponComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/StaticMeshComponent.h"
 
@@ -371,6 +372,8 @@ namespace
 		}
 		S.Parts.Add(Part);
 		S.OpticPower = Model->Power;
+		S.OpticPowerUp = FCString::Strcmp(Model->Id, TEXT("LPVO")) == 0 ? 8.f : FCString::Strcmp(Model->Id, TEXT("TEN")) == 0 ? 12.f : 0.f;
+		S.bOpticUpFirst = FCString::Strcmp(Model->Id, TEXT("LPVO")) == 0 && (FCString::Stricmp(Gun, TEXT("SFBolt")) == 0 || FCString::Stricmp(Gun, TEXT("SFFifty")) == 0);   // (the long guns look a long way first)
 		S.OpticEyepiece = OpticToGun(*Model, Model->Eyepiece, Origin);
 		S.OpticObjective = OpticToGun(*Model, Model->Objective, Origin);
 		S.OpticGlassRadius = Model->Glass;
@@ -642,8 +645,12 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	else if (bRaid && !bDMR)
 	{
 		S.FireModes = { EZSFireMode::Auto, EZSFireMode::Semi };
-		S.FalloffStart = 5000.f; S.FalloffEnd = 16000.f;
+		S.FalloffStart = 10000.f; S.FalloffEnd = 45000.f;      // (round 8: a rifle still counts at 200 m; it was spent at 160)
 	}
+	// How far a round goes. It was 150 metres for every gun: past that it was simply gone, and the valley is seen for 600 and more
+	// (the owner, 31 December: "I see people and I'm shooting them and nothing's happening").
+	if (bRaid) { S.MaxRange = Spec->Class == EZSWeaponClass::Shotgun ? 12000.f : bSMG ? 40000.f : 250000.f; }
+	if (bRaid && bDMR) { S.FalloffStart = 30000.f; S.FalloffEnd = 90000.f; }
 	S.TacticalReloadTime = bSMG ? 1.9f : (bDMR ? 2.6f : 2.2f);
 	S.EmptyReloadTime = bSMG ? 2.4f : (bDMR ? 3.2f : 2.8f);
 	if (Spec->Mag >= 50) { S.TacticalReloadTime += 0.6f; S.EmptyReloadTime += 0.6f; }   // drum
@@ -661,7 +668,8 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 	S.RecoilADSScale = bDMR ? 0.6f : 0.72f;
 	S.RecoilRecoveryRate = bDMR ? 8.f : 11.f;
 	S.HipSpread = bSMG ? 1.6f : (bDMR ? 3.5f : 2.2f);
-	S.ADSSpread = bSMG ? 0.12f : (bDMR ? 0.01f : 0.08f);
+	// (The missions: a rifle puts its rounds in a hand's width at 100 m. At 0.08 a round could pass half a metre beside the sights at 300.)
+	S.ADSSpread = bSMG ? 0.12f : (bDMR ? (bRaid ? 0.006f : 0.01f) : (bRaid ? 0.03f : 0.08f));
 	S.MoveSpread = bSMG ? 1.1f : (bDMR ? 2.6f : 1.6f);
 	S.AirSpread = 3.5f;
 	S.SpreadPerShot = bSMG ? 0.18f : (bDMR ? 0.6f : 0.28f);
@@ -1006,6 +1014,14 @@ void AZSWeapon_Collection::InitGun(const TCHAR* Gun)
 			// (A magnifying scope - the captured G41: the eye just ahead of the lump, the HUD draws the glass.)
 			S.SightViewEye = FVector(Optic->Max.X + 1.5f, 0.f, Centre(*Reticle).Z);
 			S.bSightScope = true;
+			if (bRaid && ZSScopeIsView())
+			{
+				// (Round 8: the marksman rifle's own scope is looked through as every other is.)
+				S.bSightScope = false; S.OpticPower = 4.f; S.OpticPowerUp = 8.f; S.OpticGlassRadius = 1.9f;
+				bScopeOverlay = false;
+				S.OpticEyepiece = FVector(Optic->Min.X, 0.f, Centre(*Reticle).Z); S.OpticObjective = FVector(Optic->Max.X, 0.f, Centre(*Reticle).Z);
+				S.SightViewEye = S.OpticEyepiece - FVector(9.f, 0.f, 0.f);
+			}
 		}
 		else if (Optic && Reticle && CVarZSAimSightWindow.GetValueOnGameThread() != 0)
 		{

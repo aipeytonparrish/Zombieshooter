@@ -198,7 +198,7 @@ namespace ZSWeaponCatalog
 			A.Add({ TEXT("OPT_TUBE"), NSLOCTEXT("ZS", "Att_Tube7", "Long Tube Red Dot"), EZSAttachmentSlot::Optic, 1300, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.93f; S.MoveSpread *= 0.92f; } });
 			A.Add({ TEXT("OPT_HYBRID"), NSLOCTEXT("ZS", "Att_Hybrid7", "Holo and Magnifier, 3x"), EZSAttachmentSlot::Optic, 2600, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.03f; } });
 			A.Add({ TEXT("OPT_PIGGY"), NSLOCTEXT("ZS", "Att_Piggy7", "Six-Power and Backup Dot"), EZSAttachmentSlot::Optic, 6200, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.12f; } });
-			A.Add({ TEXT("OPT_TEN"), NSLOCTEXT("ZS", "Att_Ten7", "Long Range Scope, 8x"), EZSAttachmentSlot::Optic, 7800, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.18f; S.SwayScale *= 0.9f; } });
+			A.Add({ TEXT("OPT_TEN"), NSLOCTEXT("ZS", "Att_Ten7", "Long Range Scope, 8 to 12x"), EZSAttachmentSlot::Optic, 7800, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 1.18f; S.SwayScale *= 0.9f; } });
 			A.Add({ TEXT("MUZ_SHORT"), NSLOCTEXT("ZS", "Att_Short7", "Short Suppressor"), EZSAttachmentSlot::Muzzle, 1500, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.97f; } });
 			A.Add({ TEXT("MUZ_PRONG"), NSLOCTEXT("ZS", "Att_Prong7", "Four-Prong Flash Hider"), EZSAttachmentSlot::Muzzle, 700, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.98f; } });
 			A.Add({ TEXT("UB_STUBBY"), NSLOCTEXT("ZS", "Att_Stubby7", "Stubby Grip"), EZSAttachmentSlot::Underbarrel, 700, 1, FText::GetEmpty(), [](FZSWeaponStats& S) { S.ADSTime *= 0.96f; for (FVector2D& R : S.RecoilPattern) { R *= 0.93f; } } });

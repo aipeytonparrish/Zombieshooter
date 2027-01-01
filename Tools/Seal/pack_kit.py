@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 OUT = ROOT + "/Saved/Blender/Seal/kit/"; os.makedirs(OUT, exist_ok=True)
 SKIN = {"SK_ZS_OpC", "SK_ZS_OpE", "SK_ZS_OpG", "SK_ZS_OpI", "SK_ZS_OpL"}      # (bodies with bare arms or fingers)
 MASKS = False
-PLAIN = {"g_neck_shemagh", "g_eye_goggles", "g_eye_wrap", "g_head_comtac", "g_nvg_pvs15", "g_nvg_quad", "g_belt_dropleg", "g_head_comrail", "g_head_comover", "g_eye_wrapshort", "g_eye_gogglesmask", "g_face_mask", "g_hat_ghillie",
+PLAIN = {"g_strap", "g_neck_shemagh", "g_eye_goggles", "g_eye_wrap", "g_head_comtac", "g_nvg_pvs15", "g_nvg_quad", "g_belt_dropleg", "g_head_comrail", "g_head_comover", "g_eye_wrapshort", "g_eye_gogglesmask", "g_face_mask", "g_hat_ghillie",
          "g_nvg_fusion", "g_nvg_mono", "g_ears_defend", "g_ears_defendrail", "g_ears_defendover", "g_eye_sport", "g_eye_sportshort", "g_eye_aviator", "g_eye_aviatorshort", "g_eye_glacier", "g_eye_glaciershort", "g_eye_turbo", "g_eye_turbomask", "g_face_mesh", "g_hol_leather", "g_hol_maglight", "g_helm_carbon", "g_helm_net"}      # (nothing on these takes a camouflage)
 
 

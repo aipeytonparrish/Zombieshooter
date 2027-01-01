@@ -117,6 +117,48 @@ if "smoked" in C:      # (a visor modelled as grey glass: its faces take the col
             n_ += 1
             for l in p_.loop_indices: ly_[l].uv = duv[1]
     log("smoked", n_, "faces")
+if C.get("unstrap"):      # (the modelled chin straps hang open and fit nobody: cut off under the rim, and chin_strap.py makes each man his own)
+    r_ = np.hypot(G[:, 0], G[:, 1] - hc[1]); th_ = ((np.arctan2(G[:, 1] - hc[1], G[:, 0]) / (2 * np.pi) + 1) % 1 * 72).astype(int) % 72; up_ = G[:, 2] > crown - 0.13
+    R_ = np.array([np.percentile(r_[up_ & (th_ == b)], 99.5) if (up_ & (th_ == b)).sum() > 3 else np.nan for b in range(72)]); R_ = np.where(np.isnan(R_), np.nanmedian(R_), R_)
+    z_ = np.array([G[(th_ == b) & (r_ > R_[b] - 0.017), 2].min() for b in range(72)]); z_ = np.median(np.stack([np.roll(z_, k) for k in range(-3, 4)]), 0)
+    import bmesh      # (sliced along a soft line round the rim and closed, not torn off face by face; then whatever small thing hangs by nothing goes)
+    g_ = np.exp(-0.5 * (np.arange(-6, 7) / 2.0) ** 2); z_ = sum(w * np.roll(z_, k) for w, k in zip(g_ / g_.sum(), range(-6, 7)))
+    def rim_at(q): a_ = (np.arctan2(q[:, 1] - hc[1], q[:, 0]) / (2 * np.pi)) % 1 * 72 - 0.5; return np.interp(a_, np.arange(-1, 74), np.r_[z_[-1], z_, z_[0], z_[1]]), np.interp(a_, np.arange(-1, 74), np.r_[R_[-1], R_, R_[0], R_[1]])
+    was_ = len(G); F0_ = G.copy(); F0_[:, 2] -= rim_at(G)[0]; lo.data.vertices.foreach_set("co", F0_.astype(np.float32).ravel()); bm = bmesh.new(); bm.from_mesh(lo.data); ly_ = bm.loops.layers.uv.active
+    everything = lambda: bm.verts[:] + bm.edges[:] + bm.faces[:]
+    cut_ = bmesh.ops.bisect_plane(bm, geom=everything(), plane_co=(0, 0, -0.004), plane_no=(0, 0, -1), clear_outer=True)["geom_cut"]
+    lid_ = bmesh.ops.holes_fill(bm, edges=[e for e in cut_ if isinstance(e, bmesh.types.BMEdge) and e.is_valid and e.is_boundary], sides=0)["faces"]
+    lid_ = bmesh.ops.triangulate(bm, faces=lid_)["faces"] if lid_ else []; new_ = set(lid_)
+    for f in lid_:      # (the closed edge in the colour of what it closes)
+        f.smooth = False
+        for l in f.loops:
+            o_ = next((m for m in l.vert.link_loops if m.face not in new_), None)
+            if o_ and ly_: l[ly_].uv = o_[ly_].uv
+    bmesh.ops.bisect_plane(bm, geom=everything(), plane_co=(0, 0, C["unstrap"]), plane_no=(0, 0, 1)); bm.verts.ensure_lookup_table(); bm.verts.index_update()
+    q_ = np.array([v.co[:] for v in bm.verts]); in_ = (np.hypot(q_[:, 0], q_[:, 1] - hc[1]) < rim_at(q_)[1] - 0.020) & (q_[:, 2] < C["unstrap"] - 1e-5)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if in_[v.index]], context="VERTS"); scraps_ = []; seen_ = set()
+    for v in bm.verts:
+        if v in seen_: continue
+        st_ = [v]; seen_.add(v); all_ = []
+        while st_:
+            a_ = st_.pop(); all_.append(a_)
+            for e_ in a_.link_edges:
+                o_ = e_.other_vert(a_)
+                if o_ not in seen_: seen_.add(o_); st_.append(o_)
+        if len(all_) < 1500 and max(a.co.z for a in all_) < 0.030: scraps_ += all_
+    n_ = len(scraps_); bmesh.ops.delete(bm, geom=scraps_, context="VERTS")
+    for _ in range(6):      # (points and threads along the edge: a face that hangs on by one side only)
+        thin_ = [f for f in bm.faces if sum(e.is_boundary for e in f.edges) >= 2 and max(v.co.z for v in f.verts) < 0.035]
+        if not thin_: break
+        bmesh.ops.delete(bm, geom=thin_, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    rimv_ = [(v, [e.other_vert(v) for e in v.link_edges if e.is_boundary]) for v in bm.verts if v.co.z < 0.035 and v.is_boundary]; rimv_ = [(v, o) for v, o in rimv_ if len(o) == 2]
+    for _ in range(10):
+        to_ = [(v, v.co * 0.5 + (o[0].co + o[1].co) * 0.25) for v, o in rimv_]
+        for v, c_ in to_: v.co = c_
+    bm.to_mesh(lo.data); bm.free()
+    G = np.empty(len(lo.data.vertices) * 3, np.float32); lo.data.vertices.foreach_get("co", G); G = G.reshape(-1, 3); G[:, 2] += rim_at(G)[0]; lo.data.vertices.foreach_set("co", G.ravel())
+    log("unstrapped: %d points, now %d; %d of scraps; %d faces close the edge; rim at %.3f to %.3f" % (was_, len(G), n_, len(lid_), z_.min(), z_.max()))
 if "trim" in C:      # (everything above this height, as a share of its own, is cut away)
     import bmesh
     z0, z1 = G[:, 2].min(), G[:, 2].max(); lim = z0 + (z1 - z0) * C["trim"]; bm = bmesh.new(); bm.from_mesh(lo.data); bm.verts.ensure_lookup_table()
@@ -242,6 +284,8 @@ if "skin" in C:
     for r_ in range(C.get("rounds", 10)):
         d1, N_ = off(); k = d1 < gap; G = (G + even(np.where(k, gap + 0.0005 - d1, 0)[:, None] * N_ * on_[:, None], 8) * 1.8).astype(np.float32)
     log("on the heads: was %.1f cm in at the worst, stood off up to %.1f cm; now %.1f and %.1f" % (-100 * d0.min(), 100 * d0[far_].max(), -100 * d1.min(), 100 * d1[d1 < 5].max()))
+if "tuck" in C:      # (the ends of a pair of glasses' arms turn in behind his ears, out of sight: from one y to another, this far)
+    y0, y1, d_ = C["tuck"]; t_ = np.clip((G[:, 1] - y0) / (y1 - y0), 0, 1); G[:, 0] -= np.sign(G[:, 0]) * d_ * t_ * t_ * (3 - 2 * t_)
 if "pinch" in C:      # (what hangs behind his ears made for a bigger head: narrower, from one y to another)
     a_, b_, x_ = C["pinch"]; G[:, 0] *= 1 + (x_ - 1) * np.clip((G[:, 1] - a_) / (b_ - a_), 0, 1)
 if "boom" in C:      # a headset's microphone arm: bent out, the whole way along, until it clears every cheek with a gaiter on it. [gap, where it leaves the cup (y), below this height]

@@ -33,3 +33,13 @@ if os.path.exists(R % 1):
     a = np.clip((a - 0.16) / 0.52, 0, 1) ** 1.35 * 0.80; Image.fromarray((a * 255).astype(np.uint8)).save(OUT + "T_SealUI_Recon.png")
     a = np.asarray(Image.open(R % 3).convert("RGB").crop((60, 330, 1980, 1050)).resize((1024, 384), Image.LANCZOS), np.float32) / 255; g = a.mean(-1, keepdims=True); a = np.clip((g + (a - g) * 0.85 - 0.06) / 0.72, 0, 1) ** 1.25
     Image.fromarray((a * 255).astype(np.uint8)).save(OUT + "T_SealUI_Operation.png")
+# The same two for each of the cities (City: ZSRaid over 0 0 400, ZSRaid eye -150 -150 70; Roof: ZSRaid over 40 -60 360, ZSRaid eye 60 -190 45).
+for who, run, far, warm in (("City", "recc", 2, 0.9), ("Roof", "recr", 2, 1.0)):
+    R = ROOT + "/Saved/AB/seal/%s/%s_0%%d.png" % (run, run)
+    if not os.path.exists(R % far): continue
+    im = Image.open(R % 1).convert("RGB")
+    if who == "City": im.paste(im.crop((184, 176, 424, 564)).resize((256, 388), Image.LANCZOS), (682, 176))      # (the planner's yard of that run: he is in another each time, and the picture must not tell)
+    a = np.asarray(im.crop((560, 0, 2000, 1440)).resize((1024, 1024), Image.LANCZOS), np.float32) / 255; g = a.mean(-1, keepdims=True); lo, hi = np.percentile(g, 1), np.percentile(g, 99.5)
+    a = np.clip((g + (a - g) * 0.5 - lo) / (hi - lo), 0, 1) ** 1.2 * 0.72; Image.fromarray((a * 255).astype(np.uint8)).save(OUT + "T_SealUI_Recon%s.png" % who)
+    a = np.asarray(Image.open(R % far).convert("RGB").crop((60, 330, 1980, 1050)).resize((1024, 384), Image.LANCZOS), np.float32) / 255; g = a.mean(-1, keepdims=True); lo, hi = np.percentile(g, 0.5), np.percentile(g, 99.7)
+    a = np.clip((g + (a - g) * (1.15 * warm) - lo) / (hi - lo), 0, 1) ** 1.15; Image.fromarray((a * 255).astype(np.uint8)).save(OUT + "T_SealUI_Operation%s.png" % who)

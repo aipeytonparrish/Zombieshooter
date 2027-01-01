@@ -1,4 +1,5 @@
 #include "Seal/ZSSealMap.h"
+#include "Raid/ZSRaidTerrain.h"
 #include "Components/BoxComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -44,9 +45,9 @@ namespace
 	};
 	FGrid GNear, GFar;
 	bool GHeightsTried = false;
-	FZSSealLayout GLayout;
-	bool GLayoutTried = false;
-	TSharedPtr<FJsonObject> GLayoutJson;
+	FZSSealLayout GLayouts[3];
+	bool GLayoutTried[3] = { false, false, false };
+	const TCHAR* const GPlaceFile[3] = { TEXT("valley.json"), TEXT("city.json"), TEXT("roof.json") };
 
 	FString SealFile(const TCHAR* Name) { return FPaths::ProjectContentDir() / TEXT("ZS/Seal") / Name; }
 
@@ -59,6 +60,8 @@ namespace
 	}
 	FVector Vec(const TArray<double>& N) { return FVector(N.Num() > 0 ? N[0] : 0.0, N.Num() > 1 ? N[1] : 0.0, N.Num() > 2 ? N[2] : 0.0); }
 }
+
+int32 AZSSealMap::Place = 0;
 
 FVector FZSSealLayout::Point(const TCHAR* Name) const
 {
@@ -82,6 +85,7 @@ AZSSealMap::AZSSealMap()
 
 FBox AZSSealMap::PlayArea()
 {
+	if (const FBox2D A = Layout().Area; Place != 0 && A.bIsValid) { return FBox(FVector(A.Min, -300.0), FVector(A.Max, 1900.0)); }
 	return FBox(FVector(-25500.f, -11500.f, -2500.f), FVector(17500.f, 23500.f, 5500.f));
 }
 
@@ -126,6 +130,11 @@ void AZSSealMap::LoadHeights()
 
 float AZSSealMap::HeightAt(float X, float Y)
 {
+	if (Place != 0)
+	{
+		for (const TArray<double>& S : Layout().Slabs) { if (X > S[0] && X < S[2] && Y > S[1] && Y < S[3]) { return float(S[4]); } }
+		return 0.f;
+	}
 	LoadHeights();
 	float H = 0.f;
 	if (!GNear.Get(X, Y, H))
@@ -135,21 +144,31 @@ float AZSSealMap::HeightAt(float X, float Y)
 	return H;
 }
 
+void AZSSealMap::SetPlace(int32 Which)
+{
+	Place = FMath::Clamp(Which, 0, 2);
+	AZSRaidTerrain::SealPlace = Place;
+}
+
 const FZSSealLayout& AZSSealMap::Layout()
 {
-	if (GLayoutTried)
+	FZSSealLayout& GLayout = GLayouts[Place];
+	if (GLayoutTried[Place])
 	{
 		return GLayout;
 	}
-	GLayoutTried = true;
+	GLayoutTried[Place] = true;
 	FString Text;
 	TSharedPtr<FJsonObject> J;
-	if (!FFileHelper::LoadFileToString(Text, *SealFile(TEXT("valley.json"))) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J)
+	if (!FFileHelper::LoadFileToString(Text, *SealFile(GPlaceFile[Place])) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J)
 	{
-		UE_LOG(LogZS, Error, TEXT("Seal map: Content/ZS/Seal/valley.json is missing or broken (Tools/Seal/layout.py)."));
+		UE_LOG(LogZS, Error, TEXT("Seal map: Content/ZS/Seal/%s is missing or broken (Tools/Seal/layout.py, Tools/City/plan.py)."), GPlaceFile[Place]);
 		return GLayout;
 	}
-	GLayoutJson = J;
+	GLayout.Json = J;
+	const TArray<TSharedPtr<FJsonValue>>* Extra = nullptr;
+	if (J->TryGetArrayField(TEXT("slabs"), Extra)) { for (const TSharedPtr<FJsonValue>& V : *Extra) { if (TArray<double> N = Numbers(V->AsArray()); N.Num() >= 5) { GLayout.Slabs.Add(MoveTemp(N)); } } }
+	if (J->TryGetArrayField(TEXT("area"), Extra)) { if (const TArray<double> N = Numbers(*Extra); N.Num() >= 4) { GLayout.Area = FBox2D(FVector2D(N[0], N[1]), FVector2D(N[2], N[3])); } }
 	for (const auto& P : J->GetObjectField(TEXT("points"))->Values)
 	{
 		GLayout.Points.Add(FString(*P.Key), Numbers(P.Value->AsArray()));
@@ -252,11 +271,11 @@ void AZSSealMap::Build()
 	}
 	bBuilt = true;
 	const double Began = FPlatformTime::Seconds();
-	Layout();
+	const TSharedPtr<FJsonObject> GLayoutJson = Layout().Json;
 	// ---- The ground: 36 pieces of the valley, 24 of the ranges round it ----
 	int32 Tiles = 0;
 	UMaterialInterface* GroundMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS_Imported/Seal/Tiles/MI_Ground.MI_Ground"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	for (int32 k = 0; k < 2; ++k)
+	for (int32 k = 0; k < 2 && Place == 0; ++k)
 	{
 		const int32 N = k == 0 ? 6 : 5;
 		for (int32 a = 0; a < N; ++a)
@@ -294,17 +313,21 @@ void AZSSealMap::Build()
 			const FString Path = O->GetStringField(TEXT("m"));
 			const FString Name = FPaths::GetBaseFilename(Path);
 			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			// (A piece of a city nobody has made yet stands there as a plain box of its size.)
+			TArray<double> Box;
+			const TArray<TSharedPtr<FJsonValue>>* BoxOf = nullptr;
 			if (!Mesh)
 			{
 				if (!Gone.Contains(Name)) { Gone.Add(Name); ++Missing; }
-				continue;
+				if (O->TryGetArrayField(TEXT("box"), BoxOf)) { Box = Numbers(*BoxOf); Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"), nullptr, LOAD_NoWarn | LOAD_Quiet); }
+				if (!Mesh || Box.Num() < 3) { continue; }
 			}
 			UInstancedStaticMeshComponent* C = AddGroup(Mesh, O->GetIntegerField(TEXT("c")) != 0, O->GetIntegerField(TEXT("sh")) != 0, O->GetIntegerField(TEXT("cull")));
 			for (const auto& M : O->GetObjectField(TEXT("mats"))->Values)
 			{
 				const FString MatPath = M.Value->AsString();
 				UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *(MatPath + TEXT(".") + FPaths::GetBaseFilename(MatPath)), nullptr, LOAD_NoWarn | LOAD_Quiet);
-				const int32 Slot = Mesh->GetMaterialIndex(FName(*M.Key));
+				const int32 Slot = FString(*M.Key) == TEXT("0") ? 0 : Mesh->GetMaterialIndex(FName(*M.Key));
 				if (Mat && Slot != INDEX_NONE) { C->SetMaterial(Slot, Mat); }
 			}
 			TArray<FTransform> Xf;
@@ -313,7 +336,8 @@ void AZSSealMap::Build()
 				const TArray<double> N = Numbers(T->AsArray());
 				if (N.Num() >= 9)
 				{
-					Xf.Emplace(FRotator(N[4], N[3], N[5]), FVector(N[0], N[1], N[2]), FVector(N[6], N[7], N[8]));
+					if (Box.Num() >= 3) { Xf.Emplace(FRotator(N[4], N[3], N[5]), FVector(N[0], N[1], N[2] + Box[2] * N[8] * 0.5), FVector(N[6] * Box[0], N[7] * Box[1], N[8] * Box[2]) / 100.0); }
+					else { Xf.Emplace(FRotator(N[4], N[3], N[5]), FVector(N[0], N[1], N[2]), FVector(N[6], N[7], N[8])); }
 				}
 			}
 			C->AddInstances(Xf, false);
@@ -431,9 +455,37 @@ void AZSSealMap::Build()
 			}
 		}
 	}
+	if (Place != 0) { Fence(); }
 	FString What;
 	for (const FString& G : Gone) { What += G + TEXT(" "); }
 	UE_LOG(LogZS, Log, TEXT("Seal map: %d ground pieces, %d things in %d groups, built in %.1f s; %d missing %s"), Tiles, Pieces, Groups.Num(), FPlatformTime::Seconds() - Began, Missing, *What);
+}
+
+void AZSSealMap::Fence()
+{
+	auto Box = [this](const FVector& Mid, const FVector& Half, bool bAll)
+	{
+		UBoxComponent* B = NewObject<UBoxComponent>(this);
+		B->SetMobility(EComponentMobility::Movable);
+		B->SetupAttachment(Root);
+		B->SetBoxExtent(Half);
+		B->SetRelativeLocation(Mid);
+		B->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		B->SetCollisionObjectType(ECC_WorldStatic);
+		B->SetCollisionResponseToAllChannels(bAll ? ECR_Block : ECR_Ignore);
+		B->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+		B->SetCanEverAffectNavigation(bAll);
+		B->RegisterComponent();
+	};
+	// (The street under everything: one block, its top at 0. What is drawn on it is the plan's.)
+	Box(FVector(0.0, 0.0, -50.0), FVector(60000.0, 60000.0, 50.0), true);
+	const FBox2D A = Layout().Area;
+	if (!A.bIsValid) { return; }
+	const FVector2D M = A.GetCenter(), H = A.GetExtent();
+	Box(FVector(M.X, A.Min.Y - 50.0, 1000.0), FVector(H.X + 100.0, 50.0, 1500.0), false);
+	Box(FVector(M.X, A.Max.Y + 50.0, 1000.0), FVector(H.X + 100.0, 50.0, 1500.0), false);
+	Box(FVector(A.Min.X - 50.0, M.Y, 1000.0), FVector(50.0, H.Y + 100.0, 1500.0), false);
+	Box(FVector(A.Max.X + 50.0, M.Y, 1000.0), FVector(50.0, H.Y + 100.0, 1500.0), false);
 }
 
 static TAutoConsoleVariable<int32> CVarSealLampsLit(TEXT("zs.Seal.LampsLit"), 5,

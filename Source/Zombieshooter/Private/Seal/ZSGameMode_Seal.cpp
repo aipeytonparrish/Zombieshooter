@@ -90,6 +90,21 @@ bool AZSGameMode_Seal::IsRescue()
 	return (V >= 0 ? V : Operation) == 1;
 }
 
+int32 AZSGameMode_Seal::GetOperation() { const int32 V = CVarSealOperation.GetValueOnGameThread(); return FMath::Clamp(V >= 0 ? V : Operation, 0, 3); }
+const TCHAR* AZSGameMode_Seal::OperationTitle()
+{
+	static const TCHAR* T[] = { TEXT("COLD LANTERN"), TEXT("NIGHT HERON"), TEXT("PAPER KITE"), TEXT("LONG DUSK") };
+	return T[GetOperation()];
+}
+const TCHAR* AZSGameMode_Seal::OperationPlace() { const int32 O = GetOperation(); return O == 3 ? TEXT("THE GULF COAST") : O == 2 ? TEXT("NORTHERN AFGHANISTAN") : TEXT("EASTERN AFGHANISTAN"); }
+const TCHAR* AZSGameMode_Seal::OperationClock() { const int32 O = GetOperation(); return O == 3 ? TEXT("18:52") : O == 2 ? TEXT("10:40") : AZSRaidTerrain::SealClockText(); }
+const TCHAR* AZSGameMode_Seal::OperationWon()
+{
+	static const TCHAR* T[] = { TEXT("INTEL SECURED"), TEXT("THE DOCTOR IS SAFE"), TEXT("THE CITY IS SAFE"), TEXT("BOTH RIFLES DOWN") };
+	return T[GetOperation()];
+}
+const TCHAR* AZSGameMode_Seal::OperationLevel() { const int32 O = GetOperation(); return O == 3 ? TEXT("game=Roof") : O == 2 ? TEXT("game=City") : TEXT("game=Seal"); }
+
 // In the corner of the room furthest from the man himself and from the door side: on the floor, his back to the wall.
 void AZSGameMode_Seal::SpawnDoctor()
 {
@@ -266,6 +281,7 @@ void AZSGameMode_Seal::InitGame(const FString& MapName, const FString& Options, 
 	{
 		return;
 	}
+	AZSSealMap::SetPlace(GetPlace());
 	AZSRaidTerrain::SetWarTheatre(false);
 	AZSRaidTerrain::SetSealTheatre(true);
 	AZSRaidTerrain::SetNightVision(false);
@@ -1442,6 +1458,7 @@ int32 AZSGameMode_Seal::GetPlayerBody() const
 
 AZSSealHelo* AZSGameMode_Seal::NeedHelo()
 {
+	if (GetPlace() != 0) { return nullptr; }   // (the city and the rooftop have none)
 	if (!Helo)
 	{
 		FActorSpawnParameters Params;

@@ -70,7 +70,14 @@ public:
 	// ---- Which operation: 0 COLD LANTERN (his records), 1 NIGHT HERON (the valley's doctor, whom he holds) ----
 	static bool IsRescue();
 	static void SetOperation(int32 Which) { Operation = Which; }
-	static const TCHAR* OperationTitle() { return IsRescue() ? TEXT("NIGHT HERON") : TEXT("COLD LANTERN"); }
+	/** ...2 PAPER KITE (the city), 3 LONG DUSK (the rooftop): each its own ground and game mode. */
+	static int32 GetOperation();
+	static const TCHAR* OperationTitle();
+	static const TCHAR* OperationPlace();
+	static const TCHAR* OperationClock();
+	static const TCHAR* OperationWon();
+	/** The option that opens it: "game=Seal", "game=City", "game=Roof". */
+	static const TCHAR* OperationLevel();
 protected:
 	virtual bool TickIntro(float DeltaSeconds) override;
 	virtual void BeginInsertion() override;
@@ -78,7 +85,10 @@ protected:
 	virtual FVector BotExfilGoal() const override;
 	virtual const TArray<FVector>& GetAmmoPoints() const override;
 
-private:
+	/** The ground it is fought on (AZSSealMap::SetPlace). */
+	virtual int32 GetPlace() const { return 0; }
+
+protected:
 	static int32 Operation;
 	/** The doctor: in a corner of the Quartermaster's room till he is cut loose, then behind you all the way home. */
 	UPROPERTY(Transient) TObjectPtr<class AZSRaidCivilian> Doctor;
@@ -124,7 +134,7 @@ private:
 	/** Out of what they can see of him: a place on the NavMesh near Around that he has no line to. */
 	bool HiddenSpot(const FVector& Around, float Radius, FVector& Out) const;
 	void Finish(bool bWon, const FText& Reason);
-	void WorkOutPay(bool bWon);
+	virtual void WorkOutPay(bool bWon);
 	AZSRaidSoldier* SpawnFighter(const struct FZSSealPost& Post, bool bPatrol);
 	/** The fighters' bodies still to be dealt out (round 6). */
 	TArray<int32> FighterDeck;

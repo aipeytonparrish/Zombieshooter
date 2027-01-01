@@ -448,6 +448,9 @@ struct FZSWeaponStats
 	 *  glass, and its reticle (0 the US's fine cross, 1 the Reich's post). With zs.Optic.PIP the sight view puts the eye
 	 *  behind the eyepiece and the HUD draws the magnified picture in the glass; else bSightScope's full-screen scope. */
 	float OpticPower = 0.f;
+	/** Round 8: what a scope with a power ring can be turned up to (0 = it has none), and whether it comes turned up. */
+	float OpticPowerUp = 0.f;
+	bool bOpticUpFirst = false;
 	FVector OpticEyepiece = FVector::ZeroVector;
 	float OpticGlassRadius = 0.f;
 	FVector OpticObjective = FVector::ZeroVector;

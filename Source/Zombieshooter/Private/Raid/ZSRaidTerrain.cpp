@@ -70,8 +70,22 @@ float AZSRaidTerrain::SealGust()
 
 int32 AZSRaidTerrain::GetSealHour()
 {
+	if (SealPlace > 0) { return 3 + SealPlace; }   // (the city and the rooftop have their own hour: 4 and 5)
 	const int32 V = CVarSealHour.GetValueOnAnyThread();
 	return FMath::Clamp(V >= 0 ? V : SealHour, 0, 3);
+}
+
+// The city under cloud, and the rooftop at dusk: the sun's height, the way its light travels, strength, the sky's share, haze, exposure push, the
+// darkest the eye adapts to (EV100), and the sky's colour over what the air gives it (red, green, blue).
+static TAutoConsoleVariable<FString> CVarCityLight(TEXT("zs.City.Light"), TEXT("62:320:0.5:3.2:0.010:0.75:0.5:3.0:2.5:2.0"), TEXT("PAPER KITE: the light of a cold, grey day (see ZSRaidTerrain.cpp)."));
+static TAutoConsoleVariable<float> CVarCityContrast(TEXT("zs.City.Contrast"), 1.1f, TEXT("PAPER KITE: the film's contrast."));
+static TAutoConsoleVariable<float> CVarCityLocalLow(TEXT("zs.City.LocalLow"), 0.75f, TEXT("PAPER KITE: how dark the dark parts stay (1 = as they are)."));
+static TAutoConsoleVariable<FString> CVarRoofLight(TEXT("zs.Roof.Light"), TEXT("3.5:250:7:1.5:0.005:0.5:-1:2.2:2.0:2.1"), TEXT("LONG DUSK: the light of the last of the day (see ZSRaidTerrain.cpp)."));
+static float PlaceN(int32 i)
+{
+	TArray<FString> N;
+	(AZSRaidTerrain::SealPlace == 1 ? CVarCityLight : CVarRoofLight).GetValueOnGameThread().ParseIntoArray(N, TEXT(":"));
+	return N.IsValidIndex(i) ? FCString::Atof(*N[i]) : 1.f;
 }
 
 // Before dawn: the moon where the morning's sun will be higher. Height, the way its light travels, strength, the sky's
@@ -618,6 +632,10 @@ void AZSRaidTerrain::ApplyLight()
 				MinEV = FMath::Lerp(MinEV, Floor, NvgGain);
 			}
 		}
+		if (SealPlace > 0)
+		{
+			Pitch = FMath::Clamp(PlaceN(0), 0.5f, 89.f); Yaw = PlaceN(1); Lux = FMath::Max(0.f, PlaceN(2)); SkyAmt = FMath::Max(0.f, PlaceN(3)); HazeAmt = FMath::Max(0.f, PlaceN(4)); Exposure = PlaceN(5); MinEV = PlaceN(6);
+		}
 		if (bPortrait)
 		{
 			TArray<FString> N;
@@ -643,7 +661,7 @@ void AZSRaidTerrain::ApplyLight()
 	const bool bNight = IsSealNight();
 	const bool bDust = IsSealDust();
 	const float WarmNow = bNight ? 0.f : bDust ? 0.9f : GetSealHour() == 1 ? CVarSealLateWarm.GetValueOnGameThread() : CVarSealSunWarm.GetValueOnGameThread();
-	const float SkyUpNow = (bNight ? NightN(7, 0.5f) : CVarSealSkyUp.GetValueOnGameThread()) + 100.f * WarmNow + (bNight ? 1000.f : bDust ? 2000.f : 0.f);
+	const float SkyUpNow = (bNight ? NightN(7, 0.5f) : CVarSealSkyUp.GetValueOnGameThread()) + 100.f * WarmNow + (bNight ? 1000.f : bDust ? 2000.f : 0.f) + (SealPlace > 0 ? 3000.f * SealPlace + PlaceN(7) + 10.f * PlaceN(8) + 100.f * PlaceN(9) : 0.f);
 	const bool bSkyUp = bSealTheatre && GSkyUpWas != SkyUpNow;
 	GSkyUpWas = SkyUpNow;
 	if (bLightApplied && !bSkyUp && FMemory::Memcmp(Now, Applied, sizeof(Now)) == 0)
@@ -709,6 +727,16 @@ void AZSRaidTerrain::ApplyLight()
 			GSkySent = bDust ? -Up : Up;
 			Sky->SetSkyLuminanceFactor(bDust ? FLinearColor(0.98f * Up, 0.72f * Up, 0.46f * Up) : FLinearColor(0.96f * Up, Up, 1.05f * Up));   // (the wind's sky is the sand's own colour)
 		}
+	}
+	if (bSealTheatre && SealPlace > 0)
+	{
+		const bool bGrey = SealPlace == 1;
+		Sun->SetLightColor(bGrey ? FLinearColor(0.90f, 0.95f, 1.f) : FLinearColor(1.f, 0.66f, 0.42f));
+		Sun->SetLightSourceAngle(bGrey ? 12.f : 0.6f);      // (through cloud there are hardly any shadows)
+		Haze->SetFogInscatteringColor(bGrey ? FLinearColor(0.50f, 0.53f, 0.57f) : FLinearColor(0.30f, 0.27f, 0.32f));
+		Haze->SetDirectionalInscatteringColor(bGrey ? FLinearColor(0.10f, 0.10f, 0.10f) : FLinearColor(1.f, 0.45f, 0.18f));
+		SkyLight->SetLowerHemisphereColor(bGrey ? FLinearColor(0.10f, 0.10f, 0.10f) : FLinearColor(0.05f, 0.045f, 0.045f));
+		Sky->SetSkyLuminanceFactor(FLinearColor(PlaceN(7), PlaceN(8), PlaceN(9)));
 	}
 	if (!IsSealDust() || GustLast < 0.f) { Haze->SetFogDensity(HazeAmt); }   // (in the wind it comes and goes: Tick)
 	Haze->SetVisibility(HazeAmt > 0.f);
@@ -903,7 +931,8 @@ void AZSRaidTerrain::ApplyGrade()
 		Now[4] = FMath::Clamp(CVarSealWhite.GetValueOnGameThread(), 1500.f, 15000.f);
 	}
 	// (The raid's own, live as well.)
-	const float SealNow[6] = { CVarSealContrast.GetValueOnGameThread(), CVarSealLocalHigh.GetValueOnGameThread(), CVarSealLocalLow.GetValueOnGameThread(),
+	const bool bGreyDay = SealPlace == 1;      // (under cloud the shade is soft: no black house fronts)
+	const float SealNow[6] = { bGreyDay ? CVarCityContrast.GetValueOnGameThread() : CVarSealContrast.GetValueOnGameThread(), CVarSealLocalHigh.GetValueOnGameThread(), bGreyDay ? CVarCityLocalLow.GetValueOnGameThread() : CVarSealLocalLow.GetValueOnGameThread(),
 		CVarSealShadeCool.GetValueOnGameThread(), CVarSealSat.GetValueOnGameThread(), CVarSealContact.GetValueOnGameThread() };
 	static float GSealSent[6] = { -1.f, -1.f, -1.f, -1.f, -1.f, -1.f };
 	static TWeakObjectPtr<AZSRaidTerrain> GSealFor;

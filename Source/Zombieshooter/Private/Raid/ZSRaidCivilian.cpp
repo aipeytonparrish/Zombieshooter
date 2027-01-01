@@ -3,6 +3,7 @@
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Animation/ZSPlayerBodyAnimInstance.h"
+#include "TwoBoneIK.h"
 #include "Zombieshooter.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Combat/ZSBloodSubsystem.h"
@@ -52,6 +53,47 @@ namespace
 		explicit FZSCivilianAnimProxy(UAnimInstance* Instance) : FZSLayeredAnimProxy(Instance) {}
 		int32 Job = 0;
 		float Weight = 0.f;
+		float Ear = 0.f, Eyes = 0.f;
+
+		/** The right arm bent to the telephone: the hand beside the head, or up before the chest, the palm turned to him. */
+		void HoldPhone(FPoseContext& Output) const
+		{
+			const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+			const FReferenceSkeleton& Ref = Bones.GetReferenceSkeleton();
+			FCSPose<FCompactPose> CS;
+			CS.InitPose(Output.Pose);
+			auto Find = [&](const TCHAR* Name)
+			{
+				const int32 I = Ref.FindBoneIndex(FName(Name));
+				return I == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(I));
+			};
+			const FCompactPoseBoneIndex A = Find(TEXT("upperarm_r")), B = Find(TEXT("lowerarm_r")), H = Find(TEXT("hand_r")), M = Find(TEXT("middle_01_r")), I1 = Find(TEXT("index_01_r")), P1 = Find(TEXT("pinky_01_r")),
+				T2 = Find(TEXT("thumb_02_r")), Hd = Find(TEXT("head")), Nk = Find(TEXT("neck_01")), SL = Find(TEXT("upperarm_l"));
+			for (const FCompactPoseBoneIndex X : { A, B, H, M, I1, P1, T2, Hd, Nk, SL }) { if (X.GetInt() == INDEX_NONE) { return; } }
+			auto At = [&CS](FCompactPoseBoneIndex X) { return CS.GetComponentSpaceTransform(X).GetLocation(); };
+			const FVector Head = At(Hd), Right = FVector::VectorPlaneProject(At(A) - At(SL), FVector::UpVector).GetSafeNormal(), Up = FVector::UpVector, Fwd = FVector::CrossProduct(Right, Up).GetSafeNormal();
+			const float W = FMath::Clamp(Ear + Eyes, 0.f, 1.f), K = Ear / FMath::Max(Ear + Eyes, 0.001f);
+			// (Where the middle of the palm goes, which way the fingers point, and which way the palm looks.)
+			const FVector Palm = FMath::Lerp(Head + Fwd * 27.0 + Right * 4.0 - Up * 24.0, Head + Right * 10.5 + Up * 3.0 + Fwd * 3.5, double(K));
+			const FVector Fingers = FMath::Lerp(Up * 0.9 + Fwd * 0.35 - Right * 0.25, Up * 0.9 - Fwd * 0.38, double(K)).GetSafeNormal();
+			FVector Faces = FMath::Lerp(-Fwd + Up * 0.35, -Right - Fwd * 0.12, double(K));
+			Faces = FVector::VectorPlaneProject(Faces, Fingers).GetSafeNormal();
+			FTransform TA = CS.GetComponentSpaceTransform(A), TB = CS.GetComponentSpaceTransform(B), TH = CS.GetComponentSpaceTransform(H);
+			const FVector Along = (At(M) - TH.GetLocation()).GetSafeNormal();
+			FVector Out = FVector::VectorPlaneProject(FVector::CrossProduct(At(I1) - At(P1), Along), Along).GetSafeNormal();
+			if (((At(T2) - (TH.GetLocation() + At(M)) * 0.5) | Out) < 0.0) { Out = -Out; }
+			const FQuat Turn = FRotationMatrix::MakeFromXZ(Fingers, Faces).ToQuat() * FRotationMatrix::MakeFromXZ(Along, Out).ToQuat().Inverse();
+			const FQuat Want = Turn * TH.GetRotation();
+			const double Reach = FVector::Dist(At(M), TH.GetLocation());
+			const FVector Goal = FMath::Lerp(TH.GetLocation(), Palm - Fingers * Reach * 0.75, double(W)), Elbow = TA.GetLocation() - Up * 30.0 + Right * 16.0 + Fwd * 12.0;
+			AnimationCore::SolveTwoBoneIK(TA, TB, TH, Elbow, Goal, false, 1.0, 1.0);
+			TH.SetRotation(FQuat::Slerp(CS.GetComponentSpaceTransform(H).GetRotation(), Want, W));
+			TArray<FBoneTransform> New;
+			New.Emplace(A, TA); New.Emplace(B, TB); New.Emplace(H, TH);
+			New.Sort(FCompareBoneTransformIndex());
+			CS.SafeSetCSBoneTransforms(New);
+			FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CS), Output.Pose);
+		}
 
 		virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override
 		{
@@ -59,10 +101,13 @@ namespace
 			const UZSCivilianAnimInstance* Me = CastChecked<UZSCivilianAnimInstance>(InAnimInstance);
 			Job = Me->GetJob();
 			Weight = FMath::SmoothStep(0.4f, 0.8f, Me->JobWeight());
+			Ear = Me->IsDying() ? 0.f : Me->PhoneAtEar;
+			Eyes = Me->IsDying() ? 0.f : Me->PhoneAtEyes;
 		}
 
 		virtual void PostBlend(FPoseContext& Output) override
 		{
+			if (Ear + Eyes > 0.01f) { HoldPhone(Output); return; }
 			const bool bHoe = Job == int32(EZSCivJob::Hoe), bStick = Job == int32(EZSCivJob::Elder);
 			if (Weight < 0.01f || !(bHoe || bStick)) { return; }
 			const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
@@ -152,7 +197,7 @@ void UZSCivilianAnimInstance::LoadClips()
 		// (Running from the shooting, bent low with his arms over his head: most of them, not all.)
 		if (FMath::FRand() < 0.7f)
 		{
-			if (UAnimSequence* A = Load(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_CivFlee.A_ZS_Seal_CivFlee"))) { Run = A; RunPace = 215.f; }
+			if (UAnimSequence* A = Load(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_CivFlee.A_ZS_Seal_CivFlee"))) { Run = A; RunPace = 261.f; }
 		}
 	}
 	IdleT = FMath::FRandRange(0.f, 4.f);
@@ -227,7 +272,7 @@ void UZSCivilianAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		CowerT += DeltaSeconds;
 	}
-	WalkT += DeltaSeconds * FMath::Clamp(Speed / 140.f, 0.6f, 1.4f);
+	WalkT += DeltaSeconds * FMath::Clamp(Speed / 174.f, 0.5f, 1.4f);      // (Tools/Body/clip_pace.py measured both)
 	RunT += DeltaSeconds * FMath::Clamp(Speed / RunPace, 0.75f, RunPace < 300.f ? 1.6f : 1.25f);
 }
 

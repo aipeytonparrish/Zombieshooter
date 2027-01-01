@@ -1,4 +1,5 @@
 #include "Raid/ZSGameMode_Raid.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Animation/ZSPlayerBodyAnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -11,6 +12,7 @@
 #include "RenderTimer.h"
 #include "DynamicRHI.h"
 #include "Raid/ZSRaidGunFX.h"
+#include "Seal/ZSGameMode_Seal.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/LightComponent.h"
 #include "UObject/UObjectIterator.h"
@@ -20,6 +22,7 @@
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSRaidSoldier.h"
+#include "Seal/ZSStreetLife.h"
 #include "Raid/ZSRaidCompound.h"
 #include "NavigationPath.h"
 #include "Combat/ZSHealthComponent.h"
@@ -54,6 +57,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Zombieshooter.h"
+
+void ZSRaidFarTest(class AZSPlayerCharacter* Me, class APlayerController* PC, float Metres, float Side);
+void ZSRaidWallTest(class AZSPlayerCharacter* Me, class APlayerController* PC, int32 Count, int32 Every);
 
 AZSGameMode_Raid::AZSGameMode_Raid()
 {
@@ -445,6 +451,7 @@ void AZSGameMode_Raid::ReportNoise(const FVector& About, const FVector& From, fl
 	{
 		LastShotFrom = From;
 		LastShotTime = GetWorld()->GetTimeSeconds();
+		if (AZSStreetLife* Street = AZSStreetLife::Get(GetWorld())) { Street->Scare(From, FMath::Clamp(Radius, 1500.f, 9000.f)); }
 		// The villagers and the compound's workers: everyone runs for a door (or gets down where he is).
 		for (AZSRaidCivilian* C : Civilians)
 		{
@@ -876,11 +883,29 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	else if (What == TEXT("press"))
 	{
 		// "press KEY SECONDS": a real press, held that long (tests of what a finger does). KEY: 0 Enter, 1 Space, 2 the pad's A.
+		// (3: the pad's A by the whole way a pad's press comes in, through the window first. 2 goes straight to the player's input, which
+		// is why no test saw A fire the gun. 4: the pad's Y the same way, which turns a scope.)
+		if (A > 2.5f && FSlateApplication::IsInitialized())
+		{
+			const FKeyEvent Press(A > 3.5f ? EKeys::Gamepad_FaceButton_Top : EKeys::Gamepad_FaceButton_Bottom, FModifierKeysState(), 0, false, 0, 0);
+			FSlateApplication::Get().ProcessKeyDownEvent(Press);
+			FTimerHandle Up;
+			GetWorldTimerManager().SetTimer(Up, FTimerDelegate::CreateLambda([Press]() { if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().ProcessKeyUpEvent(Press); } }), FMath::Max(B, 0.05f), false);
+			return;
+		}
 		const FKey Key = A > 1.5f ? EKeys::Gamepad_FaceButton_Bottom : A > 0.5f ? EKeys::SpaceBar : EKeys::Enter;
 		TWeakObjectPtr<APlayerController> Who(PC);
 		PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
 		FTimerHandle H;
 		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateLambda([Who, Key]() { if (Who.IsValid()) { Who->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f)); } }), FMath::Max(B, 0.05f), false);
+	}
+	else if (What == TEXT("far"))
+	{
+		ZSRaidFarTest(Char, PC, A, B);
+	}
+	else if (What == TEXT("walls"))
+	{
+		ZSRaidWallTest(Char, PC, FMath::RoundToInt32(A), FMath::RoundToInt32(B));
 	}
 	else if (What == TEXT("quitwhenover"))
 	{
@@ -937,7 +962,8 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	else if (What == TEXT("eye"))
 	{
 		// "ZSRaid eye X Y H": a camera there (metres), H above the compound's gate, looking at the compound (the menu's picture of the operation).
-		const FVector At(A * 100.f, B * 100.f, 1106.f + C * 100.f), Gate(9000.f, 900.f, 1300.f);
+		const int32 Op = AZSGameMode_Seal::GetOperation();      // (in the cities: the middle of the quarter, or the bomb)
+		const FVector At(A * 100.f, B * 100.f, (Op >= 2 ? 0.f : 1106.f) + C * 100.f), Gate = Op == 2 ? FVector(0.f, 0.f, 300.f) : Op == 3 ? FVector(9000.f, -5800.f, 200.f) : FVector(9000.f, 900.f, 1300.f);
 		ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(At, (Gate - At).Rotation());
 		Cam->GetCameraComponent()->SetFieldOfView(40.f);
 		Cam->GetCameraComponent()->SetConstraintAspectRatio(false);

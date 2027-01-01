@@ -22,7 +22,7 @@ namespace
 		FPose Stand[ZSSealHold::Options];
 		FPose Run[ZSSealHold::Options];
 	};
-	const FRow Table[] = {
+	const FRow HoldRows[] = {
 #include "Seal/ZSSealHoldTable.inl"
 	};
 
@@ -32,7 +32,7 @@ namespace
 	{
 		if (!W || CVarSealHold.GetValueOnGameThread() == 0) { return nullptr; }
 		static TMap<FName, const FRow*> Rows;
-		if (Rows.Num() == 0) { for (const FRow& R : Table) { Rows.Add(FName(R.Gun), &R); } }
+		if (Rows.Num() == 0) { for (const FRow& R : HoldRows) { Rows.Add(FName(R.Gun), &R); } }
 		const FRow* const* R = Rows.Find(W->ItemId);
 		return R ? *R : nullptr;
 	}

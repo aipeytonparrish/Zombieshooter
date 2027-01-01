@@ -403,6 +403,7 @@ void AZSPlayerCharacter::BeginPlay()
 		if (UZSMovementComponent* RaidMove = GetZSMovement())
 		{
 			RaidMove->bSurvivalMoveset = true;
+			RaidMove->bVaultThinWalls = true;
 			RaidMove->MaxAirDashes = 0;
 			RaidMove->ApplyRaidAgility(CVarRaidAgility.GetValueOnGameThread());
 			if (const IConsoleVariable* Pace = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.Pace")))
@@ -1047,7 +1048,7 @@ void AZSPlayerCharacter::SyncWarGearHide()
 		{
 			// (0 the helmet: hidden with the head on the sights; 1 the chest rig: with the body.)
 			// (The operator's kit: the first six are all on his head.)
-			G->SetOwnerNoSee(bBodyHiddenForCamera || (i <= (WarGear.Num() > 2 ? 5 : 0) && bHeadHiddenForSights));
+			G->SetOwnerNoSee(bBodyHiddenForCamera || (i <= (WarGear.Num() > 2 ? 6 : 0) && bHeadHiddenForSights));
 			G->bCastHiddenShadow = true;
 		}
 	}
@@ -1082,7 +1083,8 @@ void AZSPlayerCharacter::UpdateScopeHide(UZSWeaponComponent* WC)
 	// A scope (one of the 1947 guns, whose sight is a solid lump - the HUD draws the glass): nothing of you or the gun in
 	// the picture (the support hand filled a third of it, the barrel's glow strip glared under the reticle). Shadows stay.
 	AZSWeaponBase* SightGun = WC ? WC->GetCurrentWeapon() : nullptr;
-	const bool bScopeClear = SightGun && SightGun->Stats.bSightScope && WC->GetSightAlpha() > 0.8f && !bScopedFP;
+	const bool bThrough = SightGun && SightGun->Stats.OpticPower > 0.f && !SightGun->Stats.bSightScope && ZSScopeIsView() && UZSWeaponComponent::ScopeThrough(WC->GetSightAlpha()) > 0.01f;
+	const bool bScopeClear = bThrough || (SightGun && SightGun->Stats.bSightScope && WC->GetSightAlpha() > 0.8f && !bScopedFP);
 	// Out of the scope, or another gun in hand: everything put back first (a new gun is a new picture).
 	if (ScopeHidden.Num() > 0 && (!bScopeClear || ScopeGun.Get() != SightGun))
 	{
@@ -3261,6 +3263,7 @@ void AZSPlayerCharacter::Input_JumpStarted(const FInputActionValue& Value)
 		if (!Cover->TryVault())
 		{
 			Cover->ExitCover();
+			if (bRaid) { Jump(); }   // (and up or over it, if it can be climbed)
 		}
 		return;
 	}
@@ -3685,7 +3688,7 @@ void AZSPlayerCharacter::Input_Interact(const FInputActionValue& Value)
 		}
 	}
 }
-void AZSPlayerCharacter::Input_SwitchWeapon(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->RequestSwitchWeapon(); } }
+void AZSPlayerCharacter::Input_SwitchWeapon(const FInputActionValue& Value) { if (WeaponComponent && !WeaponComponent->TurnScope() && !WeaponComponent->CanTurnScope()) { WeaponComponent->RequestSwitchWeapon(); } }
 void AZSPlayerCharacter::Input_FireMode(const FInputActionValue& Value) { if (WeaponComponent) { WeaponComponent->RequestCycleFireMode(); } }
 void AZSPlayerCharacter::Input_Melee(const FInputActionValue& Value)
 {

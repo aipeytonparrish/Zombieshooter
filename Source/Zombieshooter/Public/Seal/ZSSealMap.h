@@ -34,6 +34,12 @@ struct FZSSealLayout
 	TArray<FVector> Ammo;
 	TArray<FZSSealLoot> Loot;
 	TArray<FZSSealWave> Waves;
+	/** The cities: pavements and the like, x0 y0 x1 y1 and how high (cm); everything else is level at 0. */
+	TArray<TArray<double>> Slabs;
+	/** The part men walk in (cm); not valid: the valley's own. */
+	FBox2D Area = FBox2D(ForceInit);
+	/** The file itself, for whoever reads more out of it (AZSStreetLife). */
+	TSharedPtr<class FJsonObject> Json;
 	FVector Point(const TCHAR* Name) const;
 	float PointYaw(const TCHAR* Name) const;
 };
@@ -50,6 +56,10 @@ class ZOMBIESHOOTER_API AZSSealMap : public AActor
 
 public:
 	AZSSealMap();
+	/** Which ground: 0 the valley (valley.json), 1 the city of PAPER KITE (city.json), 2 the city of LONG DUSK (roof.json), both from
+	 *  Tools/City/plan.py. Set by the game mode before anything asks. */
+	static void SetPlace(int32 Which);
+	static int32 GetPlace() { return Place; }
 	/** Ground height (cm) at a world X, Y: a 1 m grid round the village, 24 m over the ranges. */
 	static float HeightAt(float X, float Y);
 	/** The layout (read off the disk the first time). */
@@ -63,7 +73,10 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	static int32 Place;
 	static void LoadHeights();
+	/** The cities: nobody walks out of the part that is built. */
+	void Fence();
 	UInstancedStaticMeshComponent* AddGroup(class UStaticMesh* Mesh, bool bSolid, bool bShadow, int32 Cull);
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
 	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> Groups;

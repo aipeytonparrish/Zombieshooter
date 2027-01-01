@@ -1,4 +1,5 @@
 #include "Weapons/ZSWeaponComponent.h"
+#include "Seal/ZSStreetLife.h"
 #include "Combat/ZSTracerSubsystem.h"
 #include "Zombies/ZSPackSubsystem.h"
 #include "Weapons/ZSGunAcoustics.h"
@@ -33,6 +34,7 @@
 #include "Combat/ZSAimAssistSubsystem.h"
 #include "Core/ZSGameUserSettings.h"
 #include "CommonInputSubsystem.h"
+#include "Weapons/ZSBallistics.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -755,6 +757,13 @@ void UZSWeaponComponent::DoMeleeHit()
 			Wall = &H;
 		}
 	}
+	// (The people of the city's streets have no bodies to sweep: asked after as a round does.)
+	if (AZSStreetLife* Street = Best ? nullptr : AZSStreetLife::Get(World))
+	{
+		int32 Who = INDEX_NONE;
+		FHitResult Passer;
+		if (Street->TraceBody(Eye, Fwd, Wall ? Wall->Distance : MeleeRange, Passer, Who)) { Street->Strike(Who, Fwd, Char->GetController(), GetCurrentWeapon()); return; }
+	}
 	UZSCameraComponent* Cam = Char->GetFirstPersonCamera();
 	USoundBase* Impact = LoadObject<USoundBase>(nullptr, TEXT("/Game/InfimaGames/TacticalFPSAnimations/Common/Audio/Melee/A_TFA_Melee_Impact_Cue.A_TFA_Melee_Impact_Cue"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (Best)
@@ -954,7 +963,7 @@ float UZSWeaponComponent::GetLookInputScale(bool bGamepad) const
 	const UZSGameUserSettings* Settings = UZSGameUserSettings::Get();
 	const float ADSSens = bGamepad ? Settings->GamepadADSSensitivity : Settings->MouseADSSensitivity;
 	float Scale = FMath::Lerp(1.f, ADSSens, ADSAlpha);
-	Scale *= FMath::Clamp(ScopeLookScale, 0.2f, 1.f);
+	Scale *= FMath::Clamp(ScopeLookScale, 0.1f, 1.f);
 	if (bGamepad)
 	{
 		Scale *= FrictionScale;
@@ -1009,8 +1018,10 @@ void UZSWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	LowerAlpha = FMath::FInterpTo(LowerAlpha, (Move && Move->IsMantling()) ? 1.f : 0.f, DeltaTime, 12.f);
 	TacAlpha = FMath::FInterpTo(TacAlpha, bSprinting && Move->IsTacSprinting() && State != EZSWeaponState::Reloading ? 1.f : 0.f, DeltaTime, 8.f);
 
+	TickRounds(DeltaTime);
 	UpdateStateMachine(DeltaTime);
 	UpdateADS(DeltaTime);
+	if (Char->IsFirstPerson()) { Char->UpdateScopeHide(this); }
 	UpdateFiring(DeltaTime);
 	UpdateSpread(DeltaTime);
 	UpdateRecoil(DeltaTime, LookDelta);
@@ -1387,6 +1398,35 @@ namespace
 	}
 }
 
+static TAutoConsoleVariable<int32> CVarZSOpticView(TEXT("zs.Optic.View"), 1,
+	TEXT("Magnified scopes: 1 = the one view is the magnified picture, at the screen's own sharpness, with the scope drawn round it; 0 = a second, smaller picture in the glass (round 7: soft, and it cost a third of the frame rate)."));
+
+bool ZSScopeIsView() { return CVarZSOpticView.GetValueOnGameThread() != 0; }
+
+float UZSWeaponComponent::GetScopePower() const
+{
+	const AZSWeaponBase* W = GetCurrentWeapon();
+	if (!W) { return 0.f; }
+	const bool bUp = W->Stats.OpticPowerUp > 0.f && (W->ScopeTurned < 0 ? W->Stats.bOpticUpFirst : W->ScopeTurned > 0);
+	return bUp ? W->Stats.OpticPowerUp : W->Stats.OpticPower;
+}
+
+bool UZSWeaponComponent::CanTurnScope() const
+{
+	const AZSWeaponBase* W = GetCurrentWeapon();
+	return W && W->Stats.OpticPowerUp > 0.f && !W->Stats.bSightScope && ZSScopeIsView() && bADSHeld && SightAlpha > 0.6f;
+}
+
+bool UZSWeaponComponent::TurnScope()
+{
+	if (!CanTurnScope()) { return false; }
+	AZSWeaponBase* W = GetCurrentWeapon();
+	W->ScopeTurned = GetScopePower() > W->Stats.OpticPower + 0.1f ? 0 : 1;
+	return true;
+}
+
+float UZSWeaponComponent::ScopeThrough(float Sight) { return FMath::SmoothStep(0.52f, 0.72f, Sight); }
+
 void UZSWeaponComponent::UpdateADS(float DeltaTime)
 {
 	ScopeLookScale = 1.f;   // (set again below when a scope is up; an early return leaves no stale slow look)
@@ -1478,6 +1518,7 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 	// you); down the sights it is the gun's own.
 	ScopeLookScale = 1.f;
 	float Zoomed = W->Stats.ADSFOVMultiplier;
+	bool bScopeSetView = false;
 	if (UsesSightTap() || bFPSights)
 	{
 		const float Hold = FMath::Lerp(1.f, W->Stats.ADSFOVMultiplier, FMath::Clamp(CVarZSRaidHoldZoom.GetValueOnGameThread(), 0.f, 1.f));
@@ -1491,6 +1532,20 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 			Sight = 1.f / FMath::Clamp(ScopeX, 1.5f, 5.f);
 			// (And the look slows with it: at 3x the aim swept the screen 1.8 times as fast as before. A review, 20 Dec.)
 			ScopeLookScale = FMath::Lerp(1.f, Sight / WasSight, EaseInOut(SightAlpha) * ADSAlpha);
+		}
+		else if (W->Stats.OpticPower > 0.f && ZSScopeIsView())
+		{
+			// Round 8: the one view is the magnified picture, drawn once at the screen's full size, and the HUD lays the scope round it
+			// (AZSHUD::DrawScopeView). It goes from the plain view to the magnified one while the eye passes the dark edge of the glass.
+			const float BaseFOV = FMath::Clamp(UZSGameUserSettings::Get()->FieldOfView, 40.f, 120.f);
+			ScopeZoomNow = SightAlpha < 0.5f || ScopeZoomNow < 1.f ? GetScopePower() : FMath::FInterpTo(ScopeZoomNow, GetScopePower(), DeltaTime, 12.f);   // (the ring takes a moment to turn)
+			const float In = 2.f * FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(40.f)) / FMath::Max(ScopeZoomNow, 1.f)));
+			const float Near = FMath::Clamp(CVarZSOpticViewZoom.GetValueOnGameThread(), 0.4f, 1.f);
+			const float Through = ScopeThrough(SightAlpha);
+			const float Slow = FMath::Clamp(CVarZSOpticLook.GetValueOnGameThread() / ScopeZoomNow, 0.1f, 1.f);
+			ScopeLookScale = FMath::Lerp(1.f, Slow, EaseInOut(SightAlpha) * ADSAlpha);
+			Char->GetFirstPersonCamera()->SetADSFOVMultiplier(FMath::Lerp(FMath::Lerp(1.f, Near, EaseInOut(ADSAlpha)), In / BaseFOV, Through), ADSAlpha);
+			bScopeSetView = true;
 		}
 		else if (W->Stats.OpticPower > 0.f)
 		{
@@ -1515,7 +1570,7 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 		}
 		Zoomed = bFPSights ? Sight : FMath::Lerp(Hold, Sight, EaseInOut(SightAlpha));
 	}
-	Char->GetFirstPersonCamera()->SetADSFOVMultiplier(FMath::Lerp(1.f, Zoomed, EaseInOut(ADSAlpha)), ADSAlpha);
+	if (!bScopeSetView) { Char->GetFirstPersonCamera()->SetADSFOVMultiplier(FMath::Lerp(1.f, Zoomed, EaseInOut(ADSAlpha)), ADSAlpha); }
 	if (UZSMovementComponent* Move = Char->GetZSMovement())
 	{
 		// (Leaning out, the SEAL mission: a careful shuffle, not a walk.)
@@ -1783,6 +1838,7 @@ void UZSWeaponComponent::FireShot()
 	TimeSinceLastShot = 0.f;
 	++ShotsInSequence;
 	++GTestShots;
+	++RoundsOut;
 	if (GShotPicIn <= 0) { GShotPicIn = CVarZSGunShotPic.GetValueOnGameThread(); }
 	// (Round 4: each round heats the barrel a little - a full-power rifle round more; the smoke comes once it is hot.)
 	GBarrelHeat = FMath::Min(2.f, GBarrelHeat + FMath::Clamp(W->Stats.Damage / 300.f, 0.06f, 0.2f));
@@ -1827,7 +1883,7 @@ void UZSWeaponComponent::FireShot()
 			// A visible streak from the muzzle to where the shot landed (every shot on semi guns, every other on full
 			// auto, three pellets of a shotgun blast).
 			const bool bAutoGun = W->GetFireMode() == EZSFireMode::Auto;
-			if (Pellet < 3 && (bWarShot || !bAutoGun || ShotsInSequence % 2 == 1 || S.PelletCount > 1))
+			if (Pellet < 3 && !(FZSBallistics::Get().bFly && Char->IsRaid()) && (bWarShot || !bAutoGun || ShotsInSequence % 2 == 1 || S.PelletCount > 1))
 			{
 				FHitResult TracerHit;
 				FCollisionQueryParams TP(SCENE_QUERY_STAT(ZSTracer), true, Char);
@@ -2330,23 +2386,107 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 	AZSWeaponBase* W = GetCurrentWeapon();
 	const FZSWeaponStats& S = W->Stats;
 
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(ZSWeaponTrace), true, Char);
+	FRound R;
+	R.Gun = W;
+	R.At = Start;
+	R.Damage = BaseDamage;
+	R.DepthLeft = S.PenetrationDepth;
+	R.Params = FCollisionQueryParams(SCENE_QUERY_STAT(ZSWeaponTrace), true, Char);
 	for (AZSWeaponBase* Carried : Weapons)
 	{
-		Params.AddIgnoredActor(Carried);
+		R.Params.AddIgnoredActor(Carried);
 	}
-
-	const int32 DebugMode = CVarZSShowImpacts.GetValueOnGameThread();
-	FVector SegmentStart = Start;
-	float Travelled = 0.f;
-	float Damage = BaseDamage;
-	float DepthLeft = S.PenetrationDepth;
-	int32 Penetrations = 0;
-	TArray<AActor*> Passed;   // bodies the bullet already went through
-
-	while (Travelled < S.MaxRange)
+	const FZSBallistics& Air = FZSBallistics::Get();
+	if (!Air.bFly || !Char->IsRaid())
 	{
-		const FVector End = SegmentStart + Direction * (S.MaxRange - Travelled);
+		FlyRound(R, Direction, S.MaxRange);
+		return;
+	}
+	// (Zeroed: thrown up by as much as it will have fallen at the zero.)
+	const float Speed = GetMuzzleSpeed();
+	const float T = FZSBallistics::FlightTime(Air.ZeroMetres, Speed);
+	FVector Out = Direction * Speed * 100.f;
+	Out.Z += 0.5f * 981.f * Air.Drop * T;
+	R.Velocity = Out;
+	Rounds.Add(MoveTemp(R));
+	TickRounds(1.f / 120.f);   // (its first dozen metres at once: nothing close by waits for a frame)
+}
+
+float UZSWeaponComponent::GetMuzzleSpeed() const
+{
+	const AZSWeaponBase* W = GetCurrentWeapon();
+	if (!W) { return 800.f; }
+	switch (W->Stats.WeaponClass)
+	{
+	case EZSWeaponClass::Pistol: return 370.f;
+	case EZSWeaponClass::SMG: return 400.f;
+	case EZSWeaponClass::Shotgun: return 400.f;
+	case EZSWeaponClass::Marksman: return 850.f;
+	default: return 880.f;
+	}
+}
+
+void UZSWeaponComponent::TickRounds(float DeltaTime)
+{
+	const FZSBallistics& Air = FZSBallistics::Get();
+	for (int32 i = Rounds.Num() - 1; i >= 0; --i)
+	{
+		FRound R = MoveTemp(Rounds[i]);   // (a hit can end the mission and with it this list)
+		Rounds.RemoveAt(i);
+		bool bAlive = R.Gun.IsValid();
+		float Left = FMath::Min(DeltaTime, 0.25f);
+		while (bAlive && Left > 0.f)
+		{
+			const float Dt = FMath::Min(Left, 1.f / 120.f);
+			Left -= Dt;
+			const FVector Move = R.Velocity * Dt;
+			R.Velocity += (FVector(0.f, 0.f, -981.f * Air.Drop) + Air.Wind * 100.f * Air.WindGrip) * Dt;
+			bAlive = FlyRound(R, Move.GetSafeNormal(), Move.Size());
+		}
+		if (bAlive) { Rounds.Add(MoveTemp(R)); }
+	}
+}
+
+FZSBallistics& FZSBallistics::Get()
+{
+	static FZSBallistics One;
+	return One;
+}
+
+float FZSBallistics::DropMils(float Metres, float Speed) const
+{
+	const float T = FlightTime(Metres, Speed), T0 = FlightTime(ZeroMetres, Speed);
+	// (Thrown up at 4.9 T0 metres a second, pulled down at 9.81 each second.)
+	return bFly && Metres > 1.f ? (0.5f * 9.81f * Drop * T * T - 0.5f * 9.81f * Drop * T0 * T) / Metres * 1000.f : 0.f;
+}
+
+float FZSBallistics::DriftMils(float Metres, float Speed, const FVector& Dir) const
+{
+	const float T = FlightTime(Metres, Speed);
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Dir.GetSafeNormal2D());
+	return bFly && Metres > 1.f ? 0.5f * WindGrip * FVector::DotProduct(Wind, Right) * T * T / Metres * 1000.f : 0.f;
+}
+
+bool UZSWeaponComponent::FlyRound(FRound& R, const FVector& Direction, float Distance)
+{
+	UWorld* World = GetWorld();
+	AZSPlayerCharacter* Char = GetCharacter();
+	AZSWeaponBase* W = R.Gun.Get();
+	if (!World || !Char || !W) { return false; }
+	const FZSWeaponStats& S = W->Stats;
+	FCollisionQueryParams& Params = R.Params;
+	const int32 DebugMode = CVarZSShowImpacts.GetValueOnGameThread();
+	FVector& SegmentStart = R.At;
+	float& Travelled = R.Travelled;
+	float& Damage = R.Damage;
+	float& DepthLeft = R.DepthLeft;
+	int32& Penetrations = R.Penetrations;
+	TArray<AActor*>& Passed = R.Passed;   // bodies the bullet already went through
+	const float Until = FMath::Min(S.MaxRange, Travelled + Distance);
+
+	while (Travelled < Until)
+	{
+		const FVector End = SegmentStart + Direction * (Until - Travelled);
 		FHitResult Hit;
 		bool bHit = World->LineTraceSingleByChannel(Hit, SegmentStart, End, ZS_TRACE_WEAPON, Params);
 		if (bHit)
@@ -2373,7 +2513,7 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			}
 		}
 		FHitResult BodyHit;
-		if (TraceZombieBodies(World, SegmentStart, Direction, bHit ? Hit.Distance : (S.MaxRange - Travelled), bHit ? Hit.GetActor() : nullptr, Passed, BodyHit))
+		if (TraceZombieBodies(World, SegmentStart, Direction, bHit ? Hit.Distance : (Until - Travelled), bHit ? Hit.GetActor() : nullptr, Passed, BodyHit))
 		{
 			if (CVarZSLogHits.GetValueOnGameThread())
 			{
@@ -2383,13 +2523,26 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			Hit = BodyHit;
 			bHit = true;
 		}
+		// The people of the city's streets have no bodies to trace: asked after one by one. The round stays in whoever it meets.
+		if (AZSStreetLife* Street = AZSStreetLife::Get(World))
+		{
+			int32 Who = INDEX_NONE;
+			FHitResult Passer;
+			if (Street->TraceBody(SegmentStart, Direction, bHit ? Hit.Distance : (Until - Travelled), Passer, Who))
+			{
+				Street->Strike(Who, Direction, Char->GetController(), W);
+				return false;
+			}
+		}
 		if (!bHit)
 		{
 			if (DebugMode >= 2)
 			{
 				DrawDebugLine(World, SegmentStart, End, FColor::Yellow, false, 0.05f, 0, 0.5f);
 			}
-			break;
+			SegmentStart = End;
+			Travelled = Until;
+			return Until < S.MaxRange;
 		}
 
 		Travelled += Hit.Distance;
@@ -2419,7 +2572,7 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			{
 				const_cast<AZSRaidSoldier*>(Mate)->RoundIncoming = S.PelletCount > 1 ? 2 : 1;
 				UGameplayStatics::ApplyPointDamage(HitActor, Damage * RangeMultiplier, Direction, Hit, GetPC(), W, UDamageType::StaticClass());
-				break;
+				return false;
 			}
 			Params.AddIgnoredActor(HitActor);
 			Passed.Add(HitActor);
@@ -2493,6 +2646,7 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 				LastHitTime = Info.Time;
 				OnWeaponHit.Broadcast(Info);
 				Rumble(Info.bKill ? 0.6f : 0.25f, Info.bKill ? 0.15f : 0.06f);
+				++RoundsIn;
 				PlayHitConfirm(Info.bKill, bHead);
 				if (Info.bKill) { AwardWeaponKill(W, bHead); KillFeel(HitActor, Direction, bHead); }
 			}
@@ -2504,7 +2658,7 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			Damage *= S.PenetrationDamageMultiplier;
 			if (++Penetrations > S.MaxPenetrations)
 			{
-				break;
+				return false;
 			}
 			continue;
 		}
@@ -2531,20 +2685,20 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 		if (HitActor && HitActor->ActorHasTag(TEXT("ZSShootable")))
 		{
 			UGameplayStatics::ApplyPointDamage(HitActor, Damage * RangeMultiplier, Direction, Hit, GetPC(), W, UDamageType::StaticClass());
-			break;
+			return false;
 		}
 
 		// World geometry: measure thickness by tracing back from the far side.
 		if (Penetrations >= S.MaxPenetrations || DepthLeft <= 0.f || !Hit.GetComponent())
 		{
-			break;
+			return false;
 		}
 		const FVector BackStart = Hit.ImpactPoint + Direction * DepthLeft;
 		FHitResult Exit;
 		FCollisionQueryParams BackParams(SCENE_QUERY_STAT(ZSWeaponExit), true);
 		if (!Hit.GetComponent()->LineTraceComponent(Exit, BackStart, Hit.ImpactPoint + Direction * 0.1f, BackParams))
 		{
-			break;   // thicker than what's left
+			return false;   // thicker than what's left
 		}
 		const float Thickness = FVector::Dist(Hit.ImpactPoint, Exit.ImpactPoint);
 		DepthLeft -= Thickness;
@@ -2557,6 +2711,7 @@ void UZSWeaponComponent::TraceBullet(const FVector& Start, const FVector& Direct
 			DrawDebugPoint(World, Exit.ImpactPoint, 5.f, FColor(120, 200, 255), false, 2.5f);
 		}
 	}
+	return Until < S.MaxRange;
 }
 
 // ---- Spread ---------------------------------------------------------------------------------

@@ -31,12 +31,15 @@
 #include "Weapons/ZSWeaponComponent.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "Weapons/ZSWeaponTypes.h"
+#include "HAL/PlatformMemory.h"
 #include "Kismet/GameplayStatics.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "GameFramework/PlayerStart.h"
 #include "Engine/World.h"
 #include "NavigationSystem.h"
 #include "Raid/ZSRaidCivilian.h"
+#include "Seal/ZSSealRocket.h"
+#include "World/ZSGrenade.h"
 #include "Player/ZSPlayerController.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Interaction/ZSInteractionComponent.h"
@@ -132,6 +135,7 @@ AActor* AZSGameMode_Raid::ChoosePlayerStart_Implementation(AController* Player)
 	return Super::ChoosePlayerStart_Implementation(Player);
 }
 
+static TAutoConsoleVariable<float> CVarTestSoak(TEXT("zs.Test.Soak"), 0.f, TEXT("Tests: one mission after another in the same game; a mission longer than so many seconds is called off (0 = off)."));
 static TAutoConsoleVariable<float> CVarRaidHitchMs(TEXT("zs.Raid.HitchMs"), 150.f,
 	TEXT("Tests (QA round 5): a frame longer than this many ms is logged as \"Raid hitch\" with the mission time (150; 50 finds the smaller stutters)."));
 
@@ -200,6 +204,24 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 		if (APawn* Walker = UGameplayStatics::GetPlayerPawn(this, 0))
 		{
 			Walker->AddMovementInput(FRotator(0.f, Walker->GetControlRotation().Yaw, 0.f).Vector(), DevWalk);
+		}
+	}
+	if (const float Soak = CVarTestSoak.GetValueOnGameThread(); Soak > 0.f && DevSoakStage < 2)
+	{
+		// (One mission after another in the same game, for hours: what it leaves behind each time goes to the log.)
+		AZSPlayerController* Mine = Cast<AZSPlayerController>(GetWorld()->GetFirstPlayerController());
+		const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+		if (Mine && GS && !IsMissionOver() && GS->MissionTime > Soak && DevSoakStage == 0) { DevSoakStage = 1; UE_LOG(LogZS, Log, TEXT("SOAK: called off after %.0f s."), GS->MissionTime); DevCommand(Mine, TEXT("end"), 0.f, 0.f, 0.f); }
+		else if (Mine && GS && IsMissionOver() && GetWorld()->GetTimeSeconds() - GS->EndTime > 9.f)
+		{
+			DevSoakStage = 2;
+			static int32 Played = 0;
+			const FPlatformMemoryStats Mem = FPlatformMemory::GetStats();
+			UE_LOG(LogZS, Log, TEXT("SOAK: mission %d over (%s, %.0f s, %d by you, %d by the team); %.0f MB in use, %d objects."), ++Played, GS->Phase == EZSRaidPhase::Success ? TEXT("won") : TEXT("lost"), GS->MissionTime,
+				GS->KillsByYou, GS->KillsBySquad, Mem.UsedPhysical / 1048576.0, GUObjectArray.GetObjectArrayNumMinusAvailable());
+			LogFrameRate(TEXT("the whole mission"));
+			Mine->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Enter, IE_Pressed, 1.f));
+			Mine->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Enter, IE_Released, 0.f));
 		}
 	}
 	if (bDevQuitWhenOver && IsMissionOver())
@@ -283,7 +305,7 @@ FVector AZSGameMode_Raid::BesideLoose(const FHitResult& Hit, const FVector& Grou
 	{
 		const UStaticMeshComponent* C = Cast<UStaticMeshComponent>(H.GetComponent());
 		const UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
-		return M && M->GetBounds().BoxExtent.GetMax() < 170.f ? M : nullptr;
+		return M && M->GetBounds().BoxExtent.GetMax() < 170.f && M->GetBounds().BoxExtent.Z > 12.f ? M : nullptr;      // (a paving slab is a floor)
 	};
 	auto Clear = [this](const FVector& Feet) { return !GetWorld()->OverlapBlockingTestByChannel(Feet + FVector(0.f, 0.f, 104.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(34.f, 88.f)); };
 	const UStaticMesh* On = Hit.bBlockingHit ? Thing(Hit) : nullptr;
@@ -295,7 +317,7 @@ FVector AZSGameMode_Raid::BesideLoose(const FHitResult& Hit, const FVector& Grou
 		for (const FOverlapResult& O : Round)
 		{
 			const UStaticMeshComponent* C = Cast<UStaticMeshComponent>(O.GetComponent());
-			if (C && C->GetStaticMesh() && C->GetStaticMesh()->GetBounds().BoxExtent.GetMax() < 170.f) { On = C->GetStaticMesh(); break; }
+			if (C && C->GetStaticMesh() && C->GetStaticMesh()->GetBounds().BoxExtent.GetMax() < 170.f && C->GetStaticMesh()->GetBounds().BoxExtent.Z > 12.f) { On = C->GetStaticMesh(); break; }
 		}
 	}
 	if (!On) { return Ground; }
@@ -851,14 +873,14 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		float BestD = 1e12f;
 		for (AZSRaidCivilian* Civ : Civilians)
 		{
-			const float D = Civ && Civ->IsAlive() ? FVector::DistSquared(Civ->GetActorLocation(), Char->GetActorLocation()) : 1e12f;
+			const float D = Civ && Civ->IsAlive() && (C < 0.5f || Civ->HasTool()) ? FVector::DistSquared(Civ->GetActorLocation(), Char->GetActorLocation()) : 1e12f;      // (a third number: one with something in his hands)
 			if (D < BestD) { BestD = D; Best = Civ; }
 		}
 		if (Best)
 		{
 			if (B > 0.5f)
 			{
-				const FVector At = Best->GetActorLocation() - Best->GetActorForwardVector() * 380.f;
+				const FVector At = Best->GetActorLocation() - Best->GetActorForwardVector() * (B > 1.5f ? 115.f : 380.f);      // (B 2: within arm's reach, and no round at all)
 				Char->SetActorLocation(FVector(At.X, At.Y, AZSRaidTerrain::HeightAt(At.X, At.Y) + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 				PC->SetControlRotation((Best->GetActorLocation() - Char->GetActorLocation()).Rotation());
 			}
@@ -866,8 +888,79 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			Hit.ImpactPoint = Hit.Location = Best->GetActorLocation() + FVector(0.f, 0.f, 40.f);
 			Hit.BoneName = TEXT("spine_03");
 			const FVector Dir = (Hit.ImpactPoint - Char->GetPawnViewLocation()).GetSafeNormal();
+			if (B > 1.5f) { return; }
 			UGameplayStatics::ApplyPointDamage(Best, A > 0.5f ? 9999.f : 12.f, Dir, Hit, PC, Char, nullptr);
 			UE_LOG(LogZS, Log, TEXT("Raid test: a round into civilian %s (%s)."), *Best->GetName(), A > 0.5f ? TEXT("killing") : TEXT("graze"));
+		}
+	}
+	else if (What == TEXT("stick"))
+	{
+		// "stick AMOUNT SECONDS SPEED": the right stick pushed sideways for so many real seconds, with the world at SPEED hundredths of its pace
+		// (the breach's slow moment). How far he turned goes to the log.
+		const float Was = UGameplayStatics::GetGlobalTimeDilation(this), Pace = FMath::Clamp((C > 0.f ? C : 100.f) / 100.f, 0.1f, 1.f);
+		UGameplayStatics::SetGlobalTimeDilation(this, Pace);
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Gamepad_RightX, IE_Axis, A));
+		const double T0 = FPlatformTime::Seconds();
+		const float Yaw0 = PC->GetControlRotation().Yaw;
+		TWeakObjectPtr<APlayerController> Who(PC);
+		TWeakObjectPtr<AZSGameMode_Raid> Mode(this);
+		FTimerHandle H;
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateLambda([Who, Mode, T0, Yaw0, Pace, Was]()
+		{
+			if (!Who.IsValid() || !Mode.IsValid()) { return; }
+			const double Took = FPlatformTime::Seconds() - T0;
+			const float Turned = FMath::Abs(FRotator::NormalizeAxis(Who->GetControlRotation().Yaw - Yaw0));
+			UE_LOG(LogZS, Log, TEXT("PROVE stick: world at %.0f %% of its pace, %.2f real seconds, turned %.0f degrees: %.0f a real second."), Pace * 100.f, Took, Turned, Turned / FMath::Max(Took, 0.01));
+			Who->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Gamepad_RightX, IE_Axis, 0.f));
+			UGameplayStatics::SetGlobalTimeDilation(Mode.Get(), Was);
+		}), FMath::Max(B, 0.1f) * Pace, false);
+	}
+	else if (What == TEXT("stance"))
+	{
+		// "stance": how he stands now. "stance 1": and CROUCH goes to HOLD, for this run only.
+		if (A > 0.5f) { UZSGameUserSettings::Get()->bToggleCrouch = false; }
+		UE_LOG(LogZS, Log, TEXT("PROVE stance: crouch on %s, he %s."), UZSGameUserSettings::Get()->bToggleCrouch ? TEXT("TOGGLE") : TEXT("HOLD"), Char->IsProne() ? TEXT("lies down") : Char->bIsCrouched ? TEXT("crouches") : TEXT("stands"));
+	}
+	else if (What == TEXT("prove"))
+	{
+		// (Tests of rules no picture shows: what happened goes to the log. 0: a rocket nobody is left to answer for, two metres off. 1: your own grenade,
+		// A3 centimetres ahead of you, whatever stands between. 2: a charge. 3: where each of the team is to be by his orders.)
+		AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+		const FVector Ahead = Char->GetActorLocation() + FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector() * FMath::Max(B, 50.f);
+		auto Say = [Char, GS](const TCHAR* When) { UE_LOG(LogZS, Log, TEXT("PROVE %s: health %.0f, %d grenades on his account."), When, Char->GetHealthComponent()->GetHealth(), GS ? GS->Tally.YourGrenades : -1); };
+		const int32 Which = FMath::RoundToInt32(A);
+		if (Which == 0)
+		{
+			Say(TEXT("before the rocket"));
+			AZSSealRocket* R = GetWorld()->SpawnActor<AZSSealRocket>(AZSSealRocket::StaticClass(), FTransform(Ahead + FVector(0.f, 0.f, 900.f)));
+			GrenadeBlast(Ahead, 560.f, nullptr, R);
+			if (R) { R->Destroy(); }
+			Say(TEXT("after the rocket"));
+		}
+		else if (Which == 1)
+		{
+			Say(TEXT("before the grenade"));
+			if (AZSGrenade* G = GetWorld()->SpawnActor<AZSGrenade>(AZSGrenade::StaticClass(), FTransform(Ahead))) { G->Fuse = C > 0.f ? C : 0.4f; G->Launch(FVector::ZeroVector, PC); }
+			FTimerHandle After;
+			GetWorldTimerManager().SetTimer(After, FTimerDelegate::CreateWeakLambda(this, [Say]() { Say(TEXT("after the grenade")); }), (C > 0.f ? C : 0.4f) + 0.3f, false);
+		}
+		else if (Which == 4)
+		{
+			// (The pause menu's AMMUNITION row, turned in the middle of a mission.)
+			UZSGameUserSettings* Set = UZSGameUserSettings::Get();
+			Set->bCombatLoad = !Set->bCombatLoad;
+			UE_LOG(LogZS, Log, TEXT("PROVE ammunition: the setting says %s, this mission runs on %s."), Set->bCombatLoad ? TEXT("COMBAT LOAD") : TEXT("UNLIMITED"), UZSGameUserSettings::bCombatLoadNow ? TEXT("COMBAT LOAD") : TEXT("UNLIMITED"));
+		}
+		else if (Which == 2) { Say(TEXT("before the charge")); GrenadeBlast(Ahead + Ahead - Char->GetActorLocation(), 500.f, PC, nullptr); Say(TEXT("after the charge")); }
+		else
+		{
+			for (int32 i = 0; i < Squad.Num(); ++i)
+			{
+				if (!Squad[i]) { continue; }
+				const FVector To = OrderSlots.IsValidIndex(i) ? OrderSlots[i] : FVector::ZeroVector;
+				UE_LOG(LogZS, Log, TEXT("PROVE order %d: %s is %s, %.1f m from his place%s, %.1f m from you."), int32(SquadOrder), *Squad[i]->CallSign.ToString(), Squad[i]->IsFit() ? TEXT("up") : TEXT("down"),
+					FVector::Dist2D(Squad[i]->GetActorLocation(), To) / 100.0, To.IsZero() ? TEXT(" (NONE)") : TEXT(""), FVector::Dist2D(Squad[i]->GetActorLocation(), Char->GetActorLocation()) / 100.0);
+			}
 		}
 	}
 	else if (What == TEXT("flash"))
@@ -904,7 +997,7 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			GetWorldTimerManager().SetTimer(Up, FTimerDelegate::CreateLambda([Press]() { if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().ProcessKeyUpEvent(Press); } }), FMath::Max(B, 0.05f), false);
 			return;
 		}
-		const FKey Key = A > 14.5f ? EKeys::Gamepad_FaceButton_Right : A > 13.5f ? EKeys::C : A > 12.5f ? EKeys::F3 : A > 11.5f ? EKeys::F : A > 10.5f ? EKeys::LeftAlt : A > 9.5f ? EKeys::LeftMouseButton : A > 8.5f ? EKeys::V : A > 7.5f ? EKeys::G : A > 4.5f ? EKeys::E : A > 1.5f ? EKeys::Gamepad_FaceButton_Bottom : A > 0.5f ? EKeys::SpaceBar : EKeys::Enter;
+		const FKey Key = A > 15.5f ? EKeys::Two : A > 14.5f ? EKeys::Gamepad_FaceButton_Right : A > 13.5f ? EKeys::C : A > 12.5f ? EKeys::F3 : A > 11.5f ? EKeys::F : A > 10.5f ? EKeys::LeftAlt : A > 9.5f ? EKeys::LeftMouseButton : A > 8.5f ? EKeys::V : A > 7.5f ? EKeys::G : A > 4.5f ? EKeys::E : A > 1.5f ? EKeys::Gamepad_FaceButton_Bottom : A > 0.5f ? EKeys::SpaceBar : EKeys::Enter;
 		TWeakObjectPtr<APlayerController> Who(PC);
 		PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
 		FTimerHandle H;
@@ -946,6 +1039,7 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		{
 			const FVector At = Squad[i]->GetDownLocation();
 			Char->SetActorLocation(FVector(At.X - 90.f, At.Y, AZSRaidTerrain::HeightAt(At.X - 90.f, At.Y) + 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+			PC->SetControlRotation(FRotator(-6.f, 0.f, 0.f));      // (looking at him)
 		}
 	}
 	else if (What == TEXT("tp"))
@@ -1592,6 +1686,7 @@ void AZSGameMode_Raid::LogFrameRate(const TCHAR* What)
 	UE_LOG(LogZS, Log, TEXT("Raid frame rate (%s): %.0f a second on average over %.0f s (%d frames), worst frame %.0f ms; %d soldiers alive. Last frame: game %.1f ms, render %.1f ms, GPU %.1f ms."), What,
 		DevFrameTime > 0.0 ? DevFrames / DevFrameTime : 0.0, DevFrameTime, DevFrames, DevWorstFrame * 1000.f, CountFit(EZSRaidTeam::Hostile) + CountFit(EZSRaidTeam::Seal),
 		FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+	UE_LOG(LogZS, Log, TEXT("Raid time, ms a frame on average: %s."), *FZSCost::TakeAverages());
 	DevFrames = 0;
 	DevFrameTime = 0.0;
 	DevWorstFrame = 0.f;

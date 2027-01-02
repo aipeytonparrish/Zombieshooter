@@ -144,6 +144,7 @@ if "crowd" in ONLY or not ONLY:
     CLIPS = [MV + "Idle", MV + "Idle2", MV + "WalkFwdLoop", MV + "RunFwdLoop", AN + "CivFlee", AN + "CivCower", AN + "CivTalk", AN + "CivStall", AN + "CivTea", AN + "CivElder"]
     lines = lambda f_: [l for l in open(ROOT + "/Tools/City/" + f_).read().split() if l.startswith("/Game/")]
     BODIES = [("Civ", i, l) for i, l in enumerate(lines("crowd.txt"))] * ("gulf" not in ONLY) + [("Gulf", i, l) for i, l in enumerate(lines("crowd_gulf.txt"))]      # (crowd gulf: those of the desert city alone)
+    if "women" in ONLY: BODIES = [x for x in BODIES if "Woman" in x[2]]      # (crowd women: theirs alone)
     for who, i, b in BODIES:
         p = D + "/Crowd/TP_%s_%d" % (who, i); mesh = unreal.load_asset(b); sk = mesh.get_editor_property("skeleton"); SE = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
         for l in range(SE.get_lod_count(mesh)):      # (bones packed for many at once, and their detail chosen on the card)
@@ -160,7 +161,7 @@ if "crowd" in ONLY or not ONLY:
             src = unreal.load_asset(c); bp = D + "/Crowd/A_%s%d_%d" % (who, i, k)
             if eal.does_asset_exist(bp): eal.delete_asset(bp)
             af = unreal.AnimSequenceFactory(); af.set_editor_property("target_skeleton", sk); an = zs.asset_tools.create_asset("A_%s%d_%d" % (who, i, k), D + "/Crowd", unreal.AnimSequence, af)
-            if not (src and an and unreal.ZSCrowdBake.bake_clip(mesh, src, an, 30)): log("NOT BAKED " + c)
+            if not (src and an and unreal.ZSCrowdBake.bake_clip(mesh, src, an, 30, 9.0 if "Woman" in b and k < 3 else 0.0)): log      # (women's arms hang by their sides, not as the broad man's who was filmed)("NOT BAKED " + c)
             else: eal.save_loaded_asset(an)
             q = unreal.AnimSequenceTransformProviderSequence(); q.set_editor_property("sequence", an); seq.append(q)
         a.set_editor_property("skinned_asset", mesh); a.set_editor_property("sequences", seq)

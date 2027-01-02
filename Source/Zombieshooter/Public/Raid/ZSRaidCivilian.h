@@ -30,6 +30,9 @@ public:
 	void SitUpright();
 	/** A telephone in his right hand: at his ear, or held up before his eyes (0..1 each). The arm is bent to it, whatever the rest of him does. */
 	float PhoneAtEar = 0.f, PhoneAtEyes = 0.f;
+	/** A woman's arms are let down to her sides as she walks and stands: the walk was filmed on a broad man, and his arms hung a foot from her. */
+	bool bArmsDown = false;
+	float ArmsDownWeight() const { return bArmsDown && !Death ? WalkW + (JobSeq ? 0.f : IdleW) : 0.f; }
 	/** Which of the idles he stands in (any number: it wraps). */
 	int32 IdleVariant = 0;
 	/** What he is busy with, as filmed (EZSCivJob, 1 on): instead of an idle. False = that clip is not on this PC. */
@@ -117,6 +120,11 @@ public:
 	FVector Shelter = FVector::ZeroVector;
 	/** Which clothes (0..3). */
 	int32 Look = 0;
+	/** A shade over the cloth of that body (white: as it was made), so that two of a kind in one street are not twins. */
+	FLinearColor Cloth = FLinearColor::White;
+	static void Tint(class USkinnedMeshComponent* On, const FLinearColor& Shade);
+	static constexpr int32 Shades = 3;
+	static FLinearColor ShadeOf(int32 i);
 	/** Stays put (sits by the fire, stands at a door): never strolls. */
 	bool bStays = false;
 	EZSCivJob Job = EZSCivJob::None;
@@ -129,6 +137,8 @@ public:
 	/** Aboard: down on the cabin's floor, and carried along. */
 	void RideIn(AActor* Craft, const FVector& At, float Yaw, bool bDrives = false);
 
+	/** Something in his hands (a hoe, a glass). */
+	bool HasTool() const { return Tool.Num() > 0; }
 	bool IsAlive() const { return State != EZSCivState::Dead; }
 	/** Already counted among the wounded (so a man wounded and then killed is one person, not two). */
 	bool bWoundCounted = false;

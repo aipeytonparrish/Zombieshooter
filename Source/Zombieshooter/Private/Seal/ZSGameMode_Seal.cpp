@@ -1540,6 +1540,7 @@ void AZSGameMode_Seal::Finish(bool bWon, const FText& Reason)
 	CountXP();      // (the last man may have fallen in this very frame)
 	WorkOutPay(bWon);
 	ZSSealMenus::Bank(this, bWon, GetPayTotal(), GS->KillsByYou, LootTaken, GS->MissionTime, GS->SquadUp >= GS->SquadTotal, XPGiven);
+	bHadIt = Stage >= EZSSealStage::Exfil && Stage < EZSSealStage::Over;
 	Stage = EZSSealStage::Over;
 	SetPhase(bWon ? EZSRaidPhase::Success : EZSRaidPhase::Failed);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
@@ -1562,6 +1563,8 @@ FString AZSGameMode_Seal::MakeVerdict() const
 {
 	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	if (!GS) { return FString(); }
+	// (Lost on the way to the helicopter with the drive in his pocket, or the doctor at his side.)
+	if (GS->Phase != EZSRaidPhase::Success && bHadIt) { return TEXT("You had it in your hands. Next time, bring it home."); }
 	if (GS->Phase != EZSRaidPhase::Success) { return IsRescue() ? TEXT("He is still in there. We go again.") : TEXT("The records are still in that compound. We go again."); }
 	if (GS->SquadUp < GS->SquadTotal) { return TEXT("We have what we came for. It cost us."); }
 	if (IsRescue()) { return TEXT("He is asking when he can go back to his clinic. Good work, Kestrel."); }
@@ -1937,6 +1940,38 @@ bool AZSGameMode_Seal::DevExtra(const FString& What, float A)
 		if (IntroStage == 2 && Helo && DownAt < 0.0) { Helo->JumpTo(A); if (IsValid(Wing)) { Wing->JumpTo(A); } }
 		return true;
 	}
+	if (What == TEXT("doctorfar"))
+	{
+		// "ZSRaid doctorfar M": the doctor held fast M metres to your left (tests: does the helicopter still go?).
+		if (const APawn* Mine = UGameplayStatics::GetPlayerPawn(this, 0); Mine && IsValid(Doctor))
+		{
+			Doctor->SetActorLocation(Mine->GetActorLocation() - Mine->GetActorRightVector() * A * 100.f, false, nullptr, ETeleportType::TeleportPhysics);
+			Doctor->Hold();
+			UE_LOG(LogZS, Log, TEXT("PROVE doctor: held %.1f m from you."), FVector::Dist2D(Doctor->GetActorLocation(), Mine->GetActorLocation()) / 100.0);
+		}
+		return true;
+	}
+	if (What == TEXT("intel"))
+	{
+		// "ZSRaid intel": where he stands to take the records, and it is known which house (tests: with the Quartermaster alive).
+		if (APawn* Mine = UGameplayStatics::GetPlayerPawn(this, 0)) { bHideoutKnown = true; Mine->TeleportTo(IntelStandAt() + FVector(0.f, 0.f, 95.f), Mine->GetActorRotation(), false, true); }
+		return true;
+	}
+	if (What == TEXT("dogyaw"))
+	{
+		// "ZSRaid dogyaw": a second of which way the dog looks, twenty times (tests: does it turn, or jump?).
+		for (TActorIterator<AZSSealAnimal> It(GetWorld()); It; ++It)
+		{
+			if (It->Kind != FName(TEXT("dog")) || It->IsDown()) { continue; }
+			for (int32 i = 0; i < 20; ++i)
+			{
+				FTimerHandle H;
+				GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(*It, [Dog = *It, i]() { UE_LOG(LogZS, Log, TEXT("PROVE dog %d: looks %.1f."), i, Dog->GetActorRotation().Yaw); }), 0.05f + i * 0.05f, false);
+			}
+			break;
+		}
+		return true;
+	}
 	if (What == TEXT("doctor"))
 	{
 		// "ZSRaid doctor 1": a camera that goes along with the doctor; "doctor 0": back to your own eyes (tests: pictures of him).
@@ -1976,6 +2011,35 @@ bool AZSGameMode_Seal::DevExtra(const FString& What, float A)
 		if (IsValid(Pickup)) { Pickup->Destroy(); Pickup = nullptr; }
 		SendWave(8, UGameplayStatics::GetPlayerPawn(this, 0)->GetActorLocation());
 		if (IsValid(Pickup) && A > 0.f) { Pickup->JumpTo(A); }
+		return true;
+	}
+	if (What == TEXT("heloside"))
+	{
+		// "ZSRaid heloside M": beside the helicopter, M metres from its middle on the side with no door open to him, looking at it (tests: can he walk through it?). The log says how far he stands from its middle line.
+		APawn* Mine = UGameplayStatics::GetPlayerPawn(this, 0);
+		if (Mine && IsValid(Helo))
+		{
+			const FTransform Hull(FRotator(0.f, Helo->GetActorRotation().Yaw, 0.f), Helo->GetActorLocation());
+			if (A != 0.f)
+			{
+				const FVector At = Hull.TransformPosition(FVector(-350.f, A * 100.f, 0.f));
+				Mine->TeleportTo(FVector(At.X, At.Y, AZSSealMap::HeightAt(At.X, At.Y) + 95.f), FRotator::ZeroRotator, false, true);
+				if (AController* C = Mine->GetController()) { C->SetControlRotation((Hull.TransformPosition(FVector(-350.f, 0.f, 0.f)) - At).GetSafeNormal2D().Rotation()); }
+			}
+			const FVector In = Hull.InverseTransformPosition(Mine->GetActorLocation());
+			UE_LOG(LogZS, Log, TEXT("PROVE helicopter: %s, he stands %.1f m along and %.1f m to the side of its middle."), Helo->IsDown() ? TEXT("down") : TEXT("in the air"), In.X / 100.f, In.Y / 100.f);
+		}
+		return true;
+	}
+	if (What == TEXT("truckway"))
+	{
+		// "ZSRaid truckway": you stand fifteen metres ahead of the pickup, looking at it (tests: does it hit you?).
+		if (APawn* Mine = UGameplayStatics::GetPlayerPawn(this, 0); Mine && IsValid(Pickup))
+		{
+			const FVector At = Pickup->GetActorLocation() + Pickup->GetActorForwardVector() * 1500.f;
+			Mine->TeleportTo(FVector(At.X, At.Y, AZSSealMap::HeightAt(At.X, At.Y) + 95.f), FRotator::ZeroRotator, false, true);
+			if (AController* C = Mine->GetController()) { C->SetControlRotation(FRotator(0.f, Pickup->GetActorRotation().Yaw + 180.f, 0.f)); }
+		}
 		return true;
 	}
 	if (What == TEXT("wreck"))

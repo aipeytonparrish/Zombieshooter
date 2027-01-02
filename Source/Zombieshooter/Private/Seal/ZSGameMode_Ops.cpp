@@ -411,6 +411,7 @@ void AZSGameMode_City::Detonate()
 	float Yaw = 0.f;
 	if (!Life || !Me || !Life->RandomSpot(At, Yaw, Me->GetActorLocation(), 4500.f, 11000.f)) { At = Him ? Him->GetActorLocation() : FVector::ZeroVector; }
 	Blast(At + FVector(0.0, 0.0, 60.0), 30000.f);
+	if (AZSGameState_Raid* Lost = GetGameState<AZSGameState_Raid>()) { Lost->bFolkLost = true; }
 	Finish(false, LOCTEXT("CityBoom", "He set it off. The street was full."));
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->EndTime = GetWorld()->GetTimeSeconds() + 4.f; }
 }
@@ -1145,7 +1146,7 @@ void AZSGameMode_Roof::TickOps(float Dt, AZSPlayerCharacter* Me)
 			LostMen.Add(i);
 			TeamLost = LostMen.Num();
 			GS->SquadUp = FMath::Max(0, GS->SquadTotal - TeamLost);
-			if (!IsMissionOver()) { Finish(false, LOCTEXT("RoofOwn", "You shot one of the men you were up there to protect.")); return; }
+			if (!IsMissionOver()) { bShotOwn = true; Finish(false, LOCTEXT("RoofOwn", "You shot one of the men you were up there to protect.")); return; }
 		}
 		M.Health = M.bUp ? 1.f : 0.f;
 		M.Status = M.bUp ? FZSRaidMate::Holding : FZSRaidMate::Lost;
@@ -1270,6 +1271,7 @@ void AZSGameMode_Roof::WorkOutPay(bool bWon)
 FString AZSGameMode_Roof::MakeVerdict() const
 {
 	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (GS && GS->Phase != EZSRaidPhase::Success && bShotOwn) { return TEXT("Those were the people we came for. Remember them next time."); }
 	if (!GS || GS->Phase != EZSRaidPhase::Success) { return TEXT("They were good. Be better."); }
 	return Misses == 0 ? TEXT("Two rounds. I am going to frame that.") : TEXT("Everybody down there owes you a drink, Kestrel.");
 }

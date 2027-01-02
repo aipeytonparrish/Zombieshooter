@@ -1,4 +1,5 @@
 #include "Weapons/ZSWeaponComponent.h"
+#include "Core/ZSCost.h"
 #include "Seal/ZSSealAnimal.h"
 #include "Seal/ZSStreetLife.h"
 #include "Combat/ZSTracerSubsystem.h"
@@ -994,6 +995,7 @@ bool UZSWeaponComponent::IsWeaponLowered() const
 
 void UZSWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	const FZSCost CostHere(TEXT("his gun"));
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	AZSPlayerCharacter* Char = GetCharacter();

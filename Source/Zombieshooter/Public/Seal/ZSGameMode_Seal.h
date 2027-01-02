@@ -187,6 +187,7 @@ protected:
 	double NextWave = -1.0;
 	double HeloDue = -1.0;
 	int32 LootTaken = 0;
+	bool bHadIt = false;      // (it was lost after the records were in his pocket, or the doctor at his side)
 	bool bCommanderCalled = false;
 	UPROPERTY(Transient) TObjectPtr<class AStaticMeshActor> FrontDoor;
 	float DoorShut = 0.f, DoorOpen = 0.f, DoorTime = -1.f;

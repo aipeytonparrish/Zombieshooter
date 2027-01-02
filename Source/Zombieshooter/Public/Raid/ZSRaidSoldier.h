@@ -166,6 +166,8 @@ public:
 	/** The front end: a relaxed pose held with the gun in both hands - 1 at ease, 2 at ease on the other leg, 3 sat on
 	 *  a crate (46 cm), 4 down on one knee; 0 = none. Phase = seconds into the breathing loop (so no two match). */
 	void SetMenuPose(int32 Pose, float Phase = 0.f);
+	/** Sitting in a car he keeps his head up (the helicopter film has him bow over his knees). */
+	void SetSitUp(bool bUp) { bSitUp = bUp; }
 	/** Dev pictures (ZSRaid holds): he only stands there with his gun, that far up (0..1). HoldReload: and changes magazines. */
 	void HoldStill(float Aim, bool bCrouch);
 	void HoldReload(float Seconds);
@@ -488,6 +490,7 @@ protected:
 	FVector MountHandle[2] = { FVector::ZeroVector, FVector::ZeroVector };
 	void MountHands(struct FZSBodyHandIK& IK, const FTransform& BodyXf) const;
 	float MenuPhase = 0.f;
+	bool bSitUp = false;
 	bool bMenuPoseOn = false;
 	bool UpdateMenuPose();
 	/** The field kit's head and face pieces (a balaclava, a shemagh). */
@@ -512,6 +515,8 @@ protected:
 	void FreeIfWedged(float Dt);
 	void TickSteps(float DeltaSeconds);      // (his boots, heard: ZSRaidSteps.cpp)
 	float StepRun = 0.f;
+	/** When the man who leads the team first had him in view, and last (zs.Seal.Yours). */
+	mutable double LeaderSawFirst = -1000.0, LeaderSawLast = -1000.0;
 	FVector WedgedAt = FVector::ZeroVector;
 	float WedgedFor = 0.f;
 	int32 PressedOn = 0;

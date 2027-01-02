@@ -10,6 +10,8 @@ struct ZOMBIESHOOTER_API FZSCost
 	~FZSCost();
 	/** The dearest of the frame just gone ("walk 120 ms x4, ..."), and begins the next. */
 	static FString Take();
+	/** Milliseconds a frame by name, over all the frames since this was last asked ("soldiers 4.10, bodies 2.02, ..."). */
+	static FString TakeAverages();
 private:
 	const TCHAR* Name;
 	uint64 From;

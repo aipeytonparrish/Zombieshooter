@@ -16,5 +16,5 @@ class ZOMBIESHOOTER_API UZSCrowdBake : public UBlueprintFunctionLibrary
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "ZS|Tools")
-	static bool BakeClip(USkeletalMesh* Body, UAnimSequence* From, UAnimSequence* Into, int32 Fps = 20);
+	static bool BakeClip(USkeletalMesh* Body, UAnimSequence* From, UAnimSequence* Into, int32 Fps = 20, float ArmsOut = 0.f);
 };

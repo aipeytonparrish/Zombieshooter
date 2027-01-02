@@ -173,6 +173,7 @@ private:
 	double SecondAt = 0.0, WonAt = -1.0, NextRange = 0.0, FoundAt = -1.0;
 	TSet<int32> LostMen;
 	int32 RoundsBefore = 0, KillsThen = 0, Misses = 0, TeamLost = 0;
+	bool bShotOwn = false;      // (one of the men at the bomb died by his own round)
 	FVector WindMean = FVector::ZeroVector;
 	FVector Edge = FVector::ZeroVector;
 };

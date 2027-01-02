@@ -3,8 +3,11 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Zombieshooter.h"
+
+static TAutoConsoleVariable<float> CVarHospTorch(TEXT("zs.Hosp.Torch"), 260.f, TEXT("AMBER WARD: how bright the lamp on his helmet is while he works on the bomb (0 = none)."));
 
 namespace
 {
@@ -192,6 +195,18 @@ void AZSHospDevice::Set(const FZSWirePuzzle& P)
 	Glow->SetCastShadows(false);
 	Glow->SetLightColor(FLinearColor(1.f, 0.10f, 0.03f));
 	Glow->RegisterComponent();
+	// (The lamp on his helmet, lit while he kneels: a black wire on a dark plate in a dark ward could not be made out.)
+	Torch = NewObject<UPointLightComponent>(this);
+	Torch->SetupAttachment(GetRootComponent());
+	Torch->SetUsingAbsoluteScale(true);
+	Torch->SetRelativeLocation(FVector(46.0, -16.0, CasePanel + 58.0));
+	Torch->SetAttenuationRadius(260.f);
+	Torch->SetSourceRadius(3.f);
+	Torch->SetCastShadows(true);
+	Torch->SetLightColor(FLinearColor(1.f, 0.93f, 0.82f));
+	Torch->SetIntensity(CVarHospTorch.GetValueOnGameThread());
+	Torch->SetVisibility(false);
+	Torch->RegisterComponent();
 	const int32 N = P.Wires.Num();
 	for (int32 i = 0; i < N; ++i)
 	{
@@ -217,7 +232,9 @@ void AZSHospDevice::Shape(int32 i)
 	{
 		const float Arch = FMath::Max(0.f, FMath::Sin(T * PI)), End = FMath::Abs(T - 0.5f) * 2.f;
 		FVector P(FMath::Lerp(-9.f, 13.f, T), W.Y + 1.1f * FMath::Sin(T * 5.f + W.Y), CasePanel + 0.4f + (8.2f + 1.6f * W.Lift) * FMath::Pow(Arch, 0.75f));
-		if (W.Drop > 0.f) { const float Free = W.Drop * (1.f - End); P.Z -= Free * 7.f; P.X += (T < 0.5f ? -1.f : 1.f) * Free * 3.4f; P.Y += Free * (T < 0.5f ? 2.2f : -1.8f); }
+		if (W.Drop > 0.f) { const float Free = W.Drop * (1.f - End); P.Z -= Free * 7.f; P.X += (T < 0.5f ? -1.f : 1.f) * Free * 3.4f; P.Y += Free * (T < 0.5f ? 2.2f : -1.8f);
+			// (They lie on the plate. They fell through it, and what stood out of it hung in the air in pieces.)
+			if (P.X > -7.25 && P.X < 11.25) { P.Z = FMath::Max<double>(P.Z, CasePanel + 3.5f + WireThick); } }
 		return P;
 	};
 	for (int32 k = 0; k < WireParts; ++k)
@@ -244,6 +261,8 @@ FVector AZSHospDevice::WireAt(int32 i) const
 {
 	return Wires.IsValidIndex(i) ? GetActorTransform().TransformPosition(FVector(2.0, Wires[i].Y, CasePanel + 12.0)) : GetActorLocation();
 }
+
+void AZSHospDevice::Light(bool bOn) { if (Torch) { Torch->SetVisibility(bOn); } }
 
 FTransform AZSHospDevice::GetView() const
 {

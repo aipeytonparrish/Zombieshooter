@@ -11,7 +11,9 @@
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSVoices.h"
 #include "Player/ZSPlayerCharacter.h"
+#include "Sound/ReverbEffect.h"
 #include "Sound/SoundWaveProcedural.h"
+#include "Weapons/ZSGunAcoustics.h"
 #include "Components/AudioComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -27,6 +29,7 @@ static TAutoConsoleVariable<float> CVarRaidShotBoom(TEXT("zs.Raid.ShotBoom"), 1.
 static TAutoConsoleVariable<float> CVarSealLifeVolume(TEXT("zs.Seal.LifeVolume"), 1.f, TEXT("SEAL raid: loudness of the valley's own sounds, the birds and the compound's generator (1 = as tuned, 0 = off)."));
 static float LifeVolume() { return CVarSealLifeVolume.GetValueOnGameThread() * UZSVoices::Ambience(); }
 static TAutoConsoleVariable<float> CVarRaidSirenVolume(TEXT("zs.Raid.SirenVolume"), 1.f, TEXT("Raid: loudness of the compound's alarm siren (1 = as tuned, 0 = off)."));
+static TAutoConsoleVariable<float> CVarRaidRoom(TEXT("zs.Raid.RoomSound"), 0.6f, TEXT("SEAL raid: how much a room rings with the shots, voices and boots of others in it (0 = not at all, 1 = most)."));
 static TAutoConsoleVariable<float> CVarRaidCrackVolume(TEXT("zs.Raid.CrackVolume"), 1.f, TEXT("Raid: loudness of rounds cracking past you (1 = as tuned, 0 = off)."));
 
 /** What the audio thread reads (set by the game thread) and what it keeps to itself. */
@@ -460,6 +463,30 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 		if (bRoof == bRoofLast)
 		{
 			bUnderRoof = bRoof;
+			// ---- The room: his own shots had their echo already (ZSGunAcoustics); everybody else's, their voices and their boots sounded in a
+			// corridor as they do in a field. A roof and walls on most sides turn it on. ----
+			const bool bRoom = bRoof && AZSRaidTerrain::IsSealTheatre() && CVarRaidRoom.GetValueOnGameThread() > 0.f && ZSGunAcoustics::Classify(GetWorld(), Ear - FVector(0.f, 0.f, 30.f), PC->GetPawn()) == ZSGunAcoustics::ESpace::Room;
+			if (bRoom != bRoomSound)
+			{
+				bRoomSound = bRoom;
+				if (!RoomSound)
+				{
+					RoomSound = NewObject<UReverbEffect>(this);
+					RoomSound->DecayTime = AZSSealMap::GetPlaceNow() == 0 ? 0.55f : 1.05f;      // (mud walls and carpets; concrete and tiles)
+					RoomSound->DecayHFRatio = 0.6f;
+					RoomSound->Density = 0.85f;
+					RoomSound->Diffusion = 0.9f;
+					RoomSound->Gain = 0.32f;
+					RoomSound->GainHF = 0.7f;
+					RoomSound->ReflectionsGain = 0.25f;
+					RoomSound->ReflectionsDelay = 0.008f;
+					RoomSound->LateGain = 1.1f;
+					RoomSound->LateDelay = 0.012f;
+				}
+				if (bRoom) { UGameplayStatics::ActivateReverbEffect(this, RoomSound, TEXT("ZSRoom"), 10.f, FMath::Min(CVarRaidRoom.GetValueOnGameThread(), 1.f), 0.5f); }
+				else { UGameplayStatics::DeactivateReverbEffect(this, TEXT("ZSRoom")); }
+				UE_LOG(LogZS, Log, TEXT("Raid sound: %s."), bRoom ? TEXT("in a room") : TEXT("in the open"));
+			}
 		}
 		bRoofLast = bRoof;
 	}

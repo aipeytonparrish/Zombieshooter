@@ -224,6 +224,9 @@ static TAutoConsoleVariable<int32> CVarSoldierIdles(TEXT("zs.Soldier.Idles"), 1,
 static TAutoConsoleVariable<float> CVarSoldierWounded(TEXT("zs.Soldier.Wounded"), 0.45f,
 	TEXT("Round 5: below this share of his health a soldier is hurt: slower, bent over and limping. 0 = never."));
 static TAutoConsoleVariable<float> CVarSealWardrobe(TEXT("zs.Seal.Wardrobe"), 1.f, TEXT("SEAL raid: how much the fighters' clothes differ from man to man (0 = as made). Read as they spawn."));
+static TAutoConsoleVariable<float> CVarSealYours(TEXT("zs.Seal.Yours"), 4.f,
+	TEXT("SEAL missions: a man you can see is yours for so many seconds - the team shoots at him, mostly to keep his head down - before they finish it. (Round 10: in Kuwait\n")
+	TEXT("the team had 60 of 65, and you watched.) Not when he is close to you or you are badly hurt. 0 = as it was."));
 static TAutoConsoleVariable<float> CVarSealSquadHealth(TEXT("zs.Seal.SquadHealth"), 190.f, TEXT("SEAL raid: a team mate's health. Read as he spawns."));
 static TAutoConsoleVariable<float> CVarSoldierStagger(TEXT("zs.Soldier.Stagger"), 0.5f,
 	TEXT("Round 5: seconds a heavy hit (a fifth of his health or more) puts him back a step or two, his move broken off. 0 = none. Never a tier 4."));
@@ -3404,6 +3407,29 @@ bool AZSRaidSoldier::FireOneShot()
 	const bool bHisTurn = !Raid.IsValid() || Raid->ClaimAimedShot(this, Enemy);
 	if (!bHisTurn) { Chance *= 0.12f; }   // not his turn: fire in the man's direction
 	if (Now - AcquiredTime < 0.9) { Chance *= 0.4f; }   // the first rounds are hurried
+	if (const float Yours = CVarSealYours.GetValueOnGameThread(); Yours > 0.f && Team == EZSRaidTeam::Seal && AZSRaidTerrain::IsSealTheatre())
+	{
+		const AZSRaidSoldier* His = Cast<AZSRaidSoldier>(Enemy);
+		const AZSPlayerCharacter* OnePawn = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+		const UZSHealthComponent* OneHealth = OnePawn ? OnePawn->GetHealthComponent() : nullptr;
+		if (His && OneHealth && OneHealth->GetHealth() > 45.f)
+		{
+			const FVector Eye = OnePawn->GetPawnViewLocation(), To = His->GetChestLocation() - Eye;
+			const double Off = To.Size();
+			if (Off > 1100.0 && Off < 7000.0 && (To.GetSafeNormal() | OnePawn->GetBaseAimRotation().Vector()) > 0.80)
+			{
+				FHitResult Between;
+				FCollisionQueryParams LQ(SCENE_QUERY_STAT(ZSRaidYours), false, OnePawn);
+				LQ.AddIgnoredActor(His);
+				if (!World->LineTraceSingleByChannel(Between, Eye, His->GetChestLocation(), ECC_Visibility, LQ) || Cast<APawn>(Between.GetActor()))
+				{
+					if (Now - His->LeaderSawLast > 3.0) { His->LeaderSawFirst = Now; }
+					His->LeaderSawLast = Now;
+					if (Now - His->LeaderSawFirst < Yours) { Chance *= 0.25f; }
+				}
+			}
+		}
+	}
 	// (The least chance is for a man whose turn it is. Without that, thirty men firing in his direction from the far
 	// wall at two in a hundred each were the whole of the danger, and the turns counted for nothing.)
 	Chance = FMath::Clamp(Chance, bHisTurn ? 0.02f : 0.004f, 0.92f);
@@ -4040,6 +4066,12 @@ bool AZSRaidSoldier::UpdateMenuPose()
 		}
 		BodyAnim->SetPoseClip(Clip, MenuPhase);
 		bMenuPoseOn = true;
+	}
+	if (P == 5 && bSitUp && BodyAnim->GetPoseTime() > 1.5f && BodyAnim->GetPoseTime() < 3.9f)
+	{
+		// (The film has him bow over his knees for two seconds: as he looks down in a helicopter, and like a man asleep beside a driver. He sits the same
+		// before it and after it, so it is left out.)
+		if (UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, Clips[P], nullptr, LOAD_NoWarn | LOAD_Quiet)) { BodyAnim->SetPoseClip(Clip, 4.f); BodyAnim->RequestPoseBlend(0.3f); }
 	}
 	const EZSWeaponClass HoldClass = Gun->Stats.WeaponClass;
 	const bool bByClass = CVarMenuHoldByClass.GetValueOnGameThread() != 0 && P <= 2;

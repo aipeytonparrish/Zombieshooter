@@ -1,4 +1,5 @@
 #include "Player/ZSPlayerCharacter.h"
+#include "Core/ZSCost.h"
 #include "Raid/ZSVoices.h"
 #include "Seal/ZSSealKit.h"
 #include "Engine/OverlapResult.h"
@@ -1926,6 +1927,7 @@ void AZSPlayerCharacter::TickRaidFill(float DeltaSeconds)
 
 void AZSPlayerCharacter::Tick(float DeltaSeconds)
 {
+	const FZSCost CostHere(TEXT("the player"));
 	Super::Tick(DeltaSeconds);
 	TickInteractHold();
 	if (bRaid)

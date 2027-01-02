@@ -14,7 +14,7 @@
 #include "Animation/AnimData/IAnimationDataController.h"
 #endif
 
-bool UZSCrowdBake::BakeClip(USkeletalMesh* Body, UAnimSequence* From, UAnimSequence* Into, int32 Fps)
+bool UZSCrowdBake::BakeClip(USkeletalMesh* Body, UAnimSequence* From, UAnimSequence* Into, int32 Fps, float ArmsOut)
 {
 #if WITH_EDITOR
 	USkeleton* Mine = Body ? Body->GetSkeleton() : nullptr;
@@ -66,6 +66,29 @@ bool UZSCrowdBake::BakeClip(USkeletalMesh* Body, UAnimSequence* From, UAnimSeque
 		double Least = 1.e9;
 		for (const TPair<FName, float>& B : Low) { if (const int32 i = Ref.FindBoneIndex(B.Key); i != INDEX_NONE) { Least = FMath::Min(Least, World(i, F).GetTranslation().Z - B.Value); } }
 		Gap.Add(Least);
+	}
+	// A walk filmed on a broad man leaves a slight woman's hands a foot from her sides: both arms are let down, by one angle for the whole clip, until
+	// they hang at ArmsOut degrees from upright.
+	for (const TCHAR* Side : { TEXT("_l"), TEXT("_r") })
+	{
+		const int32 Upper = Ref.FindBoneIndex(FName(FString(TEXT("upperarm")) + Side)), Hand = Ref.FindBoneIndex(FName(FString(TEXT("hand")) + Side));
+		if (ArmsOut <= 0.f || Upper == INDEX_NONE || Hand == INDEX_NONE || Hips == INDEX_NONE) { continue; }
+		double Sum = 0.0, Out = 1.0;
+		for (int32 F = 0; F <= Frames; ++F)
+		{
+			const FVector From0 = World(Upper, F).GetTranslation(), Arm = World(Hand, F).GetTranslation() - From0;
+			Out = From0.X >= World(Hips, F).GetTranslation().X ? 1.0 : -1.0;
+			Sum += FMath::RadiansToDegrees(FMath::Atan2(Out * Arm.X, -Arm.Z));
+		}
+		const double Mean = Sum / (Frames + 1), Turn = FMath::Clamp(Mean - ArmsOut, 0.0, 25.0);
+		const FQuat Down(FVector::YAxisVector, FMath::DegreesToRadians(Out * Turn));
+		for (int32 F = 0; F <= Frames; ++F)
+		{
+			const FQuat Over = World(Ref.GetParentIndex(Upper), F).GetRotation();
+			Rot[Upper][F] = (Over.Inverse() * Down * Over * Rot[Upper][F]).GetNormalized();
+			if (F > 0) { Rot[Upper][F].EnforceShortestArcWith(Rot[Upper][F - 1]); }
+		}
+		UE_LOG(LogZS, Warning, TEXT("Crowd: %s on %s: arm%s hung %.1f degrees out, let down by %.1f."), *From->GetName(), *Body->GetName(), Side, Mean, Turn);
 	}
 	if (Gap.Num() > 0)
 	{

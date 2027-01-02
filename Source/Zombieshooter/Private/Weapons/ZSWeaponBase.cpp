@@ -1,4 +1,5 @@
 #include "Weapons/ZSWeaponBase.h"
+#include "Core/ZSCost.h"
 #include "Seal/ZSSealHold.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Core/ZSGameUserSettings.h"
@@ -905,6 +906,7 @@ void AZSWeaponBase::TickCharm(float DeltaSeconds)
 
 void AZSWeaponBase::Tick(float DeltaSeconds)
 {
+	const FZSCost CostHere(TEXT("guns"));
 	Super::Tick(DeltaSeconds);
 	TickCharm(DeltaSeconds);
 	if (Stats.bLaser)

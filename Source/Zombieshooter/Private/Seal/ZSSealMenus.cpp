@@ -336,7 +336,7 @@ namespace ZSSealMenus
 			P.Items.Reset();
 			const FZSSealState* St = State(PC.Get());
 			if (!St) { return; }
-			P.Subtitle = NSLOCTEXT("ZS", "SealPresetsSub", "Put together from the same pieces as everything else. Take one and change what you like.");
+			P.Subtitle = NSLOCTEXT("ZS", "SealPresetsSub", "Take one, then change what you like.");
 			const FKit Now = Current(PC.Get());
 			for (const FPreset& Pre : Presets())
 			{
@@ -904,6 +904,7 @@ namespace ZSSealMenus
 		const FZSSealState* St = State(PC.Get());
 		if (!St) { return; }
 		Carry(PC);
+		UE_LOG(LogZS, Log, TEXT("Seal menu: %d raids run, %d pieces of kit his."), St->Runs, St->OwnedKit.Num());
 		FZSMenuItem& Go = P.Items.Emplace_GetRef(Word(AZSGameMode_Seal::OperationTitle()), [PC]() { OpenBrief(PC); }, NSLOCTEXT("ZS", "SealDeploy2", "DEPLOY"), FText::GetEmpty());
 		Go.Image = UiPic(AZSGameMode_Seal::GetOperation() == 2 ? TEXT("OperationCity") : AZSGameMode_Seal::GetOperation() == 5 ? TEXT("OperationHosp") : AZSGameMode_Seal::GetOperation() == 4 ? TEXT("OperationLake") : AZSGameMode_Seal::GetOperation() == 3 ? TEXT("OperationRoof") : TEXT("Operation"));
 		P.Items.Emplace(NSLOCTEXT("ZS", "SealOperator", "OPERATOR"), [PC]() { OpenOperator(PC); }, FText::GetEmpty(), NSLOCTEXT("ZS", "SealOperD3", "WHAT YOU WEAR\nHelmets, carriers, clothing, gloves and boots, piece by piece."));

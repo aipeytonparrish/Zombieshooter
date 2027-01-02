@@ -573,7 +573,7 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 			if (Foot - RY > 130.f * K) { Detail(X0 + 2.f * K, RY + 14.f * K, LW, Foot, true); }
 			else
 			{
-				DrawSealShade(X0 + LW + 12.f * K, Y - 12.f * K, 330.f * K, 104.f * K, 0.78f, 1);   // (a sunlit village behind small grey words)
+				DrawSealShade(X0 + LW + 12.f * K, Y - 12.f * K, 360.f * K, 150.f * K, 0.8f, 1);   // (a sunlit village behind small grey words)
 				Detail(X0 + LW + 34.f * K, Y, 250.f * K, Foot, true);
 			}
 		}

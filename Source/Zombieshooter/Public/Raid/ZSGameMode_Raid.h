@@ -167,6 +167,7 @@ public:
 	bool bProgressSay = false;
 	/** Kuwait: the case went off with all of them in the building (the end page must not say they are still up). */
 	bool bBlownUp = false;
+	bool bFolkLost = false;      // (the bomb went off among the people)
 	/** The part of the city his telephone was last heard in. */
 	FVector OpsArea = FVector::ZeroVector;
 	float OpsAreaRadius = 0.f;
@@ -560,6 +561,8 @@ protected:
 	double NextRoofCheck = 0.0;
 	double LastCrack = -10.0;
 	bool bUnderRoof = false;
+	bool bRoomSound = false;
+	UPROPERTY(Transient) TObjectPtr<class UReverbEffect> RoomSound;
 	bool bRoofLast = false;
 	/** The squad's places were last worked out under this order. */
 	int32 SquadSlotsSerial = -1;
@@ -880,5 +883,6 @@ protected:
 	bool bNavChecked = false;
 	/** "ZSRaid quitwhenover": a test run ends itself a few seconds after the end screen (a picture first). */
 	bool bDevQuitWhenOver = false;
+	int32 DevSoakStage = 0;
 	int32 DevQuitStage = 0;
 };

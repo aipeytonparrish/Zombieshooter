@@ -166,6 +166,7 @@ void AZSCityTaxi::Seat(AZSRaidSoldier* Who, int32 Where)
 	Who->AddTickPrerequisiteActor(this);
 	Who->SetActorRelativeLocation(SeatAt(Where) + FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight()));
 	Who->SetActorRelativeRotation(FRotator::ZeroRotator);
+	Who->SetSitUp(true);
 	Who->SetMenuPose(5, FMath::FRand());
 	Who->SetRiding(true);
 }

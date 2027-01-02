@@ -686,6 +686,13 @@
 "radio": 1
 },
 {
+"who": "anchor",
+"key": "you had it in your hands next time bring it home",
+"file": "VO_anchor_i_0_00",
+"secs": 3.51,
+"radio": 1
+},
+{
 "who": "arabic_a",
 "key": "there by the wall",
 "file": "VO_arabic_a_0_00",

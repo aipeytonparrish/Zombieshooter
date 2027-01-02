@@ -218,7 +218,9 @@ void AZSHUD::DrawXP(const AZSGameState_Raid* GS, float Scale)
 	if (Age < 0.f || Age > Long || GS->LevelMade <= 0) { return; }
 	const float In = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(Age / 0.28f, 0.f, 1.f), 3.f), Al = In * FMath::Clamp((Long - Age) / 0.6f, 0.f, 1.f);
 	const bool bClock = GS->OpsClockEnd > 0.0;
-	const float PW = 430.f * Scale, PH = 96.f * Scale, X = (W - PW) * 0.5f, Y = (GS->StealthKnown > 0.f && GS->StealthKnown < 1.f ? 0.215f : bClock ? 0.165f : 0.095f) * H - 10.f * Scale * (1.f - In);
+	// (Under the code word and the new objective, when one of them is up: a boss down brings all three.)
+	const bool bWords = Now - GS->CodeWordTime < 8.5 || (Now - GS->ObjectiveTime < 4.8 && !GS->bAlarm);
+	const float PW = 430.f * Scale, PH = 96.f * Scale, X = (W - PW) * 0.5f, Y = (bWords ? 0.285f : GS->StealthKnown > 0.f && GS->StealthKnown < 1.f ? 0.215f : bClock ? 0.165f : 0.095f) * H - 10.f * Scale * (1.f - In);
 	DrawRect(FLinearColor(0.012f, 0.014f, 0.018f, 0.62f * Al), X, Y, PW, PH);
 	DrawRect(FLinearColor(Sand.R, Sand.G, Sand.B, Al), X + PW * 0.5f * (1.f - In), Y, PW * In, 2.5f * Scale);
 	const FString Head = GS->bNewRank ? TEXT("LEVEL UP  -  PROMOTED") : TEXT("LEVEL UP");

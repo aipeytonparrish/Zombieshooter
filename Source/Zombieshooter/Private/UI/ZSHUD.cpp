@@ -1,4 +1,5 @@
 #include "UI/ZSHUD.h"
+#include "Core/ZSCost.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Profile/ZSSaveGame.h"
 #include "UI/ZSIcons.h"
@@ -139,6 +140,7 @@ void AZSHUD::DrawDeployCard()
 
 void AZSHUD::DrawHUD()
 {
+	const FZSCost CostHere(TEXT("screen"));
 	Super::DrawHUD();
 	if (!Canvas)
 	{

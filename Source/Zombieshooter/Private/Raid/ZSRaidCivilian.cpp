@@ -96,18 +96,55 @@ namespace
 			FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CS), Output.Pose);
 		}
 
+		float ArmsDown = 0.f;
+
+		/** Each arm turned down about the line she faces along, until it hangs nine degrees from upright (the crowd's clips have the same: ZSCrowdBake). */
+		void LetArmsDown(FPoseContext& Output) const
+		{
+			const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+			const FReferenceSkeleton& Ref = Bones.GetReferenceSkeleton();
+			FCSPose<FCompactPose> CS;
+			CS.InitPose(Output.Pose);
+			auto Find = [&](const TCHAR* Name)
+			{
+				const int32 I = Ref.FindBoneIndex(FName(Name));
+				return I == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(I));
+			};
+			const FCompactPoseBoneIndex UL = Find(TEXT("upperarm_l")), UR = Find(TEXT("upperarm_r")), HL = Find(TEXT("hand_l")), HR = Find(TEXT("hand_r"));
+			for (const FCompactPoseBoneIndex X : { UL, UR, HL, HR }) { if (X.GetInt() == INDEX_NONE) { return; } }
+			const FVector SL = CS.GetComponentSpaceTransform(UL).GetLocation(), SR = CS.GetComponentSpaceTransform(UR).GetLocation();
+			const FVector Across = FVector::VectorPlaneProject(SL - SR, FVector::UpVector).GetSafeNormal();
+			TArray<FBoneTransform> New;
+			auto Turned = [&](FCompactPoseBoneIndex Upper, FCompactPoseBoneIndex Hand, const FVector& Out)
+			{
+				FTransform T = CS.GetComponentSpaceTransform(Upper);
+				const FVector Arm = CS.GetComponentSpaceTransform(Hand).GetLocation() - T.GetLocation();
+				const double Angle = FMath::RadiansToDegrees(FMath::Atan2(Arm | Out, -Arm.Z));
+				const double Turn = FMath::Clamp(Angle - 9.0, 0.0, 25.0) * ArmsDown;
+				T.SetRotation(FQuat(FVector::CrossProduct(Out, -FVector::UpVector).GetSafeNormal(), FMath::DegreesToRadians(Turn)) * T.GetRotation());
+				New.Emplace(Upper, T);
+			};
+			Turned(UL, HL, Across);
+			Turned(UR, HR, -Across);
+			New.Sort(FCompareBoneTransformIndex());
+			CS.SafeSetCSBoneTransforms(New);
+			FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(MoveTemp(CS), Output.Pose);
+		}
+
 		virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override
 		{
 			FZSLayeredAnimProxy::PreUpdate(InAnimInstance, DeltaSeconds);
 			const UZSCivilianAnimInstance* Me = CastChecked<UZSCivilianAnimInstance>(InAnimInstance);
 			Job = Me->GetJob();
 			Weight = FMath::SmoothStep(0.4f, 0.8f, Me->JobWeight());
+			ArmsDown = Me->ArmsDownWeight();
 			Ear = Me->IsDying() ? 0.f : Me->PhoneAtEar;
 			Eyes = Me->IsDying() ? 0.f : Me->PhoneAtEyes;
 		}
 
 		virtual void PostBlend(FPoseContext& Output) override
 		{
+			if (ArmsDown > 0.01f) { LetArmsDown(Output); }
 			if (Ear + Eyes > 0.01f) { HoldPhone(Output); return; }
 			const bool bHoe = Job == int32(EZSCivJob::Hoe), bStick = Job == int32(EZSCivJob::Elder);
 			if (Weight < 0.01f || !(bHoe || bStick)) { return; }
@@ -304,6 +341,24 @@ void UZSCivilianAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 }
 
 // ---- The man ----------------------------------------------------------------------------------------------------
+
+FLinearColor AZSRaidCivilian::ShadeOf(int32 i)
+{
+	// (As made; a cooler, darker cloth; a sandier one.)
+	static const FLinearColor Shade[Shades] = { FLinearColor(1.f, 1.f, 1.f), FLinearColor(0.66f, 0.72f, 0.84f), FLinearColor(1.02f, 0.82f, 0.62f) };
+	return Shade[FMath::Abs(i) % Shades];
+}
+
+void AZSRaidCivilian::Tint(USkinnedMeshComponent* On, const FLinearColor& Shade)
+{
+	for (int32 i = 0; On && i < On->GetNumMaterials(); ++i)
+	{
+		UMaterialInterface* Was = On->GetMaterial(i);
+		FLinearColor Had = FLinearColor::White;
+		if (!Was || !Was->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Tint")), Had)) { continue; }
+		if (UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Was, On)) { M->SetVectorParameterValue(TEXT("Tint"), Had * Shade); On->SetMaterial(i, M); }
+	}
+}
 
 AZSRaidCivilian::AZSRaidCivilian()
 {
@@ -530,6 +585,8 @@ void AZSRaidCivilian::Dress()
 			Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 			Body->SetAnimInstanceClass(UZSCivilianAnimInstance::StaticClass());
 			BodyAnim = Cast<UZSCivilianAnimInstance>(Body->GetAnimInstance());
+			if (BodyAnim) { BodyAnim->bArmsDown = IsWoman(); }
+			if (Cloth != FLinearColor::White) { Tint(Body, Cloth); }
 			return;
 		}
 	}
@@ -550,6 +607,7 @@ void AZSRaidCivilian::Dress()
 	Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 	Body->SetAnimInstanceClass(UZSCivilianAnimInstance::StaticClass());
 	BodyAnim = Cast<UZSCivilianAnimInstance>(Body->GetAnimInstance());
+	if (BodyAnim) { BodyAnim->bArmsDown = IsWoman(); }
 	for (UStaticMeshComponent* C : Clothes)
 	{
 		if (C)

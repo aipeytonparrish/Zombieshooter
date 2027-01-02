@@ -15,6 +15,7 @@
 #include "Zombieshooter.h"
 
 static TAutoConsoleVariable<float> CVarRaidSteps(TEXT("zs.Raid.Steps"), 1.f, TEXT("Missions: how loud the others' steps are (0 = silent, as it was)."));
+static TAutoConsoleVariable<int32> CVarTestHeadset(TEXT("zs.Test.Headset"), -1, TEXT("Tests: 1 = as if the Sound-Cancelling Headset were on, 0 = as if not, and every step goes to the log (-1: as he is dressed)."));
 
 void AZSRaidSoldier::TickSteps(float DeltaSeconds)
 {
@@ -77,9 +78,11 @@ void AZSRaidSoldier::TickSteps(float DeltaSeconds)
 	}
 	if (Sets[Set].Num() == 0) { return; }
 	// (Louder in a headset made for it: that is what it is sold for.)
-	const bool bHears = ZSSealKit::Current(this).Item[int32(ZSSealKit::ESlot::Ears)] == TEXT("EARS_DEFEND");
+	const int32 Try = CVarTestHeadset.GetValueOnGameThread();
+	const bool bHears = Try >= 0 ? Try > 0 : ZSSealKit::Current(this).Item[int32(ZSSealKit::ESlot::Ears)] == TEXT("EARS_DEFEND");
 	const float Volume = Loud * (bRun ? 1.f : bIsCrouched ? 0.35f : 0.7f) * (bOurs ? 0.45f : 1.f) * (bHears ? 1.5f : 1.f);
 	if (USoundBase* S = Sets[Set][FMath::RandHelper(Sets[Set].Num())].Get()) { UGameplayStatics::PlaySoundAtLocation(this, S, Feet, Volume, FMath::FRandRange(0.9f, 1.06f), 0.f, Fall.Get()); }
+	if (Try >= 0) { UE_LOG(LogZS, Log, TEXT("Steps: one at volume %.2f"), Volume); }
 	if (static bool bTold = false; !bTold)
 	{
 		bTold = true;

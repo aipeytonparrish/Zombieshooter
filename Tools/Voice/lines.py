@@ -137,6 +137,9 @@ SPEAKERS |= {"mako_g": TEAM_G, "brick_g": TEAM_G, "doc_g": TEAM_G, "anchor_g": [
 # ---- Round 10: the man in the city as he really looks (the first words for two of the three were false) ---
 SPEAKERS |= {"anchor_h": [("[calm] [professional]", [f"White beard, {w}, a {c} pack on his back." for w in ("brown shawl", "green vest") for c in ("red", "blue", "yellow", "black")])]}
 
+# ---- Round 10: lost on the way out of the valley, with what they came for in hand ---
+SPEAKERS |= {"anchor_i": [("[calm] [dry]", ["You had it in your hands. Next time, bring it home."])]}
+
 def parts(who, most=2400):
     """[(text to send, [(key, subtitle, said, take)])]"""
     out = []

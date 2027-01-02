@@ -244,15 +244,15 @@ void AZSPlayerController::UpdateMenuMouse()
 		MenuMouseAt = FVector2D(-1.f, -1.f);
 	}
 	if (!bWant) { return; }
+	// (Round 10: the wheel before anything else. Each notch hides the cursor, and behind the lines that give up without one it
+	// turned one row and then did nothing until the mouse was moved.)
+	if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) { MoveMenuSelection(0, 1); }
+	else if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) { MoveMenuSelection(0, -1); }
 	float X = 0.f, Y = 0.f;
 	if (!GetMousePosition(X, Y)) { return; }
 	const FVector2D At(X, Y);
 	if (MenuMouseAt.X < 0.f) { MenuMouseAt = At; }
 	const bool bLeft = WasInputKeyJustPressed(EKeys::LeftMouseButton), bRight = WasInputKeyJustPressed(EKeys::RightMouseButton);
-	// (Round 10: the wheel before anything else. Each notch hides the cursor, and behind the line that gives up without one it
-	// turned one row and then did nothing until the mouse was moved.)
-	if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) { MoveMenuSelection(0, 1); }
-	else if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) { MoveMenuSelection(0, -1); }
 	if (!bShowMouseCursor && (FVector2D::Distance(At, MenuMouseAt) > 6.f || bLeft)) { bShowMouseCursor = true; MenuMouseAt = At + FVector2D(9.f, 9.f); }
 	if (!bShowMouseCursor) { return; }
 	FZSMenuPage& P = MenuStack.Last();

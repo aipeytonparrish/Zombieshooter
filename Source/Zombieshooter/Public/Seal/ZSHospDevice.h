@@ -46,6 +46,8 @@ public:
 	void MakeSafe();
 	/** Where the eyes go while he works on it, and the wire's middle. */
 	FTransform GetView() const;
+	/** The lamp on his helmet, while he kneels at it. */
+	void Light(bool bOn);
 	FVector WireAt(int32 Wire) const;
 	/** Seconds left: the lamp blinks by it. */
 	float Left = 600.f;
@@ -59,6 +61,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Case;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Lamp;
 	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> Glow;
+	UPROPERTY(Transient) TObjectPtr<class UPointLightComponent> Torch;
 	int32 Pointed = -1;
 	float BlinkIn = 0.f, On = 0.f, Shake = 0.f;
 	bool bSafe = false;

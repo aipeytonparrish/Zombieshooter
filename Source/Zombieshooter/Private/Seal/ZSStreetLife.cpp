@@ -39,12 +39,13 @@ namespace
 	// The clips, in the order Tools/City/import_city.py puts them into every body's provider, with the pace each was made at (cm/s; Tools/Body/clip_pace.py measures it).
 	enum EClip : int32 { Idle, IdleB, WalkClip, RunClip, FleeClip, CowerClip, Talk, Stall, Tea, Elder, Clips };
 	constexpr float ClipPace[Clips] = { 0.f, 0.f, 174.f, 386.f, 261.f, 0.f, 0.f, 0.f, 0.f, 0.f };
-	constexpr int32 People = 5;
+	constexpr int32 People = 5, Shades = AZSRaidCivilian::Shades;      // (five bodies, each in three shades of cloth: no twins side by side. Round 10.)
 	#define ZS_CROWD_PROVIDER TEXT("/Game/ZS_Imported/City/Crowd/TP_%s_%d.TP_%s_%d")
 	/** The desert city has people of its own. */
 	bool Gulf() { return AZSRaidTerrain::SealPlace == 4; }
 	constexpr float Cycle = 30.f, GreenFor = 12.5f;      // (seconds: a street's green, a breath, the other's)
 	TWeakObjectPtr<AZSStreetLife> GLife;
+
 
 	TArray<double> Numbers(const TSharedPtr<FJsonValue>& V)
 	{
@@ -132,10 +133,10 @@ void AZSStreetLife::Begin(int32 HowMany, int32 HowManyCars)
 	}
 
 	// ---- The bodies: one component for each of the five, the same clips for all ----
-	for (int32 i = 0; i < People; ++i)
+	for (int32 i = 0; i < People * Shades; ++i)
 	{
-		USkeletalMesh* Mesh = BodyOf(i);
-		UAnimSequenceTransformProviderData* Data = LoadObject<UAnimSequenceTransformProviderData>(nullptr, *FString::Printf(ZS_CROWD_PROVIDER, Gulf() ? TEXT("Gulf") : TEXT("Civ"), i, Gulf() ? TEXT("Gulf") : TEXT("Civ"), i), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		USkeletalMesh* Mesh = BodyOf(i % People);
+		UAnimSequenceTransformProviderData* Data = LoadObject<UAnimSequenceTransformProviderData>(nullptr, *FString::Printf(ZS_CROWD_PROVIDER, Gulf() ? TEXT("Gulf") : TEXT("Civ"), i % People, Gulf() ? TEXT("Gulf") : TEXT("Civ"), i % People), nullptr, LOAD_NoWarn | LOAD_Quiet);
 		UInstancedSkinnedMeshComponent* C = nullptr;
 		UAnimSequenceTransformProviderDataInstance* M = nullptr;
 		if (Mesh && Data)
@@ -152,6 +153,7 @@ void AZSStreetLife::Begin(int32 HowMany, int32 HowManyCars)
 			C->SetCullDistances(Far - 2000, Far);
 			C->SetHasPerInstancePrevTransforms(true);
 			C->RegisterComponent();
+			if (i >= People) { AZSRaidCivilian::Tint(C, AZSRaidCivilian::ShadeOf(i / People)); }
 			M = UAnimSequenceTransformProviderDataInstance::CreateAnimSequenceTransformProviderDataInstance(Data, C);
 			C->SetTransformProvider(M);
 		}
@@ -166,6 +168,7 @@ void AZSStreetLife::Begin(int32 HowMany, int32 HowManyCars)
 		static const uint8 Draw[] = { 0, 0, 0, 1, 2, 3, 4, 4, 4, 0 }, DrawGulf[] = { 0, 0, 0, 1, 1, 1, 2, 2, 3, 4 };
 		P.Body = (Gulf() ? DrawGulf : Draw)[R.RandHelper(UE_ARRAY_COUNT(Draw))];
 		for (int32 k = 0; k < People && !Bodies[P.Body]; ++k) { P.Body = (P.Body + 1) % People; }
+		P.Body += People * R.RandHelper(Shades);
 		if (!Bodies[P.Body]) { return; }
 		P.Z = AZSSealMap::HeightAt(P.At.X, P.At.Y);
 		P.Track = Movers[P.Body]->AllocateTrack();
@@ -792,7 +795,8 @@ void AZSStreetLife::Strike(int32 Who, const FVector& Direction, AController* By,
 	if (!C) { return; }
 	C->Home = FVector(P.At, P.Z);
 	C->HomeYaw = P.Yaw;
-	C->Look = P.Body + (Gulf() ? 200 : 0);
+	C->Look = P.Body % People + (Gulf() ? 200 : 0);
+	C->Cloth = AZSRaidCivilian::ShadeOf(P.Body / People);
 	C->bStays = true;
 	C->FinishSpawning(At);
 	FPointDamageEvent E;

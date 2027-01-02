@@ -84,6 +84,7 @@ AZSRaidCivilian* AZSGameMode_Raid::SpawnCivilian(const FVector2D& Home, float Ya
 	Civ->Shelter = FVector(Shelter, FloorZ);
 	Civ->bStays = bStays;
 	Civ->Look = Look;
+	if (AZSRaidTerrain::IsSealTheatre() && (Look < 100 || Look >= 200)) { Civ->Cloth = AZSRaidCivilian::ShadeOf(Civilians.Num()); }      // (not the doctors' white)
 	Civ->Job = static_cast<EZSCivJob>(Job);
 	for (const FVector2D& P : Walk)
 	{

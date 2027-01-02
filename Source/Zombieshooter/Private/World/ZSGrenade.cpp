@@ -208,7 +208,7 @@ void AZSGrenade::Explode()
 		const bool bBehind = Raid && GetWorld()->LineTraceSingleByChannel(Wall, C + FVector(0.f, 0.f, 30.f), P->GetActorLocation() + FVector(0.f, 0.f, 40.f), ECC_Visibility, WQ) && !Cast<APawn>(Wall.GetActor());
 		if (D < Radius * 0.6f && !bBehind)
 		{
-			UGameplayStatics::ApplyDamage(P, 10.f + 35.f * (1.f - D / (Radius * 0.6f)), nullptr, this, UDamageType::StaticClass());
+			UGameplayStatics::ApplyDamage(P, (10.f + 35.f * (1.f - D / (Radius * 0.6f))) * (Raid ? 2.f : 1.f), nullptr, this, UDamageType::StaticClass());      // (in the raid as theirs does to him: at his feet, most of his life)
 			AZSHUD::AddScreenBlood(P, 0.25f);
 		}
 	}

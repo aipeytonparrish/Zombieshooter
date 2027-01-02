@@ -321,6 +321,7 @@ void AZSGameMode_Hosp::Kneel(AZSPlayerCharacter* Me, bool bDown)
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	if (!PC || bKneeling == bDown || !Device) { return; }
 	bKneeling = bDown;
+	Device->Light(bDown);
 	if (bDown)
 	{
 		if (UZSWeaponComponent* W = Me->GetWeaponComponent()) { W->SetTriggerHeld(false); W->SetADSHeld(false); }
@@ -450,7 +451,7 @@ void AZSGameMode_Hosp::Detonate()
 {
 	if (IsMissionOver()) { return; }
 	Blast(CaseAt() + FVector(0.0, 0.0, 90.0), 20000.f);
-	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->OpsClockEnd = -1.0; GS->Defuse.bOn = false; GS->bBlownUp = true; }
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->OpsClockEnd = -1.0; GS->Defuse.bOn = false; GS->bBlownUp = GS->bFolkLost = true; }
 	if (bKneeling) { if (AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0))) { Kneel(Me, false); } }
 	UE_LOG(LogZS, Log, TEXT("AMBER WARD: it went off."));
 	Finish(false, LOCTEXT("HospBoom", "The hospital is gone, and everybody in it."));
@@ -587,6 +588,14 @@ bool AZSGameMode_Hosp::DevExtra(const FString& What, float A)
 		Me->TeleportTo(At + FVector(0.0, 0.0, 95.0), FRotator(0.f, Yaw, 0.f), false, true);
 		if (AController* C = Me->GetController()) { C->SetControlRotation(FRotator(-18.f, Yaw, 0.f)); }
 		if (A > 0.f) { Kneel(Me, true); }
+		return true;
+	}
+	if (What == TEXT("clock"))
+	{
+		// (Tests: so many seconds left, and "clock -1": a wrong wire now.)
+		if (A > 0.f) { ClockEnd = GetWorld()->GetTimeSeconds() + A; if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->OpsClockEnd = ClockEnd; } }
+		UE_LOG(LogZS, Log, TEXT("PROVE clock: %.1f s left."), ClockEnd - GetWorld()->GetTimeSeconds());
+		if (A < 0.f) { CutWire(Puzzle.Wires.IndexOfByKey(Puzzle.Order.Last())); UE_LOG(LogZS, Log, TEXT("PROVE clock, after a wrong wire: %.1f s left."), ClockEnd - GetWorld()->GetTimeSeconds()); }
 		return true;
 	}
 	if (What == TEXT("cut")) { if (A >= 0.f) { Chosen = int32(A); CutWire(Chosen); } else { const int32 W = Puzzle.Wires.IndexOfByKey(Puzzle.Order[FMath::Min(NextWire, Puzzle.Order.Num() - 1)]); Chosen = W; CutWire(W); } return true; }

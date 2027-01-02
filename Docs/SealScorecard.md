@@ -360,3 +360,60 @@ win shows that the mission can be won, not that it is fair. "Packaged" is the ga
 
 **Average 9.1. No category is a 9.5, and it would not be honest to write one.** What is left needs the owner: their ear for the voices, their hands on the guns, their word on
 how hard it is, and their answers on the holds.
+
+## Round 10 (1 and 2 January 2027)
+
+The owner asked for two bug hunts of at least fifty, each written down, mended and seen gone, then strict scores and a build to play. The lists are in
+[SealBugs.md](SealBugs.md).
+
+What was done:
+
+- **Two hunts.** 70 faults in the first list, 93 in the second. 156 of them seen gone in a run, each with the run that shows it; the rest have an empty box and the reason.
+- **The dark hides you again.** At the lake a man in full darkness was seen and hit as if it were day once the alarm had gone. That was the game's fault, not the test player's, and it is why nobody could win there.
+- **Kuwait stays alive.** People no longer vanish from a whole district at the first shot: the near streets run and hide, the next ones go on.
+- **Your fight, not the team's.** The team leaves the man in your sights to you and fires less when you are in the fight.
+- **Things that took your hands off the game** are out: the roll, the wall magnet and the workshop figures left over from older games, and a crouch that lay you down.
+- **Words.** What is said over the radio is larger, is not printed over markers or other words, is spoken to its end, and fits what happened.
+- **The taxi** has a cabin that is not torn, and a mate who sits up in it. **Rooms** sound like rooms for every shot and step, not only yours.
+- **Your progress survives a power cut.** The game keeps the save before the newest one and reads it when the newest will not open. It also stops by itself when another window comes in front or the controller goes.
+- **For more players.** Every key can be put on another (it swaps with whatever had it), the spoken words come in three sizes, and what a button is doing stands on a dark plate.
+- **Music**, for the first time, in the main menu only, with a volume of its own. Nobody has listened to it yet but a level meter.
+- **The lake tells you how it is won.** As you come out of the water MAKO says it is lit like a ball game and the power can be cut, and warns you when you stand in the light.
+- **Whoever hits you becomes the team's first target**, at once if it happens in a room. In a package before this, one fighter at 5 m hit the player four times in four seconds with three team mates near.
+- **A bystander shields both sides.** The team never fired through the people in the street, but the fighters did, and in one alley that put all four of you down in thirty seconds. Now neither side hits through them.
+- **Fuller streets.** 1,300 people in the city (640 before); along Kuwait's avenue 110 more lie low or run by the shop fronts, and nobody crouches at the sandbags you must shoot over.
+- **The test player was half of the trouble.** It would not fire in the crowded city, walked past the lake's power box, and ran for the boat past men it did not answer. Mended, so that a loss now says something about the game.
+
+### Every mission played, and whether the player could be hurt (HARDCORE, the packaged game, menu to debrief)
+
+Every line below is a test player **who could be hurt**. "Earlier package" means one from the same night, before the last fixes.
+
+| Mission | The last package | Earlier packages this round |
+|---|---|---|
+| COLD LANTERN, valley | Lost `v9` (334 s, 45 of 76 down: you 20, the team 30) | Lost `v2` (347 s); `v1` ran out of time with 71 of 76 down; lost `v6` (278 s, four hits in five seconds from 8 to 16 m), `v7` (278 s: two rifle hits at 75 m and a grenade MAKO had called); lost `v8` (620 s, the closest: the chief dead, the records in hand, 71 of 77 down, killed on the way out). On STANDARD lost `vs` (118 s, one rocket) and `vs2` (208 s, a grenade at the feet), before a hit hurt less there |
+| PAPER KITE, city | Lost `c10` (206 s): the man with the telephone stopped with one clean shot and 271 s on the clock, nobody hurt; then four hits in four seconds from 14 to 25 m by the paymaster's yard (fault 163) | **Won `c1`** (595 s, $19,240); lost `c2` (334 s), `c4` (235 s: the test player would not fire, mended), `c6` (130 s: shot through a crowd, mended as 155); lost `c7` (151 s: missed his one shot at the man, who set it off); lost `c8` (247 s) and `c9` (191 s): in both the man stopped with one clean shot, then killed in the street by the paymaster's yard |
+| LONG DUSK, roof | **Won `r9`** (36 s, $16,000): two rounds, two men, never hit | **Won `r2`** (65 s, $14,000), `r7` (33 s, two rounds, two men). **Won `r8`** (43 s, $16,000) |
+| STILL WATER, lake | Lost `l9` (173 s, 28 of 53 down): power cut at 106 s, the alarm, two rifle hits from 51 and 33 m, then a grenade the test player did not run from | **Won `l1`** (339 s, $11,000), the first win there in a packaged game; lost `l2` (269 s), `l3x` (90 s), `l4` (153 s). **Won `l5`** (460 s, $11,000, hit 8 times, all home). **Won `l7`** (282 s, $12,500, never hit, all home). Lost `l8` (149 s: power cut, the alarm, a grenade BRICK had called) |
+| AMBER WARD, Kuwait | **Won `k9`** (598 s, $17,500): 48 of 48 down (you 16, the team 49), the bomb safe with 228 s left and no wrong wire, hit 6 times, all home | Lost `k3x` (264 s, shot a civilian), `k4` (589 s: 48 of 48 down and the bomb safe, killed on the way out), `k5` (388 s), `k6` (704 s: 47 of 48 down, the test player stuck at a stair rail until the bomb went off, mended). **Won `k7`** (727 s, $15,000, hit 7 times, 48 of 48 down, the bomb safe, all home). **Won `k8`** (681 s, $15,000, hit 4 times, all home) |
+
+| Category | Round 9 | Now | Evidence | What keeps it from 9.5 |
+|---|---|---|---|---|
+| Insertion scene | 9.3 | 9.4 | Five rides, taxi cabin mended, mate sits up (`zi`, `xn` pictures) | The rides cannot be looked round freely, and two of the five share most of their shots |
+| Map and environment | 9.4 | 9.4 | People along Kuwait's avenue to the horizon (`zi5`), 1,300 in the city (`zo2`) | The same house fronts come back, and most doors are shut |
+| Lighting and atmosphere | 9.4 | 9.4 | Shade you can see into; the lake is truly dark when the power is cut | Walls in shade close by still look flat |
+| SEALs and outfits | 9.3 | 9.3 | 521 body files checked, none wrong | Some pieces look modelled, not sewn; your own sleeves are plain up close |
+| Enemies | 9.3 | 9.3 | Fighters give up, limp and call each other (round 9); nothing new to see this round | Twins in the crowds and among the fighters |
+| Guns: look | 9.3 | 9.3 | The grenade and the bomb were remade; the guns were not touched | The second set of holds has not been approved |
+| Guns: feel | 8.0 | 8.0 (provisional) | Not touched: that needs your word | Your hands on it |
+| Sound | 8.6 | 8.8 (provisional) | Rooms sound like rooms, lines are spoken to their end, music in the menu | Nobody has listened to any of it; judged from files and logs |
+| Animation | 9.1 | 9.1 | 521 body files checked, none wrong. In play usually 1 look in 100 or fewer is wrong, but two of the last games ended `BODY CHECK FAIL`: Kuwait (3.0 %, one doctor with their feet under the floor) and the city (2.9 %, feet slipping in a sprint) | A hand or a foot still slips for a moment in a turn, and now and then a man stands a little deep in a step |
+| Enemy and squad AI | 9.2 | 9.3 | The team leaves your man to you and answers whoever hits you | In Kuwait your team still does most of the work |
+| Mission flow and tension | 9.4 | 9.4 | Five missions, menu to debrief; each new order waits its turn | The roof is over in under a minute if you find them fast |
+| Difficulty | 8.5 | 8.5 (provisional) | In the last package, on HARDCORE, the test player won Kuwait and the roof and lost the valley, the city and the lake. The lake can be won now (three times tonight in earlier packages, never in a package before this round) | The valley, first in the menu, was not won in a package tonight, and the yard in the city kills in seconds. No person has judged it |
+| HUD and menus | 9.4 | 9.4 | Every key can be changed, three sizes of words, nothing printed over the warnings | No person has played it on a controller yet; the city screen carries a lot of small words |
+| Rewards | 9.3 | 9.3 | The pay pages add up; your progress survives a power cut | Whether it keeps you coming back needs weeks of play |
+| Performance | 9.2 | 9.2 | Packaged at 1920x1080, held to 60, nine missions in two sittings (in the two packages before the last): 53 to 59 a second on average, memory steady at 2.4 to 3.9 GB | One city start in nine stuttered for two seconds |
+| Stability | 9.0 | 9.2 | More than 35 packaged missions tonight, none crashed; six in a row in one sitting (in an earlier package tonight); the save has a spare copy | No long sitting by a person yet |
+
+**Average 9.14 (round 9: 9.11). No category is a 9.5.** The owner asked for 9.5 in every one, judged hard, and none has earned it yet. The lowest three wait for them: their hands on the
+guns, their ear for the sound, and their word on how hard it is.

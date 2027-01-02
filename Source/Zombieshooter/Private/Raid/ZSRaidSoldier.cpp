@@ -3356,7 +3356,7 @@ bool AZSRaidSoldier::FireOneShot()
 	const FVector Dir = (At - Muzzle).GetSafeNormal();
 
 	// The team never fires with a civilian on the line (the village, the compound's workers).
-	if (Team == EZSRaidTeam::Seal && Raid.IsValid() && Raid->IsCivilianInLine(Muzzle, At, 75.f))
+	if (Team == EZSRaidTeam::Seal && Raid.IsValid() && Raid->IsCivilianInLine(Muzzle, At, AZSRaidTerrain::IsSealTheatre() && Dist < 1500.f ? 55.f : 75.f))
 	{
 		++GZSTeamWhy[4];
 		return false;
@@ -3443,6 +3443,9 @@ bool AZSRaidSoldier::FireOneShot()
 	{
 		bOnTarget = false;   // (round 5: fired blind over his cover)
 	}
+	// (Somebody in the way is in the way of both: his men held their fire for the people in an alley, and the fighters shot all four of them
+	// through the same people.)
+	if (bOnTarget && Team == EZSRaidTeam::Hostile && Raid.IsValid() && AZSRaidTerrain::IsSealTheatre() && Raid->IsCivilianInLine(Muzzle, At, 42.f)) { bOnTarget = false; }
 	// The team leader is only hit so often, however many rifles are on him: the further the shooter, the longer
 	// between hits. (Four or five hits kill him: this is what gives him the time to do something about it.)
 	const bool bAtLeader = Team == EZSRaidTeam::Hostile && Enemy == UGameplayStatics::GetPlayerPawn(this, 0);

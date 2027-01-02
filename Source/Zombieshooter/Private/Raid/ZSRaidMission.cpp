@@ -1636,6 +1636,9 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	}
 	while (BotPath.IsValidIndex(BotPathIndex) && BotPathIndex < BotPath.Num() - 1 && FVector::Dist2D(Feet, BotPath[BotPathIndex]) < 90.f)
 	{
+		// (Round the corner only once the way beyond it is open: at the head of the hospital's stairs he pushed at the railing for four minutes, till the bomb went off.)
+		FVector Shut;
+		if (AZSRaidTerrain::IsSealTheatre() && FVector::Dist2D(Feet, BotPath[BotPathIndex]) > 28.f && UNavigationSystemV1::NavigationRaycast(GetWorld(), Feet, BotPath[BotPathIndex + 1], Shut)) { break; }
 		++BotPathIndex;
 	}
 	const FVector Next = BotPath.IsValidIndex(BotPathIndex) ? BotPath[BotPathIndex] : Goal;

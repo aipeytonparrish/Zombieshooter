@@ -624,6 +624,8 @@ void AZSStreetLife::Shelter()
 			const FVector Chest(Mid, AZSSealMap::HeightAt(Mid.X, Mid.Y) + 80.0);
 			FHitResult Wall;
 			if (!GetWorld()->LineTraceSingleByChannel(Wall, Chest, Chest + FVector(Side * 900.0, 0.0), ECC_WorldStatic, Q) || Wall.bStartPenetrating || FMath::Abs(Wall.ImpactNormal.Z) > 0.3) { continue; }
+			// (A wall, not the sandbags or a car somebody may have to shoot over: it goes on above a man's head.)
+			if (const FVector Up(0.0, 0.0, 130.0), On = FVector(Side * 70.0, 0.0); !GetWorld()->LineTraceTestByChannel(Wall.ImpactPoint + Up - On, Wall.ImpactPoint + Up + On, ECC_WorldStatic, Q)) { continue; }
 			const FVector2D At = FVector2D(Wall.ImpactPoint) + FVector2D(Wall.ImpactNormal).GetSafeNormal() * FMath::FRandRange(48.0, 75.0);
 			const float Z = AZSSealMap::HeightAt(At.X, At.Y);
 			bool bFree = !SeenByHim(At, Z, bGlass ? 30000.f : 7000.f);
@@ -709,6 +711,7 @@ void AZSStreetLife::Line()
 		FHitResult Wall;
 		if (!GetWorld()->LineTraceSingleByChannel(Wall, Chest, Chest + FVector(Side * 3200.0, 0.0), ECC_WorldStatic, Q) || Wall.bStartPenetrating || FMath::Abs(Wall.ImpactNormal.Z) > 0.3) { continue; }
 		if (Cast<APawn>(Wall.GetActor())) { continue; }
+		if (const FVector Up(0.0, 0.0, 130.0), On = FVector(Side * 70.0, 0.0); !GetWorld()->LineTraceTestByChannel(Wall.ImpactPoint + Up - On, Wall.ImpactPoint + Up + On, ECC_WorldStatic, Q)) { continue; }
 		const FVector2D At = FVector2D(Wall.ImpactPoint) + FVector2D(Wall.ImpactNormal).GetSafeNormal() * FMath::FRandRange(50.0, 80.0);
 		const float Z = AZSSealMap::HeightAt(At.X, At.Y);
 		// (What stands in the road is for whoever has to fight there: nearly all of them keep to the shop fronts.)

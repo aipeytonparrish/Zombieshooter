@@ -2,12 +2,14 @@
 // of the radio under each line, the truck's engine, and the crack of a round going past your head. One stereo voice,
 // filled on the audio thread from a handful of numbers the game thread sets. (Part of AZSGameMode_Raid.)
 
+#include "Seal/ZSSealMap.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Raid/ZSRaidTruck.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "War/ZSWarTank.h"
 #include "EngineUtils.h"
 #include "Raid/ZSRaidLayout.h"
+#include "Raid/ZSVoices.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "Components/AudioComponent.h"
@@ -23,6 +25,7 @@ static TAutoConsoleVariable<float> CVarRaidRadioVolume(TEXT("zs.Raid.RadioVolume
 static TAutoConsoleVariable<float> CVarRaidEngineVolume(TEXT("zs.Raid.EngineVolume"), 1.f, TEXT("Raid: loudness of the truck's engine (1 = as tuned, 0 = off)."));
 static TAutoConsoleVariable<float> CVarRaidShotBoom(TEXT("zs.Raid.ShotBoom"), 1.f, TEXT("Raid: loudness of the made layer under every shot - the low thump and the desert's rolling echo, delayed and panned by how far off the shooter is (1 = as tuned, 0 = off)."));
 static TAutoConsoleVariable<float> CVarSealLifeVolume(TEXT("zs.Seal.LifeVolume"), 1.f, TEXT("SEAL raid: loudness of the valley's own sounds, the birds and the compound's generator (1 = as tuned, 0 = off)."));
+static float LifeVolume() { return CVarSealLifeVolume.GetValueOnGameThread() * UZSVoices::Ambience(); }
 static TAutoConsoleVariable<float> CVarRaidSirenVolume(TEXT("zs.Raid.SirenVolume"), 1.f, TEXT("Raid: loudness of the compound's alarm siren (1 = as tuned, 0 = off)."));
 static TAutoConsoleVariable<float> CVarRaidCrackVolume(TEXT("zs.Raid.CrackVolume"), 1.f, TEXT("Raid: loudness of rounds cracking past you (1 = as tuned, 0 = off)."));
 
@@ -501,11 +504,11 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 		}
 	}
 	// ---- The valley: the generator in the compound's yard, and a bird now and then until the shooting starts ----
-	if (bValley && bOn && CVarSealLifeVolume.GetValueOnGameThread() > 0.f)
+	if (bValley && bOn && LifeVolume() > 0.f && AZSSealMap::GetPlaceNow() == 0)
 	{
 		const FVector To = FVector(11300.f, 1500.f, 1150.f) - Ear;
 		const float D = To.Size(), Close = FMath::Clamp(1.f - (D - 200.f) / 4200.f, 0.f, 1.f);
-		if (const float Gain = 0.42f * Close * Close * (bUnderRoof ? 0.5f : 1.f) * CVarSealLifeVolume.GetValueOnGameThread(); Gain > 0.004f && Gain > EngL + EngR)
+		if (const float Gain = 0.42f * Close * Close * (bUnderRoof ? 0.5f : 1.f) * LifeVolume(); Gain > 0.004f && Gain > EngL + EngR)
 		{
 			const float Side = D > 150.f ? FVector::DotProduct(To / D, FRotationMatrix(Facing).GetScaledAxis(EAxis::Y)) : 0.f;
 			EngL = Gain * FMath::Sqrt(0.5f * (1.f - 0.7f * Side));
@@ -518,7 +521,7 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 			static TWeakObjectPtr<UAudioComponent> GInsects;
 			static float GInsectsAt = 0.f;
 			const float Hush = Now - LastLoudShot > 14.0 ? 1.f : 0.12f;
-			const float Want = bMenu || GS->Phase == EZSRaidPhase::Briefing || GS->Phase == EZSRaidPhase::Insertion ? 0.f : 0.14f * Hush * (bUnderRoof ? 0.3f : 1.f) * CVarSealLifeVolume.GetValueOnGameThread();
+			const float Want = bMenu || GS->Phase == EZSRaidPhase::Briefing || GS->Phase == EZSRaidPhase::Insertion ? 0.f : 0.14f * Hush * (bUnderRoof ? 0.3f : 1.f) * LifeVolume();
 			if (Want > 0.f && (!GInsects.IsValid() || GInsects->GetWorld() != GetWorld() || !GInsects->IsPlaying()))
 			{
 				static const TCHAR* Path = TEXT("/Game/UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Insects/NightInsects.NightInsects");
@@ -540,14 +543,14 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 				if (USoundBase* Call = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Birds/%s.%s"), *Bird, *Bird), nullptr, LOAD_NoWarn | LOAD_Quiet))
 				{
 					const FVector From = Ear + FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector() * 900.f + FVector(0.f, 0.f, 250.f);
-					UGameplayStatics::PlaySoundAtLocation(this, Call, From, (bUnderRoof ? 0.05f : 0.13f) * CVarSealLifeVolume.GetValueOnGameThread(), FMath::FRandRange(0.85f, 1.05f));
+					UGameplayStatics::PlaySoundAtLocation(this, Call, From, (bUnderRoof ? 0.05f : 0.13f) * LifeVolume(), FMath::FRandRange(0.85f, 1.05f));
 				}
 			}
 		}
 	}
 	// ---- The siren on the compound's roof, from a few seconds after the alarm for about a minute ----
 	float SirenL = 0.f, SirenR = 0.f;
-	if (GS->bAlarm && GS->AlarmTime > 0.f)
+	if (GS->bAlarm && GS->AlarmTime > 0.f && AZSSealMap::GetPlaceNow() == 0)
 	{
 		const float Since = static_cast<float>(Now) - GS->AlarmTime;
 		const float Life = FMath::Clamp((Since - 0.5f) / 2.f, 0.f, 1.f) * FMath::Clamp(((bValley ? 32.f : 70.f) - Since) / 12.f, 0.f, 1.f);
@@ -560,7 +563,7 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 	}
 	Synth->SirenL.store(SirenL * Scene, std::memory_order_relaxed);
 	Synth->SirenR.store(SirenR * Scene, std::memory_order_relaxed);
-	Synth->Wind.store(Wind * Scene * CVarRaidWindVolume.GetValueOnGameThread() * (bUnderRoof ? 0.5f : 1.f), std::memory_order_relaxed);
+	Synth->Wind.store(Wind * Scene * UZSVoices::Ambience() * CVarRaidWindVolume.GetValueOnGameThread() * (bUnderRoof ? 0.5f : 1.f), std::memory_order_relaxed);
 	Synth->WindDull.store(bUnderRoof ? 1.f : 0.f, std::memory_order_relaxed);
 	Synth->EngineL.store(EngL * Scene, std::memory_order_relaxed);
 	Synth->EngineR.store(EngR * Scene, std::memory_order_relaxed);
@@ -568,12 +571,12 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 	Synth->Radio.store((bOn ? 1.f : 0.f) * (bMenu ? 0.f : 1.f) * CVarRaidRadioVolume.GetValueOnGameThread(), std::memory_order_relaxed);
 }
 
-void AZSGameMode_Raid::AudioRadio(const FString& Line)
+void AZSGameMode_Raid::AudioRadio(const FString& Line, float Seconds)
 {
 	if (Synth.IsValid())
 	{
 		// (About as long as the line takes to say.)
-		Synth->RadioSeconds.store(FMath::Clamp(0.5f + Line.Len() * 0.045f, 0.9f, 5.f), std::memory_order_relaxed);
+		Synth->RadioSeconds.store(Seconds > 0.f ? FMath::Clamp(Seconds, 0.5f, 14.f) : FMath::Clamp(0.5f + Line.Len() * 0.045f, 0.9f, 5.f), std::memory_order_relaxed);
 		Synth->RadioSerial.fetch_add(1, std::memory_order_relaxed);
 		++RadioClicks;
 	}

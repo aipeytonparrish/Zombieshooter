@@ -1,4 +1,7 @@
 #include "Seal/ZSGameMode_Ops.h"
+#include "Core/ZSCost.h"
+#include "Raid/ZSVoices.h"
+#include "Components/AudioComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
@@ -6,6 +9,9 @@
 #include "Combat/ZSHealthComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/StaticMesh.h"
 #include "Components/PointLightComponent.h"
 #include "Core/ZSCharacterCatalog.h"
 #include "Core/ZSGameUserSettings.h"
@@ -15,6 +21,8 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Player/ZSPlayerController.h"
 #include "Raid/ZSRaidCivilian.h"
@@ -25,6 +33,7 @@
 #include "Seal/ZSCityMan.h"
 #include "Seal/ZSSealGuns.h"
 #include "Seal/ZSSealMap.h"
+#include "Seal/ZSSealTruck.h"
 #include "Weapons/ZSBallistics.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "Weapons/ZSWeaponCatalog.h"
@@ -33,6 +42,7 @@
 
 #define LOCTEXT_NAMESPACE "ZSOps"
 
+static TAutoConsoleVariable<int32> CVarOpsWhy(TEXT("zs.Ops.Why"), 0, TEXT("City, tests: 1 writes down where every man of the convoy stands and whether he has a way to you."));
 static TAutoConsoleVariable<int32> CVarOpsAll(TEXT("zs.Ops.All"), 1, TEXT("1 = the menu offers PAPER KITE and LONG DUSK as well."));
 static TAutoConsoleVariable<int32> CVarCityPeople(TEXT("zs.City.People"), 640, TEXT("PAPER KITE: how many people are in the streets (read when the level starts)."));
 static TAutoConsoleVariable<int32> CVarCityCars(TEXT("zs.City.Cars"), 60, TEXT("PAPER KITE: how many cars are moving (hundreds more stand at the kerbs)."));
@@ -40,6 +50,7 @@ static TAutoConsoleVariable<float> CVarCityClock(TEXT("zs.City.Clock"), 420.f, T
 static TAutoConsoleVariable<float> CVarCityTrigger(TEXT("zs.City.Trigger"), 14.f, TEXT("PAPER KITE: seconds he needs to set it off once he knows they are there."));
 static TAutoConsoleVariable<int32> CVarCityLookAlikes(TEXT("zs.City.LookAlikes"), 11, TEXT("PAPER KITE: other men with telephones who look something like him."));
 static TAutoConsoleVariable<int32> CVarCityDen(TEXT("zs.City.Den"), -1, TEXT("PAPER KITE, tests: which of the four houses the planner is in (-1 = drawn anew each time)."));
+static TAutoConsoleVariable<float> CVarRoofGlint(TEXT("zs.Roof.Glint"), 300.f, TEXT("LONG DUSK: how bright the sun is in an enemy scope, a second and a half before each shot."));
 static TAutoConsoleVariable<float> CVarRoofClock(TEXT("zs.Roof.Clock"), 180.f, TEXT("LONG DUSK: seconds to stop both rifles (or, with zs.Roof.PerSniper 1, each of them)."));
 static TAutoConsoleVariable<int32> CVarRoofPer(TEXT("zs.Roof.PerSniper"), 0, TEXT("LONG DUSK: 0 = the clock is for both together, 1 = it starts again for the second."));
 static TAutoConsoleVariable<int32> CVarRoofMisses(TEXT("zs.Roof.Misses"), 3, TEXT("LONG DUSK: this many misses and they have found you."));
@@ -123,8 +134,57 @@ void AZSGameMode_Ops::Blast(const FVector& At, float Reach)
 	if (AZSStreetLife* Street = AZSStreetLife::Get(GetWorld())) { Street->Scare(At, Reach); }
 }
 
+static void Carry(FSoundAttenuationSettings& A, float Near, float Far)
+{
+	A.bAttenuate = A.bSpatialize = true;
+	A.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
+	A.dBAttenuationAtMax = -44.f;
+	A.AttenuationShapeExtents = FVector(Near);
+	A.FalloffDistance = Far;
+	A.bAttenuateWithLPF = true;
+	A.LPFRadiusMin = Near * 3.f;
+	A.LPFRadiusMax = Far;
+	A.LPFFrequencyAtMin = 16000.f;
+	A.LPFFrequencyAtMax = 1100.f;
+}
+
+void AZSGameMode_Ops::Backdrop(const TCHAR* Name, float Loud, const FVector* At, float Near, float Far)
+{
+	TObjectPtr<UAudioComponent>* Had = Backdrops.Find(Name);
+	if (!Had && Loud <= 0.f) { return; }
+	if (!Had)
+	{
+		UAudioComponent* C = nullptr;
+		if (USoundBase* S = UZSVoices::Sound(Name, TEXT("/Game/ZS/Audio/Expedition")))
+		{
+			C = NewObject<UAudioComponent>(this);
+			C->SetSound(S);
+			C->bAutoDestroy = false;
+			C->bAllowSpatialization = At != nullptr;
+			if (At) { C->bOverrideAttenuation = true; Carry(C->AttenuationOverrides, Near, Far); C->SetWorldLocation(*At); }
+			C->RegisterComponent();
+			C->SetVolumeMultiplier(0.001f);
+			C->Play(FMath::FRandRange(0.f, 5.f));
+		}
+		UE_LOG(LogZS, Log, TEXT("Sound: %s %s."), Name, C ? TEXT("goes on in the background") : TEXT("IS MISSING"));
+		Had = &Backdrops.Add(Name, C);
+	}
+	float& Now = BackdropLoud.FindOrAdd(Name);
+	Now = FMath::FInterpTo(Now, Loud, GetWorld()->GetDeltaSeconds(), 1.6f);
+	if (UAudioComponent* C = Had->Get()) { C->SetVolumeMultiplier(FMath::Max(0.001f, Now * UZSVoices::Ambience())); }
+}
+
+void AZSGameMode_Ops::Cue(const TCHAR* Name, float Loud, const FVector* At, float Pitch)
+{
+	USoundBase* S = UZSVoices::Sound(Name, TEXT("/Game/ZS/Audio/Expedition"));
+	if (!S) { UE_LOG(LogZS, Warning, TEXT("Sound: %s IS MISSING."), Name); return; }
+	if (!At) { UGameplayStatics::PlaySound2D(this, S, Loud, Pitch); return; }
+	if (UAudioComponent* C = UGameplayStatics::SpawnSoundAtLocation(this, S, *At, FRotator::ZeroRotator, Loud, Pitch)) { C->bOverrideAttenuation = true; C->bAllowSpatialization = true; Carry(C->AttenuationOverrides, 300.f, 5000.f); C->Play(); }
+}
+
 void AZSGameMode_Ops::TickMission(float DeltaSeconds)
 {
+	const FZSCost Cost(TEXT("mission"));
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	if (!GS) { return; }
 	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
@@ -308,6 +368,15 @@ void AZSGameMode_City::SetStep(EStep New)
 		Radio(TEXT("ANCHOR"), TEXT("That is him. Car is on the corner, engine running. His friends are on their way, so do not stroll."));
 		NextHunters = StepAt + 9.0;
 		Hunters = 0;
+		// (Word gets round faster than they do: by the time he is there the corner is empty. Nobody's family in a crossfire.)
+		if (Life) { Life->Empty(Corner(), 9500.f, 17500.f); }
+	}
+	else if (New == EStep::Car)
+	{
+		CarAt = StepAt + 6.0;
+		SetObjective(LOCTEXT("CityCar", "Get in the car"), LOCTEXT("CityOutL", "PICKUP"), Corner() + FVector(0.f, 0.f, 200.f));
+		CodeWord(TEXT("BROKEN REED"), TEXT("the way out is open"));
+		Radio(TEXT("ANCHOR"), TEXT("Convoy is finished. Your car is coming round to the corner. Get in it."));
 	}
 	UE_LOG(LogZS, Log, TEXT("PAPER KITE: step %d at %.0f s."), int32(New), GS->MissionTime);
 }
@@ -438,15 +507,24 @@ void AZSGameMode_City::TickOps(float Dt, AZSPlayerCharacter* Me)
 			GS->GuardsTotal = Garrison.Num();
 		}
 		if (Broker && Broker->IsAlive()) { BrokerLastSpot = Broker->GetActorLocation(); }
+		// (Nobody walks round that last corner without a word from the man beside him.)
+		if (!bYardWord && MenOut > 0 && FVector::Dist2D(P, BrokerLastSpot) < 6500.f) { bYardWord = true; Radio(SquadVoice(), TEXT("Eyes up, One.")); }
 		if (MenOut > 0 && (!Broker || !Broker->IsFit())) { GS->bBrokerDown = true; SetStep(EStep::Out); }
 		return;
 	}
-	// ---- Out: two parties come after him through the streets ----
-	if (Hunters < 2 && Now > NextHunters)
+	// ---- Out: a party comes after him through the streets; then, at the corner, the rest of them ----
+	if (Step == EStep::Out && !bEmptyWord && FVector::Dist2D(P, Corner()) < 12500.f)
+	{
+		bEmptyWord = true;
+		Radio(SquadVoice(), TEXT("Street ahead just emptied. Shutters down, nobody about. I do not like it."));
+	}
+	if (Step == EStep::Out && FVector::Dist2D(P, Corner()) < 7800.f) { SendConvoy(); return; }
+	if (Step == EStep::Convoy) { TickConvoy(Dt, Me); return; }
+	if (Step == EStep::Out && Hunters < 1 && Now > NextHunters)
 	{
 		FVector At;
 		const FVector Goal = AZSSealMap::Layout().Point(*FString::Printf(TEXT("out%d"), OutPoint));
-		if (HiddenSpot(P + (Goal - P).GetSafeNormal2D() * (Hunters == 0 ? -5500.0 : 6000.0), 2500.f, At))
+		if (HiddenSpot(P + (Goal - P).GetSafeNormal2D() * -5500.0, 2500.f, At))
 		{
 			for (int32 i = 0; i < (HardcoreNow() ? 4 : 3); ++i)
 			{
@@ -455,16 +533,163 @@ void AZSGameMode_City::TickOps(float Dt, AZSPlayerCharacter* Me)
 				Post.Gun = TEXT("ak");
 				if (AZSRaidSoldier* S = SpawnFighter(Post, true)) { S->SetHunter(true); S->AlertTo(P, Me); Pursuit.Add(S); }
 			}
-			Radio(SquadVoice(), Hunters == 0 ? TEXT("Behind us! Rifles, coming through the crowd. Watch what is behind them.") : TEXT("More of them ahead, between us and the car."));
+			Radio(SquadVoice(), TEXT("Behind us! Rifles, coming through the crowd. Watch what is behind them."));
 			++Hunters;
-			NextHunters = Now + 22.0;
 		}
 		else { NextHunters = Now + 1.5; }
 	}
-	if (Hold(Dt, FVector::Dist2D(P, AZSSealMap::Layout().Point(*FString::Printf(TEXT("out%d"), OutPoint))) < 520.f, 1.6f, TEXT("GETTING IN")))
+	if (Step == EStep::Car && Hold(Dt, Now > CarAt && FVector::Dist2D(P, Corner()) < 520.f, 1.6f, TEXT("GETTING IN")))
 	{
 		Radio(TEXT("ANCHOR"), TEXT("Kestrel is clear. Nobody in that street will ever know."));
 		Finish(true, LOCTEXT("CityWon", "The bomb never went off, and the man who planned it is dead."));
+	}
+}
+
+FVector AZSGameMode_City::Corner() const { return AZSSealMap::Layout().Point(*FString::Printf(TEXT("out%d"), OutPoint)); }
+
+void AZSGameMode_City::SendConvoy()
+{
+	// The corner is where two streets of the ring meet. He comes up one of them; they come down the other, round the crossing, and stop across his.
+	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
+	const FVector C = Corner();
+	if (!Me) { return; }
+	const double Sx = C.X > 0.0 ? 1.0 : -1.0, Sy = C.Y > 0.0 ? 1.0 : -1.0;
+	Crossing = FVector2D(Sx * 19000.0, Sy * 19000.0);
+	const FVector2D P(Me->GetActorLocation()), AlongX(-Sx, 0.0), AlongY(0.0, -Sy);
+	const bool bOnX = FMath::Abs(P.Y - Crossing.Y) < FMath::Abs(P.X - Crossing.X);      // (near the street that runs along X)
+	HisWay = bOnX ? AlongX : AlongY;
+	TheirWay = bOnX ? AlongY : AlongX;
+	ConvoySent = 0;
+	ConvoyTotal = 0;
+	ConvoyMen.Reset();
+	ConvoyLeft = -1;
+	FewSince = -1.0;
+	SetStep(EStep::Convoy);
+	NextTruck = StepAt;
+	if (Life) { Life->Scare(C, 11000.f); }
+	Radio(SquadVoice(), TEXT("Engines! Pickups, coming round the corner. Get to cover, now!"));
+	UE_LOG(LogZS, Log, TEXT("PAPER KITE: the convoy sets off for corner %d; you are %.0f m from it, %d people still there."), OutPoint, FVector::Dist2D(Me->GetActorLocation(), C) / 100.f, Life ? Life->CountInside() : 0);
+}
+
+void AZSGameMode_City::TickConvoy(float Dt, AZSPlayerCharacter* Me)
+{
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	const double Now = GetWorld()->GetTimeSeconds();
+	const int32 Trucks = HardcoreNow() ? 3 : 2, Aboard = HardcoreNow() ? 5 : 4;
+	if (ConvoySent < Trucks && Now >= NextTruck)
+	{
+		// (A lane each: the first one furthest up his street, the next across it behind, the last on the crossing itself.)
+		static const double Stop[] = { 3600.0, 2300.0, -900.0 }, Lane[] = { 60.0, -190.0, 60.0 };
+		const int32 i = ConvoySent;
+		const FVector2D A = HisWay, B = TheirWay, O = Crossing;
+		TArray<FVector2D> Way = { O + B * 15500.0 + A * 150.0, O + B * 11000.0 + A * 150.0, O + B * 6500.0 + A * 150.0, O + B * 2600.0 + A * 150.0 };
+		if (Stop[i] > 0.0) { Way.Append({ O + B * 900.0 + A * 230.0, O + B * (Lane[i] * 0.5 + 250.0) + A * 800.0, O + B * Lane[i] + A * FMath::Max(Stop[i], 1250.0) }); if (Stop[i] > 1300.0) { Way.Add(O + B * (Lane[i] + 60.0) + A * Stop[i]); } }
+		else { Way.Append({ O + B * 1500.0 + A * 120.0, O + B * 750.0 - A * 60.0 }); }
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AZSSealTruck* T = GetWorld()->SpawnActor<AZSSealTruck>(AZSSealTruck::StaticClass(), FTransform(FVector(0.f, 0.f, -20000.f)), Params);
+		const bool bDrives = T && T->DriveAlong(Way, 1500.f, true);
+		if (T && !bDrives) { T->Destroy(); T = nullptr; }
+		for (int32 m = 0; m < Aboard; ++m)
+		{
+			FZSSealPost Post;
+			FVector At;
+			Post.At = T ? T->GetActorLocation() + FVector(0.f, 0.f, 260.f) : FVector(O + B * (1500.0 + 300.0 * m), 40.0);
+			if (!T && HiddenSpot(Post.At, 2500.f, At)) { Post.At = At + FVector(0.f, 0.f, 40.f); }
+			Post.Yaw = T ? T->GetActorRotation().Yaw : 0.f;
+			Post.Gun = m == AZSSealTruck::Gunner ? TEXT("pkm") : TEXT("ak");
+			AZSRaidSoldier* S = SpawnFighter(Post, true);
+			if (!S) { continue; }
+			Pursuit.Add(S);
+			ConvoyMen.Add(S);
+			++ConvoyTotal;
+			if (T) { T->Seat(S, m); }
+			else { S->AlertTo(Me->GetActorLocation(), Me); }
+		}
+		if (T)
+		{
+			T->SetEnemy(Me);
+			TWeakObjectPtr<AZSGameMode_City> Self(this);
+			T->OnDown = [Self](AZSRaidSoldier* S, int32 Seat)
+			{
+				AZSGameMode_City* G = Self.Get();
+				AZSPlayerCharacter* You = G ? Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(G, 0)) : nullptr;
+				if (!You || !IsValid(S)) { return; }
+				// (Two of the four come at him in bounds; the others shoot from behind the truck they came in.)
+				S->SetHunter(true);
+				if (Seat % 2 == 0) { S->SetPrize(You, 900.f); S->AssaultTo = FMath::FRandRange(1100.f, 1800.f); }
+				++G->RolesSent[Seat % 2 == 0 ? 1 : 2];
+				S->AlertTo(You->GetActorLocation(), You);
+			};
+			Convoy.Add(T);
+		}
+		++ConvoySent;
+		// (One truck at a time: the next when two or fewer of them are left, the second after 24 s at the latest. Two at once put ten rifles
+		// on him in fifteen seconds and a test player who can be hurt was dead in forty. 1 Jan.)
+		NextTruck = ConvoySent == 1 ? Now + 24.0 : 1.e12;
+	}
+	int32 Left = 0;
+	float Far = 0.f;
+	for (const TWeakObjectPtr<AZSRaidSoldier>& S : ConvoyMen)
+	{
+		if (!S.IsValid() || !S->IsFit()) { continue; }
+		++Left;
+		Far = FMath::Max(Far, FVector::Dist2D(S->GetActorLocation(), Me->GetActorLocation()));
+	}
+	if (ConvoySent > 0 && ConvoySent < Trucks && NextTruck > Now && Left <= 2)
+	{
+		NextTruck = Now;
+		Radio(SquadVoice(), TEXT("Another pickup! Same road!"));
+	}
+	const int32 Coming = Left + (Trucks - ConvoySent) * Aboard;
+	if (Coming != ConvoyLeft)
+	{
+		ConvoyLeft = Coming;
+		if (GS)
+		{
+			SetObjective(FText::Format(LOCTEXT("CityConvoy", "Break the convoy: {0} left"), FText::AsNumber(Coming)), LOCTEXT("CityConvoyL", "CONVOY"), FVector(Crossing + HisWay * 1200.0, 260.0), bCountShown);
+			bCountShown = true;
+		}
+	}
+	if (Now >= NextHuntTold) 
+	{
+		NextHuntTold = Now + 5.0;
+		// (The last few do not sit it out at the far end of the street: they come for him.)
+		if (Coming <= 4)
+		{
+			for (const TWeakObjectPtr<AZSRaidSoldier>& S : ConvoyMen)
+			{
+				if (S.IsValid() && S->IsFit() && !S->IsRiding() && S->AssaultTo <= 0.f) { S->SetHunter(true); S->SetPrize(Me, 900.f); S->AssaultTo = FMath::FRandRange(1100.f, 1800.f); S->AlertTo(Me->GetActorLocation(), Me); }
+			}
+		}
+		FString Where;
+		for (const TWeakObjectPtr<AZSRaidSoldier>& S : ConvoyMen)
+		{
+			if (!S.IsValid() || !S->IsFit()) { continue; }
+			Where += FString::Printf(TEXT(" %.0f%s%s%s"), FVector::Dist2D(S->GetActorLocation(), Me->GetActorLocation()) / 100.f, S->AssaultTo > 0.f ? TEXT("a") : TEXT("s"), S->IsRiding() ? TEXT("r") : TEXT(""), S->SeesTarget() ? TEXT("!") : TEXT(""));
+			if (CVarOpsWhy.GetValueOnGameThread() != 0 && !S->IsRiding())
+			{
+				const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), S->GetFeetLocation(), Me->GetActorLocation() - FVector(0.f, 0.f, 90.f), S.Get());
+				FNavLocation On;
+				const bool bOn = UNavigationSystemV1::GetCurrent(GetWorld())->ProjectPointToNavigation(S->GetFeetLocation(), On, FVector(30.f, 30.f, 120.f));
+				Where += FString::Printf(TEXT("[%s %s; on nav %d, path %s %d, at %s]"), *S->GetName().Right(3), *S->Doing(), bOn ? 1 : 0, !Path || !Path->IsValid() ? TEXT("none") : Path->IsPartial() ? TEXT("part") : TEXT("whole"), Path ? Path->PathPoints.Num() : 0, *S->GetActorLocation().ToCompactString());
+			}
+		}
+		UE_LOG(LogZS, Log, TEXT("PAPER KITE: convoy %.0f s in, metres from you (a comes on, s shoots, r aboard, ! sees you):%s"), Now - StepAt, *Where);
+		for (const TWeakObjectPtr<AZSRaidSoldier>& S : ConvoyMen) { if (S.IsValid() && S->IsFit() && !S->IsRiding() && !S->SeesTarget()) { S->AlertTo(Me->GetActorLocation(), Me); } }
+	}
+	// (One man lost behind a wall must not hold the mission up: the last two, unseen for half a minute, have run.)
+	bool bSeen = false;
+	for (const TWeakObjectPtr<AZSRaidSoldier>& S : ConvoyMen) { bSeen |= S.IsValid() && S->IsFit() && (Coming > 2 || FVector::DistSquared2D(S->GetActorLocation(), Me->GetActorLocation()) < FMath::Square(4500.f)) && (S->SeesTarget() || (S->WasRecentlyRendered(0.5f) && !S->IsRiding() && FVector::DistSquared2D(S->GetActorLocation(), Me->GetActorLocation()) < FMath::Square(4500.f))); }
+	// (A gun with nobody in front of it for ten seconds: its man gets down and comes on with the others. 1 Jan: one sat on his for two minutes, 76 m off.)
+	for (AZSSealTruck* T : Convoy) { if (IsValid(T)) { T->GunnerWaits = 10.f; } }
+	FewSince = Coming > 0 && Coming <= 3 && !bSeen ? (FewSince < 0.0 ? Now : FewSince) : -1.0;
+	if (Coming == 0 || (FewSince > 0.0 && Now - FewSince > 30.0))
+	{
+		UE_LOG(LogZS, Log, TEXT("PAPER KITE: the convoy is beaten after %.0f s: %d men in %d pickups, %d ran."), Now - StepAt, ConvoyTotal, Convoy.Num(), Coming);
+		if (Coming > 0) { Radio(SquadVoice(), TEXT("The rest are running. Leave them.")); }
+		for (const TWeakObjectPtr<AZSRaidSoldier>& S : ConvoyMen) { if (S.IsValid() && S->IsFit()) { S->Destroy(); } }
+		SetStep(EStep::Car);
 	}
 }
 
@@ -476,14 +701,16 @@ void AZSGameMode_City::WorkOutPay(bool bWon)
 	Pay.Reset();
 	if (GS)
 	{
-		const bool bHim = Step != EStep::Find, bPlanner = Step == EStep::Out;
+		const bool bHim = Step != EStep::Find, bPlanner = Step >= EStep::Out, bConvoy = Step == EStep::Car;
 		GS->OpsFacts.Reset();
 		GS->OpsFacts.Add({ TEXT("THE MAN WITH THE PHONE"), bHim ? TEXT("DOWN") : TEXT("STILL OUT THERE"), bHim });
 		GS->OpsFacts.Add({ TEXT("THE PLANNER"), bPlanner ? TEXT("DOWN") : TEXT("STILL OUT THERE"), bPlanner });
+		GS->OpsFacts.Add({ TEXT("THE CONVOY"), bConvoy ? TEXT("BROKEN") : Step == EStep::Convoy ? TEXT("HELD YOU") : TEXT("NEVER MET"), bConvoy });
 	}
 	if (!GS || !bWon) { return; }
 	Pay.Emplace(TEXT("THE BOMB STOPPED"), 7000);
 	Pay.Emplace(TEXT("THE PLANNER"), 3000);
+	Pay.Emplace(TEXT("THE CONVOY"), 2500);
 	const int32 Men_ = FMath::Max(0, GS->KillsByYou - 2);
 	Pay.Emplace(FString::Printf(TEXT("FIGHTERS DOWN  %d"), Men_), Men_ * 60);
 	if (!bWarned) { Pay.Emplace(TEXT("HE NEVER KNEW"), 1500); }
@@ -500,14 +727,20 @@ FString AZSGameMode_City::MakeVerdict() const
 	return bWarned ? TEXT("Closer than I like. Good work, Kestrel.") : TEXT("They went home for lunch and never knew. Good work, Kestrel.");
 }
 
-FVector AZSGameMode_City::BotExfilGoal() const { return AZSSealMap::Layout().Point(*FString::Printf(TEXT("out%d"), OutPoint)); }
+FVector AZSGameMode_City::BotExfilGoal() const { return Step == EStep::Convoy ? BotGoal() : AZSSealMap::Layout().Point(*FString::Printf(TEXT("out%d"), OutPoint)); }
 
 FVector AZSGameMode_City::BotGoal() const
 {
 	// (The test player is told where he is: what is tested is the mission, not the looking.)
 	if (Step == EStep::Find) { return Him ? Him->GetActorLocation() - FVector(0.0, 0.0, 90.0) : FVector::ZeroVector; }
 	if (Step == EStep::Phone) { return Body; }
+#if !UE_BUILD_SHIPPING
+	if (FVector Off; Step == EStep::Planner && BotStandOff(BrokerLastSpot, 1200.f, 4200.f, 3, Off)) { return Off; }
+	if (FVector Off; Step == EStep::Convoy && BotStandOff(FVector(Crossing, 20.0), 1500.f, 7000.f, 1, Off)) { return Off; }
+#endif
 	if (Step == EStep::Planner) { return BrokerLastSpot - FVector(0.0, 0.0, 90.0); }
+	// (Not through them: he stays down his own street until they are beaten.)
+	if (Step == EStep::Convoy) { const FVector2D Back = Crossing + HisWay * 7600.0 - TheirWay * -560.0; return FVector(Back, 20.0); }
 	return AZSSealMap::Layout().Point(*FString::Printf(TEXT("out%d"), OutPoint));
 }
 
@@ -555,7 +788,34 @@ bool AZSGameMode_City::DevExtra(const FString& What, float A)
 	if (What == TEXT("step") && Him)
 	{
 		if (A >= 1.f && Step == EStep::Find) { Body = Him->GetActorLocation(); }
-		SetStep(EStep(FMath::Clamp(int32(A), 0, 3)));
+		SetStep(EStep(FMath::Clamp(int32(A), 0, 5)));
+		return true;
+	}
+	// "convoycam H": a camera H metres up his street, over the trucks, for eight seconds.
+	if (What == TEXT("convoycam"))
+	{
+		const FVector2D At = Crossing + HisWay * 5600.0;
+		const FVector Eye(At, A * 100.0), To(Crossing + HisWay * 1800.0, 60.0);
+		ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Eye, (To - Eye).Rotation());
+		Cam->GetCameraComponent()->SetFieldOfView(70.f);
+		if (APlayerController* Who = GetWorld()->GetFirstPlayerController()) { Who->SetViewTarget(Cam); }
+		for (const AZSSealTruck* T : Convoy) { if (T) { UE_LOG(LogZS, Log, TEXT("PAPER KITE: a pickup at %s, %.0f m to go."), *T->GetActorLocation().ToCompactString(), T->GetDistanceLeft() / 100.f); } }
+		return true;
+	}
+	if (What == TEXT("convoyeye")) { if (APlayerController* Who = GetWorld()->GetFirstPlayerController()) { Who->SetViewTarget(Who->GetPawn()); } return true; }
+	// "corner N": his way out is corner N of the four, and he stands N metres short of it where the convoy comes ("corner 90").
+	if (What == TEXT("corner"))
+	{
+		if (Step < EStep::Out) { GetGameState<AZSGameState_Raid>()->bBrokerDown = true; Body = Him ? Him->GetActorLocation() : Body; SetStep(EStep::Out); }
+		const FVector C = Corner();
+		const double Sx = C.X > 0.0 ? 1.0 : -1.0, Sy = C.Y > 0.0 ? 1.0 : -1.0;
+		if (APawn* Me = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			const FVector To(C.X - Sx * A * 100.0, C.Y - Sy * 60.0, 120.0);
+			Me->TeleportTo(To, FRotator(0.f, Sx > 0.0 ? 0.f : 180.f, 0.f), false, true);
+			if (AController* Ctl = Me->GetController()) { Ctl->SetControlRotation(FRotator(0.f, Sx > 0.0 ? 0.f : 180.f, 0.f)); }
+			for (int32 i = 0; i < Squad.Num(); ++i) { if (Squad[i]) { Squad[i]->TeleportTo(To + FVector(-Sx * (250.0 + 180.0 * i), -Sy * 60.0 * (i % 2), 0.0), FRotator::ZeroRotator, false, true); } }
+		}
 		return true;
 	}
 #endif
@@ -736,8 +996,10 @@ void AZSGameMode_Roof::BringIn(int32 Which)
 	R.NextShot = Now + FMath::FRandRange(9.0, 20.0);
 	while (Glint.Num() <= Which)
 	{
-		UPointLightComponent* L = NewObject<UPointLightComponent>(this);
-		L->SetupAttachment(GetRootComponent());
+		AActor* Holder = GetWorld()->SpawnActor<AActor>();   // (not on the game mode: the engine hides that one, and every light on it with it. 1 Jan 2027: neither was ever seen.)
+		if (!Holder) { break; }
+		UPointLightComponent* L = NewObject<UPointLightComponent>(Holder);
+		Holder->SetRootComponent(L);
 		L->SetUsingAbsoluteLocation(true);
 		L->SetCastShadows(false);
 		L->SetAttenuationRadius(260.f);
@@ -745,6 +1007,22 @@ void AZSGameMode_Roof::BringIn(int32 Which)
 		L->SetIntensity(0.f);
 		L->RegisterComponent();
 		Glint.Add(L);
+		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(Holder);
+		M->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->SetCastShadow(false);
+		M->SetUsingAbsoluteLocation(true);
+		M->SetUsingAbsoluteScale(true);
+		M->SetVisibility(false);
+		M->RegisterComponent();
+		if (UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_LampGlow.M_ZS_LampGlow")))
+		{
+			UMaterialInstanceDynamic* Sun = UMaterialInstanceDynamic::Create(Glow, M);
+			Sun->SetVectorParameterValue(TEXT("Colour"), FLinearColor(1.f, 0.80f, 0.55f));
+			Sun->SetScalarParameterValue(TEXT("Glow"), CVarRoofGlint.GetValueOnGameThread());
+			M->SetMaterial(0, Sun);
+		}
+		Star.Add(M);
 	}
 	UE_LOG(LogZS, Log, TEXT("LONG DUSK: rifle %d is at %s, %.0f m from you and %.0f m from the bomb, %.0f s in."), Which + 1, *R.At.ToCompactString(), FVector::Dist(R.At, Eye) / 100.f, FVector::Dist(R.At, Bomb) / 100.f, GetGameState<AZSGameState_Raid>()->MissionTime);
 }
@@ -904,6 +1182,17 @@ void AZSGameMode_Roof::TickOps(float Dt, AZSPlayerCharacter* Me)
 			const float Blink = bAbout ? 0.55f + 0.45f * FMath::Sin(float(Now) * 11.f) : 0.f;
 			Glint[i]->SetWorldLocation(R.Man->GetEyeLocation() + R.Man->GetActorForwardVector() * 42.0);
 			Glint[i]->SetIntensity(Now < R.GlintUntil ? 60000.f : 5200.f * Blink);
+			// (As large as it takes to be a spark to the eye at this distance, and no larger.)
+			if (Star.IsValidIndex(i) && Me)
+			{
+				const FVector Eyes = Me->GetPawnViewLocation(), Glass = R.Man->GetEyeLocation() + (Eyes - R.Man->GetEyeLocation()).GetSafeNormal() * 45.0;
+				Star[i]->SetWorldLocation(Glass);
+				// (Four points of the screen across at 1080 lines, whether he looks through a scope or not.)
+				const APlayerController* Mine = Cast<APlayerController>(Me->GetController());
+				const double Half = FMath::Tan(FMath::DegreesToRadians((Mine && Mine->PlayerCameraManager ? Mine->PlayerCameraManager->GetFOVAngle() : 90.f) * 0.5f));
+				Star[i]->SetWorldScale3D(FVector(FVector::Dist(Eyes, Glass) * 0.01 * Half * (4.5 / 960.0) * (0.35 + 0.65 * Blink)));
+				Star[i]->SetVisibility(bAbout && Blink > 0.15f);
+			}
 		}
 		if (Now > R.NextShot) { EnemyShot(R, Me); if (IsMissionOver()) { return; } }
 	}
@@ -941,6 +1230,7 @@ void AZSGameMode_Roof::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 		if (!R.bOut || R.bDown || R.Man.Get() != Soldier) { continue; }
 		R.bDown = true;
 		if (Glint.IsValidIndex(i)) { Glint[i]->SetIntensity(0.f); }
+		if (Star.IsValidIndex(i)) { Star[i]->SetVisibility(false); }
 		UE_LOG(LogZS, Log, TEXT("LONG DUSK: rifle %d down %.0f s after he came, %d misses so far."), i + 1, Now - R.Since, Misses);
 		if (!Rifles[1 - i].bDown)
 		{

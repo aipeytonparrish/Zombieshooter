@@ -35,6 +35,7 @@ namespace ZSMotionMatch
 		EKind Kind = EKind::Loop;
 		bool bLoop = false;
 		float Length = 0.f;
+		float Pace = 0.f;  // (a loop: the speed it goes at, cm/s)
 		int32 First = 0;   // (its first row)
 		int32 Num = 0;
 		/** Per row: the root's velocity in its own frame (X forward, Y right, cm/s), its yaw speed (deg/s, + = right), and

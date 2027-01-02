@@ -25,7 +25,9 @@ namespace
 {
 	const FName RootName(TEXT("root")), PelvisName(TEXT("pelvis"));
 	// (How far each may be out before it is a fault, cm and degrees.)
-	constexpr float FloatMost = 5.f, SinkMost = 9.f, HandMost = 3.f, HipsLeast = 0.7f, SlideMost = 45.f, SlideMostRun = 65.f /* (the toe is already moving as it leaves the ground) */, LeanMost = 55.f, FingerMost = 1.5f, WindowTime = 1.25f;
+	constexpr float FloatMost = 5.f, SinkMost = 9.f, HandMost = 3.f, HipsLeast = 0.7f, SlideMost = 45.f, SlideMostRun = 65.f /* (the toe is already moving as it leaves the ground) */, LeanMost = 55.f, LeanMostRun = 44.f, FingerMost = 1.5f, WindowTime = 1.25f;
+	// (The hips, on a man who goes on as he goes: a run tips them 9 degrees to and fro, a walk 3; a clip started over and over tipped them 46. And no layer may fold him at the belt much more than his clip does.)
+	constexpr float TipMost = 22.f, FoldMost = 9.f;
 }
 
 bool ZSBody::HasRoot(const FReferenceSkeleton& Bones)
@@ -97,7 +99,15 @@ void UZSBodyWatch::Close(const ACharacter* Who, const USkeletalMeshComponent* Bo
 		if (!bOwnMove && P.HandR / P.Looks > HandMost) { Fault(Who, Body, Doing, TEXT("right hand off the gun, cm"), P.HandR / P.Looks); }
 		if (!bOwnMove && P.HandL / P.Looks > HandMost) { Fault(Who, Body, Doing, TEXT("left hand off the gun, cm"), P.HandL / P.Looks); }
 		if (!bOwnMove && P.Finger / P.Looks > FingerMost) { Fault(Who, Body, Doing, TEXT("finger off the trigger, cm"), P.Finger / P.Looks); }
-		if (!bOwnMove && P.Lean / P.Looks > LeanMost) { Fault(Who, Body, Doing, TEXT("back bent over, degrees"), P.Lean / P.Looks); }
+		// (On the run: 30 degrees or so is what a man at a hard run has. Some of ours ran at 51 until round 9 and the old limit let it pass.)
+		if (!bOwnMove && P.Lean / P.Looks > (Doing.Contains(TEXT("running")) ? LeanMostRun : LeanMost)) { Fault(Who, Body, Doing, TEXT("back bent over, degrees"), P.Lean / P.Looks); }
+		const float Mean = P.Speed / P.Looks;
+		if (bMoves && !bOwnMove && Mean > 100.f && P.SpeedLow > Mean * 0.85f && P.SpeedHigh < Mean * 1.15f && P.Turned < 25.f)
+		{
+			// (More than the film's own step tips them: that is what our layers add. And never more than half as much again as the limit, whatever the film does.)
+			if (const float Tip = P.TipHigh - P.TipLow; Tip > TipMost * 1.5f || (Tip > TipMost && Tip > P.ClipHigh - P.ClipLow + 5.f)) { Fault(Who, Body, Doing, TEXT("hips tip to and fro as he goes steadily, degrees"), P.TipHigh - P.TipLow); }
+			if (P.Fold / P.Looks > FoldMost) { Fault(Who, Body, Doing, TEXT("folds at the belt more than his clip, degrees"), P.Fold / P.Looks); }
+		}
 		if (P.SlideTime > 0.25f)
 		{
 			FVector2f& S = Slides.FindOrAdd(Doing);
@@ -176,6 +186,31 @@ void UZSBodyWatch::Tick(float DeltaTime)
 			const FVector At = Who->GetActorLocation(), V = Who->GetVelocity();
 			UE_LOG(LogZS, Log, TEXT("FEET,%s,%.4f,%.4f,%.1f,%.1f,%s,%.3f,%.2f,%.2f,%.1f,%.2f,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f"), *Who->GetName(), W->GetTimeSeconds(), DeltaTime, V.X, V.Y, C ? *C->Name : TEXT("none"), M.Time, M.PlayRate, M.Stride, M.Warp, M.Weight, M.Feet, M.bNear ? 1 : 0, M.Serial,
 				Ball[0].X, Ball[0].Y, H[0], Ball[1].X, Ball[1].Y, H[1], At.X, At.Y);
+		}
+		if (An && CVarZSBodyTrace.GetValueOnGameThread() != 0)
+		{
+			const ZSMotionMatch::FClip* C = ZSMotionMatch::GetClip(An->GetMatch().Clip);
+			FString Line = FString::Printf(TEXT("HIPS,%s,%.3f,%.0f,%s"), *Who->GetName(), W->GetTimeSeconds(), Speed, C ? *C->Name : TEXT("none"));
+			for (const bool bShown : { false, true })
+			{
+				const FZSHipPose G = An->GetHipPose(bShown);
+				Line += FString::Printf(TEXT(",%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f"), G.Pitch, G.Roll, G.Yaw, G.ChestPitch, G.ChestRoll, G.ChestYaw, G.At.X, G.At.Y, G.At.Z);
+			}
+			UE_LOG(LogZS, Log, TEXT("%s"), *Line);
+		}
+		if (An)
+		{
+			const FZSHipPose Clip = An->GetHipPose(false), Shown = An->GetHipPose(true);
+			P.TipLow = FMath::Min(P.TipLow, Shown.Pitch);
+			P.TipHigh = FMath::Max(P.TipHigh, Shown.Pitch);
+			P.ClipLow = FMath::Min(P.ClipLow, Clip.Pitch);
+			P.ClipHigh = FMath::Max(P.ClipHigh, Clip.Pitch);
+			P.Fold += (Shown.ChestPitch - Shown.Pitch) - (Clip.ChestPitch - Clip.Pitch);
+			P.SpeedLow = FMath::Min(P.SpeedLow, Speed);
+			P.SpeedHigh = FMath::Max(P.SpeedHigh, Speed);
+			const float Face = static_cast<float>(Who->GetActorRotation().Yaw);
+			P.Turned += P.Looks > 0 ? FMath::Abs(FMath::FindDeltaAngleDegrees(P.FaceWas, Face)) : 0.f;
+			P.FaceWas = Face;
 		}
 		P.LowFoot = FMath::Min(P.LowFoot, Low);
 		P.LowAny = FMath::Min(P.LowAny, FMath::Min3(Low, Knee, Hips - RestHip));

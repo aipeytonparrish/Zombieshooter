@@ -255,8 +255,8 @@ bool AZSRaidTruck::BuildArmoured()
 	{
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 		C->SetMobility(EComponentMobility::Movable);
-		C->SetStaticMesh(P.Mesh);
 		C->SetCanEverAffectNavigation(false);
+		C->SetStaticMesh(P.Mesh);
 		if (P.Axle < 0)
 		{
 			C->SetupAttachment(Kit);

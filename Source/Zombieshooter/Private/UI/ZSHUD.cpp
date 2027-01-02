@@ -240,7 +240,7 @@ void AZSHUD::DrawHUD()
 	{
 		bGlassUp = GOpticGlassFrame + 1 >= GFrameCounter && GFrameCounter > 2;
 		DrawRaid(RaidGS, Char, Scale);
-		if (!bGlassUp) { DrawOps(RaidGS, Char, Scale); }
+		if (!bGlassUp) { DrawOps(RaidGS, Char, Scale); DrawXP(RaidGS, Scale); }
 		if (RaidGS->Phase == EZSRaidPhase::Success || RaidGS->Phase == EZSRaidPhase::Failed || bRaidIntro || RaidGS->IsRetrying(GetWorld()->GetTimeSeconds()))
 		{
 			return;   // the end screen / the briefing / the way back to a checkpoint has it
@@ -270,6 +270,7 @@ void AZSHUD::DrawHUD()
 	if (bGlassUp && RaidState)      // (what he needs while he looks through it, on the dark round the glass)
 	{
 		DrawOps(RaidState, Char, Scale);
+		DrawXP(RaidState, Scale);
 		DrawRadioLine(RaidState, Scale, 0.95f);
 	}
 	DrawStamina(Char, Scale);

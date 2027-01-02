@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from body_standard import judge
 
 OUT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()) + "BodyCheck/"
-WHERE = ["/Game/ZS_Imported/Seal", "/Game/ZS_Imported/Characters"]
+WHERE = ["/Game/ZS_Imported/Seal", "/Game/ZS_Imported/Meshy", "/Game/ZS_Imported/Characters"]
 REG = unreal.AssetRegistryHelpers.get_asset_registry(); REG.search_all_assets(True)
 rows = []; people = 0
 for w in WHERE:

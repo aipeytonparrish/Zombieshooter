@@ -21,6 +21,8 @@ class ZOMBIESHOOTER_API AZSSealHelo : public AActor
 {
 	GENERATED_BODY()
 public:
+	/** The gun in the left door fires as well (the hospital: they come from both sides of it). */
+	bool bBothDoors = false;
 	AZSSealHelo();
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -43,6 +45,8 @@ public:
 	void SetHideWhenDone(bool bHide) { bHideWhenDone = bHide; }
 	/** The sound from inside the cabin (closer, duller) or out. */
 	void SetInside(bool bNowInside);
+	/** The daylight thrown back in the cabin, as a share of zs.Seal.CabinFill (shots from outside: 0 = a black hole with boots). */
+	void SetFill(float Share, bool bFromOutside = false);
 
 	enum ESeat { DoorFront, DoorBack, FarDoor, Bench, SeatNum };
 	/** Sit him down in it: his own body, in the sitting pose, his gun across him. */
@@ -107,5 +111,6 @@ private:
 	TWeakObjectPtr<AZSRaidSoldier> GunnerAt;
 	float GunnerTimer = 0.f;
 	int32 GunnerBurst = 0;
+	float GunnerSide = 1.f;
 	int32 GunnerKills = 0;
 };

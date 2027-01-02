@@ -59,9 +59,13 @@ public:
 	/** Which ground: 0 the valley (valley.json), 1 the city of PAPER KITE (city.json), 2 the city of LONG DUSK (roof.json), both from
 	 *  Tools/City/plan.py. Set by the game mode before anything asks. */
 	static void SetPlace(int32 Which);
+	static int32 GetPlaceNow();
+	static constexpr int32 Places = 5;      // (3 the lake, lake.json and lake.hgt from Tools/World/lake.py; 4 the hospital)
 	static int32 GetPlace() { return Place; }
 	/** Ground height (cm) at a world X, Y: a 1 m grid round the village, 24 m over the ranges. */
 	static float HeightAt(float X, float Y);
+	/** ...or the lake's water, where that lies over it. */
+	static float SurfaceAt(float X, float Y) { const float Z = HeightAt(X, Y); return GetPlaceNow() == 3 ? FMath::Max(Z, 0.f) : Z; }
 	/** The layout (read off the disk the first time). */
 	static const FZSSealLayout& Layout();
 	/** The part of the valley men walk in (the NavMesh). */

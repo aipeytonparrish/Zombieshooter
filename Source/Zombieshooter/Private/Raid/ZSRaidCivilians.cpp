@@ -2,6 +2,7 @@
 // the walls. Where they are, what the team says about them, and the rules of engagement.
 
 #include "Raid/ZSGameMode_Raid.h"
+#include "Core/ZSCost.h"
 #include "Raid/ZSRaidCivilian.h"
 #include "Seal/ZSStreetLife.h"
 #include "Raid/ZSRaidCompound.h"
@@ -95,6 +96,7 @@ AZSRaidCivilian* AZSGameMode_Raid::SpawnCivilian(const FVector2D& Home, float Ya
 
 void AZSGameMode_Raid::TickMuzzleDiscipline(float DeltaSeconds)
 {
+	const FZSCost Cost(TEXT("muzzles"));
 	const float Limit = CVarRaidMuzzleWarn.GetValueOnGameThread();
 	if (Limit <= 0.f || IsMissionOver() || IsOutro())
 	{
@@ -168,6 +170,7 @@ void AZSGameMode_Raid::TickMuzzleDiscipline(float DeltaSeconds)
 
 void AZSGameMode_Raid::TickCivilians(float DeltaSeconds)
 {
+	const FZSCost Cost(TEXT("civilians"));
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	if (!GS || !bCiviliansSpawned || Civilians.IsEmpty() || IsMissionOver())
 	{

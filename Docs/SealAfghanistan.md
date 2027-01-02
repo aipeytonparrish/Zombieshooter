@@ -144,13 +144,17 @@ ignored). From a clone the mode starts, but without its art.
 
 ## 4. Credits used
 
-| Account | Start | Rounds 1-2 | Round 3 | Round 4 | Round 5 | Round 6 | Round 7 | Round 8 | This mode in all | Balance now |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Meshy | 13,804 | 4,862 | 352 | 267 | 846 (kit, guns, attachments) | 1,577 (bodies, kit, plants, animals, truck, motion) | 2,670 (77 pieces of kit, 12 guns, 15 attachments) | 429 (cars, stalls, backpack, tiles) | 11,003 | 18,852 |
-| Higgsfield | 2,118.9 | 235 | 0 | 4.5 | 157 (pictures of kit, interface art, three stance films) | 227.25 (filming, plant and performer pictures) | 170 (pictures of the same) | 0 | 793.75 | 4,560.9 |
+| Account | Start | Rounds 1-2 | Round 3 | Round 4 | Round 5 | Round 6 | Round 7 | Round 8 | Round 9 | This mode in all | Balance now |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Meshy | 13,804 | 4,862 | 352 | 267 | 846 (kit, guns, attachments) | 1,577 (bodies, kit, plants, animals, truck, motion) | 2,670 (77 pieces of kit, 12 guns, 15 attachments) | 429 (cars, stalls, backpack, tiles) | 6,747 (the lake's and the hospital's buildings, vehicles, props and 21 people; the last 371 for the big city) | 17,750 | 11,649 |
+| Higgsfield | 2,118.9 | 235 | 0 | 4.5 | 157 (pictures of kit, interface art, three stance films) | 227.25 (filming, plant and performer pictures) | 170 (pictures of the same) | 0 | 0 | 793.75 | 4,560.9 |
 
-Meshy's balance read on 1 January 2027 at 01:28 (Higgsfield's on 31 December; round 8 has not used it). Round 6 is the fall from 23,909 (Meshy) and 5,149.65 (Higgsfield) at its start. Credits were added to
-both accounts between the rounds, not by this work: it bought none and changed no plan. ElevenLabs was not used.
+Meshy's balance read on 1 January 2027 at 18:39: 456 less than round 9's own count explains, so another project on the same account may have used those (Higgsfield's on 31 December; round 8 has not used it). Round 6 is the fall from 23,909 (Meshy) and 5,149.65 (Higgsfield) at its start. Credits were added to
+both accounts between the rounds, not by this work: it bought none and changed no plan. ElevenLabs was first used in round 9.
+
+**ElevenLabs** (the owner approved it on 1 January 2027; the plan gives 131,000 credits a month): 32,927 were used before this work began, 66,369 at 12:15 on 1 January, 79,177 at 14:45 (so round 9 has used 46,250 so far: the team, the radio, the crews, civilians and three sets of enemies, and the sounds of the city, the lake and the hospital).
+Of the 33,442 between, all is this round's: 12 designed voices, 606 spoken lines (570 in the game's own words, the rest the same line said by another man)
+and 13 world sounds. The voices are designed, none is a copy of a person. The files stay out of the public repository (`SourceArt/ThirdParty/Voice`, `Content/ZS_Voice`).
 Round 7's numbers are the sum of its own jobs. The balances fell by 3,051 and 361.5 over the same hours: the rest went on something else
 on the same accounts, not on this game's round.
 
@@ -159,7 +163,7 @@ on the same accounts, not on this game's round.
 | Piece | Now | Why |
 |---|---|---|
 | Your own arms and gloves | The first-person arms pack, recoloured | The Meshy characters' hands are too coarse this close to the eye |
-| Gun, helicopter and ambient sounds | Existing packs | Meshy and Higgsfield do not make game sound; no other account was approved |
+| Gun, helicopter and ambient sounds | Existing packs | Meshy and Higgsfield do not make game sound; until round 9 no other account was approved; since then ElevenLabs makes what was missing |
 | Muzzle flash, sparks, blood, smoke | Existing effect packs | Same |
 | The magazine in the pistol, the soft smoke | Made of simple shapes in code | Small and seldom seen |
 | Men's walking, running, aiming, reloading | Existing motion packs (recorded from real people) | Filmed versions were made and compared side by side; the packs' were better on the move. Films cover deaths, hits, guards, villagers, the medic, the rifle check and the ride |

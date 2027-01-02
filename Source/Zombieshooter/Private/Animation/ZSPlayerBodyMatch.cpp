@@ -151,7 +151,8 @@ void FZSBodyAnimProxy::PlantFeet(FCSPose<FCompactPose>& CS, FVector (&FootAt)[2]
 			L.Off = (L.StepFrom - At) * K;
 			L.Off.Z = 0.f;
 			L.YawOff = FMath::FindDeltaAngleDegrees(Yaw, L.StepYaw) * K;
-			StepLift = FMath::Sin(L.Step * UE_PI) * FMath::Clamp(static_cast<float>(FVector::Dist2D(L.StepFrom, At)) * 0.3f + 2.f, 4.f, 7.f);
+			// (Up at once and down gently: lifted as slowly as it came down it scraped along for its first frames, seen most in turns. 1 Jan.)
+			StepLift = FMath::Sin(FMath::Sqrt(L.Step) * UE_PI) * FMath::Clamp(static_cast<float>(FVector::Dist2D(L.StepFrom, At)) * 0.3f + 2.f, 4.f, 7.f);
 		}
 		else if (!L.bDown)
 		{
@@ -170,9 +171,12 @@ void FZSBodyAnimProxy::PlantFeet(FCSPose<FCompactPose>& CS, FVector (&FootAt)[2]
 		if (L.Rest < 0.f) { L.Rest = 0.f; FTransform X = FTransform::Identity; for (int32 b = BallMesh; b != INDEX_NONE; b = Ref.GetParentIndex(b)) { X = X * Ref.GetRefBonePose()[b]; } L.Rest = static_cast<float>(X.GetLocation().Z); }
 		const float Over = static_cast<float>((FootAt[i] + Toe).Z) - L.Rest;
 		const float Clear = bPlant && !L.bDown ? FMath::Max(0.f, 3.f + 2.f * FMath::Clamp((L.Pace - 200.f) / 200.f, 0.f, 1.f) - Over) * FMath::Clamp((L.Pace - 25.f) / 50.f, 0.f, 1.f) : 0.f;
-		L.Lift = FMath::Max(FMath::FInterpTo(L.Lift, FMath::Min(Clear, 6.f), Dt, Clear > L.Lift ? (L.Pace > 200.f ? 120.f : 45.f) : 18.f), StepLift);
+		L.Lift = FMath::Max(FMath::FInterpTo(L.Lift, FMath::Min(Clear, 6.f + FMath::Clamp(-Over, 0.f, 8.f)), Dt, Clear > L.Lift ? (L.Pace > 200.f ? 120.f : 45.f) : 18.f), StepLift);
 		// (And never into the ground, however the pose is changing.)
-		const float Up = bPlant ? FMath::Max(L.Lift, FMath::Min(-Over - 0.5f, 14.f)) : L.Lift;
+		// (A step is lifted from the ground, not from where the pose has the foot: dropping to a knee it has it centimetres under,
+		// and all of the lift went into bringing it up to the surface, along which it then scraped. 1 Jan, from a trace.)
+		const float Out = FMath::Min(-Over - 0.5f, 14.f);
+		const float Up = bPlant ? FMath::Max3(L.Lift, Out, FMath::Max(Out, 0.f) + StepLift) : L.Lift;
 		if (L.Off.SizeSquared2D() < 0.01f && FMath::Abs(L.YawOff) < 0.1f && Up < 0.05f)
 		{
 			continue;

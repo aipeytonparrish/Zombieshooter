@@ -15,6 +15,12 @@ class ZOMBIESHOOTER_API AZSGameMode_Ops : public AZSGameMode_Seal
 	GENERATED_BODY()
 
 protected:
+	/** A sound that goes on in the background of a place (recorded, /Game/ZS_Voice/FX), eased to this loudness; from a point (cm) if one is given. */
+	void Backdrop(const TCHAR* Name, float Loud, const FVector* At = nullptr, float Near = 500.f, float Far = 6000.f);
+	/** Once, from a point, or in his ears. */
+	void Cue(const TCHAR* Name, float Loud, const FVector* At = nullptr, float Pitch = 1.f);
+	UPROPERTY(Transient) TMap<FName, TObjectPtr<class UAudioComponent>> Backdrops;
+	TMap<FName, float> BackdropLoud;
 	virtual bool TickIntro(float DeltaSeconds) override;
 	virtual void BeginInsertion() override;
 	virtual void SkipInsertion() override {}
@@ -53,6 +59,10 @@ public:
 
 protected:
 	virtual int32 GetPlace() const override { return 1; }
+	virtual const TCHAR* EnemyTongue() const override { return TEXT("arabic"); }
+	virtual bool TickIntro(float DeltaSeconds) override;
+	virtual void BeginInsertion() override;
+	virtual void SkipInsertion() override;
 	virtual void Populate() override;
 	virtual void StartMission() override;
 	virtual void TickOps(float DeltaSeconds, AZSPlayerCharacter* Me) override;
@@ -60,16 +70,38 @@ protected:
 	virtual void WorkOutPay(bool bWon) override;
 	virtual FString MakeVerdict() const override;
 	virtual FVector BotExfilGoal() const override;
+	virtual bool BotHolds() const override { return Step == EStep::Convoy; }
 	virtual FVector BotGoal() const override;
 	virtual bool BotMark(FVector& Out) const override;
 
 private:
-	enum class EStep : uint8 { Find, Phone, Planner, Out };
+	// ---- The ride in (ZSCityRide.cpp) ----
+	void TaxiCamera(float DeltaSeconds);
+	void LeaveTaxi(AZSPlayerCharacter* Me, const FVector& Feet, float Yaw);
+	UPROPERTY(Transient) TObjectPtr<class AZSCityTaxi> Taxi;
+	UPROPERTY(Transient) TObjectPtr<class AZSRaidCivilian> Cabbie;
+	FVector TaxiStop = FVector::ZeroVector;
+	float TaxiYaw = 0.f, SeatTime = 0.f;
+	int32 RideBeat = 0;
+	double BeatAt = 0.0;
+	enum class EStep : uint8 { Find, Phone, Planner, Out, Convoy, Car };
 	void SetStep(EStep New);
 	void TickFind(float DeltaSeconds, AZSPlayerCharacter* Me);
 	void Ping();
 	void HeDown();
 	void Detonate();
+	/** Three pickups full of fighters across the corner where the car waits: nobody leaves until they are beaten. */
+	void SendConvoy();
+	void TickConvoy(float DeltaSeconds, AZSPlayerCharacter* Me);
+	FVector Corner() const;
+	UPROPERTY(Transient) TArray<TObjectPtr<class AZSSealTruck>> Convoy;
+	TArray<TWeakObjectPtr<AZSRaidSoldier>> ConvoyMen;
+	/** Along the street he comes up, and along the other one; the middle of the crossing (cm). */
+	FVector2D HisWay = FVector2D::ZeroVector, TheirWay = FVector2D::ZeroVector, Crossing = FVector2D::ZeroVector;
+	int32 ConvoySent = 0, ConvoyTotal = 0, ConvoyLeft = -1;
+	bool bCountShown = false;
+	double NextTruck = -1.0, NextHuntTold = -1.0, FewSince = -1.0, CarAt = -1.0;
+	bool bEmptyWord = false, bYardWord = false;
 	UPROPERTY(Transient) TObjectPtr<AZSStreetLife> Life;
 	UPROPERTY(Transient) TObjectPtr<AZSCityMan> Him;
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSCityMan>> Men;
@@ -103,6 +135,7 @@ public:
 
 protected:
 	virtual int32 GetPlace() const override { return 2; }
+	virtual const TCHAR* EnemyTongue() const override { return TEXT("arabic"); }
 	virtual void Populate() override;
 	virtual void SpawnSquad() override;
 	virtual void StartMission() override;
@@ -131,6 +164,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<AZSStreetLife> Life;
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Team;
 	UPROPERTY(Transient) TArray<TObjectPtr<class UPointLightComponent>> Glint;
+	/** The sun in the glass itself, seen from three hundred metres off. */
+	UPROPERTY(Transient) TArray<TObjectPtr<class UStaticMeshComponent>> Star;
 	TArray<FNest> Nests;
 	FRifle Rifles[2];
 	double SecondAt = 0.0, WonAt = -1.0, NextRange = 0.0, FoundAt = -1.0;

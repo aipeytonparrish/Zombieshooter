@@ -386,6 +386,7 @@ namespace
 				int32 Down = 0;
 				for (int32 r = 0; r < Clips[i].Num; ++r) { V += Clips[i].Vel[r]; Down += Clips[i].Feet[r] ? 1 : 0; }
 				V /= static_cast<float>(FMath::Max(Clips[i].Num, 1));
+				Clips[i].Pace = V.Size();
 				UE_LOG(LogZS, Log, TEXT("Motion match: %s %.2f s, %.0f cm/s (%.0f forward, %.0f right), a foot down %.0f%% of it."), *Clips[i].Name, Clips[i].Length, V.Size(), V.X, V.Y, 100.f * Down / FMath::Max(Clips[i].Num, 1));
 				Odd += V.Size() < 20.f ? 1 : 0;
 			}
@@ -446,21 +447,39 @@ namespace
 		return (K == EKind::Turn) == bSpot;
 	}
 
+	/** Going on as he goes, neither faster nor slower nor turning off. */
+	bool IsSteady(const FQuery& Q)
+	{
+		const float Speed = Q.Vel.Size(), Ahead = TrajTimes[TrajNum - 1];
+		return Speed > 60.f && (Q.Pos[TrajNum - 1] - Q.Vel * Ahead).Size() < Speed * Ahead * 0.15f;
+	}
+
+	/** What a loop is asked when he goes on as he goes: the same way at the loop's own pace, since it is played slower or
+	 *  faster to fit him. (The pack walks at 130 and runs at 470 with nothing between: a man at 300 was given the moment of
+	 *  that speed in the clip that slows from a run to a walk, over and over, his hips pitching 40 degrees. 1 Jan 2027.) */
+	float AtItsPace(const FClip& C, const FQuery& Q, const float (&Want)[Dims], float (&Out)[Dims])
+	{
+		const float K = C.Pace / FMath::Max(Q.Vel.Size(), 1.f);
+		FMemory::Memcpy(Out, Want, sizeof(Want));
+		const float Raw[8] = { Q.Vel.X, Q.Vel.Y, Q.Pos[0].X, Q.Pos[0].Y, Q.Pos[1].X, Q.Pos[1].Y, Q.Pos[2].X, Q.Pos[2].Y };
+		for (int32 d = 0; d < 8; ++d) { Out[12 + d] = (Raw[d] * K - Mean[12 + d]) * Scale[12 + d]; }
+		return 1.2f * FMath::Square(FMath::Loge(FMath::Max(K, 0.01f)));
+	}
+
 	/** Going on as he goes: a loop, not the run-in of a stop or the tail of a start, which match for a moment and then
 	 *  leave him in a pose made for something else. */
 	float KindCost(EKind K, const FQuery& Q)
 	{
 		if (K == EKind::Loop) { return -0.05f; }
 		if (K != EKind::Start && K != EKind::Stop && K != EKind::Pivot) { return 0.f; }
-		const float Speed = Q.Vel.Size(), Ahead = TrajTimes[TrajNum - 1];
-		const bool bSteady = Speed > 60.f && (Q.Pos[TrajNum - 1] - Q.Vel * Ahead).Size() < Speed * Ahead * 0.15f;
-		return bSteady ? 0.8f : 0.f;
+		return IsSteady(Q) ? 1.5f : 0.f;
 	}
 
 	FResult Search(const FState& S, const FQuery& Q, const float (&Want)[Dims])
 	{
 		FResult Best;
 		Best.Cost = TNumericLimits<float>::Max();
+		const bool bSteady = IsSteady(Q);
 		auto Look = [&](EStance Stance, float Extra)
 		{
 			for (const int32 Index : ByStance[static_cast<int32>(Stance)])
@@ -469,11 +488,14 @@ namespace
 				if (!Allowed(C.Kind, Q)) { continue; }
 				// (Not into the last of a clip that ends; a loop may be joined anywhere, and is a little liked.)
 				const int32 Last = C.bLoop ? C.Num - 1 : FMath::Max(C.Num - FMath::RoundToInt32(0.3f * Rate), 1);
-				const float Bias = Extra + KindCost(C.Kind, Q);
+				const bool bPaced = bSteady && C.Kind == EKind::Loop && C.Pace > 20.f;
+				float Paced[Dims];
+				const float Bias = Extra + KindCost(C.Kind, Q) + (bPaced ? AtItsPace(C, Q, Want, Paced) : 0.f);
+				const float* Asked = bPaced ? Paced : Want;
 				for (int32 r = 0; r < Last; r += 2)   // (every other row: a fifteenth of a second)
 				{
 					if (Index == S.Clip && FMath::Abs(r / Rate - S.Time) < 0.25f) { continue; }
-					const float D = Distance(&Rows[(C.First + r) * Dims], Want, Best.Cost - Bias) + Bias;
+					const float D = Distance(&Rows[(C.First + r) * Dims], Asked, Best.Cost - Bias) + Bias;
 					if (D < Best.Cost)
 					{
 						Best.Cost = D;
@@ -587,7 +609,7 @@ void Update(FState& S, const FQuery& Q, float Dt, float YawRate, bool bNear)
 		&& !(Q.Stance == EStance::CrouchEasy && C->Stance == EStance::CrouchAim && !Q.bStill);
 	const bool bUnidle = C && C->Kind == EKind::Idle && !Q.bStill;
 	// (He goes much faster than these steps can be stretched to, as when he runs on out of a stop or a turn: other steps at once, or his feet drag. 1 Jan.)
-	const bool bOutrun = C && !Q.bStill && !C->bLoop && S.SinceSwitch > 0.25f && Q.Vel.Size() > 200.f && Q.Vel.Size() > 1.7f * C->Vel[FMath::Clamp(FMath::RoundToInt32(S.Time * Rate), 0, C->Num - 1)].Size();
+	const bool bOutrun = C && !Q.bStill && !C->bLoop && S.SinceSwitch > 0.2f && Q.Vel.Size() > 200.f && Q.Vel.Size() > 1.5f * C->Vel[FMath::Clamp(FMath::RoundToInt32(S.Time * Rate), 0, C->Num - 1)].Size();
 	const bool bMust = !C || bEnded || bOutrun || (bWrongStance && S.SinceSwitch > 0.2f) || bUnidle || (Q.bStill && !bSettling && !bIdling);
 	if (bMust || (S.NextSearch <= 0.f && S.SinceSwitch > 0.15f && !bSettling && !bIdling))
 	{
@@ -602,9 +624,15 @@ void Update(FState& S, const FQuery& Q, float Dt, float YawRate, bool bNear)
 			if (!bMust)
 			{
 				const int32 Row = C->First + FMath::Clamp(FMath::RoundToInt32(S.Time * Rate), 0, C->Num - 1);
-				Stay = Distance(&Rows[Row * Dims], Want, TNumericLimits<float>::Max()) + FMath::Max(KindCost(C->Kind, Q), 0.f);
+				float Paced[Dims];
+				const bool bPaced = C->Kind == EKind::Loop && C->Pace > 20.f && IsSteady(Q);
+				const float Off = bPaced ? AtItsPace(*C, Q, Want, Paced) : 0.f;
+				Stay = Distance(&Rows[Row * Dims], bPaced ? Paced : Want, TNumericLimits<float>::Max()) + FMath::Max(KindCost(C->Kind, Q), 0.f) + Off;
 			}
-			if (bMust || R.Cost < Stay * 0.9f - FMath::Max(CVarZSMMStay.GetValueOnGameThread(), 0.f))
+			// (Flat out, 20 km/h and more: into the sprint as soon as it fits better. Held back like any other change he went on in the run, played as fast as it goes, and his feet dragged.)
+			const FClip* To = GetClip(R.Clip);
+			const bool bSprint = C && To && Q.Vel.Size() > 560.f && IsSteady(Q) && To->Kind == EKind::Loop && To->Pace > C->Pace + 40.f;
+			if (bMust || R.Cost < Stay * 0.9f - (bSprint ? 0.02f : FMath::Max(CVarZSMMStay.GetValueOnGameThread(), 0.f)))
 			{
 				S.Clip = R.Clip;
 				S.Time = R.Time;

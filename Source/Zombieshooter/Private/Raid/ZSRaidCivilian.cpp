@@ -1,4 +1,5 @@
 #include "Raid/ZSRaidCivilian.h"
+#include "Core/ZSCost.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSGameMode_Raid.h"
@@ -290,7 +291,8 @@ void UZSCivilianAnimInstance::GatherLayers(FZSAnimLayerArray& Out) const
 	}
 	if (JobSeq)
 	{
-		AddLayer(Out, JobSeq, IdleT, IdleW, true);
+		const float At = UprightLong > 0.f ? UprightFrom + UprightLong * (0.5f - 0.5f * FMath::Cos(IdleT * UE_PI / UprightLong)) : IdleT;
+		AddLayer(Out, JobSeq, At, IdleW, true);
 	}
 	else if (Idles.Num() > 0)
 	{
@@ -363,8 +365,41 @@ void AZSRaidCivilian::BeginPlay()
 	}
 }
 
+void UZSCivilianAnimInstance::SitUpright()
+{
+	// (The sitting clip bends right down to look at his boots: at the wheel of a car he drove with his head under the dash. 1 Jan 2027.)
+	const USkeleton* Skel = JobSeq ? JobSeq->GetSkeleton() : nullptr;
+	if (!Skel) { return; }
+	const FReferenceSkeleton& Ref = Skel->GetReferenceSkeleton();
+	const int32 Head = Ref.FindBoneIndex(TEXT("head"));
+	const float Long = JobSeq->GetPlayLength(), Step = 0.1f, Want = FMath::Min(2.f, Long * 0.5f);
+	if (Head == INDEX_NONE || Long < 1.f) { return; }
+	TArray<double> High;
+	for (float T = 0.f; T < Long; T += Step)
+	{
+		FTransform Whole;
+		for (int32 b = Head; b != INDEX_NONE; b = Ref.GetParentIndex(b))
+		{
+			FTransform L;
+			JobSeq->GetBoneTransform(L, FSkeletonPoseBoneIndex(b), FAnimExtractContext(static_cast<double>(T)), false);
+			Whole = Whole * L;
+		}
+		High.Add(Whole.GetLocation().Z);
+	}
+	const int32 Few = FMath::FloorToInt32(Want / Step);
+	double Best = -1e9;
+	for (int32 i = 0; i + Few < High.Num(); ++i)
+	{
+		double Low = High[i];
+		for (int32 k = 1; k <= Few; ++k) { Low = FMath::Min(Low, High[i + k]); }
+		if (Low > Best) { Best = Low; UprightFrom = i * Step; UprightLong = Few * Step; }
+	}
+	UE_LOG(LogZS, Log, TEXT("A driver sits as he does from %.1f s to %.1f s of %.1f (his head never under %.0f cm; the clip goes down to %.0f)."), UprightFrom, UprightFrom + UprightLong, Long, Best, High.Num() ? FMath::Min(High) : 0.0);
+}
+
 bool UZSCivilianAnimInstance::SetJob(int32 Job)
 {
+	UprightLong = 0.f;
 	static const TCHAR* Clips[] = { nullptr, TEXT("CivTea"), TEXT("CivTalk"), TEXT("CivHoe"), TEXT("CivStall"), TEXT("CivKnead"), TEXT("CivElder"), TEXT("HeloSit") };
 	JobSeq = Job > 0 && Job < UE_ARRAY_COUNT(Clips) ? Load(*FString::Printf(TEXT("/Game/ZS_Imported/Animations/Seal/A_ZS_Seal_%s.A_ZS_Seal_%s"), Clips[Job], Clips[Job])) : nullptr;
 	JobId = JobSeq ? Job : 0;
@@ -486,7 +521,8 @@ void AZSRaidCivilian::Dress()
 	{
 		// (The Afghan village's own people, made for it: nothing to put on them.)
 		static const int32 People[] = { ZSCharacterCatalog::VillagerBody, ZSCharacterCatalog::VillagerBody + 1, ZSCharacterCatalog::VillagerMoreBody, ZSCharacterCatalog::VillagerMoreBody + 1, ZSCharacterCatalog::VillagerMoreBody + 2 };
-		USkeletalMesh* Villager = ZSCharacterCatalog::LoadBody(People[FMath::Abs(Look) % UE_ARRAY_COUNT(People)]);
+		// (100 on: the hospital's - a doctor, a nurse, a man and a woman who are ill; 200 on: that city's own people.)
+		USkeletalMesh* Villager = ZSCharacterCatalog::LoadBody(Look >= 200 ? ZSCharacterCatalog::GulfBody + (Look - 200) % ZSCharacterCatalog::GulfBodies : Look >= 100 ? ZSCharacterCatalog::HospDoctor + FMath::Min(Look - 100, 3) : People[FMath::Abs(Look) % UE_ARRAY_COUNT(People)]);
 		if (!Villager) { Villager = ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::VillagerBody + (Look & 1)); }
 		if (Villager)
 		{
@@ -595,6 +631,7 @@ void AZSRaidCivilian::HearShooting(const FVector& Where)
 
 void AZSRaidCivilian::Tick(float DeltaSeconds)
 {
+	const FZSCost Cost(TEXT("a villager"));
 	Super::Tick(DeltaSeconds);
 	if (State == EZSCivState::Dead)
 	{
@@ -722,12 +759,12 @@ void AZSRaidCivilian::Free(AActor* Who)
 	SetState(EZSCivState::Follow);
 }
 
-void AZSRaidCivilian::RideIn(AActor* Craft, const FVector& At, float Yaw)
+void AZSRaidCivilian::RideIn(AActor* Craft, const FVector& At, float Yaw, bool bDrives)
 {
 	if (!Craft || State == EZSCivState::Dead) { return; }
 	StopMoving();
 	// (Sat on the bench like the team, and at once: he stood in the cabin with his hands up, through the man on the bench.)
-	if (BodyAnim) { BodyAnim->SetJob(7); BodyAnim->bCower = false; BodyAnim->Speed = 0.f; BodyAnim->SettleNow(); }
+	if (BodyAnim) { BodyAnim->SetJob(7); if (bDrives) { BodyAnim->SitUpright(); } BodyAnim->bCower = false; BodyAnim->Speed = 0.f; BodyAnim->SettleNow(); }
 	SetCanBeDamaged(false);
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();

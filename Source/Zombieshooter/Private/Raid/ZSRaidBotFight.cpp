@@ -2,6 +2,7 @@
 // something, comes up to shoot, goes down to reload and when he is being hit, waits for his men and lets a wound close. So that
 // a run he can lose says something about the difficulty. Tests only.
 #include "Raid/ZSGameMode_Raid.h"
+#include "Core/ZSCost.h"
 
 #include "Combat/ZSHealthComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -29,6 +30,7 @@ void AZSGameMode_Raid::BotCrouch(AZSPlayerCharacter* Char, bool bDown)
 
 bool AZSGameMode_Raid::BotFightSpot(const AZSPlayerCharacter* Char, const AZSRaidSoldier* At, FVector& Out) const
 {
+	const FZSCost Cost(TEXT("test: fight spot"));
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
 	if (!Char || !At || !Nav) { return false; }
 	const FVector Feet = Char->GetActorLocation() - FVector(0.f, 0.f, Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
@@ -164,6 +166,66 @@ int32 AZSGameMode_Raid::TickBotFight(AZSPlayerCharacter* Char, const AZSRaidSold
 	BotWatchSince = -1.0;
 	BotStuckSince = -1.0;
 	return 1;
+}
+
+bool AZSGameMode_Raid::BotStandOff(const FVector& About, float Near, float Far, int32 Enough, FVector& Out) const
+{
+	const FZSCost Cost(TEXT("test: stand off"));
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const AZSPlayerCharacter* Char = PC ? Cast<AZSPlayerCharacter>(PC->GetPawn()) : nullptr;
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!Char || !Nav || Now < BotOffNot) { return false; }
+	// (A minute and a half of it and nobody down: he walked from one such place to the next for the rest of the mission. In he goes.)
+	if (BotOffBegan < 0.0) { BotOffBegan = Now; }
+	if (Now - FMath::Max(BotOffBegan, BotLastKill) > 90.0) { BotOffBegan = -1.0; BotOffSince = -1.0; BotOffAt = FVector::ZeroVector; BotOffNot = Now + 120.0; return false; }
+	const FVector Feet = Char->GetActorLocation() - FVector(0.f, 0.f, Char->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	// (There, and nobody has fallen for a while: they are not coming. He goes in after all.)
+	if (!BotOffAt.IsZero() && FVector::Dist2D(Feet, BotOffAt) < 250.0) { if (BotOffSince < 0.0) { BotOffSince = Now; } }
+	// (Forty seconds on the way and still not there: some other way.)
+	if (BotOffAt.IsZero()) { BotOffFrom = Now; }
+	if ((BotOffSince >= 0.0 && Now - FMath::Max(BotOffSince, BotLastKill) > 14.0) || (BotOffSince < 0.0 && Now - BotOffFrom > 40.0 && FVector::Dist2D(Feet, BotOffAt) < 2500.0)) { BotOffSince = -1.0; BotOffAt = FVector::ZeroVector; BotOffNot = Now + 12.0; return false; }
+	if (Now < BotOffNext) { Out = BotOffAt; return !BotOffAt.IsZero(); }
+	BotOffNext = Now + 6.0;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSRaidBotOff), false, Char);
+	TArray<const AZSRaidSoldier*> Theirs;
+	for (const AZSRaidSoldier* S : Soldiers)
+	{
+		if (!S) { continue; }
+		Q.AddIgnoredActor(S);
+		if (S->Team == EZSRaidTeam::Hostile && S->IsFit() && FVector::Dist(S->GetActorLocation(), About) < 6500.0) { Theirs.Add(S); }
+	}
+	BotOffAt = FVector::ZeroVector;
+	if (Theirs.Num() <= Enough) { return false; }
+	double Best = 1.e12;
+	for (float R = Near; R <= Far; R += 420.f)
+	{
+		for (int32 k = 0; k < 28; ++k)
+		{
+			FNavLocation On;
+			if (!Nav->ProjectPointToNavigation(FVector(About.X, About.Y, Feet.Z) + FRotator(0.f, k * (360.f / 28.f) + R * 0.07f, 0.f).Vector() * R, On, FVector(150.f, 150.f, 250.f))) { continue; }
+			const FVector P = On.Location;
+			const double Way = FVector::Dist2D(P, Feet);
+			if (Way > Best) { continue; }
+			int32 Up = 0, Down = 0;   // (how many he has from there standing, and how many have him when he is down)
+			for (const AZSRaidSoldier* S : Theirs)
+			{
+				FHitResult Hit;
+				if (FVector::Dist2D(S->GetActorLocation(), P) < 900.0) { Down = 9; break; }
+				Up += GetWorld()->LineTraceSingleByChannel(Hit, P + FVector(0.f, 0.f, 162.f), S->GetChestLocation(), ECC_Visibility, Q) ? 0 : 1;
+				Down += GetWorld()->LineTraceSingleByChannel(Hit, P + FVector(0.f, 0.f, 75.f), S->GetEyeLocation(), ECC_Visibility, Q) ? 0 : 1;
+				if (Up > 4 || Down > 1) { break; }
+			}
+			if (Up < 1 || Up > 4 || Down > 1) { continue; }
+			const double Price = Way + 500.0 * (Up - 1) + 1500.0 * Down;
+			if (Price > Best) { continue; }
+			Best = Price;
+			BotOffAt = P;
+		}
+	}
+	UE_LOG(LogZS, Log, TEXT("Raid bot: %d of them by there; %s."), Theirs.Num(), BotOffAt.IsZero() ? TEXT("no place to stand off") : *FString::Printf(TEXT("standing off at %s, %.0f m from it"), *BotOffAt.ToCompactString(), FVector::Dist2D(BotOffAt, About) / 100.0));
+	Out = BotOffAt;
+	return !BotOffAt.IsZero();
 }
 
 bool AZSGameMode_Raid::BotWaitsForSquad(const AZSPlayerCharacter* Char) const

@@ -18,7 +18,7 @@ namespace
 {
 	/** How fast its feet go back in the walk and the run as they were made (animals.py prints it), and how fast it goes. */
 	struct FKind { const TCHAR* Name; float ClipWalk, ClipRun, Walk, Run, Turn; const TCHAR* Second; };
-	const FKind Kinds[] = {
+	const FKind AnimalKinds[] = {
 		{ TEXT("goat"), 25.f, 273.f, 42.f, 340.f, 150.f, TEXT("graze") },
 		{ TEXT("donkey"), 108.f, 0.f, 92.f, 190.f, 80.f, TEXT("graze") },
 		{ TEXT("dog"), 120.f, 506.f, 115.f, 560.f, 220.f, TEXT("sit") },
@@ -26,8 +26,8 @@ namespace
 	};
 	const FKind& KindOf(FName N)
 	{
-		for (const FKind& K : Kinds) { if (N == K.Name) { return K; } }
-		return Kinds[0];
+		for (const FKind& K : AnimalKinds) { if (N == K.Name) { return K; } }
+		return AnimalKinds[0];
 	}
 	UAnimSequence* Clip(FName Kind, const TCHAR* Move)
 	{
@@ -291,9 +291,9 @@ void AZSSealBirds::BeginPlay()
 			FBird& B = Birds.AddDefaulted_GetRef();
 			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 			C->SetMobility(EComponentMobility::Movable);
+			C->SetCanEverAffectNavigation(false);
 			C->SetStaticMesh(Shape);
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			C->SetCanEverAffectNavigation(false);
 			C->SetCastShadow(false);
 			C->SetupAttachment(GetRootComponent());
 			C->RegisterComponent();

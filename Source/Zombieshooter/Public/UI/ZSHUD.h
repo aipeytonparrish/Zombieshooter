@@ -113,6 +113,7 @@ private:
 	void DrawRaid(const class AZSGameState_Raid* GS, const class AZSPlayerCharacter* Char, float Scale);
 	/** The city's and the rooftop's own: the clock, the man they look for, the wind (ZSHUD_Ops.cpp). */
 	void DrawOps(const class AZSGameState_Raid* GS, const class AZSPlayerCharacter* Char, float Scale);
+	void DrawXP(const class AZSGameState_Raid* GS, float Scale);
 	/** What was last said on the radio, that far down the screen. */
 	void DrawRadioLine(const class AZSGameState_Raid* GS, float Scale, float YShare);
 	/** A scope's glass had the screen in the last frame. */

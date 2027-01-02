@@ -73,6 +73,9 @@ void UZSGameUserSettings::SetToDefaults()
 	GoreLevel = Defaults->GoreLevel;
 	bToggleCrouch = Defaults->bToggleCrouch;
 	MasterVolume = Defaults->MasterVolume;
+	VoiceVolume = Defaults->VoiceVolume;
+	EffectsVolume = Defaults->EffectsVolume;
+	AmbienceVolume = Defaults->AmbienceVolume;
 	bCombatLoad = Defaults->bCombatLoad;
 	bHardcoreRaid = Defaults->bHardcoreRaid;
 }

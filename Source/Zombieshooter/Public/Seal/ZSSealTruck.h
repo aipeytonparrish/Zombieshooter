@@ -28,6 +28,8 @@ public:
 	bool HasBody() const { return bHasBody; }
 	/** Off along that way of truck.json; false when there is none. */
 	bool Drive(const TCHAR* Route, float CruiseSpeed);
+	/** Off along these points (a street), from a standing start or already rolling; bPaved: no dust behind it. */
+	bool DriveAlong(const TArray<FVector2D>& Way, float CruiseSpeed, bool bPaved);
 	/** Aboard: his own body, in his place. */
 	void Seat(AZSRaidSoldier* Who, int32 Where);
 	/** What each man does once he is down (the game mode's orders). */
@@ -35,6 +37,10 @@ public:
 	/** Whom the gun looks for. */
 	void SetEnemy(APawn* Who) { Enemy = Who; }
 	bool IsStopped() const { return !bRunning; }
+	/** The man on the gun leaves it and climbs down like the others (nobody is where it can reach). */
+	bool GunnerDown();
+	/** He does that by himself after this long with nobody in his sights and the truck standing (0: he stays on it). */
+	float GunnerWaits = 0.f;
 	bool IsWrecked() const { return bWrecked; }
 	float GetDistanceLeft() const { return FMath::Max(PathLength - Distance, 0.f); }
 	/** On to so many metres short of the end (tests). */
@@ -60,6 +66,7 @@ private:
 	TWeakObjectPtr<APawn> Enemy;
 	FInterpCurveVector Path;
 	float PathLength = 0.f, Distance = 0.f, Speed = 0.f, Cruise = 1300.f;
+	bool bOnStreet = false;
 	bool bRunning = false, bHasBody = false, bWrecked = false;
 	FRotator Lean = FRotator::ZeroRotator;
 	float WheelAngle = 0.f, Steer = 0.f, LastYaw = 0.f, Bounce[4] = {};
@@ -67,7 +74,8 @@ private:
 	float Health = 0.f;
 	float GunYaw = 0.f, GunPitch = 0.f, GunTimer = 1.5f, SeenFor = 0.f, Kick = 0.f;
 	int32 Burst = 0;
-	float StoppedFor = 0.f;
+	float StoppedFor = 0.f, LeaveFor = 0.f, IdleFor = 0.f;
+	bool bLeaving = false;
 	float Turn[SeatNum] = {};
 	bool bOff[SeatNum] = {};
 };

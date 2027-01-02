@@ -2,6 +2,8 @@
 // (Part of AZSGameMode_Raid; what each man does about it is AZSRaidSoldier::ThinkFollow.)
 
 #include "Raid/ZSGameMode_Raid.h"
+#include "Core/ZSCost.h"
+#include "Raid/ZSVoices.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSRaidSoldier.h"
@@ -28,6 +30,7 @@ static TAutoConsoleVariable<float> CVarRaidSquadSpacing(TEXT("zs.Raid.SquadSpaci
 
 void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 {
+	const FZSCost Cost(TEXT("squad"));
 	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
 	UWorld* World = GetWorld();
 	if (!Me || Squad.Num() == 0 || !bMissionStarted || ExfilStage >= 3)
@@ -520,6 +523,11 @@ void AZSGameMode_Raid::LogSquadStats() const
 #if !UE_BUILD_SHIPPING
 	if (SquadStatSamples > 0)
 	{
+		{
+			extern int32 GZSTeamWhy[8];
+			UE_LOG(LogZS, Log, TEXT("Raid squad fire, frames: told to hold %d, not fighting %d, fighting but sees nobody %d, sees one %d; held a shot for a civilian %d, for a friend %d."), GZSTeamWhy[0], GZSTeamWhy[1], GZSTeamWhy[2], GZSTeamWhy[3], GZSTeamWhy[4], GZSTeamWhy[5]);
+			FMemory::Memzero(GZSTeamWhy);
+		}
 		UE_LOG(LogZS, Log, TEXT("Raid squad stats: %d samples; mean %.1f m from the leader, furthest %.1f m, more than 15 m away %.1f%% of the time, in his line of fire %.2f%% of the time"),
 			SquadStatSamples, SquadStatDist / SquadStatSamples / 100.f, SquadStatMaxDist / 100.f, 100.f * SquadStatFar / SquadStatSamples, 100.f * SquadStatInLine / SquadStatSamples);
 		UE_LOG(LogZS, Log, TEXT("Raid squad stats: a partner in the camera's view %.0f%% of the time in the open, %.0f%% among the buildings."),
@@ -572,6 +580,8 @@ bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Lin
 	{
 		return false;
 	}
+	// (And not over a voice still speaking, unless it cannot wait: an answer to an order cuts chatter, nothing but a man down cuts the mission's own lines.)
+	if (const UZSVoices* Voices = UZSVoices::Get(this); Voices && Voices->IsBusy() && Priority < (Voices->IsMissionLine() ? 6 : 4)) { return false; }
 	// (A man down is always said. A line from the mission itself is left on screen longer than the team's chatter.)
 	// An answer to an order (4) comes at once whatever was last said: a key that gets no answer looks dead.
 	if (Priority < 6 && Now - LastCalloutTime < (LastCalloutPriority >= 6 ? 3.0 : (Priority > LastCalloutPriority || Priority >= 4 ? 0.8 : (LastCalloutPriority >= 5 ? 5.0 : 3.2))))
@@ -930,6 +940,8 @@ void AZSGameMode_Raid::TickOrders(float DeltaSeconds)
 		else if (PadOrderDown > 0.0 && !PC->IsInputKeyDown(EKeys::Gamepad_Special_Left))
 		{
 			PadOrderDown = 0.0;
+			const AZSPlayerCharacter* Aims = Cast<AZSPlayerCharacter>(PC->GetPawn());
+			if (Aims && Aims->GetWeaponComponent() && Aims->GetWeaponComponent()->IsADSHeld() && TakeMark()) { return; }
 			GiveOrder(SquadOrder == EZSRaidOrder::Follow ? EZSRaidOrder::Hold : EZSRaidOrder::Follow);
 		}
 	}

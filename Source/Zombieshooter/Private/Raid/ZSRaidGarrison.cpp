@@ -2,6 +2,7 @@
 // they do as the alarm goes up in stages. (Part of AZSGameMode_Raid.)
 
 #include "Raid/ZSGameMode_Raid.h"
+#include "Core/ZSCost.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSRaidSoldier.h"
@@ -117,6 +118,7 @@ void AZSGameMode_Raid::SpawnGarrison()
 
 void AZSGameMode_Raid::TickGarrison(float DeltaSeconds)
 {
+	const FZSCost Cost(TEXT("garrison"));
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
 	if (!GS || !Me || !bMissionStarted || bMissionOff || IsMissionOver())

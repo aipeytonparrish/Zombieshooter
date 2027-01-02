@@ -1,4 +1,5 @@
 #include "Seal/ZSSealHelo.h"
+#include "Raid/ZSVoices.h"
 #include "Seal/ZSSealDust.h"
 #include "Seal/ZSSealMap.h"
 #include "Raid/ZSGameMode_Raid.h"
@@ -127,10 +128,10 @@ void AZSSealHelo::BeginPlay()
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
 			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+			C->SetCanEverAffectNavigation(false);
 			C->SetStaticMesh(Mini);
 			C->SetupAttachment(Root);
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			C->SetCanEverAffectNavigation(false);
 			C->SetRelativeLocationAndRotation(FVector(196.f, Side * 128.f, CabinFloor), FRotator(0.f, Side * 90.f + 90.f, 0.f));
 			C->SetRelativeScale3D(FVector(0.85f));
 			C->RegisterComponent();
@@ -143,10 +144,10 @@ void AZSSealHelo::BeginPlay()
 	{
 		if (!Mesh) { return; }
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetCanEverAffectNavigation(false);
 		C->SetStaticMesh(Mesh);
 		C->SetupAttachment(Root);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->SetCanEverAffectNavigation(false);
 		C->SetRelativeLocationAndRotation(At, FRotator(0.f, Yaw, 0.f));
 		C->RegisterComponent();
 		Fittings.Add(C);
@@ -175,7 +176,7 @@ void AZSSealHelo::BeginPlay()
 			Fittings.Add(M);
 		}
 	}
-	if (USoundBase* Loop = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Expedition/ZS_Helicopter.ZS_Helicopter"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	if (USoundBase* Loop = UZSVoices::Sound(TEXT("ZS_Helicopter"), TEXT("/Game/ZS/Audio/Expedition")))
 	{
 		Sound = NewObject<UAudioComponent>(this);
 		Sound->SetupAttachment(Root);
@@ -206,7 +207,9 @@ void AZSSealHelo::BeginPlay()
 
 bool AZSSealHelo::Fly(const TCHAR* Flight, float From)
 {
-	const TArray<FKey>* F = Flights().Find(Flight);
+	// (Each place has its own way in and out: hosp_pickup, hosp_home.)
+	const TArray<FKey>* F = AZSSealMap::GetPlaceNow() >= 3 ? Flights().Find(FString(AZSSealMap::GetPlaceNow() == 3 ? TEXT("lake_") : TEXT("hosp_")) + Flight) : nullptr;
+	if (!F) { F = Flights().Find(Flight); }
 	if (!F || F->Num() < 2 || !bHasBody)
 	{
 		return false;
@@ -360,7 +363,7 @@ void AZSSealHelo::Dust(float Dt)
 	const float Amount = CVarHeloDust.GetValueOnGameThread();
 	if (Amount <= 0.f || !DustCloud || IsHidden()) { return; }
 	const FVector P = GetActorLocation();
-	const float Height = P.Z - AZSSealMap::HeightAt(P.X, P.Y);
+	const float Height = P.Z - AZSSealMap::SurfaceAt(P.X, P.Y);
 	float Strong = 1.f - FMath::SmoothStep(300.f, 2600.f, Height);
 	// (Standing on the ground with the blades flat it throws up much less: men have to see to get out.)
 	if (IsDown()) { Strong *= 0.3f; }
@@ -373,7 +376,7 @@ void AZSSealHelo::Dust(float Dt)
 		const float R = FMath::FRandRange(500.f, 1250.f + Height * 0.3f);
 		const FVector Out = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
 		FVector G = P + Out * R;
-		G.Z = AZSSealMap::HeightAt(G.X, G.Y) + 60.f;
+		G.Z = AZSSealMap::SurfaceAt(G.X, G.Y) + 60.f;
 		DustCloud->Puff(G, Out * FMath::FRandRange(700.f, 1500.f) * (0.4f + 0.6f * Strong) + FVector(0.f, 0.f, FMath::FRandRange(20.f, 160.f)), FMath::FRandRange(260.f, 420.f), FMath::FRandRange(1000.f, 1900.f),
 			FMath::FRandRange(2.2f, 4.2f), FMath::FRandRange(0.9f, 1.7f) * (0.45f + 0.55f * Strong));
 	}
@@ -384,6 +387,17 @@ static TAutoConsoleVariable<float> CVarCabinFill(TEXT("zs.Seal.CabinFill"), 6.5f
 void AZSSealHelo::SetInside(bool bNowInside)
 {
 	bInside = bNowInside;
+	SetFill(bInside ? 1.5f : 0.f);
+	if (Sound)
+	{
+		Sound->SetLowPassFilterEnabled(bInside);
+		Sound->SetLowPassFilterFrequency(2600.f);
+		Sound->AdjustVolume(0.4f, CVarHeloVolume.GetValueOnGameThread() * (bInside ? 0.62f : 1.f));
+	}
+}
+
+void AZSSealHelo::SetFill(float Share, bool bFromOutside)
+{
 	if (!CabinFill)
 	{
 		// (No shadows, no highlights: what the floor and the walls would throw back.)
@@ -401,14 +415,10 @@ void AZSSealHelo::SetInside(bool bNowInside)
 		CabinFill->SetCastShadows(false);
 		CabinFill->RegisterComponent();
 	}
-	CabinFill->SetIntensity(FMath::Max(0.f, CVarCabinFill.GetValueOnGameThread()));
-	CabinFill->SetVisibility(bInside);
-	if (Sound)
-	{
-		Sound->SetLowPassFilterEnabled(bInside);
-		Sound->SetLowPassFilterFrequency(2600.f);
-		Sound->AdjustVolume(0.4f, CVarHeloVolume.GetValueOnGameThread() * (bInside ? 0.62f : 1.f));
-	}
+	CabinFill->SetIntensity(FMath::Max(0.f, CVarCabinFill.GetValueOnGameThread() * Share));
+	CabinFill->SetVisibility(Share > 0.f);
+	// (For the shot into the door it stands outside it: faces are lit from where they look.)
+	CabinFill->SetRelativeLocation(bFromOutside ? FVector(60.f, 250.f, CabinFloor + 130.f) : FVector(40.f, 0.f, CabinFloor + 95.f));
 }
 
 FVector AZSSealHelo::GetSeatEye(int32 Where) const
@@ -541,12 +551,13 @@ void AZSSealHelo::TickGunner(float Dt)
 	// Bursts from the right door's gun at whoever is nearest the pickup and in its sight: most go wide, some do not.
 	GunnerTimer -= Dt;
 	if (GunnerTimer > 0.f || !Raid.IsValid() || Guns.Num() < 2) { return; }
-	const FVector Muzzle = GetActorTransform().TransformPosition(FVector(196.f, 235.f, 200.f));
+	if (GunnerBurst <= 0 && bBothDoors) { GunnerSide = -GunnerSide; }      // (the one and then the other)
+	const FVector Muzzle = GetActorTransform().TransformPosition(FVector(196.f, 235.f * GunnerSide, 200.f));
 	if (GunnerBurst <= 0)
 	{
 		GunnerAt = nullptr;
 		float Best = FMath::Square(11000.f);
-		const FVector Side = GetActorRightVector();
+		const FVector Side = GetActorRightVector() * GunnerSide;
 		for (AZSRaidSoldier* S : Raid->GetSoldiers())
 		{
 			if (!IsValid(S) || S->Team != EZSRaidTeam::Hostile || !S->IsFit()) { continue; }

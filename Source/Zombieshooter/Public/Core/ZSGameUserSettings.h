@@ -130,6 +130,18 @@ public:
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
 	float MasterVolume = 1.f;
 
+	/** What people say, near and on the radio, 0-1. */
+	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
+	float VoiceVolume = 1.f;
+
+	/** Guns, feet, engines and everything else that is not a voice, 0-1. */
+	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
+	float EffectsVolume = 1.f;
+
+	/** The place itself: wind, birds, the street, 0-1. */
+	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
+	float AmbienceVolume = 1.f;
+
 	/** The raid: only the magazines he carries (false: they never run out). */
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Rules")
 	bool bCombatLoad = false;

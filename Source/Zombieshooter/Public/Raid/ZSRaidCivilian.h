@@ -26,6 +26,8 @@ public:
 	/** Crouched down, head low (afraid). */
 	bool bCower = false;
 	bool HandsUp() const { return bHandsUp; }
+	/** Sat at the wheel: only the steadiest, most upright few seconds of what he is busy with, to and fro. */
+	void SitUpright();
 	/** A telephone in his right hand: at his ear, or held up before his eyes (0..1 each). The arm is bent to it, whatever the rest of him does. */
 	float PhoneAtEar = 0.f, PhoneAtEyes = 0.f;
 	/** Which of the idles he stands in (any number: it wraps). */
@@ -68,6 +70,7 @@ private:
 	float IdleW = 1.f, WalkW = 0.f, RunW = 0.f, CowerW = 0.f, DeathW = 0.f;
 	bool bHandsUp = false;
 	float CowerDir = 1.f;
+	float UprightFrom = 0.f, UprightLong = 0.f;
 	float RunPace = 386.f;   // (the ground speed the run was made at)
 };
 
@@ -124,7 +127,7 @@ public:
 	void Free(AActor* Who);
 	void Hold();
 	/** Aboard: down on the cabin's floor, and carried along. */
-	void RideIn(AActor* Craft, const FVector& At, float Yaw);
+	void RideIn(AActor* Craft, const FVector& At, float Yaw, bool bDrives = false);
 
 	bool IsAlive() const { return State != EZSCivState::Dead; }
 	/** Already counted among the wounded (so a man wounded and then killed is one person, not two). */

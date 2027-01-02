@@ -1,4 +1,5 @@
 #include "Seal/ZSSealTruck.h"
+#include "Raid/ZSVoices.h"
 #include "Seal/ZSSealMap.h"
 #include "Seal/ZSSealDust.h"
 #include "Seal/ZSSealHelo.h"
@@ -109,7 +110,7 @@ void AZSSealTruck::BeginPlay()
 	}
 	DustCloud = NewObject<UZSSealDust>(this);
 	DustCloud->RegisterComponent();
-	if (USoundBase* Loop = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Expedition/ZS_TruckEngine.ZS_TruckEngine"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	if (USoundBase* Loop = UZSVoices::Sound(TEXT("ZS_TruckEngine"), TEXT("/Game/ZS/Audio/Expedition")))
 	{
 		Sound = NewObject<UAudioComponent>(this);
 		Sound->SetupAttachment(Root);
@@ -144,14 +145,26 @@ bool AZSSealTruck::Drive(const TCHAR* Route, float CruiseSpeed)
 	{
 		return false;
 	}
-	Path.Points.Reset();
-	PathLength = 0.f;
-	FVector Last = FVector::ZeroVector;
+	TArray<FVector2D> Points;
 	for (const TSharedPtr<FJsonValue>& V : *Way)
 	{
 		const TArray<TSharedPtr<FJsonValue>>& P = V->AsArray();
 		if (P.Num() < 2) { return false; }
-		const FVector At(P[0]->AsNumber(), P[1]->AsNumber(), 0.f);
+		Points.Add(FVector2D(P[0]->AsNumber(), P[1]->AsNumber()));
+	}
+	return DriveAlong(Points, CruiseSpeed, false);
+}
+
+bool AZSSealTruck::DriveAlong(const TArray<FVector2D>& Way, float CruiseSpeed, bool bPaved)
+{
+	if (!bHasBody || Way.Num() < 3) { return false; }
+	bOnStreet = bPaved;
+	Path.Points.Reset();
+	PathLength = 0.f;
+	FVector Last = FVector::ZeroVector;
+	for (const FVector2D& P : Way)
+	{
+		const FVector At(P, 0.0);
 		PathLength += Path.Points.Num() ? FVector::Dist2D(Last, At) : 0.f;
 		Path.AddPoint(PathLength, At);
 		Last = At;
@@ -214,7 +227,12 @@ void AZSSealTruck::Tick(float DeltaSeconds)
 		}
 		Place(DeltaSeconds, false);
 	}
-	else { StoppedFor += DeltaSeconds; }
+	else
+	{
+		// (Once it stands, the men's paths go round it. They did not know of it: three ran up against its back and stayed there, 1 Jan.)
+		if (StoppedFor <= 1.f && StoppedFor + DeltaSeconds > 1.f) { Body->SetCanEverAffectNavigation(true); }
+		StoppedFor += DeltaSeconds;
+	}
 	TurnWheels(DeltaSeconds);
 	Dust(DeltaSeconds);
 	if (Sound)
@@ -284,7 +302,7 @@ void AZSSealTruck::Dust(float Dt)
 		return;
 	}
 	const float K = FMath::Clamp(Speed / 1300.f, 0.f, 1.f);
-	if (K < 0.12f) { return; }
+	if (K < 0.12f || bOnStreet) { return; }
 	DustTimer -= Dt;
 	while (DustTimer <= 0.f)
 	{
@@ -301,8 +319,8 @@ void AZSSealTruck::TickGun(float Dt)
 {
 	AZSRaidSoldier* Man = Men[Gunner];
 	Kick = FMath::FInterpTo(Kick, 0.f, Dt, 18.f);
-	const bool bManned = Man && !bOff[Gunner] && Man->IsFit() && !bWrecked;
-	if (Man && !bOff[Gunner] && !Man->IsFit())
+	const bool bManned = Man && !bOff[Gunner] && !bLeaving && Man->IsFit() && !bWrecked;
+	if (Man && !bOff[Gunner] && !bLeaving && !Man->IsFit())
 	{
 		// Shot off the gun: it swings down, and stays there.
 		Man->SetMount(nullptr, FVector::ZeroVector, FVector::ZeroVector);
@@ -421,8 +439,30 @@ bool AZSSealTruck::ClimbDown(AZSRaidSoldier* Who, int32 Where, float T)
 	return true;
 }
 
+bool AZSSealTruck::GunnerDown()
+{
+	AZSRaidSoldier* S = Men.IsValidIndex(Gunner) ? Men[Gunner] : nullptr;
+	if (!S || bOff[Gunner] || !S->IsFit() || bRunning || bWrecked) { return false; }
+	S->SetMount(nullptr, FVector::ZeroVector, FVector::ZeroVector);
+	bLeaving = true;
+	LeaveFor = 0.f;
+	return true;
+}
+
 void AZSSealTruck::TickMen(float Dt)
 {
+	if (GunnerWaits > 0.f && !bLeaving && !bRunning && Men.IsValidIndex(Gunner) && Men[Gunner] && !bOff[Gunner])
+	{
+		IdleFor = Men[Gunner]->SeesTarget() ? 0.f : IdleFor + Dt;
+		if (IdleFor > GunnerWaits && GunnerDown()) { UE_LOG(LogZS, Log, TEXT("Seal: the gunner leaves his gun and gets down.")); }
+	}
+	if (bLeaving)
+	{
+		AZSRaidSoldier* S = Men[Gunner];
+		LeaveFor += Dt;
+		if (!S || !S->IsFit()) { bLeaving = false; bOff[Gunner] = true; }
+		else if (ClimbDown(S, TailLeft, LeaveFor)) { bLeaving = false; bOff[Gunner] = true; if (OnDown) { OnDown(S, TailRight); } }
+	}
 	static const float After[SeatNum] = { 0.f, 0.15f, 0.75f, 0.5f, 0.2f };
 	for (int32 i = TailLeft; i < SeatNum; ++i)
 	{

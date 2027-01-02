@@ -138,6 +138,15 @@ public:
 	/** Jobs nobody ordered (the SEAL raid): small marks on the HUD while they are near and not done. */
 	struct FSideJob { FVector At = FVector::ZeroVector; FString Label; bool bOn = false; };
 	TArray<FSideJob> SideJobs;
+	// ---- What he earns while he is out there (AZSGameMode_Seal::CountXP; drawn by AZSHUD::DrawXP) ----
+	/** The last lot of XP: how much (kills close together add up), and when. */
+	int32 XPPop = 0;
+	double XPPopTime = -100.0;
+	/** The level he began the raid with, and the last one he made in it, with its rank; a new rank is said louder than a level. */
+	int32 LevelBefore = 0;
+	int32 LevelMade = 0;
+	double LevelTime = -100.0;
+	bool bNewRank = false;
 	// ---- The city and the rooftop (AZSGameMode_City, AZSGameMode_Roof): drawn by AZSHUD::DrawOps ----
 	/** A clock that runs out (world seconds; below zero: none), and what happens then. */
 	double OpsClockEnd = -1.0;
@@ -166,6 +175,8 @@ public:
 	FString RadioWho;
 	FString RadioLine;
 	float RadioTime = -100.f;
+	/** How long the line is being said (0: no recording). Its subtitle stays at least that long. */
+	float RadioFor = 0.f;
 	/** A guard's shout close enough to hear, as a subtitle in translation (the HUD, above the radio), and when. */
 	FString ShoutLine;
 	float ShoutTime = -100.f;
@@ -230,6 +241,24 @@ public:
 	bool bSpotted = false;
 	/** 0 quiet, 1 suspicious (someone has gone to look), 2 spotted, 3 alerted (everyone stands to), 4 lockdown. */
 	int32 AlarmStage = 0;
+	/** The lake: the light on him and the noise he makes, 0..1 (below zero: no such thing here); how near somebody is to calling it in; the men marked. */
+	float StealthLight = -1.f;
+	float StealthNoise = 0.f;
+	float StealthKnown = 0.f;
+	struct FStealthMark { TWeakObjectPtr<AActor> Man; bool bReady = false; };
+	TArray<FStealthMark> StealthMarks;
+	/** The hospital: the case he is bent over - its wires as they lie (Turn: which one it was, once cut), and what is known about them. */
+	struct FDefuse
+	{
+		struct FWire { FString Name; FLinearColor Colour; FVector At; int32 Turn = 0; };
+		struct FNote { FString Text; bool bFound = false; };
+		bool bOn = false;
+		int32 Chosen = 0, Mistakes = 0, Missing = 0;
+		double FlashAt = -1.0;
+		TArray<FWire> Wires;
+		TArray<FNote> Notes;
+	};
+	FDefuse Defuse;
 	/** The garrison's ammunition (where the leader can fill up), and whether he has any use for it just now. */
 	TArray<FVector> AmmoPoints;
 	bool bAmmoWanted = false;
@@ -377,6 +406,8 @@ public:
 	void NotePlayerHit();
 	/** A guard's round is on its way to the leader from this far: may it land (zs.Raid.HitSpacing)? And: it did. */
 	bool MayHitLeader(float Distance) const;
+	/** One of theirs fires at the leader. After a quiet spell the first second or so of it only goes past him: he hears it before he feels it (zs.Raid.FirstRounds). */
+	void LeaderShotAt();
 	void NoteLeaderHit(const AZSRaidSoldier* By, float Distance);
 	void NoteOwnFire();
 	void NoteHelped(bool bByYou);
@@ -420,7 +451,14 @@ public:
 	FVector LastShotFrom = FVector::ZeroVector;
 	double LastShotTime = -1.0;
 	/** Spotter has seen (or been shot by) Enemy: his side near by is told. */
-	void ReportContact(AZSRaidSoldier* Spotter, AActor* Enemy, const FVector& Where);
+	virtual void ReportContact(AZSRaidSoldier* Spotter, AActor* Enemy, const FVector& Where);
+	/** How much further or less far than usual these eyes see him (the lake: how much light he stands in). 0 = not at all. */
+	virtual float SightShare(const AZSRaidSoldier* Eyes, const AActor* Of) const { return 1.f; }
+	/** A man going down is heard by his friends within this (cm); a shot through a suppressor within that. */
+	virtual float DeathHeardAt() const { return 1600.f; }
+	virtual float QuietShotHeardAt() const { return 1800.f; }
+	/** The pad's order button while he aims: a mission with marks of its own takes it. */
+	virtual bool TakeMark() { return false; }
 	virtual void NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Killer);
 	/** The player fired a shot (from the weapon component): heard, and felt by anyone it passes close to. */
 	void NotifyPlayerShot(const FVector& From, const FVector& Direction, bool bSuppressed);
@@ -500,7 +538,7 @@ public:
 protected:
 	void StartAudio();
 	void TickAudio(float DeltaSeconds);
-	void AudioRadio(const FString& Line);
+	void AudioRadio(const FString& Line, float Seconds = 0.f);
 	void LogAudio() const;
 	double LastLoudShot = -1000.0, LastEchoAt = -1.0, NextBirdAt = -1.0;   // (the valley: its echo and its birds)
 	TSharedPtr<struct FZSRaidSynth, ESPMode::ThreadSafe> Synth;
@@ -601,6 +639,7 @@ protected:
 	float TallyLastHealth = -1.f;
 	float ResupplyHeld = 0.f;
 	double LastLeaderHit = -100.0;
+	double LeaderFireBegan = -100.0, LastAtLeader = -100.0;
 	void TickResupply(class AZSPlayerCharacter* Me, AZSGameState_Raid* GS, float DeltaSeconds, bool bLive);
 	/** Tests: the leader's rounds into the men he killed; frames and real seconds since the last report, and the worst frame. */
 	int32 DevKillRounds = 0;
@@ -663,7 +702,8 @@ protected:
 	virtual void TickMission(float DeltaSeconds);
 	void SetPhase(EZSRaidPhase NewPhase);
 	/** The objective line and the marker; a new line is announced (and the old one ticked off). */
-	void SetObjective(const FText& Text, const FText& Label, const FVector& Point);
+	/** bQuiet: the same job with a new number in it ("11 left"): the line changes, nothing is announced, no checkpoint. */
+	void SetObjective(const FText& Text, const FText& Label, const FVector& Point, bool bQuiet = false);
 	/** Where you stand now becomes the place you go back to if you go down (zs.Raid.Checkpoints). */
 	void TakeCheckpoint();
 	/** Up again at the last checkpoint, the fit partners with you. */
@@ -687,6 +727,10 @@ public:
 	/** What a guard shouts to his own men: heard (a subtitle) only within some 35 m of you, a few seconds apart. */
 	enum class EShout : uint8 { Contact, Reload, Grenade, ManDown, Pinned, Alarm, Flank };
 	void EnemyShout(const AZSRaidSoldier* Who, EShout Kind);
+	/** What the other side speaks here (the speakers of voices.json). */
+	virtual const TCHAR* EnemyTongue() const { return TEXT("dari"); }
+	/** One of them says a line of his own, in his tongue, with its words below; quiet lines carry a shorter way. */
+	void EnemySays(AZSRaidSoldier* Who, const TCHAR* Line, float WithinMetres = 35.f);
 	/** Flanking: may this guard go round to the side of the man he is fighting? One man at a time, and only on the
 	 *  team leader once he has dug in (zs.Raid.Flanking). */
 	bool MayFlank(const AZSRaidSoldier* Who, const AActor* Target) const;
@@ -763,6 +807,8 @@ protected:
 	int32 BotPathIndex = 0;
 	/** How many of theirs at once shoot to hit any one man in this mission (0 = zs.Raid.AimedShooters). */
 	int32 AimedShootersHere = 0;
+	/** Until this moment all their fire goes past him (he has just been put down in the middle of it and needs to see where he is). */
+	double NoHitBefore = -1.0;
 	/** Dev / tests: "ZSRaid bot": 0 off, 1 = aim at and shoot the nearest guard in view, 2 = play the mission. */
 	int32 BotMode = 0;
 	float DevWalk = 0.f;   // (ZSRaid walk: the stick held forward / back)
@@ -778,6 +824,15 @@ protected:
 	/** Something is about to go off beside the test bot: true, and where to run to (it stops shooting and goes). */
 	/** The test bot: at its goal it stays and fights at any range (the SEAL raid's farm). */
 	virtual bool BotHolds() const { return false; }
+	/** The test bot goes low and slow, and lets be whoever it need not touch (the lake, until the alarm). */
+	virtual bool BotSneaks() const { return false; }
+	/** The test player stays low and still: the team is finding its shots. */
+	virtual bool BotWaits() const { return false; }
+	/** Tests: a place near About from which, stood up, he has one or two of them and, crouched, none has him. Kept for a few seconds; false when there is none or it has gone quiet there. */
+	bool BotStandOff(const FVector& About, float Near, float Far, int32 Enough, FVector& Out) const;
+	mutable FVector BotOffAt = FVector::ZeroVector;
+	mutable double BotOffNext = 0.0, BotOffSince = -1.0, BotOffNot = 0.0, BotOffFrom = 0.0, BotOffBegan = -1.0;
+	virtual bool BotLeaves(const AZSRaidSoldier* S, float D) const { return false; }
 	virtual bool BotFlee(const FVector& From, FVector& Out) const { return false; }
 	/** Tests: the nearest walkable spot none of theirs can see (his own first). False when there is none within 14 m. */
 	bool BotCover(const class AZSPlayerCharacter* Char, FVector& Out) const;

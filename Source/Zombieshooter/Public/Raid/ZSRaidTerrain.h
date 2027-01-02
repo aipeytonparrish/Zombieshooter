@@ -46,9 +46,11 @@ public:
 	static int32 GetSealHour();
 	/** 1 the city under cloud, 2 the rooftop at dusk, 0 the valley (AZSSealMap::SetPlace). */
 	static inline int32 SealPlace = 0;
+	/** Its light is its own (the lake's is the night's, with its own numbers). */
+	static bool OwnLight() { return SealPlace > 0 && SealPlace != 3; }
 	/** Its first minute on the ground, in seconds after midnight. */
-	static int32 SealClock() { const int32 H = GetSealHour(); return H == 5 ? 18 * 3600 + 52 * 60 : H == 4 ? 10 * 3600 + 40 * 60 : H == 3 ? 15 * 3600 + 8 * 60 : H == 2 ? 4 * 3600 + 20 * 60 : H == 1 ? 17 * 3600 + 26 * 60 : 5 * 3600 + 54 * 60; }
-	static const TCHAR* SealClockText() { const int32 H = GetSealHour(); return H == 5 ? TEXT("18:52") : H == 4 ? TEXT("10:40") : H == 3 ? TEXT("15:08") : H == 2 ? TEXT("04:20") : H == 1 ? TEXT("17:26") : TEXT("05:54"); }
+	static int32 SealClock() { const int32 H = GetSealHour(); return SealPlace == 3 ? 3600 + 50 * 60 : H == 6 ? 11 * 3600 + 30 * 60 : H == 5 ? 18 * 3600 + 52 * 60 : H == 4 ? 10 * 3600 + 40 * 60 : H == 3 ? 15 * 3600 + 8 * 60 : H == 2 ? 4 * 3600 + 20 * 60 : H == 1 ? 17 * 3600 + 26 * 60 : 5 * 3600 + 54 * 60; }
+	static const TCHAR* SealClockText() { const int32 H = GetSealHour(); return SealPlace == 3 ? TEXT("01:50") : H == 6 ? TEXT("11:30") : H == 5 ? TEXT("18:52") : H == 4 ? TEXT("10:40") : H == 3 ? TEXT("15:08") : H == 2 ? TEXT("04:20") : H == 1 ? TEXT("17:26") : TEXT("05:54"); }
 	/** The wind that carries half the valley with it: nobody sees far, on either side. */
 	static bool IsSealDust() { return bSealTheatre && GetSealHour() == 3 && !bPortrait; }
 	/** The valley in the dark. */

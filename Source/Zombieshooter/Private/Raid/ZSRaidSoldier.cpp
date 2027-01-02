@@ -1,4 +1,5 @@
 #include "Raid/ZSRaidSoldier.h"
+#include "Core/ZSCost.h"
 #include "Seal/ZSSealHold.h"
 #include "Seal/ZSSealKit.h"
 #include "Raid/ZSFaces.h"
@@ -759,6 +760,15 @@ void AZSRaidSoldier::AlertTo(const FVector& Where, AActor* Enemy)
 	}
 }
 
+FString AZSRaidSoldier::Doing() const
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	const AAIController* AI = Cast<AAIController>(GetController());
+	return FString::Printf(TEXT("state %d%s%s%s%s%s%s%s%s, unseen %.0f s, push after %.0f, down %.0f s more, speed %.0f, move %d ok %d, known %.0f m off"), int32(State), bHunter ? TEXT(" hunter") : TEXT(""), bHoldsPost ? TEXT(" post") : TEXT(""), bBounding ? TEXT(" bounding") : TEXT(""),
+		bGoingToCover ? TEXT(" to-cover") : TEXT(""), bInCover ? TEXT(" in-cover") : TEXT(""), bDucked ? TEXT(" ducked") : TEXT(""), bIsCrouched ? TEXT(" crouched") : TEXT(""), bChasing ? TEXT(" chasing") : TEXT(""),
+		TimeSinceSeen, PushDelay, FMath::Max(0.0, DuckUntil - Now), GetVelocity().Size2D(), AI ? int32(AI->GetMoveStatus()) : -1, bLastMoveOk ? 1 : 0, FVector::Dist2D(LastKnown, GetActorLocation()) / 100.f);
+}
+
 void AZSRaidSoldier::StandTo(const FVector& Where, bool bGunfire)
 {
 	if (!IsFit() || Team == EZSRaidTeam::Seal)
@@ -831,6 +841,7 @@ bool AZSRaidSoldier::CoverHides(const FVector& Feet, const FVector& EnemyChest) 
 
 bool AZSRaidSoldier::FindCover(const FVector& EnemyChest, const FVector& Centre, float MaxRadius, FVector& OutSpot) const
 {
+	const FZSCost Cost(TEXT("cover"));
 	UWorld* World = GetWorld();
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(World);
 	if (!Nav)
@@ -1683,6 +1694,7 @@ bool AZSRaidSoldier::CanCrouch() const
 
 void AZSRaidSoldier::Tick(float DeltaSeconds)
 {
+	const FZSCost Cost(TEXT("soldiers"));
 	Super::Tick(DeltaSeconds);
 	UpdateLensHide();
 	if (TeamLaser && !IsFit())
@@ -1978,6 +1990,7 @@ void AZSRaidSoldier::Perceive(float Dt)
 		const bool bLow = EnemyChar && EnemyChar->bIsCrouched;
 		const float Speed = Enemy->GetVelocity().Size2D();
 		float EnemyRange = Range * (bLow ? 0.7f : 1.f) * (Speed > 420.f ? 1.15f : 1.f);
+		if (Team == EZSRaidTeam::Hostile) { EnemyRange *= Raid->SightShare(this, Enemy); }
 		if (bDark)
 		{
 			// (A white light on a rifle is the one thing everybody in the valley can see.)
@@ -2767,6 +2780,7 @@ void AZSRaidSoldier::ThinkFollow(float Dt)
 
 bool AZSRaidSoldier::MoveToward(const FVector& Goal, bool bRun, float Acceptance)
 {
+	const FZSCost Cost(TEXT("their way"));
 	const double Now = GetWorld()->GetTimeSeconds();
 	bRunning = bRun;
 	GetCharacterMovement()->MaxWalkSpeed = bRun ? RunSpeed : WalkSpeed;
@@ -3073,6 +3087,9 @@ bool AZSRaidSoldier::FireRocket(AActor* Enemy)
 	return true;
 }
 
+// Tests: why the team did not fire, counted once a frame for each of them while the alarm is on (logged with the squad's stats).
+int32 GZSTeamWhy[8] = {};
+
 void AZSRaidSoldier::UpdateFire(float Dt)
 {
 	FireAlpha = FMath::FInterpTo(FireAlpha, 0.f, Dt, 7.f);
@@ -3156,6 +3173,8 @@ void AZSRaidSoldier::UpdateFire(float Dt)
 		}
 		return;
 	}
+	const bool bCount = Team == EZSRaidTeam::Seal && Raid.IsValid() && IsFit();
+	if (bCount) { ++GZSTeamWhy[bHoldFire ? 0 : State != EZSRaidState::Combat ? 1 : !bTargetVisible ? 2 : 3]; }
 	if (!bTargetVisible) { RocketAimFrom = -1.0; }
 	if (State != EZSRaidState::Combat || !bTargetVisible || bHoldFire || IsFlashed() || CVarRaidAIFire.GetValueOnGameThread() == 0 || (Raid.IsValid() && (Raid->IsMissionOver() || Raid->IsOutro())))
 	{
@@ -3261,6 +3280,17 @@ void AZSRaidSoldier::UpdateFire(float Dt)
 	}
 }
 
+bool AZSRaidSoldier::ShootNow(AActor* At)
+{
+	if (!IsFit() || !IsTargetAlive(At)) { return false; }
+	Target = At;
+	bTargetHeadOnly = false;
+	bSureShot = true;
+	const bool bWent = FireOneShot();
+	bSureShot = false;
+	return bWent;
+}
+
 bool AZSRaidSoldier::FireOneShot()
 {
 	AActor* Enemy = Target.Get();
@@ -3283,6 +3313,7 @@ bool AZSRaidSoldier::FireOneShot()
 	// The team never fires with a civilian on the line (the village, the compound's workers).
 	if (Team == EZSRaidTeam::Seal && Raid.IsValid() && Raid->IsCivilianInLine(Muzzle, At, 75.f))
 	{
+		++GZSTeamWhy[4];
 		return false;
 	}
 	// Never through a friend: if one of his own is on the line, he holds this round.
@@ -3293,6 +3324,7 @@ bool AZSRaidSoldier::FireOneShot()
 			if (Friend && Friend != this && Friend->Team == Team && Friend->IsFit() &&
 				DistPointToSegment(Friend->GetChestLocation(), Muzzle, At) < 55.f)
 			{
+				GZSTeamWhy[5] += Team == EZSRaidTeam::Seal ? 1 : 0;
 				return false;
 			}
 		}
@@ -3336,14 +3368,16 @@ bool AZSRaidSoldier::FireOneShot()
 	// (The least chance is for a man whose turn it is. Without that, thirty men firing in his direction from the far
 	// wall at two in a hundred each were the whole of the danger, and the turns counted for nothing.)
 	Chance = FMath::Clamp(Chance, bHisTurn ? 0.02f : 0.004f, 0.92f);
-	bool bOnTarget = FMath::FRand() < Chance;
-	if (bPinShot || (bBlindShot && FMath::FRand() > 0.1f))
+	bool bOnTarget = bSureShot || FMath::FRand() < Chance;
+	if (bSureShot) {}
+	else if (bPinShot || (bBlindShot && FMath::FRand() > 0.1f))
 	{
 		bOnTarget = false;   // (round 5: fired blind over his cover)
 	}
 	// The team leader is only hit so often, however many rifles are on him: the further the shooter, the longer
 	// between hits. (Four or five hits kill him: this is what gives him the time to do something about it.)
 	const bool bAtLeader = Team == EZSRaidTeam::Hostile && Enemy == UGameplayStatics::GetPlayerPawn(this, 0);
+	if (bAtLeader && Raid.IsValid()) { Raid->LeaderShotAt(); }
 	if (bOnTarget && bAtLeader && Raid.IsValid() && !Raid->MayHitLeader(Dist))
 	{
 		bOnTarget = false;
@@ -3370,10 +3404,10 @@ bool AZSRaidSoldier::FireOneShot()
 		else
 		{
 			const bool bSoldier = Enemy->IsA<AZSRaidSoldier>();
-			const bool bHeadShot = bSoldier && (bTargetHeadOnly || FMath::FRand() < 0.07f);
+			const bool bHeadShot = bSoldier && (bSureShot || bTargetHeadOnly || FMath::FRand() < 0.07f);
 			// (The guards' damage is the game's lethality dial; the squad's rifles do what the player's do.)
 			float Damage = bCustomTuning ? ShotDamage : (Team == EZSRaidTeam::Hostile ? CVarRaidEnemyDamage.GetValueOnGameThread() : (Gun ? Gun->Stats.Damage : 32.f));
-			if (bHeadShot) { Damage *= 2.5f; }
+			if (bHeadShot) { Damage *= bSureShot ? 50.f : 2.5f; }
 			FHitResult Body;
 			Body.Location = Body.ImpactPoint = At + FMath::VRand() * 6.f;
 			Body.ImpactNormal = Body.Normal = -Dir;
@@ -3467,7 +3501,7 @@ bool AZSRaidSoldier::FireOneShot()
 		USoundBase* TailSound = nullptr;
 		float Far = 0.f;
 		// The owner's recordings of this gun at his distance, echo and all (the older shot and tail below without them).
-		if (ZSRaidGunFX::PlayRecordedShot(this, GunClass, Gun && !Gun->ItemId.IsNone() ? Gun->ItemId : GunId, Muzzle, false, false, Vol,
+		if (ZSRaidGunFX::PlayRecordedShot(this, GunClass, Gun && !Gun->ItemId.IsNone() ? Gun->ItemId : GunId, Muzzle, bSuppressedGun, false, Vol,
 			int32(GetTypeHash(GetFName()) & 0x7fffffff)))
 		{
 			Sound = nullptr;
@@ -3493,7 +3527,7 @@ bool AZSRaidSoldier::FireOneShot()
 	}
 	if (Raid.IsValid())
 	{
-		Raid->AudioGunshot(Muzzle, false, false);
+		Raid->AudioGunshot(Muzzle, false, bSuppressedGun);
 	}
 	FireAlpha = 1.f;
 	KickBack = 1.f;
@@ -3502,7 +3536,7 @@ bool AZSRaidSoldier::FireOneShot()
 	{
 		LastNoiseTime = Now;
 		// The others hear the fight and come to where it is.
-		Raid->ReportNoise(bHasLastKnown ? LastKnown : GetActorLocation(), GetActorLocation(), 6000.f, Team, true);
+		Raid->ReportNoise(bHasLastKnown ? LastKnown : GetActorLocation(), GetActorLocation(), bSuppressedGun ? 1100.f : 6000.f, Team, !bSuppressedGun);
 	}
 	return true;
 }

@@ -70,21 +70,23 @@ float AZSRaidTerrain::SealGust()
 
 int32 AZSRaidTerrain::GetSealHour()
 {
-	if (SealPlace > 0) { return 3 + SealPlace; }   // (the city and the rooftop have their own hour: 4 and 5)
+	if (SealPlace == 3) { return 2; }
+	if (SealPlace > 0) { return SealPlace == 4 ? 6 : 3 + SealPlace; }   // (the city, the rooftop and the hospital have their own hour: 4, 5 and 6)
 	const int32 V = CVarSealHour.GetValueOnAnyThread();
 	return FMath::Clamp(V >= 0 ? V : SealHour, 0, 3);
 }
 
 // The city under cloud, and the rooftop at dusk: the sun's height, the way its light travels, strength, the sky's share, haze, exposure push, the
 // darkest the eye adapts to (EV100), and the sky's colour over what the air gives it (red, green, blue).
-static TAutoConsoleVariable<FString> CVarCityLight(TEXT("zs.City.Light"), TEXT("62:320:0.5:3.2:0.010:0.75:0.5:3.0:2.5:2.0"), TEXT("PAPER KITE: the light of a cold, grey day (see ZSRaidTerrain.cpp)."));
+static TAutoConsoleVariable<FString> CVarCityLight(TEXT("zs.City.Light"), TEXT("36:318:4.0:2.15:0.009:0.6:0.5:2.6:2.5:2.4:2.5"), TEXT("PAPER KITE: the light of a cold morning, the sun through thin cloud (see ZSRaidTerrain.cpp)."));
 static TAutoConsoleVariable<float> CVarCityContrast(TEXT("zs.City.Contrast"), 1.1f, TEXT("PAPER KITE: the film's contrast."));
 static TAutoConsoleVariable<float> CVarCityLocalLow(TEXT("zs.City.LocalLow"), 0.75f, TEXT("PAPER KITE: how dark the dark parts stay (1 = as they are)."));
-static TAutoConsoleVariable<FString> CVarRoofLight(TEXT("zs.Roof.Light"), TEXT("3.5:250:7:1.5:0.005:0.5:-1:2.2:2.0:2.1"), TEXT("LONG DUSK: the light of the last of the day (see ZSRaidTerrain.cpp)."));
+static TAutoConsoleVariable<FString> CVarRoofLight(TEXT("zs.Roof.Light"), TEXT("3.5:250:7:1.5:0.005:0.5:-1:2.2:2.0:2.1:0.6"), TEXT("LONG DUSK: the light of the last of the day (see ZSRaidTerrain.cpp)."));
+static TAutoConsoleVariable<FString> CVarHospLight(TEXT("zs.Hosp.Light"), TEXT("52:140:6:1.6:0.012:0.3:0.5:2.3:2.0:1.6:1.6"), TEXT("The hospital: the light of a desert noon under oil smoke (see ZSRaidTerrain.cpp)."));
 static float PlaceN(int32 i)
 {
 	TArray<FString> N;
-	(AZSRaidTerrain::SealPlace == 1 ? CVarCityLight : CVarRoofLight).GetValueOnGameThread().ParseIntoArray(N, TEXT(":"));
+	(AZSRaidTerrain::SealPlace == 1 ? CVarCityLight : AZSRaidTerrain::SealPlace == 4 ? CVarHospLight : CVarRoofLight).GetValueOnGameThread().ParseIntoArray(N, TEXT(":"));
 	return N.IsValidIndex(i) ? FCString::Atof(*N[i]) : 1.f;
 }
 
@@ -92,10 +94,11 @@ static float PlaceN(int32 i)
 // share, haze, exposure push, the darkest the eye adapts to (EV100), how bright the sky is drawn.
 static TAutoConsoleVariable<FString> CVarSealNight(TEXT("zs.Seal.Night"), TEXT("34:318:1.0:0.7:0.0016:0.2:-1.4:0.7"), TEXT("SEAL raid, before dawn: the moon's height, the way its light travels, its strength, the sky's share, haze, exposure push, the darkest the eye adapts to, the sky's own brightness."));
 static TAutoConsoleVariable<FString> CVarSealNvg(TEXT("zs.Seal.Nvg"), TEXT("0.1:-7"), TEXT("SEAL raid: the night vision goggles: exposure push, the darkest they open up to (EV100)."));
+static TAutoConsoleVariable<FString> CVarLakeNight(TEXT("zs.Lake.Night"), TEXT("38:60:0.7:0.55:0.006:0.2:-1.6:0.5"), TEXT("STILL WATER: the night by the lake, as zs.Seal.Night."));
 static float NightN(int32 i, float D)
 {
 	TArray<FString> N;
-	CVarSealNight.GetValueOnGameThread().ParseIntoArray(N, TEXT(":"));
+	(AZSRaidTerrain::SealPlace == 3 ? CVarLakeNight : CVarSealNight).GetValueOnGameThread().ParseIntoArray(N, TEXT(":"));
 	return N.IsValidIndex(i) ? FCString::Atof(*N[i]) : D;
 }
 
@@ -110,6 +113,9 @@ static TAutoConsoleVariable<float> CVarSealGrit(TEXT("zs.Seal.Grit"), 0.35f, TEX
 static TAutoConsoleVariable<float> CVarSealWhite(TEXT("zs.Seal.WhiteTemp"), 6000.f, TEXT("SEAL raid: the white the camera is set to (K)."));
 static TAutoConsoleVariable<float> CVarSealSat(TEXT("zs.Seal.Saturation"), 0.97f, TEXT("SEAL raid: colour."));
 static TAutoConsoleVariable<float> CVarSealExposure(TEXT("zs.Seal.Exposure"), 0.4f, TEXT("SEAL raid: exposure bias (stops)."));
+static TAutoConsoleVariable<float> CVarSealClarity(TEXT("zs.Seal.Clarity"), 1.25f, TEXT("SEAL raid: how strongly the small things in the picture stand out from what is round them (1 = as filmed; more is grittier)."));
+static TAutoConsoleVariable<float> CVarSealSharpen(TEXT("zs.Seal.Sharpen"), 0.9f, TEXT("SEAL raid: the sharpening of the finished picture (zs.Raid.Sharpen elsewhere)."));
+static TAutoConsoleVariable<float> CVarSealGrain(TEXT("zs.Seal.Grain"), 0.16f, TEXT("SEAL raid: the film grain."));
 static TAutoConsoleVariable<float> CVarSealContrast(TEXT("zs.Seal.Contrast"), 1.2f, TEXT("SEAL raid: the film's contrast."));
 static TAutoConsoleVariable<float> CVarSealLocalHigh(TEXT("zs.Seal.LocalHigh"), 0.35f, TEXT("SEAL raid: how much of its brightness a bright part of the picture keeps (1 = all: a yard seen through a door burns white; 0.6 = the yard is there)."));
 static TAutoConsoleVariable<float> CVarSealLocalLow(TEXT("zs.Seal.LocalLow"), 1.f, TEXT("SEAL raid: the same for the dark parts (1 = as dark as they are)."));
@@ -632,7 +638,7 @@ void AZSRaidTerrain::ApplyLight()
 				MinEV = FMath::Lerp(MinEV, Floor, NvgGain);
 			}
 		}
-		if (SealPlace > 0)
+		if (OwnLight())
 		{
 			Pitch = FMath::Clamp(PlaceN(0), 0.5f, 89.f); Yaw = PlaceN(1); Lux = FMath::Max(0.f, PlaceN(2)); SkyAmt = FMath::Max(0.f, PlaceN(3)); HazeAmt = FMath::Max(0.f, PlaceN(4)); Exposure = PlaceN(5); MinEV = PlaceN(6);
 		}
@@ -661,7 +667,7 @@ void AZSRaidTerrain::ApplyLight()
 	const bool bNight = IsSealNight();
 	const bool bDust = IsSealDust();
 	const float WarmNow = bNight ? 0.f : bDust ? 0.9f : GetSealHour() == 1 ? CVarSealLateWarm.GetValueOnGameThread() : CVarSealSunWarm.GetValueOnGameThread();
-	const float SkyUpNow = (bNight ? NightN(7, 0.5f) : CVarSealSkyUp.GetValueOnGameThread()) + 100.f * WarmNow + (bNight ? 1000.f : bDust ? 2000.f : 0.f) + (SealPlace > 0 ? 3000.f * SealPlace + PlaceN(7) + 10.f * PlaceN(8) + 100.f * PlaceN(9) : 0.f);
+	const float SkyUpNow = (bNight ? NightN(7, 0.5f) : CVarSealSkyUp.GetValueOnGameThread()) + 100.f * WarmNow + (bNight ? 1000.f : bDust ? 2000.f : 0.f) + (SealPlace == 3 ? 9000.f : SealPlace > 0 ? 3000.f * SealPlace + PlaceN(7) + 10.f * PlaceN(8) + 100.f * PlaceN(9) + 7.f * PlaceN(10) : 0.f);
 	const bool bSkyUp = bSealTheatre && GSkyUpWas != SkyUpNow;
 	GSkyUpWas = SkyUpNow;
 	if (bLightApplied && !bSkyUp && FMemory::Memcmp(Now, Applied, sizeof(Now)) == 0)
@@ -728,11 +734,11 @@ void AZSRaidTerrain::ApplyLight()
 			Sky->SetSkyLuminanceFactor(bDust ? FLinearColor(0.98f * Up, 0.72f * Up, 0.46f * Up) : FLinearColor(0.96f * Up, Up, 1.05f * Up));   // (the wind's sky is the sand's own colour)
 		}
 	}
-	if (bSealTheatre && SealPlace > 0)
+	if (bSealTheatre && OwnLight())
 	{
 		const bool bGrey = SealPlace == 1;
-		Sun->SetLightColor(bGrey ? FLinearColor(0.90f, 0.95f, 1.f) : FLinearColor(1.f, 0.66f, 0.42f));
-		Sun->SetLightSourceAngle(bGrey ? 12.f : 0.6f);      // (through cloud there are hardly any shadows)
+		Sun->SetLightColor(bGrey ? FLinearColor(1.f, 0.93f, 0.82f) : FLinearColor(1.f, 0.66f, 0.42f));
+		Sun->SetLightSourceAngle(FMath::Clamp(PlaceN(10), 0.5f, 20.f));      // (how soft the shade: thin cloud 2-3, a grey day 12)
 		Haze->SetFogInscatteringColor(bGrey ? FLinearColor(0.50f, 0.53f, 0.57f) : FLinearColor(0.30f, 0.27f, 0.32f));
 		Haze->SetDirectionalInscatteringColor(bGrey ? FLinearColor(0.10f, 0.10f, 0.10f) : FLinearColor(1.f, 0.45f, 0.18f));
 		SkyLight->SetLowerHemisphereColor(bGrey ? FLinearColor(0.10f, 0.10f, 0.10f) : FLinearColor(0.05f, 0.045f, 0.045f));
@@ -928,13 +934,15 @@ void AZSRaidTerrain::ApplyGrade()
 	if (bSealTheatre)
 	{
 		Now[0] = FMath::Clamp(CVarSealGrit.GetValueOnGameThread(), 0.f, 2.f);
+		Now[2] = FMath::Clamp(CVarSealSharpen.GetValueOnGameThread(), 0.f, 2.f);
 		Now[4] = FMath::Clamp(CVarSealWhite.GetValueOnGameThread(), 1500.f, 15000.f);
 	}
 	// (The raid's own, live as well.)
 	const bool bGreyDay = SealPlace == 1;      // (under cloud the shade is soft: no black house fronts)
-	const float SealNow[6] = { bGreyDay ? CVarCityContrast.GetValueOnGameThread() : CVarSealContrast.GetValueOnGameThread(), CVarSealLocalHigh.GetValueOnGameThread(), bGreyDay ? CVarCityLocalLow.GetValueOnGameThread() : CVarSealLocalLow.GetValueOnGameThread(),
-		CVarSealShadeCool.GetValueOnGameThread(), CVarSealSat.GetValueOnGameThread(), CVarSealContact.GetValueOnGameThread() };
-	static float GSealSent[6] = { -1.f, -1.f, -1.f, -1.f, -1.f, -1.f };
+	const float SealNow[8] = { bGreyDay ? CVarCityContrast.GetValueOnGameThread() : CVarSealContrast.GetValueOnGameThread(), CVarSealLocalHigh.GetValueOnGameThread(), bGreyDay ? CVarCityLocalLow.GetValueOnGameThread() : CVarSealLocalLow.GetValueOnGameThread(),
+		CVarSealShadeCool.GetValueOnGameThread(), CVarSealSat.GetValueOnGameThread(), CVarSealContact.GetValueOnGameThread(),
+		CVarSealClarity.GetValueOnGameThread(), CVarSealGrain.GetValueOnGameThread() };
+	static float GSealSent[8] = { -1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f };
 	static TWeakObjectPtr<AZSRaidTerrain> GSealFor;
 	const bool bSealChanged = bSealTheatre && (GSealFor.Get() != this || FMemory::Memcmp(SealNow, GSealSent, sizeof(SealNow)) != 0);
 	if (!bSealChanged && FMemory::Memcmp(Now, GradeApplied, sizeof(Now)) == 0)
@@ -979,6 +987,14 @@ void AZSRaidTerrain::ApplyGrade()
 		PP.LocalExposureHighlightContrastScale = FMath::Clamp(SealNow[1], 0.2f, 1.f);
 		PP.bOverride_LocalExposureShadowContrastScale = true;
 		PP.LocalExposureShadowContrastScale = FMath::Clamp(SealNow[2], 0.2f, 1.f);
+		// The grit: small things stand out from their surroundings (a stone, a seam, a crack), and the grain of a film, more of it in the
+		// shade than in the light as film has it.
+		PP.bOverride_LocalExposureDetailStrength = true;
+		PP.LocalExposureDetailStrength = FMath::Clamp(SealNow[6], 0.5f, 2.f);
+		PP.bOverride_FilmGrainIntensity = true;
+		PP.FilmGrainIntensity = FMath::Clamp(SealNow[7], 0.f, 1.f);
+		PP.bOverride_FilmGrainIntensityHighlights = true;
+		PP.FilmGrainIntensityHighlights = 0.5f;
 		if (Sun) { Sun->ContactShadowLength = FMath::Clamp(SealNow[5], 0.f, 0.2f); Sun->MarkRenderStateDirty(); }
 	}
 	PP.bOverride_SceneFringeIntensity = G > 0.f;

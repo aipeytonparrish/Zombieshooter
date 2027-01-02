@@ -54,7 +54,14 @@ namespace ZSCharacterCatalog
 	constexpr int32 AircrewBody = 30;
 	/** The elder, the other woman, the shopkeeper (round 6). */
 	constexpr int32 VillagerMoreBody = 44;
-	constexpr int32 SealBodyEnd = 47;
+	constexpr int32 SealBodyEnd = 68;
+	/** Round 9: the garrison by the lake, the diver, the soldiers of the hospital, and the people in it. */
+	constexpr int32 LakeGuard = 47, LakeHeavy = 48, LakeLeader = 49, LakePatrol = 50, LakeRifleman = 51, LakeTech = 52, DiverBody = 53;
+	constexpr int32 HospGuard = 54, HospGunner = 55, HospOfficer = 56, HospRifleman = 57, HospTanker = 58, HospDoctor = 59, HospNurse = 60, HospPatientM = 61, HospPatientF = 62;
+	/** The people of that city: a man in a white robe, one in a shirt, a woman in black, one in a green blouse, an old man. */
+	constexpr int32 GulfBody = 63, GulfBodies = 5;
+	/** Whether anybody in that place (AZSSealMap::SetPlace) wears it: only those are read off the disk. */
+	inline bool BelongsIn(int32 Body, int32 Place) { return Body < LakeGuard || (Body <= DiverBody ? Place == 3 : Place == 4); }
 	/** The operator put together piece by piece (ZSSealKit): his shirt is the body, the rest are parts on it. */
 	constexpr int32 KitBody = 37;
 	/** The team as it goes out by default: one camouflage (the player's own outfit is his choice). */

@@ -779,8 +779,12 @@ void UZSWeaponComponent::DoMeleeHit()
 		// only shoved is off balance, not open.)
 		const bool bFinisher = KnifedZombie && !KnifedZombie->IsBoss() && KnifedZombie->ZombieType != EZSZombieType::Brute
 			&& KnifedZombie->IsFinishable();
+		// (From behind, on a man who knows nothing of it: one is enough, and he makes no sound.)
+		const AZSRaidSoldier* Sentry = Cast<AZSRaidSoldier>(Target);
+		const bool bTakedown = Sentry && Sentry->Team == EZSRaidTeam::Hostile && Sentry->IsFit() && !Sentry->HasTargetInSight() && (Sentry->GetActorForwardVector() | Fwd) > 0.1;
+		if (bTakedown) { UE_LOG(LogZS, Log, TEXT("Takedown: %s, from behind."), *Sentry->GetName()); }
 		const FVector FinishAt = KnifedZombie ? KnifedZombie->GetActorLocation() + FVector(0.f, 0.f, 70.f) : FVector::ZeroVector;
-		UGameplayStatics::ApplyPointDamage(Target, MeleeDamage * (bFinisher ? 3.f : 1.f), Fwd, Hit, GetPC(), GetCurrentWeapon(), UDamageType::StaticClass());
+		UGameplayStatics::ApplyPointDamage(Target, MeleeDamage * (bTakedown ? 100.f : bFinisher ? 3.f : 1.f), Fwd, Hit, GetPC(), GetCurrentWeapon(), UDamageType::StaticClass());
 		if (bFinisher && HC->IsDead())
 		{
 			if (AZSGameState_Survival* GS = World->GetGameState<AZSGameState_Survival>())

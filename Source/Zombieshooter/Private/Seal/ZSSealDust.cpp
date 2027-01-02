@@ -3,6 +3,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Seal/ZSSealMap.h"
 
@@ -27,7 +28,15 @@ void UZSSealDust::OnRegister()
 	if (!GetStaticMesh())
 	{
 		SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
-		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/MI_ZS_SealDust.MI_ZS_SealDust"), nullptr, LOAD_NoWarn | LOAD_Quiet)) { SetMaterial(0, M); }
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/MI_ZS_SealDust.MI_ZS_SealDust"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			SetMaterial(0, M);
+			// (On the lake, at night, it is spray: cold, and hardly any light on it. By the valley's sun it stood there like lit sheets.)
+			if (AZSSealMap::GetPlaceNow() == 3)
+			{
+				if (UMaterialInstanceDynamic* Spray = CreateDynamicMaterialInstance(0, M)) { Spray->SetVectorParameterValue(TEXT("Colour"), FLinearColor(0.42f, 0.52f, 0.66f)); Spray->SetScalarParameterValue(TEXT("Light"), 0.05f); }
+			}
+		}
 	}
 	Super::OnRegister();
 }
@@ -59,7 +68,7 @@ void UZSSealDust::TickComponent(float DeltaTime, ELevelTick TickType, FActorComp
 		F.Roll += F.Turn * DeltaTime;
 		const float K = F.Age / F.Life, Size = FMath::Lerp(F.From, F.To, FMath::Sqrt(K));
 		// (It rolls along the ground, not through it.)
-		F.P.Z = FMath::Max(F.P.Z, AZSSealMap::HeightAt(F.P.X, F.P.Y) + Size * 0.26);
+		F.P.Z = FMath::Max(F.P.Z, AZSSealMap::SurfaceAt(F.P.X, F.P.Y) + Size * 0.26);
 	}
 	// Far to near, so that the near ones lie over the far ones.
 	Puffs.Sort([&Eye](const FPuff& A, const FPuff& B) { return FVector::DistSquared(A.P, Eye) > FVector::DistSquared(B.P, Eye); });

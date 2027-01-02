@@ -42,6 +42,7 @@ public:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void InitGameState() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual bool HandlePlayerDeath(class AZSPlayerCharacter* Player) override;
 	virtual TArray<FZSInventoryWeapon> GetLoadoutWeapons() const override;
 	virtual void NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Killer) override;
@@ -72,6 +73,8 @@ public:
 	static void SetOperation(int32 Which) { Operation = Which; }
 	/** ...2 PAPER KITE (the city), 3 LONG DUSK (the rooftop): each its own ground and game mode. */
 	static int32 GetOperation();
+	/** ...4 STILL WATER (the garrison by the lake), 5 AMBER WARD (the hospital). */
+	static constexpr int32 Operations = 6;
 	static const TCHAR* OperationTitle();
 	static const TCHAR* OperationPlace();
 	static const TCHAR* OperationClock();
@@ -117,9 +120,14 @@ protected:
 	void SeatCamera(float DeltaSeconds, bool bCut);
 	/** The helicopter from outside: a shot by number, following it. */
 	void OutsideCamera(int32 Shot, float T);
+	void ThroughHisEyes(bool bHisEyes);
+	/** Each man he puts down is worth something at once: the kills the game has counted and he has not been paid for. */
+	void CountXP();
+	int32 KillsPaid = 0, XPGiven = 0;
 	void LeaveHelo(class AZSPlayerCharacter* Me);
 	void BeginOutro(class AZSPlayerCharacter* Me);
 	void TickOutro();
+	virtual FText WonWords() const;
 	/** The two jobs nobody ordered: the radio mast (fewer men come after you) and the arms store (none of them with the
 	 *  heavy guns). */
 	void TickJobs(float DeltaSeconds, class AZSPlayerCharacter* Me, bool bAlive);
@@ -136,6 +144,8 @@ protected:
 	void Finish(bool bWon, const FText& Reason);
 	virtual void WorkOutPay(bool bWon);
 	AZSRaidSoldier* SpawnFighter(const struct FZSSealPost& Post, bool bPatrol);
+	/** Whose body the next one of theirs has. */
+	virtual int32 PickFighterBody(const struct FZSSealPost& Post, bool bPatrol);
 	/** The fighters' bodies still to be dealt out (round 6). */
 	TArray<int32> FighterDeck;
 	bool Hold(float DeltaSeconds, bool bThere, float Seconds, const TCHAR* Label);
@@ -169,6 +179,7 @@ protected:
 	double StageTime = 0.0;
 	int32 Beat = 0;
 	float WasStep = 0.f;
+	float WasCell = 0.f;
 	float WasRadius = 40.f;
 	int32 WavesSent = 0;
 	double NextWave = -1.0;

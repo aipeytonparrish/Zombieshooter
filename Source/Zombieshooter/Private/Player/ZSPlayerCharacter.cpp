@@ -1,4 +1,5 @@
 #include "Player/ZSPlayerCharacter.h"
+#include "Raid/ZSVoices.h"
 #include "Seal/ZSSealKit.h"
 #include "Engine/OverlapResult.h"
 #include "Zombies/ZSPackSubsystem.h"
@@ -2819,7 +2820,7 @@ void AZSPlayerCharacter::TickFootsteps(float DeltaSeconds)
 
 void AZSPlayerCharacter::PlayFootstep(float Strength, bool bLanding)
 {
-	static TArray<USoundBase*> Sets[5];   // Concrete, Metal, Wood, Dirt, Landing
+	static TArray<USoundBase*> Sets[6];   // Concrete, Metal, Wood, Dirt, Landing, the kit he wears
 	static bool bLoaded = false;
 	if (!bLoaded)
 	{
@@ -2828,15 +2829,14 @@ void AZSPlayerCharacter::PlayFootstep(float Strength, bool bLanding)
 		{
 			for (int32 i = 1; i <= Count; ++i)
 			{
-				const FString Path = FString::Printf(TEXT("/Game/ZS/Audio/Footsteps/%s_%d.%s_%d"), Base, i, Base, i);
-				if (USoundBase* S = LoadObject<USoundBase>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet)) { S->AddToRoot(); Into.Add(S); }
+				if (USoundBase* S = UZSVoices::Sound(*FString::Printf(TEXT("%s_%d"), Base, i), TEXT("/Game/ZS/Audio/Footsteps"))) { S->AddToRoot(); Into.Add(S); }
 			}
 		};
 		Load(Sets[0], TEXT("fs_concrete"), 4);
 		Load(Sets[1], TEXT("fs_metal"), 4);
 		Load(Sets[2], TEXT("fs_wood"), 3);
 		Load(Sets[3], TEXT("fs_dirt"), 4);
-		Load(Sets[4], TEXT("fs_land"), 2);
+		Load(Sets[5], TEXT("gear"), 4);
 	}
 	if (Strength <= 0.f)
 	{
@@ -2869,6 +2869,10 @@ void AZSPlayerCharacter::PlayFootstep(float Strength, bool bLanding)
 		USoundBase* S = Sets[Set][FMath::RandRange(0, Sets[Set].Num() - 1)];
 		const float Volume = bLanding ? 0.7f * Strength : 0.42f * Strength;
 		UGameplayStatics::PlaySound2D(this, S, Volume, FMath::FRandRange(0.93f, 1.07f));
+	}
+	if (Sets[5].Num() > 0 && (bLanding || Strength > 0.9f || FMath::FRand() < 0.35f))      // (the webbing and buckles on him, more when he runs)
+	{
+		UGameplayStatics::PlaySound2D(this, Sets[5][FMath::RandRange(0, Sets[5].Num() - 1)], 0.5f * FMath::Min(1.f, Strength + 0.2f), FMath::FRandRange(0.92f, 1.08f));
 	}
 	// Steps carry: lurkers hear a sprint from 10 m, a jog from 6 m, a landing from further; a crouch-walk is silent.
 	const UZSMovementComponent* Move = GetZSMovement();

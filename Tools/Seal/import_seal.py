@@ -381,7 +381,7 @@ for name, s in SPEC.get("props", {}).items():
     if eal.does_asset_exist(target):
         eal.delete_asset(target)
     eal.rename_asset(objs[0].split(".")[0], target); mesh = eal.load_asset(target)
-    td = dest + "/T"; cap = s.get("tex", 4096); g = GLB + src
+    td = dest + "/T"; cap = s.get("tex", 4096); g = GLB.replace("SealAfghan", s.get("art", "SealAfghan")) + src
     t = {"BaseColor": texture(g + ".png", td, "color", cap=cap), "Normal": texture(g + "_normal.png", td, "normal", cap=min(cap, 4096)),
          "Roughness": texture(g + "_roughness.png", td, "gray", cap=2048), "Metallic": texture(g + "_metallic.png", td, "gray", cap=1024)}
     mi = instance(dest + "/MI_" + name, PROP, t, s.get("scalars"), s.get("vectors"))

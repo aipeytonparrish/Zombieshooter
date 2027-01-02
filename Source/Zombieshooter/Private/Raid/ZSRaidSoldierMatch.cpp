@@ -189,6 +189,8 @@ void AZSRaidSoldier::UpdateMatchInput(FZSBodyAnimInput& In)
 /** Men taken off their thinking and run through the same steps - start, jog, stop; strafe aiming, pivot, stop; walk up and
  *  back aiming; turn about at a run; turn on the spot - by the same path following as in a fight, with their feet's slide
  *  measured: how far the ball of a foot travels over the ground while it is down. */
+static TAutoConsoleVariable<int32> CVarCourseView(TEXT("zs.Soldier.CourseView"), 0, TEXT("Dev: the test course's camera: 0 beside him, 1 behind, 2 in front."));
+
 struct FZSSoldierCourse
 {
 	struct FFoot { bool bDown = false; FVector Last = FVector::ZeroVector; float Slid = 0.f; float For = 0.f; };
@@ -197,7 +199,8 @@ struct FZSSoldierCourse
 	struct FPhase { const TCHAR* Name; float From; float X, Y; float Speed; float Aim; float Face; };   // (Face: degrees off the course's way; 999 = the way he goes)
 
 	static constexpr float Length = 27.f;
-	static const FPhase Phases[];
+	static const FPhase Phases[], Steady[];
+	static const FPhase* List();
 	static constexpr int32 PhaseNum = 10;
 
 	TArray<FMan> Men;
@@ -223,6 +226,20 @@ const FZSSoldierCourse::FPhase FZSSoldierCourse::Phases[] = {
 	{ TEXT("turn right on the spot"), 22.5f, 700.f, 0.f, 150.f, 1.f, 90.f },
 	{ TEXT("turn left about"), 24.5f, 700.f, 0.f, 150.f, 1.f, -80.f },
 	{ TEXT("end"), 27.f, 700.f, 0.f, 150.f, 0.f, -80.f } };
+// (Gun low, the way he goes: a walk, a jog, a run and a walk again, long enough to see how he carries himself.)
+const FZSSoldierCourse::FPhase FZSSoldierCourse::Steady[] = {
+	{ TEXT("walk"), 1.0f, 700.0f, 0.f, 150.0f, 0.0f, 999.0f },
+	{ TEXT("about and jog"), 6.0f, -400.0f, 0.f, 300.0f, 0.0f, 999.0f },
+	{ TEXT("about and run"), 10.0f, 900.0f, 0.f, 400.0f, 0.0f, 999.0f },
+	{ TEXT("about and walk"), 14.0f, 300.0f, 0.f, 150.0f, 0.0f, 999.0f },
+	{ TEXT("walk aiming"), 18.0f, 800.0f, 0.f, 150.0f, 1.0f, 0.0f },
+	{ TEXT("strafe aiming"), 21.0f, 800.0f, 0.f, 150.0f, 1.0f, 90.0f },
+	{ TEXT("stop"), 22.5f, 800.0f, 0.f, 150.0f, 0.0f, 0.0f },
+	{ TEXT("stand"), 23.0f, 800.0f, 0.f, 150.0f, 0.0f, 0.0f },
+	{ TEXT("stand 2"), 24.0f, 800.0f, 0.f, 150.0f, 0.0f, 0.0f },
+	{ TEXT("end"), 25.0f, 800.0f, 0.f, 150.0f, 0.0f, 0.0f } };
+static TAutoConsoleVariable<int32> CVarCourseSteady(TEXT("zs.Soldier.CourseSteady"), 0, TEXT("Dev: 1 = the test course is a long steady walk, jog and run with the gun low, instead of starts and stops."));
+const FZSSoldierCourse::FPhase* FZSSoldierCourse::List() { return CVarCourseSteady.GetValueOnGameThread() != 0 ? Steady : Phases; }
 static FZSSoldierCourse GCourse;
 
 void AZSRaidSoldier::StartCourse(const TArray<FString>& Args, UWorld* World)
@@ -336,13 +353,13 @@ bool AZSRaidSoldier::TickCourse(float Dt)
 		Crouch();
 	}
 	int32 Phase = -1;
-	for (int32 i = 0; i < FZSSoldierCourse::PhaseNum; ++i) { Phase = T >= FZSSoldierCourse::Phases[i].From ? i : Phase; }
+	for (int32 i = 0; i < FZSSoldierCourse::PhaseNum; ++i) { Phase = T >= FZSSoldierCourse::List()[i].From ? i : Phase; }
 	const FRotator Way(0.f, GCourse.Way, 0.f);
 	float Face = 0.f;
 	CourseAim = 0.f;
 	if (Phase >= 0)
 	{
-		const FZSSoldierCourse::FPhase& P = FZSSoldierCourse::Phases[Phase];
+		const FZSSoldierCourse::FPhase& P = FZSSoldierCourse::List()[Phase];
 		CourseAim = P.Aim;
 		Face = P.Face;
 		GetCharacterMovement()->MaxWalkSpeed = P.Speed;
@@ -417,7 +434,7 @@ void AZSRaidSoldier::MeasureCourse(UWorld* World, float Dt)
 		const bool bCrowd = GCourse.Men.Num() > 4;
 		const FRotator Way(0.f, GCourse.Way, 0.f);
 		const FVector Feet = bCrowd ? GCourse.Origin + Way.RotateVector(FVector(250.f, 0.f, -90.f)) : One->GetFeetLocation();
-		const FVector From = Feet + Way.RotateVector(bCrowd ? FVector(900.f, 1000.f, 420.f) : FVector(60.f, 430.f, 125.f));
+		const FVector From = Feet + Way.RotateVector(bCrowd ? FVector(900.f, 1000.f, 420.f) : FVector(CVarCourseView.GetValueOnGameThread() == 1 ? -400.f : CVarCourseView.GetValueOnGameThread() == 2 ? 420.f : 20.f, CVarCourseView.GetValueOnGameThread() == 0 ? 400.f : 60.f, 110.f));
 		const FTransform At((Feet + FVector(0.f, 0.f, 92.f) - From).Rotation(), From);
 		if (!GCourse.Cam.IsValid())
 		{
@@ -449,7 +466,7 @@ void AZSRaidSoldier::MeasureCourse(UWorld* World, float Dt)
 		for (int32 i = 0; i < FZSSoldierCourse::PhaseNum - 1; ++i)
 		{
 			const FZSSoldierCourse::FTally& P = GCourse.Tally[i];
-			UE_LOG(LogZS, Log, TEXT("Course result: %s - %d steps, %.1f cm slid a step (worst %.1f), %.1f cm/s of slide while down, a foot down %.0f%% of the time."), FZSSoldierCourse::Phases[i].Name, P.Steps,
+			UE_LOG(LogZS, Log, TEXT("Course result: %s - %d steps, %.1f cm slid a step (worst %.1f), %.1f cm/s of slide while down, a foot down %.0f%% of the time."), FZSSoldierCourse::List()[i].Name, P.Steps,
 				P.Slid / FMath::Max(P.Steps, 1), P.Worst, P.Slid / FMath::Max(P.Down, 0.01f), 50.f * P.Down / FMath::Max(P.Time, 0.01f));
 			Sum.Steps += P.Steps; Sum.Slid += P.Slid; Sum.Down += P.Down; Sum.Time += P.Time; Sum.Worst = FMath::Max(Sum.Worst, P.Worst);
 		}

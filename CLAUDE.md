@@ -24,5 +24,6 @@ report in plain words, with pictures, and never claim what you have not seen.
 
 ## Where things are
 
-`Docs/SealScorecard.md` the scores and what is missing, `Docs/SealAfghanistan.md` the plan and the credits spent, `Docs/SealCities.md` the city and the rooftop missions, `Docs/SealMission.md`
-the mission, `Tools/Test/` test runs, `Tools/Package/package.ps1` the build the owner plays.
+`Docs/SealScorecard.md` the scores and what is missing, `Docs/SealAfghanistan.md` the plan and the credits spent, `Docs/SealCities.md` the city and the rooftop missions, `Docs/SealNewMissions.md` the lake compound and the Kuwait hospital, `Docs/SealMission.md`
+the mission, `Tools/Test/` test runs, `Tools/Package/package.ps1` the build the owner plays. After packaging, run
+`Tools/Package/check_missing.py` on a packaged run's log: content the package left out fails silently in the game.

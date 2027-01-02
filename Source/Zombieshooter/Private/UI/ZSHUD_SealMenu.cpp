@@ -186,7 +186,19 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 		{ TEXT("EXECUTION"), TEXT("You stay on your roof. Look along the roof edges for a shape, a glint or a flash. Range and wind are in your glass. Rounds fall and the wind carries them: hold high, and hold into the wind. Three misses and they will know where you are. Then get down between shots.") },
 		{ TEXT("RULES"), TEXT("People still live in those houses. Harm one and it is over.") },
 		{ TEXT("SIGNAL"), TEXT("You are Kestrel One. Mako is on the next roof with the big glass. LONG DUSK: both rifles are down.") } };
-	if (const int32 Op = AZSGameMode_Seal::GetOperation(); Op >= 2) { for (int32 i = 0; i < 5; ++i) { for (int32 j = 0; j < 2; ++j) { Paras[i][j] = Op == 3 ? Roof[i][j] : City[i][j]; } } }
+	static const TCHAR* Hosp[][2] = {
+		{ TEXT("SITUATION"), TEXT("The garrison is pulling out of the city, and the wells are burning behind it. Before they go they have wired the hospital. Nobody has been able to move the patients.") },
+		{ TEXT("MISSION"), TEXT("Get to the hospital, find the bomb and make it safe.") },
+		{ TEXT("EXECUTION"), TEXT("Up the avenue from the south, in at the front doors. The clock starts when you are inside. There are five rooms it could be in, on two floors. Its maker left notes: two pages lie about, one is on the officer upstairs. The notes say in what order the wires come out, and which one is never touched.") },
+		{ TEXT("RULES"), TEXT("The wards are full. Know what is behind your target. A patient dies by your hand, and it is over. A wrong wire costs time. The third is the last.") },
+		{ TEXT("SIGNAL"), TEXT("You are Kestrel One. Anchor is command. AMBER WARD: the bomb is safe. Longbow lifts you out from the open ground behind.") } };
+	static const TCHAR* Lake[][2] = {
+		{ TEXT("SITUATION"), TEXT("A garrison of fifty on a lake in the forest. Its colonel sells what is stored there to anybody who pays. Towers at the corners, patrols inside the wall and out, lamps on all night.") },
+		{ TEXT("MISSION"), TEXT("Find the colonel and kill him. He sleeps in another building every night: headquarters, barracks, radio hut, garage or cottage.") },
+		{ TEXT("EXECUTION"), TEXT("Out of the water, goggles down, suppressors on. Stay out of the light, or put it out: shoot the lamps, or cut the power at the substation. Mark men with T and the team shoots when you shoot. If one of them sees you he needs a few seconds to call it in. Stop him, and nobody knows.") },
+		{ TEXT("RULES"), TEXT("If the alarm goes, all of them come, and more up the forest road. Then it is a fight, and not one we want.") },
+		{ TEXT("SIGNAL"), TEXT("You are Kestrel One. Anchor is command. STILL WATER: the colonel is dead. The boat waits in the reeds.") } };
+	if (const int32 Op = AZSGameMode_Seal::GetOperation(); Op >= 2) { for (int32 i = 0; i < 5; ++i) { for (int32 j = 0; j < 2; ++j) { Paras[i][j] = Op == 5 ? Hosp[i][j] : Op == 4 ? Lake[i][j] : Op == 3 ? Roof[i][j] : City[i][j]; } } }
 	const float HS = TS(Cond, 13.f), BS = TS(Body, 13.f), LineH = 19.f * K;
 	float Y = 164.f * K;
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Paras); ++i)
@@ -224,7 +236,7 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 		const float Beat = 0.86f + 0.14f * FMath::Sin(Age * 3.4f);
 		DrawRect(Fade(Bone, Beat), X0, FY - 2.f * K, KM.X + 14.f * K, KM.Y + 5.f * K);
 		DrawText(Key, Ink, X0 + 7.f * K, FY, Cond, S);
-		DrawText(AZSGameMode_Seal::GetOperation() == 3 ? TEXT("TAKE THE ROOF") : AZSGameMode_Seal::GetOperation() == 2 ? TEXT("GO IN ON FOOT") : TEXT("BOARD THE HELICOPTER"), Fade(Bone, Beat), X0 + KM.X + 26.f * K, FY, Cond, S);
+		DrawText(AZSGameMode_Seal::GetOperation() == 5 ? TEXT("DRIVE INTO THE CITY") : AZSGameMode_Seal::GetOperation() == 4 ? TEXT("GO INTO THE WATER") : AZSGameMode_Seal::GetOperation() == 3 ? TEXT("TAKE THE ROOF") : AZSGameMode_Seal::GetOperation() == 2 ? TEXT("GET IN THE TAXI") : TEXT("BOARD THE HELICOPTER"), Fade(Bone, Beat), X0 + KM.X + 26.f * K, FY, Cond, S);
 	}
 }
 
@@ -349,9 +361,10 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		DrawRect(Dim, X, TopY + 2.f * K, 1.f * K, 20.f * K);
 		const float BarW = 120.f * K;
 		X -= 18.f * K + BarW;
-		const FString Who = Face ? FString(Face->Name).ToUpper() : TEXT("KESTREL ONE"), Lv = FString::Printf(TEXT("LEVEL %d"), Prof->GetLevel());
+		const FString Who = Face ? FString(Face->Name).ToUpper() : TEXT("KESTREL ONE"), Lv = FString::Printf(TEXT("LEVEL %d"), Prof->GetLevel()), Rk = ZSSealMenus::RankName(Prof->GetLevel());
 		Text(Who, Bone, X, TopY - 3.f * K, Cond, S1, true);
 		Text(Lv, SealMid, X + BarW - Size(Lv, Cond, S2).X, TopY + 1.f * K, Cond, S2, true);
+		Text(Rk, SealMid, X + BarW - Size(Rk, Cond, S2).X, TopY + 23.f * K, Cond, S2, true);
 		DrawRect(Fade(Bone, 0.2f), X, TopY + 19.f * K, BarW, 2.f * K);
 		DrawRect(Sand, X, TopY + 19.f * K, BarW * FMath::Clamp(float(Prof->GetLevelXP()) / FMath::Max(1, Prof->GetXPToNextLevel()), 0.f, 1.f), 2.f * K);
 	}

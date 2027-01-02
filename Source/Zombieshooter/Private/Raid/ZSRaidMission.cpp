@@ -2,6 +2,8 @@
 // (Part of AZSGameMode_Raid; the fighters themselves are in ZSRaidSoldier.cpp.)
 
 #include "Raid/ZSFaces.h"
+#include "Core/ZSCost.h"
+#include "Raid/ZSVoices.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Raid/ZSRaidLayout.h"
@@ -191,14 +193,18 @@ void AZSGameMode_Raid::SetPhase(EZSRaidPhase NewPhase)
 		GS->SquadUp, GS->SquadTotal);
 }
 
-void AZSGameMode_Raid::SetObjective(const FText& Text, const FText& Label, const FVector& Point)
+void AZSGameMode_Raid::SetObjective(const FText& Text, const FText& Label, const FVector& Point, bool bQuiet)
 {
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	if (!GS)
 	{
 		return;
 	}
-	if (!GS->Objective.EqualTo(Text))
+	if (bQuiet)
+	{
+		GS->Objective = Text;
+	}
+	else if (!GS->Objective.EqualTo(Text))
 	{
 		GS->PrevObjective = GS->Objective;
 		GS->Objective = Text;
@@ -313,11 +319,16 @@ void AZSGameMode_Raid::Radio(const TCHAR* Who, const FString& Line)
 		LastCalloutTime = GetWorld()->GetTimeSeconds();
 		LastCalloutPriority = 5;
 	}
-	AudioRadio(Line);
-	for (AZSRaidSoldier* S : Soldiers)      // (his lips move with it)
+	AZSRaidSoldier* Speaker = nullptr;
+	for (AZSRaidSoldier* S : Soldiers)
 	{
-		if (IsValid(S) && !S->CallSign.IsEmpty() && S->CallSign.ToString().Equals(Who, ESearchCase::IgnoreCase)) { UZSFaces::Speak(S, FMath::Clamp(Line.Len() * 0.062f, 0.7f, 7.f)); break; }
+		if (IsValid(S) && !S->CallSign.IsEmpty() && S->CallSign.ToString().Equals(Who, ESearchCase::IgnoreCase)) { Speaker = S; break; }
 	}
+	UZSVoices* Voices = UZSVoices::Get(this);
+	const float Spoken = Voices ? Voices->Say(Who, Line, Speaker, !bInCallout) : 0.f;
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->RadioFor = Spoken; }
+	AudioRadio(Line, Spoken);
+	if (Spoken <= 0.f && Speaker) { UZSFaces::Speak(Speaker, FMath::Clamp(Line.Len() * 0.062f, 0.7f, 7.f)); }      // (his lips move with it; a recording moves them itself)
 	UE_LOG(LogZS, Log, TEXT("Raid radio: %s: %s"), Who, *Line);
 }
 
@@ -365,13 +376,30 @@ void AZSGameMode_Raid::EnemyShout(const AZSRaidSoldier* Who, EShout Kind)
 	}
 	const FString Line = Lines[(ShoutTurn++ + int32(GetTypeHash(Who->GetFName()) & 0xff)) % Lines.Num()];
 	LastEnemyShout = Now;
-	UZSFaces::Speak(Who, FMath::Clamp(Line.Len() * 0.07f, 0.8f, 3.f));
+	UZSVoices* Voices = UZSVoices::Get(this);
+	const float Spoken = Voices ? Voices->Shout(const_cast<AZSRaidSoldier*>(Who), Line, EnemyTongue()) : 0.f;
+	UZSFaces::Speak(Who, Spoken > 0.f ? Spoken : FMath::Clamp(Line.Len() * 0.07f, 0.8f, 3.f));
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>())
 	{
 		GS->ShoutLine = Line;
 		GS->ShoutTime = GetWorld()->GetTimeSeconds();
 	}
 	UE_LOG(LogZS, Log, TEXT("Raid shout (%s, %.0f m): %s"), *Who->CallSign.ToString(), Metres, *Line);
+}
+
+void AZSGameMode_Raid::EnemySays(AZSRaidSoldier* Who, const TCHAR* Line, float WithinMetres)
+{
+	const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!Who || !Who->IsFit() || !Cam || Now - LastEnemyShout < 2.5) { return; }
+	const float Metres = float(FVector::Dist(Cam->GetCameraLocation(), Who->GetActorLocation()) / 100.0);
+	if (Metres > WithinMetres) { return; }
+	LastEnemyShout = Now;
+	UZSVoices* Voices = UZSVoices::Get(this);
+	const float Spoken = Voices ? Voices->Shout(Who, Line, EnemyTongue()) : 0.f;
+	UZSFaces::Speak(Who, Spoken > 0.f ? Spoken : 1.2f);
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->ShoutLine = Line; GS->ShoutTime = Now; }
+	UE_LOG(LogZS, Log, TEXT("Raid says (%s, %.0f m): %s"), *Who->CallSign.ToString(), Metres, Line);
 }
 
 void AZSGameMode_Raid::CodeWord(const TCHAR* Word, const TCHAR* Meaning)
@@ -1044,6 +1072,7 @@ bool AZSGameMode_Raid::BotCover(const AZSPlayerCharacter* Char, FVector& Out) co
 
 void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 {
+	const FZSCost Cost(TEXT("test player"));
 #if !UE_BUILD_SHIPPING
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	AZSPlayerCharacter* Char = PC ? Cast<AZSPlayerCharacter>(PC->GetPawn()) : nullptr;
@@ -1128,7 +1157,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 			continue;
 		}
 		const float D = FVector::Dist(S->GetActorLocation(), Char->GetActorLocation());
-		if (D >= BestD || D > Reach)
+		if (D >= BestD || D > Reach || (bMission && BotLeaves(S, D)))
 		{
 			continue;
 		}
@@ -1405,14 +1434,24 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		return;
 	}
 	bool bToSpot = false;
-	if (bMission && AZSRaidTerrain::IsSealTheatre() && !bFlee && !bHide && !bDry)
+	const bool bSneak = bMission && BotSneaks();
+	if (bSneak && !Best && BotWaits())
+	{
+		BotCrouch(Char, true);
+		Weapons->SetTriggerHeld(false);
+		Weapons->SetADSHeld(false);
+		if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); W && W->GetAmmoInMag() < W->Stats.MagSize / 2) { Weapons->RequestReload(); }
+		BotWatchSince = BotStuckSince = -1.0;
+		return;
+	}
+	if (bMission && AZSRaidTerrain::IsSealTheatre() && !bFlee && !bHide && !bDry && !bSneak)
 	{
 		// (The SEAL raid: he fights the way a careful man would - ZSRaidBotFight.cpp.)
 		const int32 What = TickBotFight(Char, Best, BestAt, BestD, DeltaSeconds);
 		if (What == 1) { return; }
 		bToSpot = What == 2;
 		Best = nullptr;
-		if (What == 0 && GS->Phase < EZSRaidPhase::Exfil && BotWaitsForSquad(Char))
+		if (What == 0 && (GS->Phase < EZSRaidPhase::Exfil || BotHolds()) && BotWaitsForSquad(Char))
 		{
 			if (BotWaitSince < 0.0) { BotWaitSince = Now; }
 			if (Now - BotWaitSince < 6.0)
@@ -1426,7 +1465,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		}
 		else { BotWaitSince = -1.0; }
 	}
-	if (!(bHide && FVector::Dist2D(Char->GetActorLocation(), BotHideAt) < 70.f)) { if (!bToSpot || BotFight == 1) { BotCrouch(Char, false); } }
+	if (!(bHide && FVector::Dist2D(Char->GetActorLocation(), BotHideAt) < 70.f)) { if (!bToSpot || BotFight == 1) { BotCrouch(Char, bSneak); } }
 	if (Best)
 	{
 		// One man at a time; if he cannot be put down in a few seconds (a wall's edge in the way), leave him for now.
@@ -1695,7 +1734,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		Char->AddMovementInput(Step, 1.f);
 		// (In the valley he goes at his team's pace, looking, and runs only for cover or with the drive in his pocket.)
 		const bool bRun = AZSRaidTerrain::IsSealTheatre() ? bToSpot || bHide || (GS->Phase == EZSRaidPhase::Exfil && FVector::Dist2D(Feet, Goal) > 1500.f && Now - BotContactAt > 8.0) : FVector::Dist2D(Feet, Goal) > 1500.f;
-		if (Move) { Move->SetSprintInput(bRun); }
+		if (Move) { Move->SetSprintInput(bRun && !bSneak); }
 		const FRotator Want(0.f, Step.Rotation().Yaw, 0.f);
 		PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, DeltaSeconds, 6.f));
 	}

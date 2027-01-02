@@ -79,10 +79,10 @@ void AZSHUD::DrawRadioLine(const AZSGameState_Raid* GS, float Scale, float YShar
 	};
 	// ---- The radio: subtitles, bottom middle, the speaker's name coloured by side (the team green, command blue,
 	//      the enemy red, anyone else amber) ----
-	const float SinceRadio = Now - GS->RadioTime;
-	if (SinceRadio >= 0.f && SinceRadio < 7.f && !GS->RadioLine.IsEmpty())
+	const float SinceRadio = Now - GS->RadioTime, ForRadio = FMath::Max(7.f, GS->RadioFor + 1.2f);
+	if (SinceRadio >= 0.f && SinceRadio < ForRadio && !GS->RadioLine.IsEmpty())
 	{
-		const float A = FMath::Clamp(SinceRadio / 0.2f, 0.f, 1.f) * FMath::Clamp((7.f - SinceRadio) / 0.8f, 0.f, 1.f);
+		const float A = FMath::Clamp(SinceRadio / 0.2f, 0.f, 1.f) * FMath::Clamp((ForRadio - SinceRadio) / 0.8f, 0.f, 1.f);
 		const FString Who = GS->RadioWho + TEXT(":  ");
 		const FString Up = GS->RadioWho.ToUpper();
 		bool bOurs = Up == TEXT("KESTREL ONE") || Up == TEXT("MAKO") || Up == TEXT("BRICK") || Up == TEXT("DOC") || Up == GS->LeaderName.ToUpper();
@@ -197,10 +197,10 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			DrawText(GS->InsertionPlace, FLinearColor(Bone.R, Bone.G, Bone.B, TitleA), W * 0.07f, H * 0.70f, Display, 1.7f * Scale);
 			DrawText(GS->InsertionClock + TEXT("     ") + GS->OperationName, FLinearColor(Amber.R, Amber.G, Amber.B, TitleA), W * 0.07f, H * 0.70f + 58.f * Scale, Cond, 1.1f * Scale);
 		}
-		const float SinceLine = Now - GS->RadioTime;
-		if (SinceLine >= 0.f && SinceLine < 4.6f && !GS->RadioLine.IsEmpty() && Out <= 0.f && GS->RadioTime >= (bOutro ? GS->OutroTime : GS->InsertionTime))
+		const float SinceLine = Now - GS->RadioTime, ForLine = FMath::Max(4.6f, GS->RadioFor + 0.8f);
+		if (SinceLine >= 0.f && SinceLine < ForLine && !GS->RadioLine.IsEmpty() && Out <= 0.f && GS->RadioTime >= (bOutro ? GS->OutroTime : GS->InsertionTime))
 		{
-			const float A = FMath::Clamp(SinceLine / 0.25f, 0.f, 1.f) * FMath::Clamp((4.6f - SinceLine) / 0.6f, 0.f, 1.f);
+			const float A = FMath::Clamp(SinceLine / 0.25f, 0.f, 1.f) * FMath::Clamp((ForLine - SinceLine) / 0.6f, 0.f, 1.f);
 			const FString Who = GS->RadioWho + TEXT(":  ");
 			float WW, WH, LW, LH;
 			GetTextSize(Who, WW, WH, Cond, 1.15f * Scale);
@@ -626,7 +626,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	// A new objective is announced across the screen for a few seconds (the step before it ticked off first) - while it
 	// is quiet. Once the compound is alerted a banner in the middle of the fight hides the men shooting at you: the
 	// line top left glows instead.
-	if (SinceObjective >= 0.f && SinceObjective < 4.6f && !GS->bAlarm)
+	if (SinceObjective >= 0.f && SinceObjective < 4.6f && !GS->bAlarm && !GS->Defuse.bOn)
 	{
 		const float BY = H * 0.345f;   // (under the code word, which sits at a fifth of the height)
 		if (!GS->PrevObjective.IsEmpty() && SinceObjective < 2.2f)
@@ -874,7 +874,8 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		static const TCHAR* StatusNames[] = { TEXT("ON YOU"), TEXT("HOLDING"), TEXT("MOVING"), TEXT("IN CONTACT"), TEXT("IN COVER"), TEXT("RELOADING"), TEXT("DOWN"), TEXT("LOST") };
 		for (const FZSRaidMate& Mate : GS->Mates)
 		{
-			const bool bHot = Mate.Status == FZSRaidMate::Contact || Mate.Status == FZSRaidMate::InCover || Mate.Status == FZSRaidMate::Reloading;
+			const bool bUnseen = GS->StealthLight >= 0.f && !GS->bAlarm && Mate.Status == FZSRaidMate::Contact;      // (he has a man in sight and nobody knows we are there)
+			const bool bHot = !bUnseen && (Mate.Status == FZSRaidMate::Contact || Mate.Status == FZSRaidMate::InCover || Mate.Status == FZSRaidMate::Reloading);
 			const FLinearColor Pip = !Mate.bUp ? Red : (bHot ? Amber : Bone);
 			if (bSealHud) { DrawRect(Fade(Pip), X0, SY + 4.f * Scale, 2.f * Scale, 15.f * Scale); }
 			else { DrawRect(Fade(Pip), X0 + 14.f * Scale, SY + 8.f * Scale, 7.f * Scale, 7.f * Scale); }
@@ -883,7 +884,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			const float BX = X0 + (bSealHud ? 76.f : 100.f) * Scale, BW = 64.f * Scale, BT = (bSealHud ? 3.f : 5.f) * Scale;
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * PA), BX, SY + 10.f * Scale, BW, BT);
 			DrawRect(Fade(Mate.Health < 0.4f ? Red : Bone), BX, SY + 10.f * Scale, BW * Mate.Health, BT);
-			const FString StatusText = Mate.Status == FZSRaidMate::Down ? FString::Printf(TEXT("DOWN  %d S"), FMath::CeilToInt32(Mate.BleedLeft)) : FString(StatusNames[FMath::Min<int32>(Mate.Status, FZSRaidMate::Lost)]);
+			const FString StatusText = Mate.Status == FZSRaidMate::Down ? FString::Printf(TEXT("DOWN  %d S"), FMath::CeilToInt32(Mate.BleedLeft)) : bUnseen ? FString(TEXT("EYES ON")) : FString(StatusNames[FMath::Min<int32>(Mate.Status, FZSRaidMate::Lost)]);
 			// (Loud for four seconds after it changes, then quiet: "IN CONTACT" three times over, all fight long, was noise.)
 			TPair<int32, float>& Seen = MateStatusSeen.FindOrAdd(Mate.Name, TPair<int32, float>(-1, 0.f));
 			if (Seen.Key != int32(Mate.Status))
@@ -1902,7 +1903,8 @@ void AZSHUD::DrawSealDebrief(const AZSGameState_Raid* GS, bool bWon, float A, fl
 		float FY = Top + PanelH - 118.f * Scale;
 		Row(M, FY, TEXT("ACCOUNT"), Money(int32(Prof->GetCash())), Al2, Bone);
 		FY += 34.f * Scale;
-		Row(M, FY, FString::Printf(TEXT("LEVEL %d"), Prof->GetLevel()), FString::Printf(TEXT("+%s XP"), *FText::AsNumber(ZSSealMenus::RaidXP(bWon, GS->KillsByYou)).ToString()), Al2, Bone);
+		const bool bUp = GS->LevelBefore > 0 && Prof->GetLevel() > GS->LevelBefore;
+		Row(M, FY, bUp ? FString::Printf(TEXT("LEVEL UP  %d TO %d"), GS->LevelBefore, Prof->GetLevel()) : FString::Printf(TEXT("LEVEL %d"), Prof->GetLevel()), FString::Printf(TEXT("+%s XP"), *FText::AsNumber(ZSSealMenus::RaidXP(bWon, GS->KillsByYou)).ToString()), Al2, bUp ? Green : Bone);
 		FY += 36.f * Scale;
 		FString Next;
 		int32 Price = 0;

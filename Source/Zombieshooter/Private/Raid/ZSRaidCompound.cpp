@@ -251,6 +251,7 @@ FVector AZSRaidCompound::PropAt(const TCHAR* MeshPath, const FVector& Where, flo
 	}
 	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 	C->SetMobility(EComponentMobility::Static);
+		C->SetCanEverAffectNavigation(false);
 	C->SetStaticMesh(Mesh);
 	if (bCollide)
 	{
@@ -261,7 +262,6 @@ FVector AZSRaidCompound::PropAt(const TCHAR* MeshPath, const FVector& Where, flo
 	else
 	{
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->SetCanEverAffectNavigation(false);
 	}
 	// The middle of its bounds' bottom on Where, wherever the pack put its pivot.
 	const FBoxSphereBounds B = Mesh->GetBounds();
@@ -1207,6 +1207,7 @@ void AZSRaidCompound::ScatterDesert()
 	auto MakeSet = [&](UStaticMesh* Mesh, bool bCollide, float CullAt)
 	{
 		UHierarchicalInstancedStaticMeshComponent* Set = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+			Set->SetCanEverAffectNavigation(false);
 		Set->SetStaticMesh(Mesh);
 		Set->SetMobility(EComponentMobility::Static);
 		if (bCollide)
@@ -1218,7 +1219,6 @@ void AZSRaidCompound::ScatterDesert()
 		else
 		{
 			Set->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Set->SetCanEverAffectNavigation(false);
 		}
 		if (CullAt > 0.f)
 		{

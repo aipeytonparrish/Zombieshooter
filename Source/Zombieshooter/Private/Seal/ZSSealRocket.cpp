@@ -11,6 +11,7 @@
 #include "Seal/ZSSealDust.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "Zombieshooter.h"
+#include "Raid/ZSRaidTerrain.h"
 
 static TAutoConsoleVariable<FString> CVarSealRocket(TEXT("zs.Seal.Rocket"), TEXT("62 125 430"),
 	TEXT("SEAL raid: an RPG round's speed as it leaves the tube and at its fastest (m/s; a real one is quicker - this one can be seen coming), and its blast's reach (cm)."));
@@ -56,7 +57,7 @@ AZSSealSmoke::AZSSealSmoke()
 
 void AZSSealSmoke::SetColour(const FLinearColor& Colour)
 {
-	if (UMaterialInstanceDynamic* M = Cloud->CreateDynamicMaterialInstance(0)) { M->SetVectorParameterValue(TEXT("Colour"), Colour); }
+	if (UMaterialInstanceDynamic* M = Cloud->CreateDynamicMaterialInstance(0)) { M->SetVectorParameterValue(TEXT("Colour"), AZSRaidTerrain::IsSealNight() ? Colour * 0.035f : Colour); }   // (it carries its own light: violet fire in the dark)
 }
 
 AZSSealSmoke* AZSSealSmoke::Marker(UWorld* World, const FVector& At, const FLinearColor& Colour, float Seconds)

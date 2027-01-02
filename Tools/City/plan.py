@@ -134,7 +134,8 @@ class Plan:
 
     # ---- cars: closed loops, always turning right, so that nobody ever crosses the oncoming lane
     def loop(s, i0, i1, j0, j1, lane=0, kph=26):
-        def off(st): return st.road / 2 - 2.0 - lane * 3.2 if st.road / 2 - 2.0 - lane * 3.2 > 1.2 else st.road / 4
+        def off(st):      # (clear of the cars parked along the kerb, which are two metres wide and stand half a hand from it)
+            o = st.road / 2 - 3.1; return o - lane * 2.9 if o - lane * 2.9 > 1.2 else o
         xa, xb, ya, yb = s.xs[i0], s.xs[i1], s.ys[j0], s.ys[j1]
         x0, x1, y0, y1 = xa.at + off(xa), xb.at - off(xb), ya.at + off(ya), yb.at - off(yb); r = 5.0; pts = []; stops = []
         def arc(cx, cy, a0):
@@ -167,16 +168,16 @@ class Plan:
                 for j in range(len(s.ys) - 1):
                     y = s.ys[j].at + s.ys[j].half + 7
                     while y < s.ys[j + 1].at - s.ys[j + 1].half - 7:
-                        x = st.at + side * (st.road / 2 - 1.05)
-                        if s.R.random() < fill and keep(x, y) and st.road > 8.5: s.parked.append([round(x * 100), round(y * 100), 90 if side > 0 else 270, s.R.randrange(1000)])
+                        x = st.at + side * (st.road / 2 - 1.0)
+                        if s.R.random() < fill and keep(x, y) and st.road > 8.5: s.parked.append([round(x * 100), round(y * 100), 270 if side > 0 else 90, s.R.randrange(1000)])
                         y += every * s.R.uniform(0.9, 1.25)
         for j, st in enumerate(s.ys):
             for side in (-1, 1):
                 for i in range(len(s.xs) - 1):
                     x = s.xs[i].at + s.xs[i].half + 7
                     while x < s.xs[i + 1].at - s.xs[i + 1].half - 7:
-                        y = st.at + side * (st.road / 2 - 1.05)
-                        if s.R.random() < fill and keep(x, y) and st.road > 8.5: s.parked.append([round(x * 100), round(y * 100), 180 if side > 0 else 0, s.R.randrange(1000)])
+                        y = st.at + side * (st.road / 2 - 1.0)
+                        if s.R.random() < fill and keep(x, y) and st.road > 8.5: s.parked.append([round(x * 100), round(y * 100), 0 if side > 0 else 180, s.R.randrange(1000)])
                         x += every * s.R.uniform(0.9, 1.25)
 
     def backdrop(s, rings, kit):
@@ -219,7 +220,7 @@ def city():
     S = Street
     xs = [S(-190, 9, 3), S(-88, 9, 3.2), S(0, 15, 5), S(104, 9, 3.2), S(190, 9, 3)]
     ys = [S(-190, 9, 3), S(-112, 9, 3), S(-30, 11, 4), S(48, 9, 3.2), S(122, 9, 3), S(190, 9, 3)]
-    p = Plan("city", 11, xs, ys, (-184, -184, 184, 184)); p.sidewalk = {}
+    p = Plan("city", 11, xs, ys, (-197.3, -197.3, 197.3, 197.3)); p.sidewalk = {}
     SQUARE = (1, 2)      # the bazaar: the block west of the avenue, north of the market street
     for i in range(4):
         for j in range(5):
@@ -232,7 +233,7 @@ def city():
     square(p, *SQUARE); p.walks(); p.put(BL + "SM_street", 0, 0, -0.1, box=(900, 900, 0.1), shadow=False)
     for a in ((0, 1, 0, 1), (1, 2, 0, 2), (2, 4, 1, 3), (0, 2, 2, 4), (2, 3, 2, 5), (3, 4, 3, 5), (0, 1, 3, 5), (1, 3, 1, 4)): p.loop(*a)
     p.loop(0, 4, 0, 5, 0, 34); p.loop(0, 2, 1, 5, 0, 28); p.loop(2, 4, 0, 4, 1, 28)
-    p.kerbside(6.4, .62, lambda x, y: True)
+    p.kerbside(6.4, .62, lambda x, y: True); p.parked = [c for c in p.parked if not (-9300 < c[0] < -8800 and -18500 < c[1] < -15700)]      # (where the team's taxi pulls in)
     for q in DENS: den(p, q)
     yards(p); fill(p); furniture(p)
     p.backdrop(2, KITS["city"])

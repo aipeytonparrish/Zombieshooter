@@ -65,6 +65,7 @@ struct FZSStreetCar
 	FVector2D At = FVector2D::ZeroVector;
 	FVector2D Fwd = FVector2D(1.0, 0.0);
 	float Gap = 1.e6f;
+	bool bGone = false;
 };
 
 /**
@@ -94,6 +95,10 @@ public:
 	void Burst(const FVector& At, float Radius, class AController* By, AActor* With);
 	/** Shooting, or a blast: whoever is within Reach of it runs, or gets down. */
 	void Scare(const FVector& From, float Reach);
+	/** The word goes round: nobody walks or drives into this place any more, and whoever is in it is gone when nobody is looking. */
+	void Empty(const FVector& Round, float People, float Traffic);
+	/** How many people are still inside it. */
+	int32 CountInside() const;
 	/** Somebody in the line from here to there. */
 	bool InLine(const FVector& From, const FVector& To, float Margin) const;
 	/** Anywhere along the pavements, as people stand about there; Min from Away at least. */
@@ -109,6 +114,16 @@ public:
 	bool Someone(const FVector& From, int32 K, FVector& At, float& Yaw) const;
 	int32 CountCars() const { return Cars.Num(); }
 	double GetCost() const { return CostMs; }
+	/** One car of the traffic is Car: it starts RunUp cm before the kerb nearest to Near and stops there. Where that is comes back (false: no road). */
+	bool Hire(AActor* Car, float Half, const FVector& Near, float RunUp, float Pace, FVector& OutStop, float& OutYaw);
+	/** How far it has still to go (cm), and how fast it goes. */
+	float HiredLeft() const;
+	float HiredSpeed() const { return Cars.IsValidIndex(Hired) ? Cars[Hired].V : 0.f; }
+	/** On to its stop at once, or (bGo) on its way again. */
+	void HiredJump();
+	void HiredGo() { HiredStop = -1.f; }
+	/** A place on its road, so far before the stop: for a camera. */
+	bool HiredRoad(float Before, FVector& OutAt, FVector& OutFwd) const;
 	/** The crowd keeps round here instead of round the player. */
 	void KeepRound(const FVector& Where_) { Middle = FVector2D(Where_); bMiddle = true; }
 	/** How many of them are within this far of him, cm. */
@@ -123,6 +138,8 @@ private:
 	void Send(FZSPasser& P, float DeltaSeconds);
 	void TickPeople(float DeltaSeconds);
 	void Gather();
+	void TickEmpty();
+	bool SeenByHim(const FVector2D& At, float Z, float Far) const;
 	void TickCars(float DeltaSeconds);
 	void TickBodies();
 	void TickSound(float DeltaSeconds);
@@ -157,9 +174,19 @@ private:
 	float SoundIn = 0.f, MurmurAt = 0.f, PanicAt = 0.f;
 	double NextHorn = 0.0;
 	double CostMs = 0.0;
-	double LastScare = -100.0;
+	double LastScare = -100.0, LastReach = 0.0;
+	FVector2D LastScareAt = FVector2D::ZeroVector;
+	bool bFought = false;      // (there has been shooting: a way marked -2 in the plan is no way any more)
+	int32 Hired = -1, GreenSig = -1;
+	float HiredStop = -1.f;
+	TWeakObjectPtr<AActor> HiredCar;
+	void ShowCar(int32 i);
+	void PullIn(struct FZSStreetCar& C, const FLoop& L) const;
 	FVector2D Middle = FVector2D::ZeroVector;
 	bool bMiddle = false;
 	int32 GatherAt = 0;
+	FVector2D EmptyAt = FVector2D::ZeroVector;
+	float EmptyPeople = 0.f, EmptyCars = 0.f;
+	int32 EmptyNext = 0;
 	float SolidIn = 0.f;
 };

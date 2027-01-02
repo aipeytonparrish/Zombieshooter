@@ -44,10 +44,11 @@ namespace
 		}
 	};
 	FGrid GNear, GFar;
-	bool GHeightsTried = false;
-	FZSSealLayout GLayouts[3];
-	bool GLayoutTried[3] = { false, false, false };
-	const TCHAR* const GPlaceFile[3] = { TEXT("valley.json"), TEXT("city.json"), TEXT("roof.json") };
+	/** Whose heights are in there (-1: nobody's). */
+	int32 GHeightsOf = -1;
+	FZSSealLayout GLayouts[AZSSealMap::Places];
+	bool GLayoutTried[AZSSealMap::Places] = {};
+	const TCHAR* const GPlaceFile[AZSSealMap::Places] = { TEXT("valley.json"), TEXT("city.json"), TEXT("roof.json"), TEXT("lake.json"), TEXT("hosp.json") };
 
 	FString SealFile(const TCHAR* Name) { return FPaths::ProjectContentDir() / TEXT("ZS/Seal") / Name; }
 
@@ -91,15 +92,18 @@ FBox AZSSealMap::PlayArea()
 
 void AZSSealMap::LoadHeights()
 {
-	if (GHeightsTried)
+	if (GHeightsOf == Place)
 	{
 		return;
 	}
-	GHeightsTried = true;
+	GHeightsOf = Place;
+	const TCHAR* const File = Place == 3 ? TEXT("lake.hgt") : TEXT("valley.hgt");
+	GNear = FGrid();
+	GFar = FGrid();
 	TArray<uint8> Raw;
-	if (!FFileHelper::LoadFileToArray(Raw, *SealFile(TEXT("valley.hgt"))))
+	if (!FFileHelper::LoadFileToArray(Raw, *SealFile(File)))
 	{
-		UE_LOG(LogZS, Error, TEXT("Seal map: Content/ZS/Seal/valley.hgt is missing (Tools/Seal/make_valley.py)."));
+		UE_LOG(LogZS, Error, TEXT("Seal map: Content/ZS/Seal/%s is missing (Tools/Seal/make_valley.py, Tools/World/lake.py)."), File);
 		return;
 	}
 	int64 At = 0;
@@ -130,11 +134,11 @@ void AZSSealMap::LoadHeights()
 
 float AZSSealMap::HeightAt(float X, float Y)
 {
-	if (Place != 0)
+	if (Place != 0 && Layout().Slabs.Num() > 0)
 	{
 		for (const TArray<double>& S : Layout().Slabs) { if (X > S[0] && X < S[2] && Y > S[1] && Y < S[3]) { return float(S[4]); } }
-		return 0.f;
 	}
+	if (Place != 0 && Place != 3) { return 0.f; }
 	LoadHeights();
 	float H = 0.f;
 	if (!GNear.Get(X, Y, H))
@@ -144,9 +148,11 @@ float AZSSealMap::HeightAt(float X, float Y)
 	return H;
 }
 
+int32 AZSSealMap::GetPlaceNow() { return Place; }
+
 void AZSSealMap::SetPlace(int32 Which)
 {
-	Place = FMath::Clamp(Which, 0, 2);
+	Place = FMath::Clamp(Which, 0, Places - 1);
 	AZSRaidTerrain::SealPlace = Place;
 }
 
@@ -167,7 +173,7 @@ const FZSSealLayout& AZSSealMap::Layout()
 	}
 	GLayout.Json = J;
 	const TArray<TSharedPtr<FJsonValue>>* Extra = nullptr;
-	if (J->TryGetArrayField(TEXT("slabs"), Extra)) { for (const TSharedPtr<FJsonValue>& V : *Extra) { if (TArray<double> N = Numbers(V->AsArray()); N.Num() >= 5) { GLayout.Slabs.Add(MoveTemp(N)); } } }
+	for (const TCHAR* Of : { TEXT("slabs"), TEXT("decks") }) if (J->TryGetArrayField(Of, Extra)) { for (const TSharedPtr<FJsonValue>& V : *Extra) { if (TArray<double> N = Numbers(V->AsArray()); N.Num() >= 5) { GLayout.Slabs.Add(MoveTemp(N)); } } }
 	if (J->TryGetArrayField(TEXT("area"), Extra)) { if (const TArray<double> N = Numbers(*Extra); N.Num() >= 4) { GLayout.Area = FBox2D(FVector2D(N[0], N[1]), FVector2D(N[2], N[3])); } }
 	for (const auto& P : J->GetObjectField(TEXT("points"))->Values)
 	{
@@ -241,7 +247,8 @@ UInstancedStaticMeshComponent* AZSSealMap::AddGroup(UStaticMesh* Mesh, bool bSol
 	{
 		C->SetCollisionProfileName(TEXT("BlockAll"));
 		// (Things in a room are not its floor: men walked up onto the tea table and stood in the pots - 31 Dec, the body check.)
-		static const TSet<FString> Loose = { TEXT("SM_table_low"), TEXT("SM_pots"), TEXT("SM_sacks"), TEXT("SM_firewood"), TEXT("SM_jerrycans"), TEXT("SM_satdish"), TEXT("SM_weapon_rack"), TEXT("SM_motorbike"), TEXT("SM_generator"), TEXT("SM_oven"), TEXT("SM_pump"), TEXT("SM_cart"), TEXT("SM_radio_desk") };
+		static const TSet<FString> Loose = { TEXT("SM_table_low"), TEXT("SM_pots"), TEXT("SM_sacks"), TEXT("SM_firewood"), TEXT("SM_jerrycans"), TEXT("SM_satdish"), TEXT("SM_weapon_rack"), TEXT("SM_motorbike"), TEXT("SM_generator"), TEXT("SM_oven"), TEXT("SM_pump"), TEXT("SM_cart"), TEXT("SM_radio_desk"),
+			TEXT("SM_lk_desk"), TEXT("SM_lk_bunk"), TEXT("SM_lk_locker"), TEXT("SM_lk_maptable"), TEXT("SM_lk_messtable"), TEXT("SM_lk_radioset"), TEXT("SM_lk_stove"), TEXT("SM_lk_crates"), TEXT("SM_lk_firebarrel") };
 		if (Loose.Contains(Mesh->GetName()))
 		{
 			C->CanCharacterStepUpOn = ECB_No;
@@ -302,8 +309,45 @@ void AZSSealMap::Build()
 			}
 		}
 	}
+	// ---- ...or the pieces the layout names, and its water ----
+	if (const TSharedPtr<FJsonObject>* G = nullptr; GLayoutJson && GLayoutJson->TryGetObjectField(TEXT("ground"), G))
+	{
+		const FString MatPath = (*G)->GetStringField(TEXT("mat"));
+		UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *(MatPath + TEXT(".") + FPaths::GetBaseFilename(MatPath)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		for (const TSharedPtr<FJsonValue>& V : (*G)->GetArrayField(TEXT("tiles")))
+		{
+			const FString Path = V->AsObject()->GetStringField(TEXT("m"));
+			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + FPaths::GetBaseFilename(Path)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (!Mesh) { ++Missing; continue; }
+			const bool bSolid = V->AsObject()->GetIntegerField(TEXT("c")) != 0;
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+			C->SetMobility(EComponentMobility::Static);
+			C->SetStaticMesh(Mesh);
+			C->SetupAttachment(Root);
+			if (bSolid) { C->SetCollisionProfileName(TEXT("BlockAll")); } else { C->SetCollisionEnabled(ECollisionEnabled::NoCollision); }
+			C->SetCanEverAffectNavigation(bSolid);
+			if (Mat) { C->SetMaterial(0, Mat); }
+			C->RegisterComponent();
+			++Tiles;
+		}
+	}
+	if (const TSharedPtr<FJsonObject>* Wt = nullptr; GLayoutJson && GLayoutJson->TryGetObjectField(TEXT("water"), Wt))
+	{
+		const FString MatPath = (*Wt)->GetStringField(TEXT("mat"));
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetMobility(EComponentMobility::Static);
+		C->SetCanEverAffectNavigation(false);
+		C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
+		C->SetupAttachment(Root);
+		C->SetRelativeLocation(FVector(0.0, 0.0, (*Wt)->GetNumberField(TEXT("z"))));
+		C->SetRelativeScale3D(FVector((*Wt)->GetNumberField(TEXT("half")) / 50.0, (*Wt)->GetNumberField(TEXT("half")) / 50.0, 1.0));
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+		if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *(MatPath + TEXT(".") + FPaths::GetBaseFilename(MatPath)), nullptr, LOAD_NoWarn | LOAD_Quiet)) { C->SetMaterial(0, Mat); } else { ++Missing; }
+		C->RegisterComponent();
+	}
 	// ---- Everything on it ----
-	int32 Pieces = 0;
+	int32 Pieces = 0, Filled = 0;
 	TSet<FString> Gone;
 	if (GLayoutJson)
 	{
@@ -342,6 +386,32 @@ void AZSSealMap::Build()
 			}
 			C->AddInstances(Xf, false);
 			C->RegisterComponent();
+			// (A city's houses are shells. Behind the shop fronts - three metres of them, on two sides at a corner - each is filled, for bodies and the walking map:
+			// a man got in through one on 1 January and stood in an empty house looking out through its walls.)
+			if (Path.Contains(TEXT("/City/Blocks/SM_")) && O->TryGetArrayField(TEXT("box"), BoxOf) && Box.Num() < 3)
+			{
+				const TArray<double> Size = Numbers(*BoxOf);
+				if (Size.Num() >= 3 && Size[0] > 650.0 && Size[1] > 400.0 && Size[2] > 600.0)
+				{
+					const bool bCorner = Name.StartsWith(TEXT("SM_k")) || Name.StartsWith(TEXT("SM_gk"));
+					const FVector Low(-Size[0] * 0.5 + 25.0, -Size[1] * 0.5 + (bCorner ? 305.0 : 25.0), 0.0), High(Size[0] * 0.5 - 305.0, Size[1] * 0.5 - 25.0, Size[2] - 40.0);
+					for (const FTransform& X : Xf)
+					{
+						UBoxComponent* Full = NewObject<UBoxComponent>(this);
+						Full->SetMobility(EComponentMobility::Movable);
+						Full->SetupAttachment(Root);
+						Full->SetBoxExtent((High - Low) * 0.5 * X.GetScale3D());
+						Full->SetRelativeLocationAndRotation(X.TransformPosition((High + Low) * 0.5), X.GetRotation());
+						Full->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+						Full->SetCollisionObjectType(ECC_WorldStatic);
+						Full->SetCollisionResponseToAllChannels(ECR_Ignore);
+						Full->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+						Full->SetCanEverAffectNavigation(true);
+						Full->RegisterComponent();
+						++Filled;
+					}
+				}
+			}
 			Pieces += Xf.Num();
 			Groups.Add(C);
 		}
@@ -372,7 +442,7 @@ void AZSSealMap::Build()
 		// ---- Daylight in the rooms ----
 		// (What comes in at a small window and off the walls: the computed bounce did not reach the far corners, and a room
 		// without a lantern was a black hole with a man in it nobody could see. No shadows, no highlights: next to free.)
-		if (const float Fill = CVarSealRoomFill.GetValueOnGameThread(); Fill > 0.f)
+		if (const float Fill = CVarSealRoomFill.GetValueOnGameThread(); Fill > 0.f && Place != 3)      // (by the lake it is night)
 		{
 			const TArray<TSharedPtr<FJsonValue>>* Rooms = nullptr;
 			if (GLayoutJson->TryGetArrayField(TEXT("rooms"), Rooms))
@@ -458,7 +528,7 @@ void AZSSealMap::Build()
 	if (Place != 0) { Fence(); }
 	FString What;
 	for (const FString& G : Gone) { What += G + TEXT(" "); }
-	UE_LOG(LogZS, Log, TEXT("Seal map: %d ground pieces, %d things in %d groups, built in %.1f s; %d missing %s"), Tiles, Pieces, Groups.Num(), FPlatformTime::Seconds() - Began, Missing, *What);
+	UE_LOG(LogZS, Log, TEXT("Seal map: %d ground pieces, %d things in %d groups, %d shut houses filled, built in %.1f s; %d missing %s"), Tiles, Pieces, Groups.Num(), Filled, FPlatformTime::Seconds() - Began, Missing, *What);
 }
 
 void AZSSealMap::Fence()
@@ -478,7 +548,7 @@ void AZSSealMap::Fence()
 		B->RegisterComponent();
 	};
 	// (The street under everything: one block, its top at 0. What is drawn on it is the plan's.)
-	Box(FVector(0.0, 0.0, -50.0), FVector(60000.0, 60000.0, 50.0), true);
+	if (Place != 3) { Box(FVector(0.0, 0.0, -50.0), FVector(60000.0, 60000.0, 50.0), true); }
 	const FBox2D A = Layout().Area;
 	if (!A.bIsValid) { return; }
 	const FVector2D M = A.GetCenter(), H = A.GetExtent();

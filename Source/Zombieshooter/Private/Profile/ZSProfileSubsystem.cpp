@@ -1054,6 +1054,20 @@ void UZSProfileSubsystem::GiveXP(int32 Amount)
 	if (Profile) { AddXP(FMath::Max(0, Amount)); Save(); }
 }
 
+int32 UZSProfileSubsystem::EarnXP(int32 Amount)
+{
+	if (!Profile || Amount <= 0) { return 0; }
+	const int32 Gained = AddXP(Amount);
+	bEarnedUnsaved = true;
+	if (Gained > 0) { SaveEarned(); }
+	return Gained;
+}
+
+void UZSProfileSubsystem::SaveEarned()
+{
+	if (bEarnedUnsaved) { bEarnedUnsaved = false; Save(); }
+}
+
 // ---- Weapon levels ----------------------------------------------------------------------------
 
 int32 UZSProfileSubsystem::GetWeaponLevel(FName ItemId) const

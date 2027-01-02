@@ -1,4 +1,5 @@
 #include "Animation/ZSPlayerBodyAnimInstance.h"
+#include "Core/ZSCost.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -652,6 +653,7 @@ void UZSPlayerBodyAnimInstance::UpdateFeet(float Dt)
 	USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
 	const ACharacter* Char = Mesh ? Cast<ACharacter>(Mesh->GetOwner()) : nullptr;
 	const UCharacterMovementComponent* Move = Char ? Char->GetCharacterMovement() : nullptr;
+	bool bFilmLow = false;
 	// (On his feet, on the ground, seen and near: not falling, dying, riding, or in a ragdoll.)
 	bool bOn = bSealWorld && CVarZSFootIK.GetValueOnGameThread() != 0 && Char && Move && Move->IsMovingOnGround() && !DeathClip && !PoseClip
 		&& !Mesh->IsAnySimulatingPhysics() && Mesh->WasRecentlyRendered(0.3f) && Char->GetCapsuleComponent();
@@ -678,19 +680,33 @@ void UZSPlayerBodyAnimInstance::UpdateFeet(float Dt)
 			{
 				return;
 			}
-			const FVector F = Mesh->GetBoneLocation(Bone);
-			FHitResult Hit;
+			const FVector F = Mesh->GetBoneLocation(Bone), Toe = Mesh->GetBoneLocation(Bone[5] == TEXT('l') ? TEXT("ball_l") : TEXT("ball_r"));
+			FHitResult Hit, Fore;
 			if (GetWorld()->LineTraceSingleByObjectType(Hit, FVector(F.X, F.Y, Base + 45.f), FVector(F.X, F.Y, Base - 50.f), Obj, Q) && !Hit.bStartPenetrating
 				&& !(Hit.GetComponent() && Hit.GetComponent()->CanCharacterStepUpOn == ECB_No))   // (a sack or a table by his knee is not the floor)
 			{
 				Out = FMath::Clamp(Hit.ImpactPoint.Z - Base, -40.f, 35.f) / Scale;
 				// (Ground, not the edge of a rock or a wall: up to about 32 degrees the sole lies on it, past that it stays as it is.)
 				if (Hit.ImpactNormal.Z > 0.85f) { Lie = MeshXf.InverseTransformVectorNoScale(Hit.ImpactNormal).GetSafeNormal(); }
+				// (A kerb or a stair under the toes and the road under the heel: he stands on the kerb, he is not up to his ankle in it. Standing or slow; a runner's foot finds it by itself.)
+				if (Move->Velocity.SizeSquared2D() < FMath::Square(150.f) && Toe.Z < Base + 18.f && GetWorld()->LineTraceSingleByObjectType(Fore, FVector(Toe.X, Toe.Y, Base + 30.f), FVector(Toe.X, Toe.Y, Base - 50.f), Obj, Q) && !Fore.bStartPenetrating
+					&& Fore.ImpactNormal.Z > 0.95f && Hit.ImpactNormal.Z > 0.95f && Fore.ImpactPoint.Z > Hit.ImpactPoint.Z + 6.f && Fore.ImpactPoint.Z < Hit.ImpactPoint.Z + 24.f && !(Fore.GetComponent() && Fore.GetComponent()->CanCharacterStepUpOn == ECB_No))
+				{
+					Out = FMath::Clamp(Fore.ImpactPoint.Z - Base, -40.f, 35.f) / Scale;
+				}
 			}
 		};
 		Probe(TEXT("foot_l"), WantL, LieL);
 		Probe(TEXT("foot_r"), WantR, LieR);
+		// (A filmed move was filmed on one man's legs: on shorter ones his knee hung in the air. Down till something of him is on the ground.)
+		if (IsPlayingOnce() && Move->Velocity.SizeSquared2D() < 900.f)
+		{
+			const float Least = static_cast<float>(FMath::Min3(FMath::Min(Mesh->GetBoneLocation(TEXT("ball_l")).Z, Mesh->GetBoneLocation(TEXT("ball_r")).Z) - 3.0, FMath::Min(Mesh->GetBoneLocation(TEXT("calf_l")).Z, Mesh->GetBoneLocation(TEXT("calf_r")).Z) - 9.0, Mesh->GetBoneLocation(TEXT("pelvis")).Z - 16.0)) - Base;
+			bFilmLow = true;
+			FilmDrop = FMath::Clamp(FilmDrop - FMath::Clamp(Least - 1.f, -6.f, 6.f) * FMath::Min(1.f, Dt * 6.f), -12.f, 0.f);
+		}
 	}
+	if (!bFilmLow) { FilmDrop = FMath::FInterpTo(FilmDrop, 0.f, Dt, 6.f); }
 	// (Quicker the faster he goes: on a slope a running foot was up to seven centimetres in the ground, a step behind it.)
 	const float Keep = 14.f + 22.f * (Move ? FMath::Clamp((static_cast<float>(Move->Velocity.Size2D()) - 120.f) / 200.f, 0.f, 1.f) : 0.f);
 	FootOffL = FMath::FInterpTo(FootOffL, WantL, Dt, Keep);
@@ -701,7 +717,7 @@ void UZSPlayerBodyAnimInstance::UpdateFeet(float Dt)
 	// (Down on a knee there is no room for that: with one foot well up the bank the hips sit between the two, or the back
 	// leg folds up behind him.)
 	const float Low = FMath::Max(FMath::Min3(WantL, WantR, 0.f), -30.f), Lift = FMath::Max(FMath::Max(WantL, WantR) - 6.f, 0.f);
-	PelvisOff = FMath::FInterpTo(PelvisOff, FMath::Min(Low + Lift * 0.8f * CrouchAlpha, 22.f), Dt, 10.f);
+	PelvisOff = FMath::FInterpTo(PelvisOff, FMath::Min(Low + Lift * 0.8f * CrouchAlpha, 22.f) + FilmDrop, Dt, 10.f);
 }
 
 float UZSPlayerBodyAnimInstance::GetLeftHandFree() const
@@ -793,6 +809,7 @@ void UZSPlayerBodyAnimInstance::UpdateStop(float Dt, const FVector2D& V, float S
 
 void UZSPlayerBodyAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
+	const FZSCost Cost(TEXT("bodies"));
 	Super::NativeUpdateAnimation(DeltaSeconds);
 	if (!Idle)
 	{
@@ -1357,6 +1374,12 @@ float UZSPlayerBodyAnimInstance::GetTriggerGap() const
 	return GetProxyOnAnyThread<FZSBodyAnimProxy>().TriggerOff;
 }
 
+FZSHipPose UZSPlayerBodyAnimInstance::GetHipPose(bool bShown) const
+{
+	const FZSBodyAnimProxy& P = GetProxyOnAnyThread<FZSBodyAnimProxy>();
+	return bShown ? P.HipsShown : P.HipsClip;
+}
+
 float UZSPlayerBodyAnimInstance::GetRightGripGap() const
 {
 	return GetProxyOnAnyThread<FZSBodyAnimProxy>().RightGap;   // (a dev check: last update's, no wait on the worker)
@@ -1387,6 +1410,10 @@ static TAutoConsoleVariable<FString> CVarZSStanceRest(TEXT("zs.Stance.Rest"), TE
 
 static TAutoConsoleVariable<FString> CVarZSMMCarriage(TEXT("zs.Soldier.MMCarriage"), TEXT("9 11"),
 	TEXT("Motion matching: on the move, degrees the chest goes forward, and cm the hips come up out of the clips' low run (no further than the legs reach)."));
+
+static TAutoConsoleVariable<float> CVarZSMMRush(TEXT("zs.Soldier.MMRush"), 0.45f, TEXT("Soldiers on filmed steps: how much of the bent-low run (the bend of the back and the drop of the hips) is put on top of what the film has (1 = all of it, as before round 9)."));
+static TAutoConsoleVariable<float> CVarZSMMHipShare(TEXT("zs.Soldier.MMHipShare"), 0.7f,
+	TEXT("Motion matching: the share of that lean taken by the hips, the spine bending for the rest (0 = all in the spine: he folds at the belt)."));
 
 void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 {
@@ -1428,8 +1455,12 @@ void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 		}
 		// Round 5 (soldiers-r5): an NPC soldier bent low on the run or hurt - the spine forward and the hips down (the legs
 		// bend under them in the feet pass). Both 0 for the player, who never sets them.
-		SprintBack -= FMath::Clamp(Body->GetHunch(), -10.f, 35.f);
-		PelvisDrop -= FMath::Clamp(Body->GetLower(), 0.f, 30.f) * (1.f - Body->GetProneAlpha()) * (1.f - Body->GetDeathWeight());
+		// (The filmed steps already lean: with all of it on top he ran folded in two, the chest 50 degrees down and the hips
+		// rolling twice as far as in the film. Measured 1 Jan 2027; zs.Soldier.MMRush.)
+		const float Rush = FMath::Lerp(1.f, FMath::Clamp(CVarZSMMRush.GetValueOnAnyThread(), 0.f, 1.f), FMath::Clamp(Body->GetMatchWeight(), 0.f, 1.f));
+		const float HunchKept = FMath::Clamp(Body->GetHunch(), -10.f, 35.f) * Rush;
+		SprintBack -= HunchKept;
+		PelvisDrop -= FMath::Clamp(Body->GetLower(), 0.f, 30.f) * Rush * (1.f - Body->GetProneAlpha()) * (1.f - Body->GetDeathWeight());
 		bKeepLastPose = true;   // (the crossfades into and out of cover)
 		{
 			// The cheek on the stock: aiming, the head goes over to the right and down onto the comb (mirrored like the lean).
@@ -1499,21 +1530,49 @@ void FZSBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSecon
 				const bool bStep = Clip && (Clip->Kind == ZSMotionMatch::EKind::Stop || Clip->Kind == ZSMotionMatch::EKind::Start || Clip->Kind == ZSMotionMatch::EKind::Pivot);
 				GoLean = FMath::FInterpTo(GoLean, FMath::Clamp(M.Speed / 250.f, bStep ? 0.7f : 0.f, 1.f), FMath::Min(DeltaSeconds, 0.1f), 6.f);
 				const float Go = GoLean;
+				HipShare = MatchW * FMath::Clamp(CVarZSMMHipShare.GetValueOnAnyThread(), 0.f, 1.f);
 				MatchOver = MatchW * (1.f - Body->GetAimAlpha()) * (1.f - Body->GetCrouchAlpha()) * FMath::Clamp(1.f - (M.Speed - 60.f) / 160.f, 0.f, 1.f);
-				SprintBack -= static_cast<float>(FMath::Clamp(Carry.X, 0.0, 25.0)) * Go * (1.f - 0.4f * Body->GetAimAlpha()) * MatchW;
+				SprintBack -= FMath::Max(static_cast<float>(FMath::Clamp(Carry.X, 0.0, 25.0)) * Go * (1.f - 0.4f * Body->GetAimAlpha()) - FMath::Max(HunchKept, 0.f), 0.f) * MatchW;      // (bent low already: not both)
 				MatchTall = static_cast<float>(FMath::Clamp(Carry.Y, 0.0, 20.0)) * MatchW * (1.f - Body->GetCrouchAlpha()) * FMath::Clamp(1.f - Body->GetLower() / 12.f, 0.f, 1.f);
 			}
 			else
 			{
-				MatchTall = MatchRise = MatchOver = MatchHips = 0.f;
+				MatchTall = MatchRise = MatchOver = MatchHips = HipShare = 0.f;
 			}
 		}
 	}
 }
 
+static TAutoConsoleVariable<int32> CVarZSBodyRaw(TEXT("zs.Body.Raw"), 0, TEXT("Dev: 1 = the clips as they are, without the straight back, the feet, the hands or anything else on top: to see what the layers do to a man."));
+
+static void ReadHips(const FPoseContext& Output, FZSHipPose& To)
+{
+	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+	const FReferenceSkeleton& Ref = Bones.GetReferenceSkeleton();
+	auto One = [&](const TCHAR* Name, float& Pitch, float& Roll, float& Yaw, FVector3f* At)
+	{
+		const int32 Mesh = Ref.FindBoneIndex(Name);
+		FCompactPoseBoneIndex B = Mesh == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Mesh));
+		if (B.GetInt() == INDEX_NONE) { return; }
+		FTransform Now = FTransform::Identity, Rest = FTransform::Identity;
+		for (; B.IsValid(); B = Bones.GetParentBoneIndex(B)) { Now = Now * Output.Pose[B]; Rest = Rest * Bones.GetRefPoseTransform(B); }
+		const FQuat Off = Now.GetRotation() * Rest.GetRotation().Inverse();
+		const FVector Up = Off.RotateVector(FVector::ZAxisVector), Fwd = Off.RotateVector(FVector::YAxisVector);   // (the mesh faces +Y, its right is -X)
+		Yaw = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-Fwd.X, Fwd.Y)));
+		const FVector L = FQuat(FVector::ZAxisVector, -FMath::DegreesToRadians(Yaw)).RotateVector(Up);              // (bent along the way this bone faces)
+		Pitch = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(L.Y, L.Z)));
+		Roll = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-L.X, L.Z)));
+		if (At) { *At = FVector3f(Now.GetLocation()); }
+	};
+	One(TEXT("pelvis"), To.Pitch, To.Roll, To.Yaw, &To.At);
+	One(TEXT("spine_03"), To.ChestPitch, To.ChestRoll, To.ChestYaw, nullptr);
+}
+
 void FZSBodyAnimProxy::PostBlend(FPoseContext& Output)
 {
-	PostBlendHands(Output);
+	ReadHips(Output, HipsClip);
+	if (CVarZSBodyRaw.GetValueOnAnyThread() == 0) { PostBlendHands(Output); }
+	ReadHips(Output, HipsShown);
 	if (Lefty > 0.001f)
 	{
 		MirrorForLefty(Output);
@@ -2447,7 +2506,27 @@ void FZSBodyAnimProxy::PostBlendHands(FPoseContext& Output)
 	{
 		// Sprinting: the spine back up a few degrees, a third at each joint, about the body's side-to-side axis (the
 		// mesh's X: a positive turn carries "up" toward the back), so he runs bent over the rifle, not folded flat on it.
-		const FQuat Step(FVector::XAxisVector, FMath::DegreesToRadians(SpineBack / 3.f));
+		float InSpine = SpineBack;
+		if (const FCompactPoseBoneIndex Hips = Find(TEXT("pelvis")), Thigh[2] = { Find(TEXT("thigh_l")), Find(TEXT("thigh_r")) };
+			SpineBack < 0.f && HipShare > 0.01f && Hips.GetInt() != INDEX_NONE && Thigh[0].GetInt() != INDEX_NONE && Thigh[1].GetInt() != INDEX_NONE)
+		{
+			// Leaning into it: the hips tip with the back, the legs as they were under them. (All of it in the spine folded
+			// him at the belt with his seat out behind: the owner, 1 Jan 2027.)
+			const FQuat Was[2] = { CS.GetComponentSpaceTransform(Thigh[0]).GetRotation(), CS.GetComponentSpaceTransform(Thigh[1]).GetRotation() };
+			FTransform T = CS.GetComponentSpaceTransform(Hips);
+			T.SetRotation((FQuat(FVector::XAxisVector, FMath::DegreesToRadians(SpineBack * HipShare)) * T.GetRotation()).GetNormalized());
+			TArray<FBoneTransform> Set = { FBoneTransform(Hips, T) };
+			CS.SafeSetCSBoneTransforms(Set);
+			for (int32 i = 0; i < 2; ++i)
+			{
+				FTransform L = CS.GetComponentSpaceTransform(Thigh[i]);
+				L.SetRotation(Was[i]);
+				TArray<FBoneTransform> SetL = { FBoneTransform(Thigh[i], L) };
+				CS.SafeSetCSBoneTransforms(SetL);
+			}
+			InSpine = SpineBack * (1.f - HipShare);
+		}
+		const FQuat Step(FVector::XAxisVector, FMath::DegreesToRadians(InSpine / 3.f));
 		for (const TCHAR* Name : { TEXT("spine_01"), TEXT("spine_02"), TEXT("spine_03") })
 		{
 			const FCompactPoseBoneIndex B = Find(Name);

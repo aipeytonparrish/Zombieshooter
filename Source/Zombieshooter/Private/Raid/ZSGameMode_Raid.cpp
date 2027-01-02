@@ -7,9 +7,11 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Core/ZSCharacterCatalog.h"
+#include "Core/ZSGameUserSettings.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "RenderTimer.h"
+#include "Core/ZSCost.h"
 #include "DynamicRHI.h"
 #include "Raid/ZSRaidGunFX.h"
 #include "Seal/ZSGameMode_Seal.h"
@@ -151,6 +153,7 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	TickAudio(DeltaSeconds);
 	TickSquad(DeltaSeconds);
 	// Tests: the frame rate, in real time.
+	const FString Costs = FZSCost::Take();
 	++DevFrames;
 	DevFrameTime += FApp::GetDeltaTime();
 	DevWorstFrame = FMath::Max(DevWorstFrame, float(FApp::GetDeltaTime()));
@@ -158,8 +161,8 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	if (FApp::GetDeltaTime() * 1000.0 > CVarRaidHitchMs.GetValueOnGameThread() && DevFrames > 30)
 	{
 		const AZSGameState_Raid* HitchGS = GetGameState<AZSGameState_Raid>();
-		UE_LOG(LogZS, Log, TEXT("Raid hitch: %.0f ms, %.1f s into the mission (phase %d)."), FApp::GetDeltaTime() * 1000.0, HitchGS ? double(HitchGS->MissionTime) : DevFrameTime,   // (the mission clock: DevFrameTime restarts at each "ZSRaid fps")
-			HitchGS ? int32(HitchGS->Phase) : -1);
+		UE_LOG(LogZS, Log, TEXT("Raid hitch: %.0f ms, %.1f s into the mission (phase %d). Game %.0f, render %.0f, GPU %.0f ms; %s."), FApp::GetDeltaTime() * 1000.0, HitchGS ? double(HitchGS->MissionTime) : DevFrameTime,   // (the mission clock: DevFrameTime restarts at each "ZSRaid fps")
+			HitchGS ? int32(HitchGS->Phase) : -1, FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()), *Costs);
 	}
 	// The debrief's count of the hits the leader took.
 	if (const AZSPlayerCharacter* Mine = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)); Mine && Mine->GetHealthComponent())
@@ -451,7 +454,7 @@ void AZSGameMode_Raid::ReportNoise(const FVector& About, const FVector& From, fl
 	{
 		LastShotFrom = From;
 		LastShotTime = GetWorld()->GetTimeSeconds();
-		if (AZSStreetLife* Street = AZSStreetLife::Get(GetWorld())) { Street->Scare(From, FMath::Clamp(Radius, 1500.f, 9000.f)); }
+		if (AZSStreetLife* Street = AZSStreetLife::Get(GetWorld())) { Street->Scare(From, FMath::Clamp(Radius, 1500.f, AZSRaidTerrain::SealPlace == 4 ? 5500.f : 9000.f));      /* (a quarter that has heard it every day: the next street goes on) */ }
 		// The villagers and the compound's workers: everyone runs for a door (or gets down where he is).
 		for (AZSRaidCivilian* C : Civilians)
 		{
@@ -581,7 +584,7 @@ void AZSGameMode_Raid::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 	if (Soldier->Team == EZSRaidTeam::Hostile)
 	{
 		const AZSRaidSoldier* Mate = nullptr;
-		float Best = FMath::Square(1500.f);
+		float Best = FMath::Square(FMath::Min(1500.f, DeathHeardAt()));
 		for (const AZSRaidSoldier* S : Soldiers)
 		{
 			if (S && S != Soldier && S->Team == EZSRaidTeam::Hostile && S->IsFit())
@@ -598,7 +601,7 @@ void AZSGameMode_Raid::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 		const FVector Where = Soldier->GetActorLocation();
 		for (AZSRaidSoldier* S : Soldiers)
 		{
-			if (S && S != Soldier && S->Team == EZSRaidTeam::Hostile && S->IsFit() && FVector::DistSquared(S->GetActorLocation(), Where) < FMath::Square(1600.f))
+			if (S && S != Soldier && S->Team == EZSRaidTeam::Hostile && S->IsFit() && FVector::DistSquared(S->GetActorLocation(), Where) < FMath::Square(DeathHeardAt()))
 			{
 				S->HearNoise(Where, false);
 			}
@@ -610,7 +613,7 @@ void AZSGameMode_Raid::NotifyPlayerShot(const FVector& From, const FVector& Dire
 {
 	// A rifle carries a long way over open sand; a suppressed one is only heard close by, and as a noise to go and
 	// look at, not as gunfire (no alarm).
-	ReportNoise(From, From, bSuppressed ? 1800.f : 9000.f, EZSRaidTeam::Seal, !bSuppressed);
+	ReportNoise(From, From, bSuppressed ? QuietShotHeardAt() : 9000.f, EZSRaidTeam::Seal, !bSuppressed);
 }
 
 void AZSGameMode_Raid::NotifyPlayerRound(const FVector& From, const FVector& Direction)
@@ -875,6 +878,11 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	{
 		GiveOrder(static_cast<EZSRaidOrder>(FMath::Clamp(FMath::RoundToInt32(A), 0, 3)));
 	}
+	else if (What == TEXT("enter"))
+	{
+		// "ZSRaid enter 1|0": the Enter key goes down / comes up, as if he had pressed it (tests: holding to skip a ride).
+		PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Enter, A > 0.5f ? IE_Pressed : IE_Released, A > 0.5f ? 1.f : 0.f));
+	}
 	else if (What == TEXT("next"))
 	{
 		// (A test turning the briefing's pages; "next 1" skips the rest of it. On the ride in: skip to the dismount.)
@@ -963,7 +971,7 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	{
 		// "ZSRaid eye X Y H": a camera there (metres), H above the compound's gate, looking at the compound (the menu's picture of the operation).
 		const int32 Op = AZSGameMode_Seal::GetOperation();      // (in the cities: the middle of the quarter, or the bomb)
-		const FVector At(A * 100.f, B * 100.f, (Op >= 2 ? 0.f : 1106.f) + C * 100.f), Gate = Op == 2 ? FVector(0.f, 0.f, 300.f) : Op == 3 ? FVector(9000.f, -5800.f, 200.f) : FVector(9000.f, 900.f, 1300.f);
+		const FVector At(A * 100.f, B * 100.f, (Op >= 2 ? (Op == 4 ? 200.f : 0.f) : 1106.f) + C * 100.f), Gate = Op == 2 ? FVector(0.f, 0.f, 300.f) : Op == 3 ? FVector(9000.f, -5800.f, 200.f) : Op >= 4 ? FVector(0.f, 0.f, 500.f) : FVector(9000.f, 900.f, 1300.f);
 		ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(At, (Gate - At).Rotation());
 		Cam->GetCameraComponent()->SetFieldOfView(40.f);
 		Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
@@ -972,6 +980,20 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	else if (What == TEXT("look"))
 	{
 		// "ZSRaid look N K [side]": a camera on soldier N (K 0) or villager N (K 1), and what is under his feet (the body check names them).
+		// "ZSRaid look N 2 [side]": a camera that goes along beside the Nth of the team.
+		if (B > 1.5f && Squad.IsValidIndex(FMath::RoundToInt32(A)) && IsValid(Squad[FMath::RoundToInt32(A)]))
+		{
+			AZSRaidSoldier* M = Squad[FMath::RoundToInt32(A)];
+			ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(M->GetActorLocation(), M->GetActorRotation());
+			Cam->AttachToActor(M, FAttachmentTransformRules::KeepWorldTransform);
+			const FVector From = FRotator(0.f, C, 0.f).Vector() * 330.f + FVector(0.f, 0.f, 15.f);
+			Cam->SetActorRelativeLocation(From);
+			Cam->SetActorRelativeRotation((FVector(0.f, 0.f, -8.f) - From).Rotation());
+			Cam->GetCameraComponent()->SetFieldOfView(48.f);
+			Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+			PC->SetViewTarget(Cam);
+			return;
+		}
 		const FString Name = FString::Printf(TEXT("%s_%d"), B > 0.5f ? TEXT("ZSRaidCivilian") : TEXT("ZSRaidSoldier"), FMath::RoundToInt32(A));
 		for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
 		{
@@ -1572,8 +1594,32 @@ void AZSGameMode_Raid::LogFrameRate(const TCHAR* What)
 	DevWorstFrame = 0.f;
 }
 
+static TAutoConsoleVariable<float> CVarRaidFirstRounds(TEXT("zs.Raid.FirstRounds"), 1.f,
+	TEXT("SEAL raid: after nine quiet seconds, this many seconds of their fire go past the player before one may hit him (half as long again on STANDARD; 0 = at once)."));
+
+static TAutoConsoleVariable<float> CVarRaidLastChance(TEXT("zs.Raid.LastChance"), 1.5f,
+	TEXT("SEAL raid: badly hurt (under half), he has this many seconds after each hit before the next one may land: time to get behind something (half as long again on STANDARD; 0 = none)."));
+
+void AZSGameMode_Raid::LeaderShotAt()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastAtLeader > 9.0) { LeaderFireBegan = Now; }
+	LastAtLeader = Now;
+}
+
 bool AZSGameMode_Raid::MayHitLeader(float Distance) const
 {
+	if (GetWorld()->GetTimeSeconds() < NoHitBefore) { return false; }
+	if (AZSRaidTerrain::IsSealTheatre())
+	{
+		static IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Seal.Hardcore"));
+		const int32 K = V ? V->GetInt() : -1;
+		const bool bHard = K < 0 ? UZSGameUserSettings::Get()->bHardcoreRaid : K > 0;
+		if (GetWorld()->GetTimeSeconds() - LeaderFireBegan < CVarRaidFirstRounds.GetValueOnGameThread() * (bHard ? 1.0 : 1.5)) { return false; }
+		const APawn* Leader = UGameplayStatics::GetPlayerPawn(this, 0);
+		const UZSHealthComponent* Health = Leader ? Leader->FindComponentByClass<UZSHealthComponent>() : nullptr;
+		if (Health && Health->GetHealth() < 0.5f * Health->MaxHealth && GetWorld()->GetTimeSeconds() - LastLeaderHit < CVarRaidLastChance.GetValueOnGameThread() * (bHard ? 1.0 : 1.5)) { return false; }
+	}
 	const float Scale = CVarRaidHitSpacing.GetValueOnGameThread();
 	if (Scale <= 0.f)
 	{

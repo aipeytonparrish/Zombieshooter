@@ -68,6 +68,8 @@ run with `zs.Body.Watch 1`. It writes to the log:
 | Aiming, is his pointing finger on that gun's trigger (`ZSGunTriggers.inl`)? | more than 1.5 cm off |
 | Do planted feet stay where they are? | more than 45 cm a second; 65 at a run, where the toe is already leaving |
 | Is his back straight? | more than 55 degrees over |
+| Going on steadily, do his hips tip to and fro as a person's do? (a walk: 3 degrees, a run: 9) | more than 22 degrees from end to end |
+| Does any layer fold him at the belt? | his hips more than 9 degrees away from what the clip itself does |
 
 Any body with a wrong skeleton fails the run at once; so does more than 2 looks in 100 with a fault.
 
@@ -81,6 +83,21 @@ foot goes into the ground. To see why a foot slides: `zs.Body.Trace 1` writes ev
 `ZSRaid kill 200` then `zs.Soldier.Course 1` runs one man through starts, stops, turns and pivots and measures them.
 
 Measured on the flat course on 31 December: 15.6 cm of slide a step before, 3.7 cm after.
+
+## Hips
+
+The bodies have proper hips: the same `pelvis` and thighs as the clips were recorded on, and sound weights round them. What looked
+wrong (round 9) was the choice of clip: between a walk and a run there was no clip for the speed the team goes at, and the picker began
+"run, slowing to a walk" again and again, which threw the hips 46 degrees to and fro. Now a jog plays the run at that speed, and the
+forward lean is made in the chest, not at the belt. `zs.Soldier.CourseSteady 1` runs one man round at set speeds;
+the game's log has his hips' height, tip, turn and sway beside the clip's own.
+
+Running between covers had a second fault. The filmed run leans by itself (hips 11 degrees, chest 25). On top of it came a bend for running low,
+another for going fast, and the hips were let down 18 cm: 30 and 51 degrees in the game, and the hips rolled 35 degrees from side to side where the
+film has 17. Now the bends do not add up (`zs.Soldier.MMRush` 0.45): 14 and 31 degrees, and a roll of 16. The check holds a running man to 44 degrees of
+lean, and to no more tipping of the hips than 5 degrees over what his own film has.
+
+To see it: `ZSRaid look N 2 90` puts a camera beside the Nth of the team that goes along with him (180 = behind, 0 = before him).
 
 ## Where people are put
 

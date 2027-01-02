@@ -25,12 +25,16 @@ namespace ZSSealMenus
 	/** Display, sound, controls and rules (the main menu's and the pause menu's). */
 	void OpenSettings(TWeakObjectPtr<AZSPlayerController> PC);
 	int32 RaidXP(bool bWon, int32 Kills);
+	constexpr int32 KillXP = 40;
+	/** His rank at a level, and the level at which the next one comes (0 = there is none above it). */
+	const TCHAR* RankName(int32 Level);
+	int32 NextRankLevel(int32 Level);
 	/** The overhead photograph and the way in and out, for a page that shows them. */
 	void FillMap(FZSMenuPage& Page);
 	/** The next thing worth saving for: the dearest he can afford and does not own, else the cheapest he cannot. False: he has it all. */
 	bool NextUnlock(const UObject* WorldContext, FString& Name, int32& Price);
 	/** The raid is over: its pay into the account, its line into the record. (A test launch never writes the save.) */
-	void Bank(const UObject* WorldContext, bool bWon, int32 Pay, int32 Kills, int32 Loot, float Seconds, bool bAllHome);
+	void Bank(const UObject* WorldContext, bool bWon, int32 Pay, int32 Kills, int32 Loot, float Seconds, bool bAllHome, int32 XPAlreadyHis = 0);
 	/** The piece of kit the last win released to him (after Bank). False: none. */
 	bool Released(FString& Name, FString& Kind, FString& Picture, FLinearColor& Colour);
 }

@@ -34,7 +34,8 @@ if os.path.exists(R % 1):
     a = np.asarray(Image.open(R % 3).convert("RGB").crop((60, 330, 1980, 1050)).resize((1024, 384), Image.LANCZOS), np.float32) / 255; g = a.mean(-1, keepdims=True); a = np.clip((g + (a - g) * 0.85 - 0.06) / 0.72, 0, 1) ** 1.25
     Image.fromarray((a * 255).astype(np.uint8)).save(OUT + "T_SealUI_Operation.png")
 # The same two for each of the cities (City: ZSRaid over 0 0 400, ZSRaid eye -150 -150 70; Roof: ZSRaid over 40 -60 360, ZSRaid eye 60 -190 45).
-for who, run, far, warm in (("City", "recc", 2, 0.9), ("Roof", "recr", 2, 1.0)):
+# (Lake: over -5 0 260, eye -50 -70 24, by day light: zs.Lake.Night 0 for the first; Hosp: over -45 0 330, eye -330 30 42 as the third.)
+for who, run, far, warm in (("City", "recc", 2, 0.9), ("Roof", "recr", 2, 1.0), ("Lake", "recl", 4, 1.0), ("Hosp", "rech", 3, 0.9)):
     R = ROOT + "/Saved/AB/seal/%s/%s_0%%d.png" % (run, run)
     if not os.path.exists(R % far): continue
     im = Image.open(R % 1).convert("RGB")

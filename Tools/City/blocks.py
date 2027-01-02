@@ -115,14 +115,15 @@ def balcony(m, at, u0, u1, z, R):
         while u < u1 - .5: w = R.uniform(.35, .75); h = R.uniform(.5, .95); m.quad(at(u, z + 2 - h, out + .12), at(u + w, z + 2 - h, out + .08), at(u + w, z + 2, out + .1), at(u, z + 2, out + .1), "Cloth", R.random()); m.quad(at(u + w, z + 2 - h, out + .08), at(u, z + 2 - h, out + .12), at(u, z + 2, out + .1), at(u + w, z + 2, out + .1), "Cloth", R.random()); u += w + R.uniform(.05, .3)
 
 
-def shop(m, at, h, R):
+def shop(m, at, h, R, shut=False):
     """A shop's front: the roller down, half down, or open on a dark room with shelves."""
-    a, b, c, d = h; num = R.random(); k = R.random(); hole(m, at, h, .3); down = c if k < .38 else d - .45 if k < .9 else c + (d - c) * .5
+    # (shut: round the corner from another shop. Their rooms would lie in one another, and a man walked out of one through the other's back wall into the empty house.)
+    a, b, c, d = h; num = R.random(); k = R.random(); hole(m, at, h, .3); down = c if shut or k < .38 else d - .45 if k < .9 else c + (d - c) * .5
     bx(m, at, a, b, d - .32, d, .3, .02, "Shutter", num)
     for z in np.arange(down, d - .3, .11): m.quad(at(a, z, .17), at(b, z, .17), at(b, z + .055, .13), at(a, z + .055, .13), "Shutter", num); m.quad(at(a, z + .055, .13), at(b, z + .055, .13), at(b, z + .11, .17), at(a, z + .11, .17), "Shutter", num)
     if down > c + .1:
         D = 2.9; W_ = at
-        m.quad(W_(a, c, D), W_(b, c, D), W_(b, d, D), W_(a, d, D), "Trim", num, stain=.8); m.quad(W_(a, c, .3), W_(b, c, .3), W_(b, c, D), W_(a, c, D), "Trim", num, stain=.6); m.quad(W_(a, d, D), W_(b, d, D), W_(b, d, .3), W_(a, d, .3), "Trim", num)
+        m.quad(W_(a, c, D), W_(b, c, D), W_(b, d, D), W_(a, d, D), "Trim", num, stain=.45); m.quad(W_(a, c, .3), W_(b, c, .3), W_(b, c, D), W_(a, c, D), "Trim", num, stain=.4); m.quad(W_(a, d, D), W_(b, d, D), W_(b, d, .3), W_(a, d, .3), "Trim", num)
         m.quad(W_(a, c, .3), W_(a, c, D), W_(a, d, D), W_(a, d, .3), "Trim", num); m.quad(W_(b, c, D), W_(b, c, .3), W_(b, d, .3), W_(b, d, D), "Trim", num)
         for z in (.45, .95, 1.45, 1.95):
             bx(m, at, a + .05, b - .05, c + z, c + z + .03, D, D - .38, "Frame", num); u = a + .1
@@ -169,7 +170,7 @@ def house(name, w, d, h, tall, corner=False):
         wall(m, at, holes, W, h + par, -.2, num)
         for kind, q in todo:
             uc = (q[0] + q[1]) / 2
-            if kind == "shop": shop(m, at, q, R)
+            if kind == "shop": shop(m, at, q, R, corner and fc == "right" and q[1] > W / 2 - bw)
             elif kind == "door":
                 hole(m, at, q, .25); m.quad(at(q[0], 0, .25), at(q[1], 0, .25), at(q[1], q[3], .25), at(q[0], q[3], .25), "Shutter", R.random()); bx(m, at, uc - .01, uc + .01, 0, q[3], .25, .235, "Dark"); bx(m, at, q[0] - .14, q[1] + .14, q[3], q[3] + .12, 0, -.55, "Trim")
                 for z in (.5, 1.2, 1.9): bx(m, at, q[0] + .08, uc - .08, z - .22, z + .22, .25, .225, "Shutter", .5); bx(m, at, uc + .08, q[1] - .08, z - .22, z + .22, .25, .225, "Shutter", .5)

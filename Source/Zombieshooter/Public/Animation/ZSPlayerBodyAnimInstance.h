@@ -177,6 +177,14 @@ namespace ZSHandGrip
 	void EaseRight(const FZSBodyHandIK& IK, const FVector& Elbow, float Dt, FFit& Fit);
 }
 
+/** Where the hips and the chest are in a pose, off how the body stands at rest: degrees bent forward, leaned to his right and
+ *  turned to his right, and the hips' place, cm. (The body check: as the clip has them, and as they are shown.) */
+struct FZSHipPose
+{
+	float Pitch = 0.f, Roll = 0.f, Yaw = 0.f, ChestPitch = 0.f, ChestRoll = 0.f, ChestYaw = 0.f;
+	FVector3f At = FVector3f::ZeroVector;
+};
+
 /** Worker-thread side: blends the layers, then pins both hands onto the gun. */
 struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 {
@@ -197,6 +205,7 @@ struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 	/** Lying prone: the half-width the feet are spread out to at the least (cm), and how far (0 .. 1). */
 	float SpreadTo = 24.f, Spread = 0.f;
 	float SprintBack = 0.f;   // (degrees the spine comes back up while sprinting)
+	float HipShare = 0.f;     // (how much of a lean forward the hips take, the rest in the spine)
 	float PostureNow = 0.f;   // (round 6: how much of the straight back is on, eased - zs.Hold.Posture)
 	float RestNow = 0.f, HipsMost = 180.f, StandTall = 0.f;   // (standing still with a gun: zs.Stance.Rest)
 	FVector HitKick = FVector::ZeroVector;   // (the hit flinch: axis times degrees, component space)
@@ -206,6 +215,7 @@ struct FZSBodyAnimProxy : public FZSLayeredAnimProxy
 	float Lefty = 0.f;
 	/** Written by the arms: how far (cm) the shooting hand ended short of its grip on the gun last update (0 = on it). */
 	float RightGap = 0.f, TriggerOff = 0.f;
+	FZSHipPose HipsClip, HipsShown;   // (the body check)
 	/** Round 5: the same for the support hand, and how far (cm) it slid back along the handguard to reach. */
 	float LeftGap = 0.f, LeftSlid = 0.f;
 	ZSHandGrip::FFit LeftFit, RightFit;
@@ -383,6 +393,8 @@ public:
 	float GetHandLength() const { return HandLength; }
 	/** How far (cm) the shooting hand ended short of the gun's grip at the last update (0 = on it): dev checks. */
 	float GetRightGripGap() const;
+	/** The hips and chest last update, as the clip had them (bShown false) or as the layers over it left them. */
+	FZSHipPose GetHipPose(bool bShown) const;
 	/** Dev: cm the pointing finger ended off the trigger, last update (0 when it is not asked for). */
 	float GetTriggerGap() const;
 	/** Motion matching: how far the body stood forward over its feet at the last update (cm), for the gun to go with it. */
@@ -409,6 +421,8 @@ private:
 	FZSBodyAnimInput Input;
 	bool bSealWorld = false;
 	float FootOffL = 0.f, FootOffR = 0.f, PelvisOff = 0.f;
+	/** How far a filmed move has to come down for this body: its knee on the ground, not over it. */
+	float FilmDrop = 0.f;
 	FVector GroundOffL = FVector::UpVector, GroundOffR = FVector::UpVector;
 	FZSBodyHandIK HandIK;
 

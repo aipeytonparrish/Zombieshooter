@@ -184,6 +184,9 @@ public:
 	void ResetProfile();
 	void GiveCash(int64 Amount);
 	void GiveXP(int32 Amount);
+	/** XP in the middle of a raid: his at once, in memory; written by whatever ends the raid (SaveEarned), or when he makes a level. How many levels it made. */
+	int32 EarnXP(int32 Amount);
+	void SaveEarned();
 	void SetPrestigeDebug(int32 Rank);
 
 	void Save();
@@ -201,6 +204,7 @@ private:
 	void FillEmptySlots(FZSLoadout& L);
 	/** Adds XP, handling level-ups. Returns levels gained. */
 	int32 AddXP(int32 Amount);
+	bool bEarnedUnsaved = false;
 	/** Removes the deployed weapons; returns their names. */
 	TArray<FText> LoseDeployedWeapons();
 	/** Expedition loss: the bought (paid) gear being worn is gone. Returns its names. No look broadcast (the pawn is

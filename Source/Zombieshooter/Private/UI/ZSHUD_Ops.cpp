@@ -4,14 +4,16 @@
 #include "Engine/Canvas.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/ZSPlayerCharacter.h"
+#include "Profile/ZSProfileSubsystem.h"
 #include "Raid/ZSGameMode_Raid.h"
+#include "Seal/ZSSealMenus.h"
 #include "UI/ZSFonts.h"
 #include "Weapons/ZSWeaponComponent.h"
 
 void AZSHUD::DrawOps(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Char, float Scale)
 {
 	if (!GS || !Canvas || !Char || GS->Phase < EZSRaidPhase::Approach || GS->Phase > EZSRaidPhase::Exfil) { return; }
-	if (GS->OpsClockEnd < 0.0 && !GS->bOpsWind && GS->OpsNotes.Num() == 0) { return; }
+	if (GS->OpsClockEnd < 0.0 && !GS->bOpsWind && GS->OpsNotes.Num() == 0 && GS->StealthLight < 0.f && !GS->Defuse.bOn) { return; }
 	const double Now = GetWorld()->GetTimeSeconds();
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const APlayerController* PC = GetOwningPlayerController();
@@ -66,6 +68,82 @@ void AZSHUD::DrawOps(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Char
 			Put(bIn ? FString(TEXT("YOU ARE IN THE SEARCH AREA")) : FString::Printf(TEXT("SEARCH AREA %d M AWAY"), FMath::RoundToInt32((D - GS->OpsAreaRadius) / 100.f)), bIn ? Green : Sand, X + 12.f * Scale, Y + 6.f * Scale, 0.95f * Scale);
 		}
 	}
+	// ---- The case: its wires named where they lie, his notes beside it ----
+	if (GS->Defuse.bOn)
+	{
+		const AZSGameState_Raid::FDefuse& D = GS->Defuse;
+		const bool bPad = PC && PC->IsInputKeyDown(EKeys::Gamepad_LeftX);
+		(void)bPad;
+		for (int32 i = 0; i < D.Wires.Num(); ++i)
+		{
+			const AZSGameState_Raid::FDefuse::FWire& Wr = D.Wires[i];
+			const FVector S = Canvas->Project(Wr.At);
+			if (S.Z <= 0.f) { continue; }
+			const bool bHis = i == D.Chosen;
+			const FString T = Wr.Turn > 0 ? FString::Printf(TEXT("%d  OUT"), Wr.Turn) : Wr.Name;
+			const FVector2D Tz = Size(T, 1.15f * Scale);
+			const float X = S.X - Tz.X * 0.5f, Y = S.Y - 74.f * Scale;
+			DrawRect(FLinearColor(0.012f, 0.014f, 0.018f, bHis ? 0.9f : 0.6f), X - 9.f * Scale, Y - 3.f * Scale, Tz.X + 18.f * Scale, Tz.Y + 12.f * Scale);
+			DrawRect(Wr.Turn > 0 ? FLinearColor(0.2f, 0.2f, 0.2f, 1.f) : FLinearColor(FMath::Sqrt(Wr.Colour.R), FMath::Sqrt(Wr.Colour.G), FMath::Sqrt(Wr.Colour.B), 1.f), X - 9.f * Scale, Y + Tz.Y + 5.f * Scale, Tz.X + 18.f * Scale, 4.f * Scale);
+			Put(T, Wr.Turn > 0 ? FLinearColor(0.5f, 0.5f, 0.48f, 1.f) : bHis ? Bone : Sand, X, Y, 1.15f * Scale);
+			if (bHis) { DrawLine(S.X - 8.f * Scale, Y + Tz.Y + 15.f * Scale, S.X, Y + Tz.Y + 24.f * Scale, Bone, 2.5f * Scale); DrawLine(S.X + 8.f * Scale, Y + Tz.Y + 15.f * Scale, S.X, Y + Tz.Y + 24.f * Scale, Bone, 2.5f * Scale); }
+		}
+		// (Paper: ink on a yellowed sheet, a tape across its top.)
+		const FLinearColor Sheet(FColor(214, 201, 164)), Ink(FColor(38, 34, 30)), InkRed(FColor(134, 32, 22));
+		const float PW = 330.f * Scale, PX = W - PW - 0.045f * W, PY = 0.085f * H, Row = 30.f * Scale, PH = 78.f * Scale + Row * D.Notes.Num() + (D.Missing > 0 ? 30.f * Scale : 0.f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), PX + 5.f * Scale, PY + 6.f * Scale, PW, PH);
+		DrawRect(Sheet, PX, PY, PW, PH);
+		DrawRect(FLinearColor(0.75f, 0.72f, 0.58f, 0.75f), PX + PW * 0.37f, PY - 9.f * Scale, PW * 0.26f, 20.f * Scale);
+		DrawText(TEXT("HIS NOTES"), InkRed, PX + 18.f * Scale, PY + 18.f * Scale, Cond, 1.2f * Scale);
+		DrawRect(Ink, PX + 18.f * Scale, PY + 46.f * Scale, PW - 36.f * Scale, 1.5f * Scale);
+		float NY = PY + 56.f * Scale;
+		for (const AZSGameState_Raid::FDefuse::FNote& N : D.Notes) { DrawText(N.Text, Ink, PX + 18.f * Scale, NY, Cond, 1.12f * Scale); NY += Row; }
+		if (D.Missing > 0) { DrawText(FString::Printf(TEXT("%d MORE PAGE%s SOMEWHERE IN THE BUILDING"), D.Missing, D.Missing == 1 ? TEXT("") : TEXT("S")), InkRed, PX + 18.f * Scale, NY + 4.f * Scale, Cond, 0.86f * Scale); }
+		const FString Help = TEXT("A  D   CHOOSE        LEFT MOUSE   CUT        E   STEP BACK");
+		const FVector2D Hz = Size(Help, 1.f * Scale);
+		DrawRect(FLinearColor(0.012f, 0.014f, 0.018f, 0.6f), (W - Hz.X) * 0.5f - 14.f * Scale, 0.90f * H - 5.f * Scale, Hz.X + 28.f * Scale, Hz.Y + 10.f * Scale);
+		Put(Help, Bone, (W - Hz.X) * 0.5f, 0.90f * H, 1.f * Scale);
+		const FString Bad = FString::Printf(TEXT("WRONG WIRES  %d OF 3"), D.Mistakes);
+		if (D.Mistakes > 0) { const FVector2D Bz = Size(Bad, 1.05f * Scale); Put(Bad, Red, (W - Bz.X) * 0.5f, 0.86f * H, 1.05f * Scale); }
+		if (const float Ago = float(Now - D.FlashAt); D.FlashAt > 0.0 && Ago < 0.9f) { DrawRect(FLinearColor(0.75f, 0.04f, 0.02f, 0.38f * (1.f - Ago / 0.9f)), 0.f, 0.f, W, H); }
+	}
+	// ---- The lake: how well he is seen, how well he is heard, and who is about to say so ----
+	if (GS->StealthLight >= 0.f)
+	{
+		if (!bGlass)
+		{
+			const float BW = 150.f * Scale, X = 0.026f * W, Y0 = 0.735f * H;
+			DrawRect(FLinearColor(0.012f, 0.014f, 0.018f, 0.5f), X, Y0, BW + 24.f * Scale, 62.f * Scale);
+			auto Bar = [&](const TCHAR* Name, float V, float Y, const FLinearColor& C)
+			{
+				Put(Name, Sand, X + 12.f * Scale, Y, 0.85f * Scale);
+				for (int32 i = 0; i < 12; ++i) { DrawRect(i < FMath::RoundToInt32(V * 12.f) ? C : FLinearColor(1.f, 1.f, 1.f, 0.12f), X + 12.f * Scale + i * BW / 12.f, Y + 17.f * Scale, BW / 12.f - 2.f * Scale, 5.f * Scale); }
+			};
+			const float Lt = FMath::Clamp(GS->StealthLight, 0.f, 1.f), Ns = FMath::Clamp(GS->StealthNoise, 0.f, 1.f);
+			Bar(Lt < 0.12f ? TEXT("IN THE DARK") : Lt < 0.5f ? TEXT("HALF LIGHT") : TEXT("IN THE LIGHT"), Lt, Y0 + 5.f * Scale, Lt < 0.5f ? Bone : FLinearColor(FColor(255, 206, 96)));
+			Bar(TEXT("NOISE"), Ns, Y0 + 33.f * Scale, Ns < 0.6f ? Bone : Red);
+		}
+		if (GS->StealthKnown > 0.f && GS->StealthKnown < 1.f)
+		{
+			const float BW = 260.f * Scale, Y = 0.16f * H, X = (W - BW) * 0.5f;
+			const FString T = TEXT("HE IS CALLING IT IN");
+			Put(T, Red, (W - Size(T, 1.15f * Scale).X) * 0.5f, Y, 1.15f * Scale);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X, Y + 27.f * Scale, BW, 6.f * Scale);
+			DrawRect(Red, X, Y + 27.f * Scale, BW * GS->StealthKnown, 6.f * Scale);
+		}
+		for (int32 i = 0; i < GS->StealthMarks.Num(); ++i)
+		{
+			const AActor* A = GS->StealthMarks[i].Man.Get();
+			const FVector S = A ? Canvas->Project(A->GetActorLocation() + FVector(0.0, 0.0, 118.0)) : FVector::ZeroVector;
+			if (S.Z <= 0.f) { continue; }
+			const FLinearColor C = GS->StealthMarks[i].bReady ? Green : Sand;
+			const float R = 8.f * Scale;
+			DrawLine(S.X, S.Y - R, S.X + R, S.Y, C, 2.f * Scale); DrawLine(S.X + R, S.Y, S.X, S.Y + R, C, 2.f * Scale);
+			DrawLine(S.X, S.Y + R, S.X - R, S.Y, C, 2.f * Scale); DrawLine(S.X - R, S.Y, S.X, S.Y - R, C, 2.f * Scale);
+			const FString T = GS->StealthMarks[i].bReady ? TEXT("READY") : TEXT("NO SHOT");
+			Put(T, C, S.X - Size(T, 0.85f * Scale).X * 0.5f, S.Y - R - 20.f * Scale, 0.85f * Scale);
+		}
+	}
 	// ---- The word on the man in the sights ----
 	if (const float Age = float(Now - GS->OpsVerdictTime); Age >= 0.f && Age < 3.2f)
 	{
@@ -110,4 +188,50 @@ void AZSHUD::DrawOps(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Char
 			}
 		}
 	}
+}
+
+void AZSHUD::DrawXP(const AZSGameState_Raid* GS, float Scale)
+{
+	const UZSProfileSubsystem* Prof = UZSProfileSubsystem::Get(this);
+	if (!GS || !Canvas || !Prof || GS->Phase < EZSRaidPhase::Approach || GS->Phase > EZSRaidPhase::Exfil) { return; }
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float W = Canvas->ClipX, H = Canvas->ClipY;
+	UFont* Cond = ZSFonts::Condensed();
+	const FLinearColor Bone(FColor(226, 221, 208)), Sand(FColor(214, 178, 110));
+	auto Size = [this, Cond](const FString& S, float Sc) { float A = 0.f, B = 0.f; GetTextSize(S, A, B, Cond, Sc); return FVector2D(A, B); };
+	auto Put = [this, Cond, Scale](const FString& S, FLinearColor C, float Al, float X, float Y, float Sc)
+	{
+		C.A *= Al;
+		DrawText(S, FLinearColor(0.f, 0.f, 0.f, 0.75f * C.A), X + 1.4f * Scale, Y + 1.6f * Scale, Cond, Sc);
+		DrawText(S, C, X, Y, Cond, Sc);
+	};
+	// ---- A man down: what it was worth, small, beside the middle and below it, gone in a second and a half ----
+	if (const float Age = float(Now - GS->XPPopTime); Age >= 0.f && Age < 1.7f)
+	{
+		const float Al = FMath::Clamp(Age / 0.08f, 0.f, 1.f) * FMath::Clamp((1.7f - Age) / 0.5f, 0.f, 1.f);
+		Put(FString::Printf(TEXT("+%d XP"), GS->XPPop), Sand, Al, W * 0.5f + 62.f * Scale, H * 0.5f + 34.f * Scale - 8.f * Scale * FMath::Min(Age, 1.f), 1.15f * Scale);
+	}
+	// ---- A new level: under the compass, over the fight and never in front of it ----
+	const float Age = float(Now - GS->LevelTime), Long = GS->bNewRank ? 5.2f : 4.f;
+	if (Age < 0.f || Age > Long || GS->LevelMade <= 0) { return; }
+	const float In = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(Age / 0.28f, 0.f, 1.f), 3.f), Al = In * FMath::Clamp((Long - Age) / 0.6f, 0.f, 1.f);
+	const bool bClock = GS->OpsClockEnd > 0.0;
+	const float PW = 430.f * Scale, PH = 96.f * Scale, X = (W - PW) * 0.5f, Y = (bClock ? 0.165f : 0.095f) * H - 10.f * Scale * (1.f - In);
+	DrawRect(FLinearColor(0.012f, 0.014f, 0.018f, 0.62f * Al), X, Y, PW, PH);
+	DrawRect(FLinearColor(Sand.R, Sand.G, Sand.B, Al), X + PW * 0.5f * (1.f - In), Y, PW * In, 2.5f * Scale);
+	const FString Head = GS->bNewRank ? TEXT("LEVEL UP  -  PROMOTED") : TEXT("LEVEL UP");
+	const FString Lv = FString::Printf(TEXT("%d"), GS->LevelMade);
+	// The level's number on the left, in a box of its own; the rank beside it.
+	const FVector2D Ls = Size(Lv, 3.f * Scale);
+	DrawRect(FLinearColor(Sand.R, Sand.G, Sand.B, 0.16f * Al), X + 10.f * Scale, Y + 12.f * Scale, 72.f * Scale, 72.f * Scale);
+	Put(Lv, Bone, Al, X + 46.f * Scale - Ls.X * 0.5f, Y + 48.f * Scale - Ls.Y * 0.5f, 3.f * Scale);
+	const float Tx = X + 98.f * Scale;
+	Put(Head, Sand, Al, Tx, Y + 10.f * Scale, 1.25f * Scale);
+	const FString Rank = ZSSealMenus::RankName(GS->LevelMade);
+	Put(Rank, Bone, Al, Tx, Y + 32.f * Scale, 1.35f * Scale);
+	const int32 NextAt = ZSSealMenus::NextRankLevel(GS->LevelMade);
+	if (NextAt > 0) { Put(FString::Printf(TEXT("NEXT: %s AT LEVEL %d"), ZSSealMenus::RankName(NextAt), NextAt), Bone, 0.62f * Al, Tx, Y + 57.f * Scale, 0.85f * Scale); }
+	const float Bw = PW - 110.f * Scale, Full = FMath::Clamp(float(Prof->GetLevelXP()) / FMath::Max(1, Prof->GetXPToNextLevel()), 0.f, 1.f);
+	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.16f * Al), Tx, Y + 80.f * Scale, Bw, 4.f * Scale);
+	DrawRect(FLinearColor(Sand.R, Sand.G, Sand.B, Al), Tx, Y + 80.f * Scale, Bw * Full * In, 4.f * Scale);
 }

@@ -195,6 +195,8 @@ public:
 	/** How near he pushes up to the one he was sent for (cm; 0 = he fights from where he is, as everybody else): in bounds, a few
 	 *  seconds' run and then a few seconds' shooting from whatever he can get behind. */
 	float AssaultTo = 0.f;
+	/** What he is at, in one word after another (tests: why does he stand there). */
+	FString Doing() const;
 	/** How much better than his fellows he hits a soldier past 30 m (from 15 m up it grows to this). Never counted at the player:
 	 *  what these men are to him is their number. */
 	float FarAim = 1.f;
@@ -240,6 +242,10 @@ public:
 	void SetFollow(AActor* Leader, const FVector2D& Offset);
 	/** Squad: weapons tight (true) = do not shoot first. */
 	void SetHoldFire(bool bHold) { bHoldFire = bHold; }
+	/** One aimed round at this man, now, whoever's turn it is; it does not miss. False: something is in the way. */
+	bool ShootNow(AActor* At);
+	/** His gun has a suppressor on it: it is heard close by only. */
+	bool bSuppressedGun = false;
 
 	/** Chest and head of anything a fighter can target (a soldier or the player). */
 	static bool GetTargetPoints(const AActor* Actor, FVector& OutChest, FVector& OutHead);
@@ -314,6 +320,7 @@ private:
 	void UpdateDetail(float Dt);
 	/** False: he held the round (a friend on the line). */
 	bool FireOneShot();
+	bool bSureShot = false;
 	void UpdateGunAndAnim(float Dt);
 	bool MoveToward(const FVector& Goal, bool bRun, float Acceptance = 80.f);
 	void StopMoving();

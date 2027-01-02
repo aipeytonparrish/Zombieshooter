@@ -10,7 +10,7 @@ want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 GLB = ROOT + "/SourceArt/ThirdParty/SealAfghan/glb/"; OUT = ROOT + "/Saved/Blender/Seal/"; os.makedirs(OUT, exist_ok=True)
 sizes = {}
 for name, s in SPEC.items():
-    src = GLB + s.get("src", name) + ".glb"
+    src = GLB.replace("SealAfghan", s.get("art", "SealAfghan")) + s.get("src", name) + ".glb"
     if (want and name not in want) or not os.path.exists(src): continue
     if not want and os.path.exists(OUT + name + ".fbx") and os.path.getmtime(OUT + name + ".fbx") > os.path.getmtime(src): continue
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -39,7 +39,7 @@ for name, s in SPEC.items():
     co = np.empty(len(ob.data.vertices) * 3, dtype=np.float32); ob.data.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
     mn, mx = co.min(0), co.max(0); ext = mx - mn
     ax = {"x": 0, "y": 1, "z": 2}
-    k = float(s["cm"]) / 100.0 / float(ext[ax[s.get("axis", "z")]])
+    k = float(s["cm"]) / 100.0 / float(ext.max() if s.get("axis") == "max" else ext[ax[s.get("axis", "z")]])
     zoff = mn[2] if s.get("pivot", "bottom") == "bottom" else (mn[2] + mx[2]) / 2
     zoff += s.get("sink", 0) / 100.0 / k      # (cm of it under the ground)
     ob.data.transform(Matrix.Scale(k, 4) @ Matrix.Translation(Vector((-float(mn[0] + mx[0]) / 2, -float(mn[1] + mx[1]) / 2, -float(zoff)))))

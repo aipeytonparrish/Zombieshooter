@@ -42,6 +42,7 @@ private:
 	{
 		FString Doing;              // (what the window was opened on: standing, walking, ...: a change starts a new one)
 		float Time = 0.f, LowFoot = 1e6f, LowAny = 1e6f, HighFoot = -1e6f, HipsLow = 1e6f, HipsHigh = -1e6f, Slide = 0.f, SlideTime = 0.f, HandR = 0.f, HandL = 0.f, Finger = 0.f, Lean = 0.f, Speed = 0.f;
+		float TipLow = 1e6f, TipHigh = -1e6f, ClipLow = 1e6f, ClipHigh = -1e6f, Fold = 0.f, SpeedLow = 1e6f, SpeedHigh = 0.f, FaceWas = 0.f, Turned = 0.f;   // (his hips: how far they tip, how much more he folds at the belt than his clip)
 		FName On;   // (what his foot is over)
 		int32 Looks = 0;
 		FVector Foot[2] = { FVector::ZeroVector, FVector::ZeroVector };

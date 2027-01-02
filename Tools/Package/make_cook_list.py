@@ -7,12 +7,12 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CONTENT = os.path.join(ROOT, "Content")
 LISTS = os.path.join(ROOT, "Saved", "LoadLists")
 # Whole folders: the code builds the names inside them.
-FOLDERS = ["ZS_Imported/Seal", "ZS_Imported/City", "ZS/Seal", "UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Birds", "UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Insects", "ZS/Audio/Footsteps", "ZS/Audio/Distant", "ZS/Audio/GunEcho", "ZS/Audio/UI", "ZS/Textures/FX", "ZS/Textures/Raid",
+FOLDERS = ["ZS_Imported/Seal", "ZS_Imported/City", "ZS/Seal", "ZS/Materials", "UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Birds", "UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Insects", "ZS/Audio/Footsteps", "ZS/Audio/Distant", "ZS/Audio/GunEcho", "ZS/Audio/UI", "ZS/Textures/FX", "ZS/Textures/Raid",
            "AAA_FPS_Gloves/Modules", "AAA_FPS_Gloves_Vol2/Modules", "ZS_Imported/Animations/Seal", "ZS_Imported/Animations/Hands", "ZS_Imported/Animations/Deaths", "ZS_Imported/Animations/Deaths_r6",
            "ZS/Audio/Weapons", "ZS/Audio/Breathing", "ZS/Audio/Expedition", "blooddecals", "RealisticBlood/_Commons/Materials/Decals", "GunFX/NiagaraSystem", "GunSoundsPackVol1/Foley/wav", "GunSoundsPackVol1/Bonus",
            "RealWeaponSoundFX/Bullet_Sound_FX", "Dodge_Animations/UE4/Animations/Roll", "textures"]
 # Everything these files name (scan(): the rest are the older games' own).
-OURS = re.compile(r"^(ZSSeal\w*|ZSBlast|ZSPlayer\w*|ZSWeapon\w*|ZSGun\w*|ZSRaid(GunFX|Soldier\w*|Terrain|Audio|Truck|Casualty|Civilian\w*|Mission|Squad|GunPickup)|ZSGameMode_Raid|ZSHUD\w*|ZSBlood\w*|ZSDroppedMag|ZSGrenade\w*|ZSCoverComponent|ZSForgedRounds|ZSCharacterCatalog|ZSMotionMatch|ZSGoreSubsystem|ZSRain|ZSFrontEndGameMode)\.")
+OURS = re.compile(r"^(ZSSeal\w*|ZSGameMode_(Seal|Ops|Lake|Hosp)|ZSLake\w*|ZSHosp\w*|ZSCity(Ride|Taxi)|ZSStreetLife|ZSVoices|ZSBlast|ZSPlayer\w*|ZSWeapon\w*|ZSGun\w*|ZSRaid(GunFX|Soldier\w*|Terrain|Audio|Truck|Casualty|Civilian\w*|Mission|Squad|GunPickup)|ZSGameMode_Raid|ZSHUD\w*|ZSBlood\w*|ZSDroppedMag|ZSGrenade\w*|ZSCoverComponent|ZSForgedRounds|ZSCharacterCatalog|ZSMotionMatch|ZSGoreSubsystem|ZSRain|ZSFrontEndGameMode)\.")
 VOICES = re.compile(r"/Audio/(ARM4|ARM4A1|ARM416|ARSCAR|ARAK47|ARAK74M|DMRMK12|DMRM82|DMRSVD|DMRSKS|DMRQBU|MGM249|MGM240|MGRPK74M|MGM60|MGPKP|SGM1014|SMGPP2000|SMGMP7|ARM16|SRM39|ARG3|ARAK74U|PSP\w+?)_")
 # The engine's own that nothing else asks for (the sky's clouds take theirs by name).
 ENGINE = ["/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst"]

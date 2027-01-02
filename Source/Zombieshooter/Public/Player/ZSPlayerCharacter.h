@@ -331,6 +331,8 @@ public:
 private:
 	bool bDevInspecting = false;   // (dev: zs.CamInspect was on last frame)
 	bool bCrouchPressWasCover = false;
+	/** How the last press of crouch is meant: it stays until the next one (true), or lasts while the key is held. */
+	bool bCrouchByPress = true;
 	bool bBodyRunning = false;
 	float LastBodyYaw = 0.f;
 	/** Round 4: last frame's velocity (the body leans into the change: the weight). */
@@ -377,6 +379,7 @@ private:
 	/** It leaves the hand (at once, or when the arms' throw gets there). */
 	void ReleaseGrenade();
 	FTimerHandle GrenadeRelease;
+	int32 GrenadeWaits = 0;
 	void Input_CrouchCompleted(const FInputActionValue& Value);
 	void Input_SprintGamepadStarted(const FInputActionValue& Value);
 	void Input_SprintGamepadCompleted(const FInputActionValue& Value);

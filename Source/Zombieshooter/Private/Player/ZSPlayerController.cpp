@@ -216,6 +216,14 @@ void AZSPlayerController::ZSKeys(const FString& Keys)
 		case 'R': Input_MenuRight(V); break;
 		case 'C': Input_MenuConfirm(V); break;
 		case 'B': Input_MenuBack(V); break;
+		case 'W': case 'E':
+		{
+			// (The wheel one notch down, and the Escape key itself: as the window sends them.)
+			const FKey Key = K == 'W' ? EKeys::MouseScrollDown : EKeys::Escape;
+			InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+			InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f));
+			break;
+		}
 		default: break;
 		}
 	}
@@ -226,7 +234,7 @@ void AZSPlayerController::UpdateMenuMouse()
 	// The SEAL menus take a mouse: the row under it is the highlight, a click presses it, the right button goes back, the wheel
 	// runs through the rows, and a drag over the scene turns the man (the look input does that while a button is held).
 	AZSHUD* Hud = Cast<AZSHUD>(GetHUD());
-	const bool bWant = MenuStack.Num() > 0 && Hud && IsLocalController();
+	const bool bWant = MenuStack.Num() > 0 && Hud && !Hud->IsDeploying() && IsLocalController();
 	if (bWant != bMenuMouse)
 	{
 		bMenuMouse = bWant;
@@ -241,6 +249,10 @@ void AZSPlayerController::UpdateMenuMouse()
 	const FVector2D At(X, Y);
 	if (MenuMouseAt.X < 0.f) { MenuMouseAt = At; }
 	const bool bLeft = WasInputKeyJustPressed(EKeys::LeftMouseButton), bRight = WasInputKeyJustPressed(EKeys::RightMouseButton);
+	// (Round 10: the wheel before anything else. Each notch hides the cursor, and behind the line that gives up without one it
+	// turned one row and then did nothing until the mouse was moved.)
+	if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) { MoveMenuSelection(0, 1); }
+	else if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) { MoveMenuSelection(0, -1); }
 	if (!bShowMouseCursor && (FVector2D::Distance(At, MenuMouseAt) > 6.f || bLeft)) { bShowMouseCursor = true; MenuMouseAt = At + FVector2D(9.f, 9.f); }
 	if (!bShowMouseCursor) { return; }
 	FZSMenuPage& P = MenuStack.Last();
@@ -252,11 +264,9 @@ void AZSPlayerController::UpdateMenuMouse()
 		{
 			P.Index = On;
 			PlayMenuSound(EMenuSound::Move);
-			if (bConfirmAbandon || bConfirmRestart) { bConfirmAbandon = false; bConfirmRestart = false; if (P.Refresh) { P.Refresh(P); } }
+			ForgetConfirms();
 		}
 	}
-	if (WasInputKeyJustPressed(EKeys::MouseScrollDown)) { MoveMenuSelection(0, 1); }
-	else if (WasInputKeyJustPressed(EKeys::MouseScrollUp)) { MoveMenuSelection(0, -1); }
 	if (bRight) { Input_MenuBack(FInputActionValue(true)); }
 	else if (bLeft && P.Items.IsValidIndex(On)) { P.Index = On; Input_MenuConfirm(FInputActionValue(true)); }
 }
@@ -1639,6 +1649,7 @@ void AZSPlayerController::CloseAllMenus(bool bEvenRoot)
 	if (Keep > 0 && MenuStack[0].Refresh) { ZSRefreshKeepingFocus(MenuStack[0]); }
 	bConfirmAbandon = false;
 	bConfirmRestart = false;
+	bConfirmQuit = false;
 	ApplyMenuInputMode();
 }
 
@@ -1658,7 +1669,9 @@ void AZSPlayerController::ApplyMenuInputMode()
 			const UZSHealthComponent* Health = P->FindComponentByClass<UZSHealthComponent>();
 			// (The war's lift out counts as the outro here: a pause during the ride up gave him his gun back. QA, 20 Dec.)
 			const AZSGameMode_War* WarMode = Cast<AZSGameMode_War>(Raid);
-			const bool bRunOver = (GS && GS->bShowResults) || (Raid && (Raid->IsMissionOver() || Raid->IsIntro() || Raid->IsOutro())) || (WarMode && WarMode->IsLifting()) || (Health && Health->IsDead());
+			// (Nor to a man on his knees at the bomb: the mouse button that cuts a wire fired his rifle as well. Round 10.)
+			const AZSGameState_Raid* RaidState = Raid ? GetWorld()->GetGameState<AZSGameState_Raid>() : nullptr;
+			const bool bRunOver = (GS && GS->bShowResults) || (Raid && (Raid->IsMissionOver() || Raid->IsIntro() || Raid->IsOutro())) || (WarMode && WarMode->IsLifting()) || (Health && Health->IsDead()) || (RaidState && RaidState->Defuse.bOn);
 			// (The key that closed the menu - A, Space, B - is still down: forget it, or it jumps him over his cover or crouches
 			// him on the next frame. Held keys count again once pressed again.)
 			if (PlayerInput)
@@ -1707,15 +1720,15 @@ void AZSPlayerController::OpenPauseMenu()
 			const bool bWarLoss = Raid->IsWar();
 			const int32 Give = FMath::RoundToInt32(ZSWar::LossGive());
 			const FText RestartDetail = bWarLoss ? FText::Format(NSLOCTEXT("ZS", "Pause_WarRestartDetail", "Start the mission again from the drop. It counts as a mission lost: they win {0}% back here."), FText::AsNumber(Give))
-				: NSLOCTEXT("ZS", "Pause_RaidRestartDetail", "Start the raid again from the landing zone. Whatever you are carrying is gone.");
+				: NSLOCTEXT("ZS", "Pause_RaidRestartDetail2", "Start this mission again from the beginning. Nothing is paid for this attempt.");
 			const FText LeaveDetail = bWarLoss ? FText::Format(NSLOCTEXT("ZS", "Pause_WarLeaveDetail", "Leave the mission. It counts as lost: they win {0}% back here, or at full strength they strike your nearest ground. In Defend the President, the war is lost."), FText::AsNumber(Give))
-				: NSLOCTEXT("ZS", "Pause_RaidLeaveDetail", "Call it off and go back to base. What you picked up stays in the valley, and the raid counts as lost.");
+				: NSLOCTEXT("ZS", "Pause_RaidLeaveDetail2", "Call it off and go back to base. Nothing is paid, and it does not go on your record.");
 			P.Items.Emplace(PC->bConfirmRestart ? NSLOCTEXT("ZS", "Pause_RaidRestartConfirm", "CONFIRM RESTART") : NSLOCTEXT("ZS", "Pause_RaidRestart", "RESTART MISSION"),
 				[WeakThis]()
 				{
 					AZSPlayerController* Me = WeakThis.Get();
 					if (!Me) { return; }
-					if (!Me->bConfirmRestart) { Me->bConfirmRestart = true; Me->bConfirmAbandon = false; return; }
+					if (!Me->bConfirmRestart) { Me->bConfirmRestart = true; Me->bConfirmAbandon = Me->bConfirmQuit = false; return; }
 					Me->CloseAllMenus();
 					if (AZSGameMode_Raid* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { M->AbandonMission(true); }
 				},
@@ -1725,25 +1738,28 @@ void AZSPlayerController::OpenPauseMenu()
 				{
 					AZSPlayerController* Me = WeakThis.Get();
 					if (!Me) { return; }
-					if (!Me->bConfirmAbandon) { Me->bConfirmAbandon = true; Me->bConfirmRestart = false; return; }
+					if (!Me->bConfirmAbandon) { Me->bConfirmAbandon = true; Me->bConfirmRestart = Me->bConfirmQuit = false; return; }
 					Me->CloseAllMenus();
 					if (AZSGameMode_Raid* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { M->AbandonMission(false); }
 				},
 				FText::GetEmpty(), LeaveDetail);
 		}
 		if (AZSRaidTerrain::IsSealTheatre()) { P.Items.Emplace(NSLOCTEXT("ZS", "Pause_Settings", "SETTINGS"), [WeakThis]() { if (WeakThis.IsValid()) { ZSSealMenus::OpenSettings(WeakThis.Get()); } }); }
-		P.Items.Emplace(NSLOCTEXT("ZS", "Pause_Quit", "QUIT GAME"), [WeakThis]()
+		const bool bAskQuit = AZSRaidTerrain::IsSealTheatre();
+		P.Items.Emplace(PC->bConfirmQuit ? NSLOCTEXT("ZS", "Pause_QuitConfirm", "CONFIRM: QUIT THE GAME") : NSLOCTEXT("ZS", "Pause_Quit", "QUIT GAME"), [WeakThis, bAskQuit]()
 		{
 			AZSPlayerController* Me = WeakThis.Get();
 			if (!Me) { return; }
+			if (bAskQuit && !Me->bConfirmQuit) { Me->bConfirmAbandon = Me->bConfirmRestart = false; Me->bConfirmQuit = true; return; }      // (asked twice, like the others: one press threw the mission away)
 			// Quitting mid-run is a fail (same as the force-quit rule), so settle it first.
 			if (AZSGameMode_Survival* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Survival>(); M && !M->IsRunOver()) { M->AbandonRun(); }
 			if (AZSGameMode_War* W = Me->GetWorld()->GetAuthGameMode<AZSGameMode_War>()) { W->ForfeitMission(); }   // (quitting mid-mission is a loss, as walking away is)
 			Me->ConsoleCommand(TEXT("quit"));
-		});
+		}, FText::GetEmpty(), bAskQuit ? NSLOCTEXT("ZS", "Pause_QuitDetail", "Close the game. This mission is not kept.") : FText::GetEmpty());
 	};
 	bConfirmAbandon = false;
 	bConfirmRestart = false;
+	bConfirmQuit = false;
 	PushMenu(Page);
 }
 
@@ -1758,6 +1774,8 @@ void AZSPlayerController::Input_Pause(const FInputActionValue& Value)
 	{
 		return;   // the SEAL mission's end screen has the screen (its own keys leave it)
 	}
+	// (Escape is the key the foot of every page calls BACK: one page at a time. The pad's Start leaves the menus altogether.)
+	if (MenuStack.Num() > 1 && !IsInputKeyDown(EKeys::Gamepad_Special_Right)) { Input_MenuBack(Value); return; }
 	if (IsFrontEnd())
 	{
 		// The main menu is the front-end: Start/Esc steps back to it, never past it.
@@ -1769,6 +1787,7 @@ void AZSPlayerController::Input_Pause(const FInputActionValue& Value)
 
 void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
 {
+	if (const AZSHUD* Hud = Cast<AZSHUD>(GetHUD()); Hud && Hud->IsDeploying()) { return; }      // (on his way: the menu behind the card still answered)
 	// Results screen: continue.
 	if (const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>(); GS && GS->bShowResults && !IsMenuOpen())
 	{
@@ -1810,6 +1829,7 @@ void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
 		return;
 	}
 	PlayMenuSound(EMenuSound::Select);
+	const FString Pressed = Top.Items[Top.Index].Label.ToString();
 	const TFunction<void()> Action = Top.Items[Top.Index].OnSelect;   // copy: the callback may change the stack
 	if (Action)
 	{
@@ -1821,17 +1841,29 @@ void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
 		FZSMenuPage& Now = MenuStack.Last();
 		Now.Refresh(Now);
 		Now.Index = FMath::Clamp(Now.Index, 0, FMath::Max(0, Now.Items.Num() - 1));
+		// (Putting something on can put a new tile at the head of the page - its colour - and everything moves up by one: the
+		// highlight stays on what was pressed, not on whatever has its place now, which a second press would have bought.)
+		if (MenuStack.Num() == Depth && !(Now.Items.IsValidIndex(Now.Index) && Now.Items[Now.Index].Label.ToString() == Pressed))
+		{
+			const int32 At = Now.Items.IndexOfByPredicate([&Pressed](const FZSMenuItem& I) { return I.Label.ToString() == Pressed; });
+			if (At != INDEX_NONE) { Now.Index = At; }
+		}
 	}
+}
+
+void AZSPlayerController::ForgetConfirms()
+{
+	if (!bConfirmAbandon && !bConfirmRestart && !bConfirmQuit) { return; }
+	bConfirmAbandon = bConfirmRestart = bConfirmQuit = false;
+	if (MenuStack.Num() > 0 && MenuStack.Last().Refresh) { MenuStack.Last().Refresh(MenuStack.Last()); }
 }
 
 void AZSPlayerController::Input_MenuBack(const FInputActionValue& Value)
 {
-	if (bConfirmAbandon || bConfirmRestart)
+	if (bConfirmAbandon || bConfirmRestart || bConfirmQuit)
 	{
-		bConfirmAbandon = false;
-		bConfirmRestart = false;
 		PlayMenuSound(EMenuSound::Back);
-		if (MenuStack.Num() > 0 && MenuStack.Last().Refresh) { MenuStack.Last().Refresh(MenuStack.Last()); }
+		ForgetConfirms();
 		return;
 	}
 	if (MenuStack.Num() > 0 && !MenuStack.Last().bRoot)
@@ -1843,13 +1875,22 @@ void AZSPlayerController::Input_MenuBack(const FInputActionValue& Value)
 
 void AZSPlayerController::MoveMenuSelection(int32 Dx, int32 Dy)
 {
-	if (MenuStack.Num() == 0 || MenuStack.Last().Items.Num() == 0)
+	const AZSHUD* Hud = Cast<AZSHUD>(GetHUD());
+	if (MenuStack.Num() == 0 || MenuStack.Last().Items.Num() == 0 || (Hud && Hud->IsDeploying()))
 	{
 		return;
 	}
 	FZSMenuPage& P = MenuStack.Last();
 	const int32 N = P.Items.Num();
 	const int32 Old = P.Index;
+	if (Dx != 0 && P.GridCols == 0 && P.Items.IsValidIndex(Old) && P.Items[Old].OnTurn)
+	{
+		const TFunction<void(int32)> Turn = P.Items[Old].OnTurn;
+		Turn(Dx);
+		if (MenuStack.Num() > 0 && MenuStack.Last().Refresh) { ZSRefreshKeepingFocus(MenuStack.Last()); }
+		PlayMenuSound(EMenuSound::Move);
+		return;
+	}
 	if (P.GridCols > 0)
 	{
 		const int32 C = P.GridCols;
@@ -1874,7 +1915,7 @@ void AZSPlayerController::MoveMenuSelection(int32 Dx, int32 Dy)
 	}
 	if (P.Index != Old) { PlayMenuSound(EMenuSound::Move); }
 	bShowMouseCursor = false;      // (the keys or the stick have it now)
-	if (bConfirmAbandon || bConfirmRestart) { bConfirmAbandon = false; bConfirmRestart = false; if (P.Refresh) { P.Refresh(P); } }
+	ForgetConfirms();
 }
 
 void AZSPlayerController::Input_MenuUp(const FInputActionValue& Value)
@@ -2240,6 +2281,10 @@ void AZSPlayerController::ZSCallout(int32 Kind)
 #endif
 }
 
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<int32> CVarPausePress(TEXT("zs.Test.PausePress"), 0, TEXT("Tests: the row of the pause menu that \"ZSPause N\" presses while it is open (1 = the second), plus 100 for every press (204 = the fifth row, twice)."));
+#endif
+
 void AZSPlayerController::ZSPause(float ResumeAfter)
 {
 	Input_Pause(FInputActionValue());
@@ -2249,6 +2294,14 @@ void AZSPlayerController::ZSPause(float ResumeAfter)
 	if (ResumeAfter > 0.f)
 	{
 		TWeakObjectPtr<AZSPlayerController> WeakThis(this);
+		if (const int32 Press = CVarPausePress.GetValueOnGameThread(); Press > 0)
+		{
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis, Press](float)
+			{
+				if (AZSPlayerController* PC = WeakThis.Get()) { for (int32 i = 0; i < FMath::Max(1, Press / 100); ++i) { PC->ZSMenuPick(Press % 100, 1); } }
+				return false;
+			}), ResumeAfter * 0.2f);
+		}
 		if (ResumeAfter >= 1.f)
 		{
 			// (And a picture of the menu once it has slid in: a "shot" in the same step as ZSPause caught its first frame, empty.)

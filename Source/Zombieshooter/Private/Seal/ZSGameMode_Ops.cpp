@@ -112,7 +112,7 @@ bool AZSGameMode_Ops::HandlePlayerDeath(AZSPlayerCharacter* Player)
 	if (bMissionOff) { return false; }
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	if (!GS || IsMissionOver()) { return true; }
-	Radio(SquadVoice(), TEXT("Anchor, Kestrel. One is down. I say again, Kestrel One is down."));
+	if (SquadVoice() != FString(TEXT("ANCHOR"))) { Radio(SquadVoice(), TEXT("Anchor, Kestrel. One is down. I say again, Kestrel One is down.")); }      // (nobody of his left to say it: Anchor told himself)
 	Finish(false, DeathReason());
 	GS->OpsClockEnd = -1.0;
 	GS->DeathCamTime = GetWorld()->GetTimeSeconds();
@@ -191,6 +191,7 @@ void AZSGameMode_Ops::TickMission(float DeltaSeconds)
 	if (IsMissionOver())
 	{
 		GS->OpsClockEnd = -1.0;
+		if (Backdrops.Contains(TEXT("ZS_SirenLoop"))) { Backdrop(TEXT("ZS_SirenLoop"), 0.f); }      // (it went on and on under the debrief)
 		APlayerController* PC = GetWorld()->GetFirstPlayerController();
 		const AZSPlayerController* ZPC = Cast<AZSPlayerController>(PC);
 		if (PC && !(ZPC && ZPC->IsMenuOpen()) && (PC->WasInputKeyJustPressed(EKeys::R) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))) { LeaveEndScreen(true); }
@@ -469,7 +470,7 @@ void AZSGameMode_City::TickFind(float Dt, AZSPlayerCharacter* Me)
 			Radio(SquadVoice(), On == Him ? TEXT("That is him. That is him. Take him when nobody is behind him.") : bBag ? TEXT("The pack is right. The face is not. Leave him.") : bFace ? TEXT("Could be his brother. Wrong pack. Keep looking.") : TEXT("Not him."));
 			UE_LOG(LogZS, Log, TEXT("PAPER KITE: looked at %s: %s."), *On->GetName(), *GS->OpsVerdict);
 		}
-		if (On == Him) { KnownUntil = Now + 4.0; }
+		if (On == Him) { KnownUntil = Now + 4.0; GS->OpsNamed = Him; }
 	}
 	if (Now < KnownUntil) { GS->ObjectivePoint = Him->GetActorLocation() + FVector(0.0, 0.0, 130.0); GS->ObjectiveLabel = LOCTEXT("CityHim", "HIM"); GS->OpsAreaRadius = 0.f; }
 	else if (GS->OpsAreaRadius <= 0.f && KnownUntil > 0.0) { GS->OpsArea = GS->ObjectivePoint - FVector(0.0, 0.0, 130.0); GS->OpsAreaRadius = 2500.f; GS->ObjectiveLabel = LOCTEXT("CityLost", "LAST SEEN"); }
@@ -711,19 +712,20 @@ void AZSGameMode_City::WorkOutPay(bool bWon)
 	Pay.Emplace(TEXT("THE BOMB STOPPED"), 7000);
 	Pay.Emplace(TEXT("THE PLANNER"), 3000);
 	Pay.Emplace(TEXT("THE CONVOY"), 2500);
-	const int32 Men_ = FMath::Max(0, GS->KillsByYou - 2);
+	const int32 Men_ = FMath::Max(0, GS->KillsByYou - 1 - (bBrokerByYou ? 1 : 0));      // (the two with names are paid for by name; the planner may have been the team's)
 	Pay.Emplace(FString::Printf(TEXT("FIGHTERS DOWN  %d"), Men_), Men_ * 60);
 	if (!bWarned) { Pay.Emplace(TEXT("HE NEVER KNEW"), 1500); }
 	if (GS->CiviliansHurt == 0 && GS->CiviliansKilled == 0) { Pay.Emplace(TEXT("NO CIVILIAN HARM"), 1500); }
 	if (GS->SquadUp >= GS->SquadTotal) { Pay.Emplace(TEXT("EVERYONE HOME"), 1500); }
 	if (HardcoreNow()) { Pay.Emplace(TEXT("HARDCORE"), 2000); }
-	if (UZSGameUserSettings::Get()->bCombatLoad) { Pay.Emplace(TEXT("COMBAT LOAD"), 1000); }
+	if (UZSGameUserSettings::bCombatLoadNow) { Pay.Emplace(TEXT("COMBAT LOAD"), 1000); }
 }
 
 FString AZSGameMode_City::MakeVerdict() const
 {
 	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
-	if (!GS || GS->Phase != EZSRaidPhase::Success) { return TEXT("There will be another one. Next time, sooner."); }
+	// (The man with the telephone dead, and lost to his friends: nothing came too late.)
+	if (!GS || GS->Phase != EZSRaidPhase::Success) { return Step != EStep::Find ? TEXT("The street is still standing. The man who paid for it still has to answer.") : TEXT("There will be another one. Next time, sooner."); }
 	return bWarned ? TEXT("Closer than I like. Good work, Kestrel.") : TEXT("They went home for lunch and never knew. Good work, Kestrel.");
 }
 
@@ -774,7 +776,8 @@ bool AZSGameMode_City::DevExtra(const FString& What, float A)
 	if (What == TEXT("him") && Him)
 	{
 		AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
-		if (A >= 2.f) { Him->TakeDamage(1000.f, FDamageEvent(), nullptr, Me); }
+		if (A >= 3.f) { Him->TakeDamage(34.f, FDamageEvent(), nullptr, Me); }      // ("him 3": one round that does not kill him)
+		else if (A >= 2.f) { Him->TakeDamage(1000.f, FDamageEvent(), nullptr, Me); }
 		else if (A >= 1.f) { Him->Bolt(Him->GetActorLocation() + FVector(500.0, 0.0, 0.0)); }
 		else if (Me)
 		{
@@ -958,7 +961,7 @@ void AZSGameMode_Roof::StartMission()
 	GS->GuardsTotal = 2;
 	GS->bOpsWind = true;
 	GS->OpsClockEnd = Now + CVarRoofClock.GetValueOnGameThread();
-	GS->OpsClockLabel = TEXT("UNTIL THE BOMB IS SAFE");
+	GS->OpsClockLabel = TEXT("UNTIL IT GOES OFF");      // (at nought the bomb goes: "until the bomb is safe" promised the opposite)
 	SetObjective(LOCTEXT("RoofFind", "Find the two rifles before they find our men"), LOCTEXT("RoofBomb", "THE BOMB"), AZSSealMap::Layout().Point(TEXT("bomb")) + FVector(0.f, 0.f, 230.f));
 	Radio(TEXT("MAKO"), TEXT("Doc is on the bomb. He needs three minutes. Intercepts say two rifles, somewhere they can see him. Watch roofs and open windows. Range and wind are in your glass: hold over, and hold into it."));
 	Rifles[0].Since = Now + FMath::FRandRange(3.0, 16.0);
@@ -1261,6 +1264,7 @@ void AZSGameMode_Roof::WorkOutPay(bool bWon)
 	if (Misses == 0) { Pay.Emplace(TEXT("TWO SHOTS, TWO MEN"), 3000); }
 	else if (FoundAt < 0.0) { Pay.Emplace(TEXT("NEVER SEEN"), 1000); }
 	if (HardcoreNow()) { Pay.Emplace(TEXT("HARDCORE"), 2000); }
+	if (UZSGameUserSettings::bCombatLoadNow) { Pay.Emplace(TEXT("COMBAT LOAD"), 1000); }
 }
 
 FString AZSGameMode_Roof::MakeVerdict() const

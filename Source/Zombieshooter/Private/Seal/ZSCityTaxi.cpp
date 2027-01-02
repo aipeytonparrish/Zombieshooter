@@ -96,10 +96,36 @@ void AZSCityTaxi::BeginPlay()
 	}
 }
 
+void AZSCityTaxi::LetGo()
+{
+	if (bLetGo) { return; }
+	bLetGo = true;
+	WasAt = GetActorLocation();
+	if (!Engine) { return; }
+	// (It sounded inside his head, as loud as on the back seat, for the rest of the mission.)
+	Engine->Stop();
+	Engine->bAllowSpatialization = true;
+	Engine->bOverrideAttenuation = true;
+	FSoundAttenuationSettings& A = Engine->AttenuationOverrides;
+	A.bAttenuate = A.bSpatialize = true;
+	A.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
+	A.dBAttenuationAtMax = -50.f;
+	A.AttenuationShapeExtents = FVector(250.f);
+	A.FalloffDistance = 4200.f;
+	Engine->Play();
+}
+
 void AZSCityTaxi::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (!Hull || Dt <= 0.f) { return; }
+	if (bLetGo)
+	{
+		const FVector At = GetActorLocation();
+		const float V = float(FVector::Dist2D(At, WasAt)) / Dt;
+		WasAt = At;
+		if (V < 3000.f) { Speed = FMath::FInterpTo(Speed, V, Dt, 12.f); }
+	}
 	Roll = FMath::Fmod(Roll + FMath::RadiansToDegrees(Speed * Dt / WheelR), 360.f);
 	const float Yaw = GetActorRotation().Yaw, Turn = FMath::FindDeltaAngleDegrees(WasYaw, Yaw) / Dt;
 	WasYaw = Yaw;

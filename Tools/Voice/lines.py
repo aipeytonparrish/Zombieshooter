@@ -126,6 +126,17 @@ SPEAKERS |= {"longbow_e": [("[calm]", ["Kestrel, lake is flat and there is no mo
     "mako_e": [("[whispering] [firm]", ["Heads low. No splashing. Make for the reeds.", "Masks off, goggles down. Nobody shoots until One does.", "Hold on. Roadblock at the crossing. We walk from here."])],
     "brick_e": [("[whispering] [dry]", ["Somebody told me this was the warm lake.", "Look at that sky. It is noon, and I cannot find the sun."])]}
 
+# ---- Round 10: lines the screen showed and nobody said (the nudge to get going, the houses in the valley, command's last word on every end page) ---
+TEAM_G = [("[firm] [urgent]", ["Dead ahead.", "On your left.", "On your right.", "Behind you.", "Main house is clear.", "Guest house is clear.", "Barracks is clear.", "He is not here.", "Next one.",
+    "That leaves the main house, upstairs.", "That leaves the guest house, north-west corner.", "That leaves the barracks, back room.", "Behind us! They are coming back for it!"])]
+SPEAKERS |= {"mako_g": TEAM_G, "brick_g": TEAM_G, "doc_g": TEAM_G, "anchor_g": [("[calm] [dry]", ["Those were the people we came for. Remember them next time.",
+    "The street is still standing. The man who paid for it still has to answer.", "They were good. Be better.", "Two rounds. I am going to frame that.", "Everybody down there owes you a drink, Kestrel.", "He is still in there. We go again.",
+    "The records are still in that compound. We go again.", "We have what we came for. It cost us.", "He is asking when he can go back to his clinic. Good work, Kestrel.", "Every scrap of it, and everyone home. That is how it is done.",
+    "Good work, Kestrel. Analysts already have the drive."])]}
+
+# ---- Round 10: the man in the city as he really looks (the first words for two of the three were false) ---
+SPEAKERS |= {"anchor_h": [("[calm] [professional]", [f"White beard, {w}, a {c} pack on his back." for w in ("brown shawl", "green vest") for c in ("red", "blue", "yellow", "black")])]}
+
 def parts(who, most=2400):
     """[(text to send, [(key, subtitle, said, take)])]"""
     out = []

@@ -137,7 +137,7 @@ void AZSGameMode_Raid::TickMuzzleDiscipline(float DeltaSeconds)
 		AActor* A = Hit.GetActor();
 		const AZSRaidSoldier* Mate = Cast<AZSRaidSoldier>(A);
 		const AZSRaidCivilian* Civ = Cast<AZSRaidCivilian>(A);
-		if ((Mate && Mate->Team == EZSRaidTeam::Seal && Mate->IsFit()) || (Civ && Civ->IsAlive()))
+		if ((Mate && Mate->Team == EZSRaidTeam::Seal && Mate->IsFit()) || (Civ && Civ->IsAlive() && !IsNamedTarget(Civ)))      // (not the man they have just told him to shoot)
 		{
 			On = A;
 		}
@@ -164,7 +164,8 @@ void AZSGameMode_Raid::TickMuzzleDiscipline(float DeltaSeconds)
 	else if (const AZSRaidSoldier* Near = NearestOfSquad(On->GetActorLocation()))
 	{
 		static const TCHAR* Lines[] = { TEXT("That's a civilian, One. Muzzle off him."), TEXT("Civilian! Lower it, One."), TEXT("He's not a threat. Watch your muzzle.") };
-		Callout(Near, Lines[FMath::RandRange(0, UE_ARRAY_COUNT(Lines) - 1)], 4);
+		const AZSRaidCivilian* Whom = Cast<AZSRaidCivilian>(On);      // (never "him" of a woman)
+		Callout(Near, Whom && Whom->IsWoman() ? Lines[1] : Lines[FMath::RandRange(0, UE_ARRAY_COUNT(Lines) - 1)], 4);
 	}
 }
 
@@ -184,7 +185,7 @@ void AZSGameMode_Raid::TickCivilians(float DeltaSeconds)
 	const double Now = GetWorld()->GetTimeSeconds();
 	const FVector P = Me->GetActorLocation();
 	// Walking past the village: somebody says what it is.
-	if (!bVillageCalled && FVector2D::Distance(FVector2D(P), ZSRaidLayout::Hamlet) < 5200.f)
+	if (!bVillageCalled && !AZSRaidTerrain::IsSealTheatre() && FVector2D::Distance(FVector2D(P), ZSRaidLayout::Hamlet) < 5200.f)
 	{
 		bVillageCalled = true;
 		LastCivilianCall = Now;
@@ -206,13 +207,15 @@ void AZSGameMode_Raid::TickCivilians(float DeltaSeconds)
 	// Close to one who is down on the ground: the team tells him to stay there.
 	if (Now - LastCivilianCall > 14.0)
 	{
-		for (const AZSRaidCivilian* Civ : Civilians)
+		for (AZSRaidCivilian* Civ : Civilians)
 		{
-			if (Civ && Civ->IsAlive() && Civ->GetState() == EZSCivState::Cower && FVector::DistSquared(Civ->GetActorLocation(), P) < FMath::Square(520.f))
+			// (Each of them once: the same three lines every fourteen seconds, beside people who had long been lying there.)
+			if (Civ && !Civ->bToldToStay && Civ->IsAlive() && Civ->GetState() == EZSCivState::Cower && FVector::DistSquared(Civ->GetActorLocation(), P) < FMath::Square(520.f))
 			{
 				LastCivilianCall = Now;
+				Civ->bToldToStay = true;
 				static const TCHAR* Lines[] = { TEXT("Civilian! Stay down! Stay down!"), TEXT("Hands where I can see them. Stay on the floor."), TEXT("Civilian here, he is clean. Moving past him.") };
-				Radio(SquadVoice(), Lines[FMath::RandRange(0, UE_ARRAY_COUNT(Lines) - 1)]);
+				Radio(SquadVoice(), Lines[FMath::RandRange(0, UE_ARRAY_COUNT(Lines) - (Civ->IsWoman() ? 2 : 1))]);
 				break;
 			}
 		}
@@ -280,7 +283,9 @@ void AZSGameMode_Raid::CivilianHurt(AZSRaidCivilian* Civilian, AController* By, 
 		if (bKilled && Now - LastCivilianCall > 6.0)
 		{
 			LastCivilianCall = Now;
-			Radio(SquadVoice(), TEXT("Civilian down. They are firing through their own people."));
+			// (One of ours can do it as well, and then it is not their doing.)
+			const AZSRaidSoldier* Whose = By ? Cast<AZSRaidSoldier>(By->GetPawn()) : nullptr;
+			Radio(SquadVoice(), Whose && Whose->Team == EZSRaidTeam::Seal ? TEXT("Check fire! Check fire! That is a civilian!") : TEXT("Civilian down. They are firing through their own people."));
 		}
 		return;
 	}
@@ -313,7 +318,7 @@ void AZSGameMode_Raid::CallOffForCivilian(bool bKilled)
 	GS->bCivilianKilled = bKilled;
 	GS->EndReason = bKilled ? LOCTEXT("FailCivilian", "A civilian was killed by Kestrel One's fire. Anchor called the operation off.")
 		: LOCTEXT("FailCivilianHits", "Kestrel One kept firing into civilians. Anchor called the operation off.");
-	SetPhase(EZSRaidPhase::Failed);
+	EndCalledOff();
 	// (A few seconds to see what was done before the debrief comes up.)
 	GS->EndTime = GetWorld()->GetTimeSeconds() + 3.f;
 	Radio(TEXT("ANCHOR"), bKilled ? TEXT("Kestrel, Anchor. Cease fire, cease fire. You have killed a civilian. This operation is over.")

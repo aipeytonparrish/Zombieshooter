@@ -208,6 +208,14 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 			continue;
 		}
 		const int32 P = FMath::Min(Place++, 2);
+		if (SquadOrder != EZSRaidOrder::Follow && OrderSlots.IsValidIndex(i) && OrderSlots[i].IsZero())
+		{
+			// (He lay wounded when the order was given: back on his feet it is his order too. He trailed after the leader alone,
+			// and the others never said they were set.)
+			OrderSlots[i] = SquadOrder == EZSRaidOrder::Hold ? S->GetFeetLocation() : OrderPoint;
+			FNavLocation By;
+			if (SquadOrder != EZSRaidOrder::Hold && Nav && Nav->ProjectPointToNavigation(OrderPoint - OrderDir * 160.f, By, FVector(150.f, 150.f, 220.f))) { OrderSlots[i] = By.Location; }
+		}
 		if (SquadOrder != EZSRaidOrder::Follow && OrderSlots.IsValidIndex(i) && !OrderSlots[i].IsZero())
 		{
 			// Sent somewhere, or told to stay: that is his place, watching the way the order pointed.
@@ -563,7 +571,7 @@ FString AZSGameMode_Raid::DescribeBearing(const FVector& Where) const
 	const int32 Metres = FMath::Max(5, FMath::RoundToInt32(To.Size2D() / 500.f) * 5);
 	// (Up high: on a roof or a tower, not merely on higher ground than the leader.)
 	const bool bHigh = Where.Z - 90.f - AZSRaidTerrain::HeightAt(Where.X, Where.Y) > 200.f && To.Z > 150.f;
-	return FString::Printf(TEXT("%s, %d metres%s"), Side, Metres, bHigh ? TEXT(", up high") : TEXT(""));
+	return FString::Printf(TEXT("%s, %d meters%s"), Side, Metres, bHigh ? TEXT(", up high") : TEXT(""));
 }
 
 bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Line, int32 Priority)

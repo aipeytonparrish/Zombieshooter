@@ -122,6 +122,13 @@ void FZSWirePuzzle::Draw(int32 Num, int32 OnCase, int32 Pages)
 		if (Now < Left) { Left = Now; Plain += bPlain ? 1 : 0; } else { Take.Pop(); }
 	}
 	for (int32 i = Take.Num() - 1; i >= 0 && Take.Num() > 3; --i) { const FClue C = Take[i]; Take.RemoveAt(i); if (Count(Wires, Take) > 1) { Take.Insert(C, i); } }
+	// (Something on every page: when three sentences said it all, the officer's page, the dangerous one to get, had nothing on it.)
+	for (const FClue& C : Pool)
+	{
+		if (Take.Num() >= Pages + 1) { break; }
+		const bool bHas = Take.ContainsByPredicate([&C](const FClue& T) { return T.Kind == C.Kind && T.A == C.A && T.B == C.B; });
+		if (!bHas && C.Kind != 0 && C.Kind != 1 && C.Kind != 6) { Take.Add(C); }
+	}
 	// The case carries the most; each page one or two of the rest.
 	Notes.Reset();
 	OnCase = FMath::Clamp(OnCase, 1, FMath::Max(1, Take.Num() - Pages));
@@ -170,8 +177,13 @@ void AZSHospDevice::Set(const FZSWirePuzzle& P)
 	Case = Put(TEXT("/Game/ZS_Imported/Seal/Props/SM_hp_device.SM_hp_device"), FVector(0.0, 0.0, 85.0), FRotator(0.f, -90.f, 0.f), false);
 	const TCHAR* const Ball = TEXT("/Engine/BasicShapes/Sphere.Sphere");
 	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Wire.M_ZS_Wire"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	Lamp = Put(Ball, FVector(16.0, 24.0, CasePanel + 1.0), FRotator::ZeroRotator, false);
-	Lamp->SetRelativeScale3D(FVector(0.028f));
+	// (The case came with a dozen wires of its own, in the same colors, under the ones that count: a dark plate over them. Round 10.)
+	UStaticMeshComponent* Plate = Put(TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(2.0, 0.0, CasePanel + 1.0), FRotator::ZeroRotator, false);
+	Plate->SetRelativeScale3D(FVector(0.185f, 0.40f, 0.05f));
+	if (Mat) { if (UMaterialInstanceDynamic* M = Plate->CreateDynamicMaterialInstance(0, Mat)) { M->SetVectorParameterValue(TEXT("Colour"), FLinearColor(0.10f, 0.105f, 0.095f)); } }   // (grey: on a black one nobody could see the black wire)
+	// (By the back strip: at the front its lower half hung off the edge of the picture, a red ball.)
+	Lamp = Put(Ball, FVector(-10.0, 19.5, CasePanel + 2.0), FRotator::ZeroRotator, false);
+	Lamp->SetRelativeScale3D(FVector(0.018f));
 	if (Mat) { Lamp->CreateDynamicMaterialInstance(0, Mat); }
 	Glow = NewObject<UPointLightComponent>(this);
 	Glow->SetupAttachment(Lamp);
@@ -203,7 +215,7 @@ void AZSHospDevice::Shape(int32 i)
 	// An arch from the brass strip at the back to the one in front; cut, the two ends spring apart and hang.
 	auto At = [&W](float T)
 	{
-		const float Arch = FMath::Sin(T * PI), End = FMath::Abs(T - 0.5f) * 2.f;
+		const float Arch = FMath::Max(0.f, FMath::Sin(T * PI)), End = FMath::Abs(T - 0.5f) * 2.f;
 		FVector P(FMath::Lerp(-9.f, 13.f, T), W.Y + 1.1f * FMath::Sin(T * 5.f + W.Y), CasePanel + 0.4f + (8.2f + 1.6f * W.Lift) * FMath::Pow(Arch, 0.75f));
 		if (W.Drop > 0.f) { const float Free = W.Drop * (1.f - End); P.Z -= Free * 7.f; P.X += (T < 0.5f ? -1.f : 1.f) * Free * 3.4f; P.Y += Free * (T < 0.5f ? 2.2f : -1.8f); }
 		return P;

@@ -3,6 +3,8 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -60,8 +62,49 @@ AZSGrenade::AZSGrenade()
 	Motion->MaxSpeed = 3000.f;
 }
 
+void AZSGrenade::Preload()
+{
+	// (Read from the disk before the first throw, not in the middle of it.)
+	if (USkeletalMesh* M = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ProFPSAnimationBundleV2/FirstPersonGrenadeAnimation/Meshes/Grenade/SKM_Grenade.SKM_Grenade"), nullptr, LOAD_NoWarn | LOAD_Quiet)) { M->AddToRoot(); }
+}
+
+void AZSGrenade::DressAsFrag()
+{
+	USkeletalMesh* M = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ProFPSAnimationBundleV2/FirstPersonGrenadeAnimation/Meshes/Grenade/SKM_Grenade.SKM_Grenade"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!M) { return; }
+	const FBoxSphereBounds B = M->GetBounds();
+	const float Long = 2.f * B.BoxExtent.GetMax(), Size = 10.f / FMath::Max(Long, 0.01f);      // (ten centimeters from end to end, lever and all)
+	Frag = NewObject<USkeletalMeshComponent>(this);
+	Frag->SetupAttachment(Collision);
+	Frag->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Frag->SetCanEverAffectNavigation(false);
+	Frag->SetSkeletalMesh(M);
+	Frag->SetRelativeScale3D(FVector(Size));
+	Frag->SetRelativeLocation(FVector(-B.Origin * Size));
+	Frag->RegisterComponent();
+	Mesh->SetVisibility(false);
+	Blink->SetVisibility(false);
+	// (It tumbles as it flies and rolls where it falls.)
+	Motion->bRotationFollowsVelocity = false;
+	Motion->OnProjectileBounce.AddDynamic(this, &AZSGrenade::OnBounce);
+	UE_LOG(LogTemp, Log, TEXT("Grenade: %s, %.1f cm long in the file, drawn at %.2f."), *M->GetName(), Long, Size);
+}
+
+void AZSGrenade::OnBounce(const FHitResult& Hit, const FVector& Velocity)
+{
+	if (++Bounces > 4 || Velocity.Size() < 60.f) { return; }
+	static USoundBase* Clink = nullptr;
+	if (!Clink)
+	{
+		Clink = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Weapons/ZS_Mag_Drop.ZS_Mag_Drop"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (Clink) { Clink->AddToRoot(); }
+	}
+	if (Clink) { UGameplayStatics::PlaySoundAtLocation(this, Clink, Hit.ImpactPoint, FMath::Clamp(float(Velocity.Size()) / 700.f, 0.25f, 0.9f), FMath::FRandRange(0.72f, 0.84f)); }
+}
+
 void AZSGrenade::Launch(const FVector& Velocity, AController* By)
 {
+	if (GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { DressAsFrag(); }
 	Thrower = By;
 	if (APawn* P = By ? By->GetPawn() : nullptr)
 	{
@@ -87,9 +130,13 @@ void AZSGrenade::Tick(float DeltaSeconds)
 		return;
 	}
 	Age += DeltaSeconds;
+	if (Frag && Motion->Velocity.Size() > 30.f)
+	{
+		AddActorWorldRotation(FQuat(FVector::CrossProduct(FVector::UpVector, Motion->Velocity.GetSafeNormal()).GetSafeNormal(1.e-4f, FVector::RightVector), DeltaSeconds * FMath::Min(Motion->Velocity.Size() / 110.f, 9.f)));
+	}
 	// Blinks faster as the fuse runs down.
 	const float Rate = FMath::Lerp(3.f, 14.f, FMath::Clamp(Age / Fuse, 0.f, 1.f));
-	Blink->SetIntensity(FMath::Frac(Age * Rate) < 0.35f ? 900.f : 0.f);
+	Blink->SetIntensity(!Frag && FMath::Frac(Age * Rate) < 0.35f ? 900.f : 0.f);
 	if (Age >= Fuse)
 	{
 		Explode();
@@ -154,7 +201,12 @@ void AZSGrenade::Explode()
 	if (APawn* P = By ? By->GetPawn().Get() : (Raid ? nullptr : UGameplayStatics::GetPlayerPawn(this, 0)))
 	{
 		const float D = FVector::Dist(P->GetActorLocation(), C);
-		if (D < Radius * 0.6f)
+		// (Not through a wall: everybody else in the blast was let off by one, and only he who threw it was not.)
+		FHitResult Wall;
+		FCollisionQueryParams WQ(SCENE_QUERY_STAT(ZSOwnBlast), false, this);
+		WQ.AddIgnoredActor(P);
+		const bool bBehind = Raid && GetWorld()->LineTraceSingleByChannel(Wall, C + FVector(0.f, 0.f, 30.f), P->GetActorLocation() + FVector(0.f, 0.f, 40.f), ECC_Visibility, WQ) && !Cast<APawn>(Wall.GetActor());
+		if (D < Radius * 0.6f && !bBehind)
 		{
 			UGameplayStatics::ApplyDamage(P, 10.f + 35.f * (1.f - D / (Radius * 0.6f)), nullptr, this, UDamageType::StaticClass());
 			AZSHUD::AddScreenBlood(P, 0.25f);

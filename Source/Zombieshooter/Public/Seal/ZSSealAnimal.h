@@ -20,8 +20,8 @@ public:
 
 /**
  * The village's living animals (Tools/Seal/animals.py): goats that graze round their pen, a donkey, the dogs. They stray a
- * few metres, get out of a man's way, and bolt when somebody shoots. Nothing in the raid hangs on them, and nothing hits
- * them: rounds and men go by, so none is ever in anybody's way in a lane.
+ * few metres, get out of a man's way, and bolt when somebody shoots. Nothing in the raid hangs on them, and men go by them,
+ * so none is ever in anybody's way in a lane. A round of the player's brings one down: it used to go through like air.
  */
 UCLASS()
 class ZOMBIESHOOTER_API AZSSealAnimal : public AActor
@@ -42,7 +42,16 @@ public:
 	float Weights[MoveNum] = { 1.f, 0.f, 0.f, 0.f };
 	float Times[MoveNum] = {};
 
+	/** A round has met it: it goes down on its side, away from the shot, and stays. */
+	void Struck(const FVector& Dir);
+	bool IsDown() const { return DownFor >= 0.f; }
+
 private:
+	void Fall(float DeltaSeconds);
+	/** What a round meets: no man and no eye ever does. */
+	UPROPERTY(VisibleAnywhere) TObjectPtr<class UCapsuleComponent> Bulk;
+	float DownFor = -1.f, DownSide = 1.f;
+	FVector Stood = FVector::ZeroVector;
 	bool GoTo(const FVector& Where, bool bRun);
 	void Bolt(const FVector& From);
 	void Settle(bool bCalm);
@@ -56,6 +65,8 @@ private:
 	EMove Move = Stand;
 	float Speed = 0.f, WantYaw = 0.f, Timer = 1.f, LookIn = 0.f, Afraid = 0.f, Pitch = 0.f;
 	double HeardAt = -1.0;
+	bool bWatches = false;
+	float WatchYaw = 0.f;
 	UPROPERTY(Transient) TObjectPtr<class USoundAttenuation> Carry;
 	bool bBell = false;
 	float Note = 1.f, BellIn = 0.f, CallIn = 0.f;

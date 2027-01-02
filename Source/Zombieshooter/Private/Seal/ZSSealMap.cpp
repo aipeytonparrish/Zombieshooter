@@ -232,6 +232,24 @@ const FZSSealLayout& AZSSealMap::Layout()
 	return GLayout;
 }
 
+TArray<FTransform> AZSSealMap::TakeOut(const TCHAR* MeshName, const FVector& Near, float Within, UStaticMesh** OutMesh)
+{
+	TArray<FTransform> Out;
+	for (UInstancedStaticMeshComponent* C : Groups)
+	{
+		if (!C || !C->GetStaticMesh() || C->GetStaticMesh()->GetName() != MeshName) { continue; }
+		for (int32 i = C->GetInstanceCount() - 1; i >= 0; --i)
+		{
+			FTransform T;
+			if (!C->GetInstanceTransform(i, T, true) || FVector::DistSquared2D(T.GetLocation(), Near) > FMath::Square(Within)) { continue; }
+			Out.Add(T);
+			C->RemoveInstance(i);
+			if (OutMesh) { *OutMesh = C->GetStaticMesh(); }
+		}
+	}
+	return Out;
+}
+
 UInstancedStaticMeshComponent* AZSSealMap::AddGroup(UStaticMesh* Mesh, bool bSolid, bool bShadow, int32 Cull)
 {
 	// (Nanite draws its own instances as they need; what is not Nanite - the grass - wants the tree of clusters.)

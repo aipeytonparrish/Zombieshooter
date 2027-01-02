@@ -87,14 +87,14 @@ namespace ZSSealKit
 			{ TEXT("COYOTE"), TEXT("Coyote"), nullptr, FLinearColor(0.215f, 0.125f, 0.055f), 60.f, 0, 0 },
 			{ TEXT("KHAKI"), TEXT("Khaki"), nullptr, FLinearColor(0.37f, 0.275f, 0.16f), 60.f, 800, 0 },
 			{ TEXT("RANGER"), TEXT("Ranger Green"), nullptr, FLinearColor(0.105f, 0.115f, 0.062f), 60.f, 800, 0 },
-			{ TEXT("WOLF"), TEXT("Wolf Grey"), nullptr, FLinearColor(0.17f, 0.175f, 0.175f), 60.f, 1200, 1 },
-			{ TEXT("DCU"), TEXT("Desert Tricolour"), ZS_CAMO("DCU"), W, 95.f, 2000, 1 },
+			{ TEXT("WOLF"), TEXT("Wolf Gray"), nullptr, FLinearColor(0.17f, 0.175f, 0.175f), 60.f, 1200, 1 },
+			{ TEXT("DCU"), TEXT("Desert Tricolor"), ZS_CAMO("DCU"), W, 95.f, 2000, 1 },
 			{ TEXT("M81"), TEXT("Old School Woodland"), ZS_CAMO("M81"), W, 85.f, 2500, 1 },
 			{ TEXT("BLACK"), TEXT("Black"), nullptr, FLinearColor(0.022f, 0.022f, 0.024f), 60.f, 3500, 2 },
 			{ TEXT("NAVY"), TEXT("Deep Navy"), nullptr, FLinearColor(0.025f, 0.034f, 0.062f), 60.f, 3500, 2 },
 			{ TEXT("SNOW"), TEXT("High Pass White"), nullptr, FLinearColor(0.56f, 0.56f, 0.54f), 60.f, 6000, 3 },
 			{ TEXT("MARID"), TEXT("Arid Multi-Terrain"), ZS_CAMO("MultiArid"), W, 62.f, 1500, 1 },
-			{ TEXT("SIXCOL"), TEXT("Six-Colour Desert"), ZS_CAMO("SixColour"), W, 90.f, 2200, 1 },
+			{ TEXT("SIXCOL"), TEXT("Six-Color Desert"), ZS_CAMO("SixColour"), W, 90.f, 2200, 1 },
 			{ TEXT("NGRID"), TEXT("Night Grid"), ZS_CAMO("NightGrid"), W, 46.f, 2200, 1 },
 			{ TEXT("FLECK"), TEXT("Forest Fleck"), ZS_CAMO("Fleck"), W, 60.f, 3000, 2 },
 			{ TEXT("BRUSH"), TEXT("Brushstroke"), ZS_CAMO("Brush"), W, 80.f, 3500, 2 },
@@ -110,7 +110,7 @@ namespace ZSSealKit
 			{ TEXT("BLACK"), TEXT("Black"), nullptr, FLinearColor(0.02f, 0.02f, 0.022f), 0.f, 300, 0 },
 			{ TEXT("GREEN"), TEXT("Sage Green"), nullptr, FLinearColor(0.12f, 0.14f, 0.08f), 0.f, 300, 0 },
 			{ TEXT("TAN"), TEXT("Sand"), nullptr, FLinearColor(0.36f, 0.26f, 0.15f), 0.f, 300, 0 },
-			{ TEXT("GREY"), TEXT("Wolf Grey"), nullptr, FLinearColor(0.15f, 0.15f, 0.155f), 0.f, 600, 1 },
+			{ TEXT("GREY"), TEXT("Wolf Gray"), nullptr, FLinearColor(0.15f, 0.15f, 0.155f), 0.f, 600, 1 },
 			{ TEXT("OXBLOOD"), TEXT("Oxblood"), nullptr, FLinearColor(0.12f, 0.024f, 0.016f), 0.f, 1800, 2 } };
 		static const TArray<FDye> Boot = {
 			{ TEXT("ISSUE"), TEXT("As issued"), nullptr, FLinearColor(0.f, 0.f, 0.f, 0.f), 0.f, 0, 0 },
@@ -127,7 +127,7 @@ namespace ZSSealKit
 		static const TArray<FDye> Scarf = {
 			{ TEXT("ISSUE"), TEXT("Sand and black"), nullptr, FLinearColor(0.f, 0.f, 0.f, 0.f), 0.f, 0, 0 },
 			{ TEXT("OLIVE"), TEXT("Olive and black"), nullptr, FLinearColor(0.20f, 0.21f, 0.10f), 0.f, 400, 0 },
-			{ TEXT("GREY"), TEXT("Grey and black"), nullptr, FLinearColor(0.30f, 0.30f, 0.31f), 0.f, 400, 0 },
+			{ TEXT("GREY"), TEXT("Gray and black"), nullptr, FLinearColor(0.30f, 0.30f, 0.31f), 0.f, 400, 0 },
 			{ TEXT("BRICK"), TEXT("Brick and black"), nullptr, FLinearColor(0.30f, 0.085f, 0.055f), 0.f, 900, 1 },
 			{ TEXT("BLUE"), TEXT("Slate and black"), nullptr, FLinearColor(0.095f, 0.135f, 0.20f), 0.f, 900, 1 } };
 #undef ZS_CAMO
@@ -219,7 +219,7 @@ namespace ZSSealKit
 	bool TakesNvg(FName Head) { return Head.ToString().StartsWith(TEXT("HELM_")) && Head != TEXT("HELM_VISOR") && Head != TEXT("HELM_NET") && Head != TEXT("HELM_CLIMB"); }
 
 	/** Puts right what cannot be: an empty shirt, goggles on a cap, a headband through a helmet. */
-	static FKit Sane(FKit K)
+	FKit Sane(FKit K)
 	{
 		const FKit I0 = Issue();
 		for (int32 n = 0; n < Slots; ++n)

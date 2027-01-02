@@ -553,6 +553,139 @@
 "radio": 1
 },
 {
+"who": "anchor",
+"key": "those were the people we came for remember them next time",
+"file": "VO_anchor_g_0_00",
+"secs": 3.37,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "the street is still standing the man who paid for it still has to answer",
+"file": "VO_anchor_g_0_01",
+"secs": 4.37,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "they were good be better",
+"file": "VO_anchor_g_0_02",
+"secs": 1.96,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "two rounds i am going to frame that",
+"file": "VO_anchor_g_0_03",
+"secs": 2.49,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "everybody down there owes you a drink kestrel",
+"file": "VO_anchor_g_0_04",
+"secs": 2.47,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "he is still in there we go again",
+"file": "VO_anchor_g_0_05",
+"secs": 2.3,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "the records are still in that compound we go again",
+"file": "VO_anchor_g_0_06",
+"secs": 3.05,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "we have what we came for it cost us",
+"file": "VO_anchor_g_0_07",
+"secs": 2.67,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "he is asking when he can go back to his clinic good work kestrel",
+"file": "VO_anchor_g_0_08",
+"secs": 3.58,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "every scrap of it and everyone home that is how it is done",
+"file": "VO_anchor_g_0_09",
+"secs": 4.23,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "good work kestrel analysts already have the drive",
+"file": "VO_anchor_g_0_10",
+"secs": 3.19,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "white beard brown shawl a red pack on his back",
+"file": "VO_anchor_h_0_00",
+"secs": 3.58,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "white beard brown shawl a blue pack on his back",
+"file": "VO_anchor_h_0_01",
+"secs": 3.58,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "white beard brown shawl a yellow pack on his back",
+"file": "VO_anchor_h_0_02",
+"secs": 3.59,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "white beard brown shawl a black pack on his back",
+"file": "VO_anchor_h_0_03",
+"secs": 3.59,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "white beard green vest a red pack on his back",
+"file": "VO_anchor_h_0_04",
+"secs": 3.42,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "white beard green vest a blue pack on his back",
+"file": "VO_anchor_h_0_05",
+"secs": 3.44,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "white beard green vest a yellow pack on his back",
+"file": "VO_anchor_h_0_06",
+"secs": 3.49,
+"radio": 1
+},
+{
+"who": "anchor",
+"key": "white beard green vest a black pack on his back",
+"file": "VO_anchor_h_0_07",
+"secs": 3.49,
+"radio": 1
+},
+{
 "who": "arabic_a",
 "key": "there by the wall",
 "file": "VO_arabic_a_0_00",
@@ -1971,6 +2104,97 @@
 "key": "look at that sky it is noon and i cannot find the sun",
 "file": "VO_brick_e_0_01",
 "secs": 3.97,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "dead ahead",
+"file": "VO_brick_g_0_00",
+"secs": 0.75,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "on your left",
+"file": "VO_brick_g_0_01",
+"secs": 0.78,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "on your right",
+"file": "VO_brick_g_0_02",
+"secs": 0.8,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "behind you",
+"file": "VO_brick_g_0_03",
+"secs": 0.73,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "main house is clear",
+"file": "VO_brick_g_0_04",
+"secs": 1.2,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "guest house is clear",
+"file": "VO_brick_g_0_05",
+"secs": 1.18,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "barracks is clear",
+"file": "VO_brick_g_0_06",
+"secs": 1.05,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "he is not here",
+"file": "VO_brick_g_0_07",
+"secs": 1.03,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "next one",
+"file": "VO_brick_g_0_08",
+"secs": 0.71,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "that leaves the main house upstairs",
+"file": "VO_brick_g_0_09",
+"secs": 2.06,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "that leaves the guest house north west corner",
+"file": "VO_brick_g_0_10",
+"secs": 2.27,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "that leaves the barracks back room",
+"file": "VO_brick_g_0_11",
+"secs": 1.9,
+"radio": 1
+},
+{
+"who": "brick",
+"key": "behind us they are coming back for it",
+"file": "VO_brick_g_0_12",
+"secs": 1.94,
 "radio": 1
 },
 {
@@ -3406,6 +3630,97 @@
 "key": "got a page of his notes it is about the wires",
 "file": "VO_doc_d_2_01",
 "secs": 2.91,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "dead ahead",
+"file": "VO_doc_g_0_00",
+"secs": 0.79,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "on your left",
+"file": "VO_doc_g_0_01",
+"secs": 0.81,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "on your right",
+"file": "VO_doc_g_0_02",
+"secs": 0.79,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "behind you",
+"file": "VO_doc_g_0_03",
+"secs": 0.79,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "main house is clear",
+"file": "VO_doc_g_0_04",
+"secs": 1.18,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "guest house is clear",
+"file": "VO_doc_g_0_05",
+"secs": 1.13,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "barracks is clear",
+"file": "VO_doc_g_0_06",
+"secs": 1.14,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "he is not here",
+"file": "VO_doc_g_0_07",
+"secs": 1.06,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "next one",
+"file": "VO_doc_g_0_08",
+"secs": 0.73,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "that leaves the main house upstairs",
+"file": "VO_doc_g_0_09",
+"secs": 2.0,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "that leaves the guest house north west corner",
+"file": "VO_doc_g_0_10",
+"secs": 2.2,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "that leaves the barracks back room",
+"file": "VO_doc_g_0_11",
+"secs": 1.81,
+"radio": 1
+},
+{
+"who": "doc",
+"key": "behind us they are coming back for it",
+"file": "VO_doc_g_0_12",
+"secs": 2.0,
 "radio": 1
 },
 {
@@ -4861,6 +5176,97 @@
 "key": "hold on roadblock at the crossing we walk from here",
 "file": "VO_mako_e_0_02",
 "secs": 3.17,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "dead ahead",
+"file": "VO_mako_g_0_00",
+"secs": 0.75,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "on your left",
+"file": "VO_mako_g_0_01",
+"secs": 0.78,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "on your right",
+"file": "VO_mako_g_0_02",
+"secs": 0.77,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "behind you",
+"file": "VO_mako_g_0_03",
+"secs": 0.71,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "main house is clear",
+"file": "VO_mako_g_0_04",
+"secs": 1.12,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "guest house is clear",
+"file": "VO_mako_g_0_05",
+"secs": 1.07,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "barracks is clear",
+"file": "VO_mako_g_0_06",
+"secs": 1.04,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "he is not here",
+"file": "VO_mako_g_0_07",
+"secs": 1.09,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "next one",
+"file": "VO_mako_g_0_08",
+"secs": 0.69,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "that leaves the main house upstairs",
+"file": "VO_mako_g_0_09",
+"secs": 2.05,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "that leaves the guest house north west corner",
+"file": "VO_mako_g_0_10",
+"secs": 2.25,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "that leaves the barracks back room",
+"file": "VO_mako_g_0_11",
+"secs": 1.84,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "behind us they are coming back for it",
+"file": "VO_mako_g_0_12",
+"secs": 1.97,
 "radio": 1
 },
 {

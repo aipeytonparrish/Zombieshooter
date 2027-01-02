@@ -602,7 +602,8 @@ void UZSMovementComponent::HandleCrouchPressed(bool bToggleMode)
 	// Only out of a real jump (not a knife lunge or a ledge drop), and not again for 1.5 s (no dive-slide-dive chains).
 	const bool bJumped = CharacterOwner && CharacterOwner->JumpCurrentCount > 0;
 	const double DiveNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-	if (IsFalling() && !bDiving && bJumped && DiveNow >= NextDiveTime && GetHorizontalSpeed() >= SprintSpeed * 0.75f &&
+	// (Not in the missions: out of a jump he flew seven metres a second, half as fast again as he can run.)
+	if (!bRaidAgilityApplied && IsFalling() && !bDiving && bJumped && DiveNow >= NextDiveTime && GetHorizontalSpeed() >= SprintSpeed * 0.75f &&
 		TimeSinceLeftGround < 0.45f && Velocity.Z > -150.f)
 	{
 		NextDiveTime = DiveNow + 1.5;

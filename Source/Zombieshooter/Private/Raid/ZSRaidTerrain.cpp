@@ -83,6 +83,7 @@ static TAutoConsoleVariable<float> CVarCityContrast(TEXT("zs.City.Contrast"), 1.
 static TAutoConsoleVariable<float> CVarCityLocalLow(TEXT("zs.City.LocalLow"), 0.75f, TEXT("PAPER KITE: how dark the dark parts stay (1 = as they are)."));
 static TAutoConsoleVariable<FString> CVarRoofLight(TEXT("zs.Roof.Light"), TEXT("3.5:250:7:1.5:0.005:0.5:-1:2.2:2.0:2.1:0.6"), TEXT("LONG DUSK: the light of the last of the day (see ZSRaidTerrain.cpp)."));
 static TAutoConsoleVariable<FString> CVarHospLight(TEXT("zs.Hosp.Light"), TEXT("52:140:6:1.6:0.012:0.3:0.5:2.3:2.0:1.6:1.6"), TEXT("The hospital: the light of a desert noon under oil smoke (see ZSRaidTerrain.cpp)."));
+static TAutoConsoleVariable<float> CVarSealSkyLeak(TEXT("zs.Seal.SkyLeak"), 0.06f, TEXT("SEAL raid, by day: the share of the sky's light that gets into every corner, so that a wall under an awning is dark and not black (0 = none)."));
 static float PlaceN(int32 i)
 {
 	TArray<FString> N;
@@ -747,6 +748,11 @@ void AZSRaidTerrain::ApplyLight()
 	if (!IsSealDust() || GustLast < 0.f) { Haze->SetFogDensity(HazeAmt); }   // (in the wind it comes and goes: Tick)
 	Haze->SetVisibility(HazeAmt > 0.f);
 	Clouds->SetVisibility(bClouds);
+	// (By day a wall under a shop's awning, two metres from a sunlit street, went as black as a cellar: no light got in there at
+	// all. A little of the sky comes in everywhere. Round 10.)
+	const float Leak = bSealTheatre && !bNight ? FMath::Clamp(CVarSealSkyLeak.GetValueOnGameThread(), 0.f, 1.f) : 0.f;
+	Grade->Settings.bOverride_LumenSkylightLeaking = Leak > 0.f;
+	Grade->Settings.LumenSkylightLeaking = Leak;
 	Grade->Settings.AutoExposureBias = Exposure;
 	// (How far the eye opens up in the dark. Fully, a lamp-lit room came out as bright as the yard and One's own grey
 	// cloth burnt white against its walls; held back, a room stays a room, dimmer than the dusk outside.)

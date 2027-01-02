@@ -2685,7 +2685,7 @@ void AZSHUD::DrawAmmo(UZSWeaponComponent* Weapons, float Scale)
 	UFont* Big = ZSFonts::Display();
 	UFont* Small = ZSFonts::Condensed();
 	const AZSPlayerCharacter* SealChar = Cast<AZSPlayerCharacter>(GetOwningPawn());
-	if (SealChar && SealChar->IsRaid() && !IsWarHud() && AZSRaidTerrain::IsSealTheatre()) { DrawSealAmmo(Weapons, Scale); }
+	if (SealChar && SealChar->IsRaid() && !IsWarHud() && AZSRaidTerrain::IsSealTheatre()) { if (const AZSGameState_Raid* KneelGS = GetWorld()->GetGameState<AZSGameState_Raid>(); !KneelGS || !KneelGS->Defuse.bOn) { DrawSealAmmo(Weapons, Scale); } }      // (on his knees at the case he has cutters in his hand)
 	else
 	{
 
@@ -3604,6 +3604,35 @@ void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const F
 			}
 		}
 	}
+	const float Dist = PC->GetPawn() ? FVector::Dist(PC->GetPawn()->GetActorLocation(), World) / 100.f : 0.f;
+	const FString Text = FString::Printf(TEXT("%s  %.0f m"), *Label, Dist);
+	float TW, TH;
+	GetTextSize(Text, TW, TH, Font, 1.05f * Scale);
+	const float TX = FMath::Clamp(P.X - TW * 0.5f, 8.f, Canvas->ClipX - TW - 8.f);
+	const float Pad = 5.f * Scale;
+	if (MarkFrame != GFrameCounter) { MarkFrame = GFrameCounter; MarkPlates.Reset(); if (WordsPlate.bIsValid && WordsFrame + 1 >= GFrameCounter) { MarkPlates.Add(WordsPlate); } }
+	if (WordsPlate.bIsValid && WordsFrame + 1 >= GFrameCounter && WordsPlate.ExpandBy(D).IsInside(P)) { Fade = FMath::Min(Fade, 0.3f); }
+	// (Two that lie one behind the other: BARRACKS and RADIO MAST were one smear of letters. The next goes under the one before; a side
+	// job that would be the third in the heap is left out until he is near enough to tell them apart.)
+	float Under = 0.f;
+	int32 Rows = 0;
+	const bool bRaidMark = MarkChar && MarkChar->IsRaid();
+	if (bRaidMark && !(bEdge && P.Y > Canvas->ClipY * 0.75f))
+	{
+		const float Y0 = P.Y + D + 6.f;
+		for (bool bAgain = true; bAgain && Rows < 6;)
+		{
+			bAgain = false;
+			for (const FBox2D& B : MarkPlates)
+			{
+				if (TX - Pad < B.Max.X && TX + TW + Pad > B.Min.X && Y0 + Under - Pad * 0.4f < B.Max.Y && Y0 + Under + TH + Pad * 0.4f > B.Min.Y) { Under = float(B.Max.Y) - Y0 + Pad; ++Rows; bAgain = true; }
+			}
+		}
+		if (Rows > 1 && !bPinToEdge) { return; }
+	}
+	// (The diamond itself behind the reload bar: back, so that RELOADING reads.)
+	if (bRaidMark && MarkChar->GetWeaponComponent() && MarkChar->GetWeaponComponent()->GetReloadProgress() > 0.f && FMath::Abs(P.X - Canvas->ClipX * 0.5f) < 90.f * Scale
+		&& FMath::Abs(P.Y - Canvas->ClipY * 0.5f - ReloadBarDrop(Scale) - 12.f * Scale) < 30.f * Scale) { Fade = FMath::Min(Fade, 0.2f); }
 	const FLinearColor Shade(HudShadow.R, HudShadow.G, HudShadow.B, HudShadow.A * Fade);
 	// A diamond with a pulse ring; on the edge, a chevron pointing out.
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 4.f);
@@ -3625,14 +3654,9 @@ void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const F
 	DrawLine(P.X + R, P.Y, P.X, P.Y + R, Ring, 2.f);
 	DrawLine(P.X, P.Y + R, P.X - R, P.Y, Ring, 2.f);
 	DrawLine(P.X - R, P.Y, P.X, P.Y - R, Ring, 2.f);
-	const float Dist = PC->GetPawn() ? FVector::Dist(PC->GetPawn()->GetActorLocation(), World) / 100.f : 0.f;
-	const FString Text = FString::Printf(TEXT("%s  %.0f m"), *Label, Dist);
-	float TW, TH;
-	GetTextSize(Text, TW, TH, Font, 1.05f * Scale);
-	const float TX = FMath::Clamp(P.X - TW * 0.5f, 8.f, Canvas->ClipX - TW - 8.f);
 	// (Over it only at the bottom of the edge circle: from halfway down, the label jumped over the diamond as the marker
 	// went from the edge to the picture at the same spot.)
-	float TY = bEdge && P.Y > Canvas->ClipY * 0.75f ? P.Y - D - TH - 6.f : P.Y + D + 6.f;
+	float TY = bEdge && P.Y > Canvas->ClipY * 0.75f ? P.Y - D - TH - 6.f : P.Y + D + 6.f + Under;
 	// (The mission: the label goes over the diamond when under it would sit on the reload bar below the crosshair - the
 	// bar ran straight through "EXTRACTION 97 m".)
 	// (Only while the bar is up: always, the label flipped over and back as the marker crossed that band.)
@@ -3645,7 +3669,7 @@ void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const F
 	}
 	// (A dark plate under it: thin amber letters on a hazy sky or a smoke column read as nothing - a review of the
 	// 1947 frames could not make out "LANDING ZONE 95 m".)
-	const float Pad = 5.f * Scale;
+	MarkPlates.Add(FBox2D(FVector2D(TX - Pad, TY - Pad * 0.4f), FVector2D(TX + TW + Pad, TY + TH + Pad * 0.4f)));
 	// (Round 6, with the Bionic 47 mark: a darker plate - "GATE 44 m" over the drop's flak was still pale on 0.5.)
 	DrawRect(FLinearColor(0.02f, 0.02f, 0.02f, (MarkTex ? 0.72f : 0.5f) * Fade), TX - Pad, TY - Pad * 0.4f, TW + Pad * 2.f, TH + Pad * 0.8f);
 	if (MarkTex)
@@ -4089,6 +4113,7 @@ bool AZSHUD::DrawExpedition(const AZSGameState_Survival* GS, float Scale)
 
 void AZSHUD::AddScreenBlood(const APawn* Player, float Amount)
 {
+	if (UZSGameUserSettings::Get()->GoreLevel <= 0) { return; }      // (BLOOD OFF)
 	const APlayerController* PC = Player ? Cast<APlayerController>(Player->GetController()) : nullptr;
 	AZSHUD* HUD = PC ? Cast<AZSHUD>(PC->GetHUD()) : nullptr;
 	if (!HUD)

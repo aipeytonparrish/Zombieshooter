@@ -1,4 +1,5 @@
 #include "Weapons/ZSWeaponComponent.h"
+#include "Seal/ZSSealAnimal.h"
 #include "Seal/ZSStreetLife.h"
 #include "Combat/ZSTracerSubsystem.h"
 #include "Zombies/ZSPackSubsystem.h"
@@ -748,6 +749,8 @@ void UZSWeaponComponent::DoMeleeHit()
 	const FHitResult* Wall = nullptr;
 	for (const FHitResult& H : Hits)
 	{
+		// (Never one of his own, on his feet or lying wounded: it hurt them, threw them back and marked it as a hit.)
+		if (const AZSRaidSoldier* Mate = Cast<AZSRaidSoldier>(H.GetActor()); Mate && Mate->Team == EZSRaidTeam::Seal) { continue; }
 		if (UZSHealthComponent* HC = UZSHealthComponent::FindOn(H.GetActor()); HC && !HC->IsDead())
 		{
 			if (!Best || H.Distance < Best->Distance) { Best = &H; }
@@ -796,7 +799,7 @@ void UZSWeaponComponent::DoMeleeHit()
 		}
 		if (IsValid(KnifedZombie)) { KnifedZombie->bMeleeHit = false; }
 		if (Impact) { UGameplayStatics::PlaySoundAtLocation(this, Impact, Hit.ImpactPoint, 1.f, FMath::FRandRange(0.85f, 1.f)); }
-		if (bWasAlive)
+		if (bWasAlive && !Cast<AZSRaidCivilian>(Target))   // (as with a round: nothing about hitting a civilian should feel like a score)
 		{
 			FZSHitInfo Info;
 			Info.Location = Hit.ImpactPoint;
@@ -2566,6 +2569,13 @@ bool UZSWeaponComponent::FlyRound(FRound& R, const FVector& Direction, float Dis
 		AActor* HitActor = Hit.GetActor();
 		UZSHealthComponent* Health = UZSHealthComponent::FindOn(HitActor);
 
+		if (AZSSealAnimal* Beast = Cast<AZSSealAnimal>(HitActor))
+		{
+			// The village's goats, dogs and hens: no mark and no credit for it, but it does not go through them like air.
+			Beast->Struck(Direction);
+			if (UZSBloodSubsystem* FX = World->GetSubsystem<UZSBloodSubsystem>()) { FX->SpawnHitBlood(Hit.ImpactPoint, Direction, 0.6f); }
+			return false;
+		}
 		if (const AZSRaidSoldier* Mate = Cast<AZSRaidSoldier>(HitActor); Mate && Mate->Team == EZSRaidTeam::Seal)
 		{
 			// The SEAL mission: a round of yours that hits one of your own men stops in him and hurts him

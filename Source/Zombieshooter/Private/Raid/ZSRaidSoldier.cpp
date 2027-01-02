@@ -1692,6 +1692,43 @@ bool AZSRaidSoldier::CanCrouch() const
 	return Super::CanCrouch();
 }
 
+void AZSRaidSoldier::FreeIfWedged(float Dt)
+{
+	// (Round 10: two of the team began every lake mission inside the map's own edge, and a guard in the hospital stood half a
+	// minute with his head in a shelf, walking on the spot. Only a man who wants to go, gets nowhere, and really is inside
+	// something is moved, and only to the nearest clear floor.)
+	const FVector At = GetActorLocation();
+	if (!AZSRaidTerrain::IsSealTheatre() || GetLastMovementInputVector().IsNearlyZero(0.05) && GetVelocity().Size2D() < 5.f || FVector::DistSquared(At, WedgedAt) > 36.0)
+	{
+		WedgedAt = At;
+		WedgedFor = 0.f;
+		return;
+	}
+	WedgedFor += Dt;
+	if (WedgedFor < 1.6f) { return; }
+	WedgedFor = 0.f;
+	const float R = GetCapsuleComponent()->GetScaledCapsuleRadius(), H = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSWedged), false, this);
+	for (TActorIterator<APawn> It(GetWorld()); It; ++It) { Q.AddIgnoredActor(*It); }
+	auto Blocked = [&](const FVector& Mid) { return GetWorld()->OverlapBlockingTestByChannel(Mid, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(R - 2.f, H - 4.f), Q); };
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	if (!Nav || !Blocked(At)) { return; }
+	for (const float Far : { 60.f, 110.f, 170.f, 250.f })
+	{
+		for (int32 k = 0; k < 12; ++k)
+		{
+			FNavLocation On;
+			if (!Nav->ProjectPointToNavigation(At + FRotator(0.f, 30.f * k, 0.f).Vector() * Far, On, FVector(40.f, 40.f, 130.f))) { continue; }
+			const FVector Mid = On.Location + FVector(0.f, 0.f, H + 3.f);
+			if (Blocked(Mid)) { continue; }
+			SetActorLocation(Mid, false, nullptr, ETeleportType::TeleportPhysics);
+			NextRepathTime = 0.0;
+			UE_LOG(LogZS, Log, TEXT("%s was wedged at %s and is set free, %.0f cm off."), *GetName(), *At.ToCompactString(), FVector::Dist2D(At, Mid));
+			return;
+		}
+	}
+}
+
 void AZSRaidSoldier::Tick(float DeltaSeconds)
 {
 	const FZSCost Cost(TEXT("soldiers"));
@@ -1763,6 +1800,7 @@ void AZSRaidSoldier::Tick(float DeltaSeconds)
 	}
 	StateTime += DeltaSeconds;
 	ThinkTimer -= DeltaSeconds;
+	TickSteps(DeltaSeconds);
 	// Round 5: knocked back a step or two by a heavy hit - no thinking, no going anywhere, until he has his feet again.
 	const bool bMotion = MotionOn() && MenuPose == 0;
 	const double TickNow = GetWorld()->GetTimeSeconds();
@@ -1783,6 +1821,7 @@ void AZSRaidSoldier::Tick(float DeltaSeconds)
 		if (!bStaggering)
 		{
 			Think(Step);
+			FreeIfWedged(Step);
 		}
 	}
 	if (bMotion && !bStaggering)

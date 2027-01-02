@@ -138,7 +138,9 @@ protected:
 	/** The nearest man of the squad with nothing better to do makes one of the filmed moves. */
 	AZSRaidSoldier* Film(const TCHAR* Clip, int32 Hands, const FVector& Near, float Within, float From = 0.f, const FVector* Face = nullptr);
 	void TickLoot(float DeltaSeconds, class AZSPlayerCharacter* Me, bool bAlive);
-	void SendWave(int32 Index, const FVector& Toward);
+	/** How many came of it (none, when there was nowhere out of his sight to start them from). */
+	int32 SendWave(int32 Index, const FVector& Toward);
+	virtual void EndCalledOff() override;
 	/** Out of what they can see of him: a place on the NavMesh near Around that he has no line to. */
 	bool HiddenSpot(const FVector& Around, float Radius, FVector& Out) const;
 	void Finish(bool bWon, const FText& Reason);
@@ -209,6 +211,11 @@ protected:
 	bool bCacheBlown = false;
 	bool bQuietIn = false;
 	double CacheAt = -1.0;
+	/** The radio mast coming down: the piece itself, which way, and since when. */
+	UPROPERTY(Transient) TObjectPtr<class AStaticMeshActor> MastFalling;
+	FVector MastAway = FVector::ForwardVector;
+	FQuat MastUpright = FQuat::Identity;
+	double MastSince = -1.0;
 	double RadioAt = -1.0;
 	float JobHeld = 0.f;
 	int32 HoldAttacks = 0;

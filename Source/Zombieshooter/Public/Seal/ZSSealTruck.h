@@ -54,7 +54,7 @@ private:
 	void TickMen(float Dt);
 	/** One man off the truck, T seconds after his turn came; true once he stands on his own. */
 	bool ClimbDown(AZSRaidSoldier* Who, int32 Where, float T);
-	void Wreck();
+	void Wreck(AController* By);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Body;
@@ -75,6 +75,7 @@ private:
 	float GunYaw = 0.f, GunPitch = 0.f, GunTimer = 1.5f, SeenFor = 0.f, Kick = 0.f;
 	int32 Burst = 0;
 	float StoppedFor = 0.f, LeaveFor = 0.f, IdleFor = 0.f;
+	double RanOverAt = -10.0;
 	bool bLeaving = false;
 	float Turn[SeatNum] = {};
 	bool bOff[SeatNum] = {};

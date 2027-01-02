@@ -18,6 +18,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Zombieshooter.h"
 
+static TAutoConsoleVariable<int32> CVarCoverFirstPerson(TEXT("zs.Cover.RaidFirstPerson"), 0,
+	TEXT("Missions in first person: the crouch button pins him to a wall in reach (1, as it was from the third-person game) or only crouches (0)."));
 static TAutoConsoleVariable<float> CVarCoverBackToWall(TEXT("zs.Cover.BackToWall"), 1.f,
 	TEXT("Cover stance: 1 = side-on with the back to the wall, looking along it (the classic cover-shooter stance); 0 = square to the wall."));
 static TAutoConsoleVariable<float> CVarCoverBackAngle(TEXT("zs.Cover.BackAngle"), 32.f,
@@ -165,6 +167,8 @@ bool UZSCoverComponent::TryEnterCover(const FVector& PreferredDir)
 	{
 		return false;
 	}
+	// (In first person the button beside a wall did not crouch: it drew him to the wall, from nearly four metres off at a run, and stood him up against it.)
+	if (C->IsRaid() && C->IsFirstPerson() && CVarCoverFirstPerson.GetValueOnGameThread() == 0) { return false; }
 	FVector Dir = Flat(PreferredDir).GetSafeNormal();
 	if (Dir.IsNearlyZero() && C->GetController())
 	{
@@ -564,7 +568,7 @@ void UZSCoverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 			ReachProbeTimer = 0.2f;
 			bCoverInReach = false;
 			const UZSMovementComponent* Move = C->GetZSMovement();
-			if (State == EZSCoverState::None && Move && Move->IsMovingOnGround() && (!C->IsFirstPerson() || C->IsRaid()))
+			if (State == EZSCoverState::None && Move && Move->IsMovingOnGround() && (!C->IsFirstPerson() || (C->IsRaid() && CVarCoverFirstPerson.GetValueOnGameThread() != 0)))
 			{
 				FVector Dir = C->GetVelocity().GetSafeNormal2D();
 				if (Dir.IsNearlyZero() && C->GetController())

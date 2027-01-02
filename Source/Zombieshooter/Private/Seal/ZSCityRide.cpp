@@ -179,6 +179,7 @@ bool AZSGameMode_City::TickIntro(float DeltaSeconds)
 	auto Done = [&]()
 	{
 		Taxi->OpenDoors(false);
+		Taxi->LetGo();
 		if (Life) { Life->HiredGo(); }
 		EndIntro();
 		return false;
@@ -212,7 +213,7 @@ bool AZSGameMode_City::TickIntro(float DeltaSeconds)
 	}
 	struct FTalk { float At; const TCHAR* Who; const TCHAR* Line; };
 	static const FTalk Talk[] = {
-		{ 1.6f, TEXT("ANCHOR"), TEXT("Kestrel, Anchor. The driver is one of ours. He stops at the kerb, and he was never there.") },
+		{ 1.6f, TEXT("ANCHOR"), TEXT("Kestrel, Anchor. The driver is one of ours. He stops at the curb, and he was never there.") },
 		{ 8.2f, TEXT("MAKO"), TEXT("Rifles down, below the glass. Nobody looks twice at a taxi.") },
 		{ 13.6f, TEXT("BRICK"), TEXT("Whole city is out today. He could be any one of them.") },
 		{ 18.6f, TEXT("MAKO"), TEXT("Look at the hands. He will not let go of that telephone.") } };
@@ -221,7 +222,7 @@ bool AZSGameMode_City::TickIntro(float DeltaSeconds)
 	{
 		DownAt = Now;
 		Taxi->OpenDoors(true);
-		Radio(TEXT("MAKO"), TEXT("This is it. Out, kerb side. Go."));
+		Radio(TEXT("MAKO"), TEXT("This is it. Out, curb side. Go."));
 		UE_LOG(LogZS, Log, TEXT("PAPER KITE: the taxi is at the kerb %.1f s after leaving."), T);
 	}
 	if (DownAt > 0.0 && RideBeat < 2)

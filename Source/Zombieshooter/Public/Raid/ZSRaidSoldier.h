@@ -508,6 +508,12 @@ protected:
 	TWeakObjectPtr<AActor> PressTo;
 	/** How long he has stood still on the way to where he last saw someone (s), and how often he was given a new goal for it. */
 	float StuckChasing = 0.f;
+	/** Inside a wall, a shelf or the map's edge, walking on the spot: put on the nearest clear floor. */
+	void FreeIfWedged(float Dt);
+	void TickSteps(float DeltaSeconds);      // (his boots, heard: ZSRaidSteps.cpp)
+	float StepRun = 0.f;
+	FVector WedgedAt = FVector::ZeroVector;
+	float WedgedFor = 0.f;
 	int32 PressedOn = 0;
 	double BoundUntil = 0.0;
 	double NextBound = 0.0;

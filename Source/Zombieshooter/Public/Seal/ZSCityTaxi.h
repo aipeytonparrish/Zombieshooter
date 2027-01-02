@@ -35,6 +35,8 @@ public:
 	bool AreDoorsOpen() const { return Door[0] > 0.95f; }
 	/** What its speedometer says (cm a second): the wheels, the engine and the sway go by it. */
 	void SetSpeed(float V) { Speed = V; }
+	/** They are out of it: its engine is heard from where it is, and its wheels go by the road under them. */
+	void LetGo();
 
 private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
@@ -44,6 +46,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> Engine;
 	float Door[2] = { 0.f, 0.f };
 	float Speed = 0.f, WasSpeed = 0.f, Roll = 0.f, Dive = 0.f, Bank = 0.f, WasYaw = 0.f;
+	FVector WasAt = FVector::ZeroVector;
+	bool bLetGo = false;
 	bool bDoorsOpen = false;
 	bool bHasBody = false;
 };

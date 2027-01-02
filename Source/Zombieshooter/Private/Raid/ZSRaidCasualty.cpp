@@ -15,6 +15,7 @@
 #include "World/ZSGrenade.h"
 #include "War/ZSWarTank.h"
 #include "Seal/ZSSealTruck.h"
+#include "Seal/ZSSealRocket.h"
 #include "EngineUtils.h"
 #include "UI/ZSHUD.h"
 #include "AIController.h"
@@ -59,7 +60,7 @@ float AZSGameMode_Raid::FriendlyFireScale()
 
 bool AZSRaidSoldier::CanGoDown() const
 {
-	return Team == EZSRaidTeam::Seal && !bRiding && TimesDown < 2 && CVarRaidRevive.GetValueOnGameThread() != 0 && Raid.IsValid() && !Raid->IsMissionOver();
+	return Team == EZSRaidTeam::Seal && !bRiding && TimesDown < 2 && CVarRaidRevive.GetValueOnGameThread() != 0 && Raid.IsValid() && !Raid->IsMissionOver() && Raid->CanHelpMen();
 }
 
 float AZSRaidSoldier::GetBleedLeft() const
@@ -515,7 +516,9 @@ void AZSGameMode_Raid::GrenadeBlast(const FVector& Where, float Radius, AControl
 	{
 		AZSRaidSoldier::GetTeamOf(ByPawn, ByTeam);
 	}
-	if (Grenade && TheirGrenades.Contains(Grenade))
+	// (A rocket is theirs whoever is left to answer for it: with the man who fired it dead while it flew, it did you no harm
+	// and went down as your own grenade.)
+	if (Grenade && (TheirGrenades.Contains(Grenade) || Grenade->IsA<AZSSealRocket>()))
 	{
 		ByTeam = EZSRaidTeam::Hostile;
 	}
@@ -619,7 +622,7 @@ void AZSGameMode_Raid::GrenadeBlast(const FVector& Where, float Radius, AControl
 			S->Suppress(3.f);
 		}
 	}
-	if (AZSGameState_Raid* TallyGS = GetGameState<AZSGameState_Raid>(); TallyGS && ByTeam == EZSRaidTeam::Seal && !bShell && !IsMissionOver())
+	if (AZSGameState_Raid* TallyGS = GetGameState<AZSGameState_Raid>(); TallyGS && ByTeam == EZSRaidTeam::Seal && !bShell && (Grenade || !AZSRaidTerrain::IsSealTheatre()) && !IsMissionOver())      // (a charge on a mast is not a grenade)
 	{
 		++TallyGS->Tally.YourGrenades;
 	}

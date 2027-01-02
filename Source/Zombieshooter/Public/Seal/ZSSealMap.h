@@ -82,6 +82,10 @@ private:
 	/** The cities: nobody walks out of the part that is built. */
 	void Fence();
 	UInstancedStaticMeshComponent* AddGroup(class UStaticMesh* Mesh, bool bSolid, bool bShadow, int32 Cull);
+public:
+	/** Takes the pieces of this mesh that stand within Within of Near out of the place (blown up, or about to fall); where they stood, and the mesh. */
+	TArray<FTransform> TakeOut(const TCHAR* MeshName, const FVector& Near, float Within, class UStaticMesh** OutMesh = nullptr);
+private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
 	UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> Groups;
 	UPROPERTY(Transient) TArray<TObjectPtr<class ULocalLightComponent>> Lamps;

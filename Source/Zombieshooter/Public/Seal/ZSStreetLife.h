@@ -105,6 +105,8 @@ public:
 	bool RandomSpot(FVector& Out, float& OutYaw, const FVector& Away, float Min, float Max) const;
 	/** The next place for somebody walking the pavements who is no instance (the man himself): nearest node, and its neighbours. */
 	int32 NearestNode(const FVector& P) const;
+	/** The nearest one with no wall between; none: -1. */
+	int32 NearestOpenNode(const FVector& Feet) const;
 	int32 NextNode(int32 Node, int32 Before, const FVector* Away = nullptr) const;
 	FVector NodeAt(int32 Node) const;
 	/** May one cross along this edge now? */
@@ -138,6 +140,10 @@ private:
 	void Send(FZSPasser& P, float DeltaSeconds);
 	void TickPeople(float DeltaSeconds);
 	void Gather();
+	/** In a fight (Kuwait): those far off lie low along the walls near him, or run by at the end of the street. */
+	void Shelter();
+	double ShelterCount = 0.0;
+	int32 Down = 0, Running = 0;
 	void TickEmpty();
 	bool SeenByHim(const FVector2D& At, float Z, float Far) const;
 	void TickCars(float DeltaSeconds);

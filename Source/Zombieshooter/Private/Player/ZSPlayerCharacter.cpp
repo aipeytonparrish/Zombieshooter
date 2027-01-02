@@ -398,6 +398,7 @@ void AZSPlayerCharacter::BeginPlay()
 	}
 	// The SEAL mission: over the shoulder always, and feet on the ground (one jump, no wall-run or air dash).
 	bRaid = GetWorld() && GetWorld()->GetAuthGameMode<AZSGameMode_Raid>() != nullptr;
+	if (bRaid) { AZSGrenade::Preload(); }
 	if (bRaid)
 	{
 		JumpMaxCount = 1;
@@ -2107,6 +2108,7 @@ void AZSPlayerCharacter::Tick(float DeltaSeconds)
 				if (USoundBase* Beat = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Ambience/ZS_Heartbeat.ZS_Heartbeat"), nullptr, LOAD_NoWarn | LOAD_Quiet))
 				{
 					HeartbeatComp = UGameplayStatics::CreateSound2D(this, Beat, 1.f, 1.f, 0.f, nullptr, false, false);
+					if (HeartbeatComp) { HeartbeatComp->bIsUISound = false; }      // (it beat on all through the pause menu)
 				}
 			}
 			if (HeartbeatComp)
@@ -2980,7 +2982,7 @@ FVector AZSPlayerCharacter::GetWorldMoveInput() const
 
 void AZSPlayerCharacter::Input_Cover(const FInputActionValue& Value)
 {
-	if (!Cover)
+	if (!Cover || (bRaid && bFirstPerson))      // (F pinned him to the nearest wall)
 	{
 		return;
 	}
@@ -3053,7 +3055,7 @@ void AZSPlayerCharacter::DisableInput(APlayerController* PlayerController)
 		Move->SetSprintInput(false);
 		// (Only a crouch key really held down: low cover and prone crouch through Crouch() without it, and letting that go
 		// stood him up for a frame over his wall on RESUME. A review, 20 Dec.)
-		if (!UZSGameUserSettings::Get()->bToggleCrouch && Move->bCrouchHeld)
+		if (!bCrouchByPress && Move->bCrouchHeld)
 		{
 			Move->HandleCrouchReleased(false);
 		}
@@ -3072,11 +3074,18 @@ void AZSPlayerCharacter::Input_LeanLeftCompleted(const FInputActionValue& Value)
 {
 }
 
+/** The mission is asking for this very button (the power box, the bomb): it does not lean him, or reload, as well. */
+static bool AskedForAButton(const UWorld* World)
+{
+	const AZSGameState_Raid* GS = World ? World->GetGameState<AZSGameState_Raid>() : nullptr;
+	return GS && (GS->bProgressAsk || GS->Defuse.bOn);
+}
+
 void AZSPlayerCharacter::Input_LeanRightKeyStarted(const FInputActionValue& Value)
 {
 	// E is also "interact": with something to use in front of you the key does that and nothing else (the interact
 	// handler runs first and stamps the frame when it used the press).
-	if (bRaid && !(Interaction && Interaction->GetFocused()) && InteractUsedFrame != GFrameCounter)
+	if (bRaid && !(Interaction && Interaction->GetFocused()) && InteractUsedFrame != GFrameCounter && !AskedForAButton(GetWorld()))
 	{
 		ClickLean(1);
 	}
@@ -3208,7 +3217,8 @@ void AZSPlayerCharacter::Input_LookGamepad(const FInputActionValue& Value)
 	{
 		return;
 	}
-	const float DeltaSeconds = World->GetDeltaSeconds();
+	// (His own hand's time, as the mouse has it: in the breach's slow moment the stick turned at less than half its speed.)
+	const float DeltaSeconds = World->GetDeltaSeconds() / FMath::Max(UGameplayStatics::GetGlobalTimeDilation(this), 0.1f);
 	const UZSGameUserSettings* Settings = UZSGameUserSettings::Get();
 
 	const FVector2D Stick = ApplyRadialDeadZone(Value.Get<FVector2D>(), Settings->GamepadLookDeadZone, Settings->GamepadOuterDeadZone);
@@ -3298,7 +3308,17 @@ void AZSPlayerCharacter::ThrowGrenade()
 		return;
 	}
 	NextGrenadeTime = Now + 0.8;
-	if (const float After = WeaponComponent ? WeaponComponent->PlayGrenadeThrow() : 0.f; After > 0.f)
+	const float After = WeaponComponent ? WeaponComponent->PlayGrenadeThrow() : 0.f;
+	if (After <= 0.f && bRaid && GrenadeWaits < 8 && WeaponComponent && WeaponComponent->GetCurrentWeapon())
+	{
+		// (His hands are full, a rifle on its way up or the knife out: as soon as they are free. It left without a hand on it.)
+		++GrenadeWaits;
+		NextGrenadeTime = Now;
+		GetWorldTimerManager().SetTimer(GrenadeRelease, this, &AZSPlayerCharacter::ThrowGrenade, 0.15f, false);
+		return;
+	}
+	GrenadeWaits = 0;
+	if (After > 0.f)
 	{
 		NextGrenadeTime = Now + 1.1;
 		GetWorldTimerManager().SetTimer(GrenadeRelease, this, &AZSPlayerCharacter::ReleaseGrenade, After, false);
@@ -3347,6 +3367,14 @@ void AZSPlayerCharacter::ReleaseGrenade()
 	}
 }
 
+/** Does this press of crouch stay (true) or last as long as it is held? On a controller it always stays: holding B lies him down, and with
+ *  CROUCH set to HOLD nobody with a controller could keep a crouch at all. */
+static bool CrouchByPress(const AZSPlayerCharacter* Who)
+{
+	const APlayerController* PC = Cast<APlayerController>(Who->GetController());
+	return UZSGameUserSettings::Get()->bToggleCrouch || (PC && PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Right));
+}
+
 void AZSPlayerCharacter::Input_CrouchStarted(const FInputActionValue& Value)
 {
 	// B / C is the cover button when there's cover in reach (a sprint slides you into it), otherwise crouch / slide.
@@ -3373,7 +3401,8 @@ void AZSPlayerCharacter::Input_CrouchStarted(const FInputActionValue& Value)
 	}
 	if (UZSMovementComponent* Move = GetZSMovement())
 	{
-		Move->HandleCrouchPressed(UZSGameUserSettings::Get()->bToggleCrouch);
+		bCrouchByPress = CrouchByPress(this);
+		Move->HandleCrouchPressed(bCrouchByPress);
 	}
 }
 
@@ -3386,7 +3415,7 @@ void AZSPlayerCharacter::Input_CrouchCompleted(const FInputActionValue& Value)
 	}
 	if (UZSMovementComponent* Move = GetZSMovement())
 	{
-		Move->HandleCrouchReleased(UZSGameUserSettings::Get()->bToggleCrouch);
+		Move->HandleCrouchReleased(bCrouchByPress);
 	}
 }
 
@@ -3549,6 +3578,9 @@ void AZSPlayerCharacter::DevDash()
 
 void AZSPlayerCharacter::Input_Dash(const FInputActionValue& Value)
 {
+	// (The roll and the cover are moves of the camera over the shoulder. In first person Left Alt, LB and a side button of the mouse threw
+	// him three and a half metres across the ground, and no page of the keys said so. 2 Jan 2027.)
+	if (bRaid && bFirstPerson) { return; }
 	if (Grabber.IsValid())
 	{
 		if (const UZSMovementComponent* Held = GetZSMovement(); !Held || Held->GetDashCooldownRemaining() > 0.f)
@@ -3574,6 +3606,7 @@ void AZSPlayerCharacter::Input_Dash(const FInputActionValue& Value)
 
 void AZSPlayerCharacter::Input_ToggleMovementDebug(const FInputActionValue& Value)
 {
+	if (bRaid) { return; }      // (F3 wrote the workshop's figures over the picture)
 	if (AZSPlayerController* PC = Cast<AZSPlayerController>(GetController()))
 	{
 		PC->ToggleMovementDebug();
@@ -3597,6 +3630,7 @@ void AZSPlayerCharacter::Input_Reload(const FInputActionValue& Value)
 {
 	// X is both Reload and Interact on the controller: looking at an interactable means interact, not reload - except
 	// a hold-to-use one (a rifle on the ground): a tap still reloads, a hold takes it.
+	if (const APlayerController* By = Cast<APlayerController>(GetController()); By && AskedForAButton(GetWorld()) && By->IsInputKeyDown(EKeys::Gamepad_FaceButton_Left)) { return; }
 	if (Interaction && Interaction->GetFocused())
 	{
 		const IZSInteractable* I = Cast<IZSInteractable>(Interaction->GetFocused());

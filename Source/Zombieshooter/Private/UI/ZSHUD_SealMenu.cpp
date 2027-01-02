@@ -163,7 +163,7 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 	if (UTexture2D* T = GetMenuImage(Pic(TEXT("Emblem")))) { DrawTexture(T, X0 - 4.f * K, 19.f * K, 34.f * K, 34.f * K, 0.f, 0.f, 1.f, 1.f, Fade(Bone, In), BLEND_Translucent); }
 	DrawText(Wide(TEXT("ORDERS")), Fade(Bone, In), X0 + 42.f * K, 28.f * K, Cond, TS(Cond, 13.f));
 	DrawRect(Fade(Bone, 0.14f * In), X0, 60.f * K, W - X0 * 2.f, 1.f * K);
-	const float MS = 540.f * K, MX = W - X0 - MS, MY = 84.f * K, LW = MX - X0 - 44.f * K;
+	const float MS = FMath::Min(540.f * K, W * 0.42f), MX = W - X0 - MS, MY = 84.f * K, LW = MX - X0 - 44.f * K;      // (a 4:3 screen: smaller, or it lay over the words)
 	DrawText(AZSGameMode_Seal::OperationTitle(), Fade(Bone, In), X0, 78.f * K, Cond, TS(Cond, 40.f));
 	DrawRect(Fade(Sand, In), X0, 135.f * K, 26.f * K, 2.f * K);
 	DrawText(Wide(FString(AZSGameMode_Seal::OperationPlace()) + TEXT("  /  ") + AZSGameMode_Seal::OperationClock() + TEXT(" LOCAL")), Fade(SealMid, In), X0 + 36.f * K, 129.f * K, Cond, TS(Cond, 11.5f));
@@ -199,7 +199,8 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 		{ TEXT("RULES"), TEXT("If the alarm goes, all of them come, and more up the forest road. Then it is a fight, and not one we want.") },
 		{ TEXT("SIGNAL"), TEXT("You are Kestrel One. Anchor is command. STILL WATER: the colonel is dead. The boat waits in the reeds.") } };
 	if (const int32 Op = AZSGameMode_Seal::GetOperation(); Op >= 2) { for (int32 i = 0; i < 5; ++i) { for (int32 j = 0; j < 2; ++j) { Paras[i][j] = Op == 5 ? Hosp[i][j] : Op == 4 ? Lake[i][j] : Op == 3 ? Roof[i][j] : City[i][j]; } } }
-	const float HS = TS(Cond, 13.f), BS = TS(Body, 13.f), LineH = 19.f * K;
+	const float Tight = FMath::Clamp(LW / (500.f * K), 0.8f, 1.f);      // (a narrow screen: smaller words, so that the last order stays clear of the foot)
+	const float HS = TS(Cond, 13.f), BS = TS(Body, 13.f * Tight), LineH = 19.f * K * Tight;
 	float Y = 164.f * K;
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Paras); ++i)
 	{
@@ -207,7 +208,7 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 		DrawText(Wide(Paras[i][0]), Fade(Sand, A), X0, Y, Cond, HS);
 		Y += 21.f * K;
 		TArray<FString> Words;
-		FString(Paras[i][1]).ParseIntoArray(Words, TEXT(" "), true);
+		FString(Paras[i][1]).Replace(TEXT("with T and"), PadInHand(GetOwningPlayerController()) ? TEXT("(aim and tap VIEW) and") : TEXT("with T and")).ParseIntoArray(Words, TEXT(" "), true);
 		FString Cur;
 		for (int32 w = 0; w <= Words.Num(); ++w)
 		{
@@ -337,7 +338,7 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		{
 			for (int32 i = 0; i < PC->GetMenuStack().Num(); ++i) { const FZSMenuPage& P = PC->GetMenuStack()[i]; if (!P.bRoot && !P.Title.IsEmpty()) { Way.Add(P.Title.ToString().ToUpper()); } }
 		}
-		else { Way.Add(TEXT("EASTERN AFGHANISTAN")); }
+		else { Way.Add(FString(AZSGameMode_Seal::OperationPlace()).ToUpper()); }
 		for (int32 i = 0; i < Way.Num(); ++i)
 		{
 			const FString T = Wide(Way[i]);
@@ -354,6 +355,7 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		const ZSSealKit::FKit Kit = ZSSealKit::Current(this);
 		const ZSSealKit::FItem* Face = ZSSealKit::Find(Kit.Item[0]);
 		const float R = W - X0, S1 = TS(Cond, 15.f), S2 = TS(Cond, 11.f);
+		DrawSealShade(W - 420.f * K, 0.f, 420.f * K, TopY + 48.f * K, 0.6f, -1);   // (his name and rank stood on the yellow trees)
 		const FString Cash = TEXT("$") + FText::AsNumber(Prof->GetCash()).ToString();
 		const FVector2D CS = Size(Cash, Cond, S1);
 		Text(Cash, Sand, R - CS.X, TopY + 12.f * K - CS.Y * 0.5f, Cond, S1, true);
@@ -508,7 +510,9 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		const float RowH = (bRoot ? 37.f : 31.f) * K, LS = TS(Cond, bRoot ? 25.f : 17.f), VS = TS(Cond, bRoot ? 12.f : 13.f);
 		const bool bFeature = bRoot && Page.Items.Num() > 0 && !Page.Items[0].Image.IsEmpty();
 		const float FeatH = 132.f * K;
-		const int32 Seen = FMath::Max(4, FMath::FloorToInt32((Foot - 24.f * K - Y - (bFeature ? FeatH - RowH : 0.f)) / RowH));
+		// (On a 4:3 screen the man stands where the words beside a long list go: there the list is shorter and the words stand under it.)
+		const float Under = !bRoot && !Page.bTheatreMap && !Page.bHideDetail && W < H * 1.5f ? 112.f * K : 0.f;
+		const int32 Seen = FMath::Max(4, FMath::FloorToInt32((Foot - 24.f * K - Under - Y - (bFeature ? FeatH - RowH : 0.f)) / RowH));
 		const int32 First = FMath::Clamp(Page.Index - Seen / 2, 0, FMath::Max(0, Page.Items.Num() - Seen)), Last = FMath::Min(Page.Items.Num(), First + Seen);
 		float RY = Y;
 		for (int32 i = First; i < Last; ++i)
@@ -558,7 +562,7 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		if (bRoot) { if (Page.Index != 0) { Detail(X0 + 2.f * K, RY + 12.f * K, LW + 40.f * K, Foot, false); } }
 		else if (Page.bTheatreMap)
 		{
-			const float MS = 540.f * K, MX = W - X0 - MS, MY = 84.f * K;
+			const float MS = FMath::Clamp(W - X0 * 2.f - LW - 34.f * K, 240.f * K, 540.f * K), MX = W - X0 - MS, MY = 84.f * K;      // (a 4:3 screen: beside the rows, not over them)
 			Plate(MX, MY, MS, MS, In);
 			DrawSealMap(Page, MX, MY, MS, In, Age);
 			Detail(X0 + 2.f * K, RY + 14.f * K, LW, Foot, true);
@@ -567,7 +571,11 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		{
 			// (Room under the rows? There. Else beside them.)
 			if (Foot - RY > 130.f * K) { Detail(X0 + 2.f * K, RY + 14.f * K, LW, Foot, true); }
-			else { Detail(X0 + LW + 34.f * K, Y, 250.f * K, Foot, true); }
+			else
+			{
+				DrawSealShade(X0 + LW + 12.f * K, Y - 12.f * K, 330.f * K, 104.f * K, 0.78f, 1);   // (a sunlit village behind small grey words)
+				Detail(X0 + LW + 34.f * K, Y, 250.f * K, Foot, true);
+			}
 		}
 	}
 
@@ -577,6 +585,7 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		if (const UCommonInputSubsystem* Input = PC->GetLocalPlayer() ? PC->GetLocalPlayer()->GetSubsystem<UCommonInputSubsystem>() : nullptr) { bPad = Input->GetCurrentInputType() == ECommonInputType::Gamepad; }
 		TArray<TPair<FString, FString>> Keys;
 		Keys.Add({ bPad ? TEXT("A") : TEXT("ENTER"), Page.ConfirmWord.IsEmpty() ? FString(TEXT("SELECT")) : Page.ConfirmWord });
+		if (Page.Items.IsValidIndex(Page.Index) && Page.Items[Page.Index].OnTurn) { Keys.Add({ bPad ? TEXT("D-PAD") : TEXT("LEFT / RIGHT"), TEXT("CHANGE") }); }
 		if (!bRoot) { Keys.Add({ bPad ? TEXT("B") : TEXT("ESC"), TEXT("BACK") }); }
 		if (Page.bTurnSurvivor) { Keys.Add({ bPad ? TEXT("RS") : TEXT("DRAG"), Page.bGunPage ? TEXT("TURN IT") : TEXT("TURN HIM") }); }
 		const float S = TS(Cond, 12.f), KH = 18.f * K, KY = H - 36.f * K;

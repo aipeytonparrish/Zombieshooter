@@ -47,6 +47,8 @@ namespace ZSSealKit
 	FKit Parse(const FString& Text, const FKit& Base);
 	/** The kit as Parse reads it. */
 	FString Text(const FKit& Kit);
+	/** Puts right what cannot be: an empty shirt, goggles on a cap, a headband through a helmet. */
+	FKit Sane(FKit K);
 	/** Slots that cannot be left empty. */
 	bool Needed(ESlot S);
 	/** Whether night vision clips to this (a helmet with a shroud at the front). */

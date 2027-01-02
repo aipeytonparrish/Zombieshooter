@@ -144,8 +144,10 @@ bool UZSVoices::Pick(const FString& Who, const FString& Line, TArray<FClip>& Out
 	const FString Base = Who.ToLower().Replace(TEXT(" "), TEXT("")).Replace(TEXT("kestrelone"), TEXT("one")).Replace(TEXT("thedoctor"), TEXT("doctor"));
 	auto Take = [&](const FString& Words) -> bool
 	{
-		const FString Key = Base + TEXT("|") + KeyOf(Words);
+		FString Key = Base + TEXT("|") + KeyOf(Words);
 		const TArray<FClip>* Takes = Lines.Find(Key);
+		// (The words on the screen are spelt one way now, American; the recordings are listed as they were first written.)
+		if (!Takes) { Key = Key.Replace(TEXT("gray"), TEXT("grey")).Replace(TEXT("curb"), TEXT("kerb")).Replace(TEXT("meters"), TEXT("metres")); Takes = Lines.Find(Key); }
 		if (!Takes || Takes->Num() == 0) { return false; }
 		int32& Was = Last.FindOrAdd(Key, INDEX_NONE);
 		int32 i = FMath::RandRange(0, Takes->Num() - 1);

@@ -132,6 +132,9 @@ public:
 	bool IsAlive() const { return State != EZSCivState::Dead; }
 	/** Already counted among the wounded (so a man wounded and then killed is one person, not two). */
 	bool bWoundCounted = false;
+	/** The team has told this one to stay down. */
+	bool bToldToStay = false;
+	bool IsWoman() const;
 	EZSCivState GetState() const { return State; }
 	FVector GetChestLocation() const;
 

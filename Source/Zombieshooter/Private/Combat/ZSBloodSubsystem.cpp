@@ -1,5 +1,6 @@
 #include "Combat/ZSBloodSubsystem.h"
 #include "Combat/ZSGoreSubsystem.h"
+#include "Core/ZSGameUserSettings.h"
 #include "Raid/ZSRaidGunFX.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Kismet/GameplayStatics.h"
@@ -78,6 +79,9 @@ namespace
 	{
 		return LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("%s%s.%s"), MatPath, Name, Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
+
+	/** BLOOD OFF in the settings. (The switch was there, and nothing ever asked it. Round 10.) */
+	bool NoBlood() { return UZSGameUserSettings::Get()->GoreLevel <= 0; }
 
 	USoundBase* LoadCue(const TCHAR* Name)
 	{
@@ -170,6 +174,7 @@ UZSBloodSubsystem::FParticle* UZSBloodSubsystem::AddParticle(EKind Kind)
 
 void UZSBloodSubsystem::SpawnHitBlood(const FVector& Location, const FVector& Direction, float Intensity)
 {
+	if (NoBlood()) { SpawnDust(Location, Direction * 60.f, 0.5f); return; }      // (BLOOD OFF in the settings: a puff of dust out of the cloth)
 	if (!UZSGoreSubsystem::BloodEnabled())
 	{
 		return;
@@ -272,6 +277,7 @@ void UZSBloodSubsystem::SpawnHitBlood(const FVector& Location, const FVector& Di
 
 void UZSBloodSubsystem::SpawnDrip(const FVector& Location, const FVector& Velocity, int32 Count)
 {
+	if (NoBlood()) { return; }
 	if (!UZSGoreSubsystem::BloodEnabled())
 	{
 		return;
@@ -590,6 +596,7 @@ void UZSBloodSubsystem::ApplyPoolLook()
 
 void UZSBloodSubsystem::SpawnPool(const FVector& Location)
 {
+	if (NoBlood()) { return; }
 	if (!UZSGoreSubsystem::BloodEnabled())
 	{
 		return;
@@ -660,6 +667,7 @@ UZSBloodSubsystem::FDecalSlot* UZSBloodSubsystem::NextSlot(TArray<FDecalSlot>& P
 
 void UZSBloodSubsystem::SpawnSplat(const FVector& Location, const FVector& Normal, float Size)
 {
+	if (NoBlood()) { return; }
 	EnsureResources();
 	UMaterialInterface* Wet = PackBlood(false);
 	FDecalSlot* Slot = NextSlot(BloodDecals, NextBlood, MaxBloodDecals, Wet ? Wet : SplatMaterial.Get());
@@ -1189,6 +1197,7 @@ UMaterialInterface* UZSBloodSubsystem::SplatterDecal(bool bOil)
 
 void UZSBloodSubsystem::PlaceSplat(const FVector& Location, const FVector& Normal, float Size, const FVector& Along, float Aspect, UMaterialInterface* Material, float Grow0, float GrowRate)
 {
+	if (NoBlood()) { return; }
 	FDecalSlot* Slot = NextSlot(BloodDecals, NextBlood, MaxBloodDecals, Material);
 	if (!Slot)
 	{
@@ -1219,6 +1228,7 @@ void UZSBloodSubsystem::PlaceSplat(const FVector& Location, const FVector& Norma
 
 void UZSBloodSubsystem::PlacePool(const FVector& Ground, const FVector& Normal, float Size, bool bOil, float GrowRate)
 {
+	if (NoBlood()) { return; }
 	UMaterialInterface* Wet = bOil ? OilPool.Get() : DustPool ? DustPool.Get() : PackBlood(true);
 	if (DustPool) { Size *= 0.72f; }
 	if (!Wet)
@@ -1265,6 +1275,7 @@ UZSBloodSubsystem::FVictim* UZSBloodSubsystem::VictimFor(APawn* Who, bool bAdd)
 
 void UZSBloodSubsystem::AddWoundMark(FVictim& V, const FVector& Where, FName Bone, const FVector& Dir, float Radius)
 {
+	if (NoBlood()) { return; }
 	const ACharacter* Ch = Cast<ACharacter>(V.Who.Get());
 	USkeletalMeshComponent* M = Ch ? Ch->GetMesh() : nullptr;
 	const USkeletalMesh* Asset = M ? M->GetSkeletalMeshAsset() : nullptr;
@@ -1353,6 +1364,7 @@ void UZSBloodSubsystem::AddWoundMark(FVictim& V, const FVector& Where, FName Bon
 
 void UZSBloodSubsystem::SpawnRichHit(const FVector& Location, const FVector& Dir, float Intensity)
 {
+	if (NoBlood()) { return; }
 	UWorld* World = GetWorld();
 	EnsureRich();
 	const float Amount = FMath::Clamp(CVarBloodAmount.GetValueOnGameThread(), 0.3f, 3.f);

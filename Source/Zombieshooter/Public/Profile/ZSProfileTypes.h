@@ -185,6 +185,8 @@ struct FZSSealState
 	UPROPERTY(SaveGame) int32 Intel = 0;
 	UPROPERTY(SaveGame) int32 BestPay = 0;
 	UPROPERTY(SaveGame) float Fastest = 0.f;
+	/** The same for each operation (AZSGameMode_Seal::GetOperation). */
+	UPROPERTY(SaveGame) TMap<int32, float> FastestBy;
 };
 
 /**

@@ -159,6 +159,14 @@ public:
 	FString OpsVerdict;
 	int32 OpsVerdictKind = 0;
 	double OpsVerdictTime = -100.0;
+	/** The man in the crowd who has been named (the HUD stops calling him a civilian). */
+	TWeakObjectPtr<AActor> OpsNamed;
+	/** ProgressLabel asks for a button; E and the pad's X do that here, and nothing else. */
+	bool bProgressAsk = false;
+	/** The label says something that no button answers (and so takes none away from him). */
+	bool bProgressSay = false;
+	/** Kuwait: the case went off with all of them in the building (the end page must not say they are still up). */
+	bool bBlownUp = false;
 	/** The part of the city his telephone was last heard in. */
 	FVector OpsArea = FVector::ZeroVector;
 	float OpsAreaRadius = 0.f;
@@ -503,6 +511,10 @@ protected:
 public:
 	/** A partner shot down who can still be helped up. */
 	void NotifySoldierDown(AZSRaidSoldier* Soldier);
+	/** Whether a man of the team who is hit lies there waiting to be helped up (not where nobody can reach him). */
+	virtual bool CanHelpMen() const { return true; }
+	/** The man they came for fell to the player himself. */
+	bool bBrokerByYou = false;
 	/** A grenade has gone off: what it does to the men of the raid (the grenade itself deals with its thrower). */
 	void GrenadeBlast(const FVector& Where, float Radius, AController* By, AActor* Grenade);
 	/** Blasts from this actor (an enemy tank's shells) are the other side's, under the mission's rules. */
@@ -575,6 +587,8 @@ protected:
 	double LastMuzzleWarning = -100.0;
 	AZSRaidCivilian* SpawnCivilian(const FVector2D& Home, float Yaw, const FVector2D& Shelter, bool bStays, TArray<FVector2D> Walk, int32 Look, float FloorZ, uint8 Job = 0);
 	void CallOffForCivilian(bool bKilled);
+	/** The phase it ends in when it is called off (the SEAL raids close their books here as after any other loss). */
+	virtual void EndCalledOff() { SetPhase(EZSRaidPhase::Failed); }
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidCivilian>> Civilians;
 	bool bCiviliansSpawned = false;
 	bool bVillageCalled = false;
@@ -614,6 +628,8 @@ protected:
 	bool bOutroRolling = false;
 	float AllAboardAt = -1.f;
 	FVector SquadStartPlace(int32 Index) const;
+	/** PAPER KITE: the man in the crowd the team has named as the one to shoot: nobody calls him a civilian any more. */
+	virtual bool IsNamedTarget(const AActor* Who) const;
 	UPROPERTY(Transient) TObjectPtr<class AZSRaidTruck> Truck;
 	/** Assets kept loaded for the whole mission: the ride in's vehicle comes back for the extraction, and loading its
 	 *  parts afresh then stalled the game for half a second. */

@@ -1,9 +1,11 @@
 // The city and the rooftop on the HUD: the clock that runs out, the man they are after, the wind and the range.
 #include "UI/ZSHUD.h"
+#include "Core/ZSGameUserSettings.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Canvas.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/ZSPlayerCharacter.h"
+#include "Player/ZSPlayerController.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Seal/ZSSealMenus.h"
@@ -17,6 +19,7 @@ void AZSHUD::DrawOps(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Char
 	const double Now = GetWorld()->GetTimeSeconds();
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const APlayerController* PC = GetOwningPlayerController();
+	if (const AZSPlayerController* MenuPC = Cast<AZSPlayerController>(PC); MenuPC && MenuPC->IsMenuOpen()) { return; }      // (the clock and the man's description lay over the pause menu's rows)
 	const UZSWeaponComponent* Gun = Char->GetWeaponComponent();
 	const bool bGlass = Gun && Gun->GetADSAlpha() > 0.6f;
 	UFont* Cond = ZSFonts::Condensed();
@@ -72,8 +75,7 @@ void AZSHUD::DrawOps(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Char
 	if (GS->Defuse.bOn)
 	{
 		const AZSGameState_Raid::FDefuse& D = GS->Defuse;
-		const bool bPad = PC && PC->IsInputKeyDown(EKeys::Gamepad_LeftX);
-		(void)bPad;
+
 		for (int32 i = 0; i < D.Wires.Num(); ++i)
 		{
 			const AZSGameState_Raid::FDefuse::FWire& Wr = D.Wires[i];
@@ -90,22 +92,22 @@ void AZSHUD::DrawOps(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Char
 		}
 		// (Paper: ink on a yellowed sheet, a tape across its top.)
 		const FLinearColor Sheet(FColor(214, 201, 164)), Ink(FColor(38, 34, 30)), InkRed(FColor(134, 32, 22));
-		const float PW = 330.f * Scale, PX = W - PW - 0.045f * W, PY = 0.085f * H, Row = 30.f * Scale, PH = 78.f * Scale + Row * D.Notes.Num() + (D.Missing > 0 ? 30.f * Scale : 0.f);
+		const float PW = 400.f * Scale, PX = W - PW - 0.035f * W, PY = 0.085f * H, Row = 35.f * Scale, PH = 78.f * Scale + Row * D.Notes.Num() + (D.Missing > 0 ? 32.f * Scale : 0.f);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), PX + 5.f * Scale, PY + 6.f * Scale, PW, PH);
 		DrawRect(Sheet, PX, PY, PW, PH);
 		DrawRect(FLinearColor(0.75f, 0.72f, 0.58f, 0.75f), PX + PW * 0.37f, PY - 9.f * Scale, PW * 0.26f, 20.f * Scale);
 		DrawText(TEXT("HIS NOTES"), InkRed, PX + 18.f * Scale, PY + 18.f * Scale, Cond, 1.2f * Scale);
 		DrawRect(Ink, PX + 18.f * Scale, PY + 46.f * Scale, PW - 36.f * Scale, 1.5f * Scale);
 		float NY = PY + 56.f * Scale;
-		for (const AZSGameState_Raid::FDefuse::FNote& N : D.Notes) { DrawText(N.Text, Ink, PX + 18.f * Scale, NY, Cond, 1.12f * Scale); NY += Row; }
-		if (D.Missing > 0) { DrawText(FString::Printf(TEXT("%d MORE PAGE%s SOMEWHERE IN THE BUILDING"), D.Missing, D.Missing == 1 ? TEXT("") : TEXT("S")), InkRed, PX + 18.f * Scale, NY + 4.f * Scale, Cond, 0.86f * Scale); }
-		const FString Help = TEXT("A  D   CHOOSE        LEFT MOUSE   CUT        E   STEP BACK");
+		for (const AZSGameState_Raid::FDefuse::FNote& N : D.Notes) { DrawText(N.Text, Ink, PX + 18.f * Scale, NY, Cond, 1.34f * Scale); NY += Row; }
+		if (D.Missing > 0) { DrawText(FString::Printf(TEXT("%d MORE PAGE%s SOMEWHERE IN THE BUILDING"), D.Missing, D.Missing == 1 ? TEXT("") : TEXT("S")), InkRed, PX + 18.f * Scale, NY + 4.f * Scale, Cond, 1.0f * Scale); }
+		const FString Help = PadInHand(PC) ? TEXT("D-PAD   CHOOSE        RT   CUT        B   STEP BACK") : TEXT("A  D   CHOOSE        LEFT MOUSE   CUT        E   STEP BACK");
 		const FVector2D Hz = Size(Help, 1.f * Scale);
 		DrawRect(FLinearColor(0.012f, 0.014f, 0.018f, 0.6f), (W - Hz.X) * 0.5f - 14.f * Scale, 0.90f * H - 5.f * Scale, Hz.X + 28.f * Scale, Hz.Y + 10.f * Scale);
 		Put(Help, Bone, (W - Hz.X) * 0.5f, 0.90f * H, 1.f * Scale);
 		const FString Bad = FString::Printf(TEXT("WRONG WIRES  %d OF 3"), D.Mistakes);
-		if (D.Mistakes > 0) { const FVector2D Bz = Size(Bad, 1.05f * Scale); Put(Bad, Red, (W - Bz.X) * 0.5f, 0.86f * H, 1.05f * Scale); }
-		if (const float Ago = float(Now - D.FlashAt); D.FlashAt > 0.0 && Ago < 0.9f) { DrawRect(FLinearColor(0.75f, 0.04f, 0.02f, 0.38f * (1.f - Ago / 0.9f)), 0.f, 0.f, W, H); }
+		if (D.Mistakes > 0) { const FVector2D Bz = Size(Bad, 1.05f * Scale); Put(Bad, Red, (W - Bz.X) * 0.5f, 0.15f * H, 1.05f * Scale); }      // (under the clock it cost him: lower down the words over the radio lay on it)
+		if (const float Ago = float(Now - D.FlashAt); D.FlashAt > 0.0 && Ago < 0.9f) { DrawRect(FLinearColor(0.75f, 0.04f, 0.02f, (UZSGameUserSettings::Get()->bReduceFlashes ? 0.12f : 0.38f) * (1.f - Ago / 0.9f)), 0.f, 0.f, W, H); }
 	}
 	// ---- The lake: how well he is seen, how well he is heard, and who is about to say so ----
 	if (GS->StealthLight >= 0.f)
@@ -216,7 +218,7 @@ void AZSHUD::DrawXP(const AZSGameState_Raid* GS, float Scale)
 	if (Age < 0.f || Age > Long || GS->LevelMade <= 0) { return; }
 	const float In = FMath::InterpEaseOut(0.f, 1.f, FMath::Clamp(Age / 0.28f, 0.f, 1.f), 3.f), Al = In * FMath::Clamp((Long - Age) / 0.6f, 0.f, 1.f);
 	const bool bClock = GS->OpsClockEnd > 0.0;
-	const float PW = 430.f * Scale, PH = 96.f * Scale, X = (W - PW) * 0.5f, Y = (bClock ? 0.165f : 0.095f) * H - 10.f * Scale * (1.f - In);
+	const float PW = 430.f * Scale, PH = 96.f * Scale, X = (W - PW) * 0.5f, Y = (GS->StealthKnown > 0.f && GS->StealthKnown < 1.f ? 0.215f : bClock ? 0.165f : 0.095f) * H - 10.f * Scale * (1.f - In);
 	DrawRect(FLinearColor(0.012f, 0.014f, 0.018f, 0.62f * Al), X, Y, PW, PH);
 	DrawRect(FLinearColor(Sand.R, Sand.G, Sand.B, Al), X + PW * 0.5f * (1.f - In), Y, PW * In, 2.5f * Scale);
 	const FString Head = GS->bNewRank ? TEXT("LEVEL UP  -  PROMOTED") : TEXT("LEVEL UP");

@@ -71,6 +71,7 @@ static TAutoConsoleVariable<FString> CVarZSAimIronPaint(TEXT("zs.Aim.IronPaint")
 	TEXT("Round 6: empty = the iron sights' own rear and front parts wear their imported steel (M_ZS_IronSight); three numbers (linear R G B, e.g. 0.028 0.028 0.031) = painted that colour with the game's paint material instead. Read when a gun is built."));
 #include "Sound/SoundBase.h"
 #include "Weapons/ZSWeaponCatalog.h"
+#include "UI/ZSHUD.h"
 #include "Weapons/ZSWeaponComponent.h"
 #include "Raid/ZSRaidGunFX.h"
 #include "Raid/ZSGameMode_Raid.h"
@@ -992,7 +993,7 @@ static TAutoConsoleVariable<int32> CVarZSAmmoUnlimited(TEXT("zs.Ammo.Unlimited")
 
 bool AZSWeaponBase::HasInfiniteReserve() const
 {
-	if (AZSRaidTerrain::IsSealTheatre() && UZSGameUserSettings::Get()->bCombatLoad) { return false; }
+	if (AZSRaidTerrain::IsSealTheatre() && UZSGameUserSettings::bCombatLoadNow) { return false; }
 	return Stats.WeaponClass == EZSWeaponClass::Pistol || CVarZSAmmoUnlimited.GetValueOnAnyThread() != 0;
 }
 
@@ -1093,7 +1094,11 @@ void AZSWeaponBase::PlayMuzzleFlash()
 		CVarFPFlashLight.GetValueOnGameThread().Replace(TEXT("_"), TEXT(" ")).ParseIntoArrayWS(Parts);
 		for (int32 i = 0; i < 2 && i < Parts.Num(); ++i) { EyeLight[i] = FMath::Max(0.f, FCString::Atof(*Parts[i])); }
 	}
-	OwnLightScale = Own * NearLens * ((bMine && bInRaid) ? EyeLight[0] * (bOwnEyes ? FMath::FRandRange(0.75f, 1.25f) : 1.f) : 1.f);
+	// (His eye at a scope's glass: the flash is behind the tube and the can, and drawn in the glass it filled it yellow at every shot.)
+	const AZSHUD* Hud = bOwnEyes && EyeOwner->GetController<APlayerController>() ? Cast<AZSHUD>(EyeOwner->GetController<APlayerController>()->GetHUD()) : nullptr;
+	const bool bSoft = bInRaid && UZSGameUserSettings::Get()->bReduceFlashes;      // (REDUCE FLASHES: it did nothing out here)
+	const float InGlass = (Hud && Hud->IsGlassUp() ? 0.16f : 1.f) * (bSoft ? 0.3f : 1.f);
+	OwnLightScale = Own * NearLens * InGlass * ((bMine && bInRaid) ? EyeLight[0] * (bOwnEyes ? FMath::FRandRange(0.75f, 1.25f) : 1.f) : 1.f);
 	if (bInRaid)
 	{
 		// (No glint and a shorter reach: from half a metre the flash burnt the edge of the wall beside One into a white
@@ -1142,7 +1147,7 @@ void AZSWeaponBase::PlayMuzzleFlash()
 			FlashAt = Shooter->ViewModelVisualLocation(FlashAt, &FlashDepth);
 			FlashDepth = FMath::Clamp(FlashDepth, 0.4f, 1.f);
 		}
-		if (ZSRaidGunFX::Muzzle(this, Stats.WeaponClass, FlashAt, Aim, WeaponMesh, (Stats.PelletCount > 1 ? 1.1f : 1.f) * Own * FlashDepth * (bOwnEyes ? FMath::Lerp(0.6f, 1.f, FMath::Clamp(MuzzleFlashScale * 2.f - 1.f, 0.f, 1.f)) : 1.f), Tint))
+		if (ZSRaidGunFX::Muzzle(this, Stats.WeaponClass, FlashAt, Aim, WeaponMesh, (Stats.PelletCount > 1 ? 1.1f : 1.f) * Own * FlashDepth * InGlass * (bOwnEyes ? FMath::Lerp(0.6f, 1.f, FMath::Clamp(MuzzleFlashScale * 2.f - 1.f, 0.f, 1.f)) : 1.f), Tint))
 		{
 			return;
 		}

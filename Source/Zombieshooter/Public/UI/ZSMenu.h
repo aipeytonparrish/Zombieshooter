@@ -18,6 +18,8 @@ struct FZSMenuItem
 	TFunction<void()> OnSelect;
 	/** Called when the highlight lands on this row (the gunsmith tries the attachment / camo on the gun). */
 	TFunction<void()> OnFocus;
+	/** A setting: left and right on its row change it (-1 less, 1 more), as well as a press. */
+	TFunction<void(int32)> OnTurn;
 	/** Optional picture (texture object path): a map's thumbnail in the detail panel, or the item's picture on a grid
 	 *  page's tile (UI/ZSIcons.h). Several paths split by '|' are tried in order (a fallback when a picture is missing). */
 	FString Image;

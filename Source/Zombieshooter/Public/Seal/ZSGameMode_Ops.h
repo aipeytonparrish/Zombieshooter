@@ -131,6 +131,8 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual TArray<FZSInventoryWeapon> GetLoadoutWeapons() const override;
 	virtual void NotifySoldierDied(AZSRaidSoldier* Soldier, AController* Killer) override;
+	/** (They are across the city, at the bomb: nobody gets to a man who lies there.) */
+	virtual bool CanHelpMen() const override { return false; }
 	virtual bool DevExtra(const FString& What, float A) override;
 
 protected:

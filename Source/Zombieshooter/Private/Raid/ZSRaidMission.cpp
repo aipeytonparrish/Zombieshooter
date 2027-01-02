@@ -6,6 +6,7 @@
 #include "Raid/ZSVoices.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Raid/ZSRaidTerrain.h"
+#include "Seal/ZSSealMap.h"
 #include "Raid/ZSRaidLayout.h"
 #include "Raid/ZSRaidSoldier.h"
 #include "Raid/ZSRaidCompound.h"
@@ -60,13 +61,30 @@ namespace
 	}
 }
 
+bool AZSGameMode_Raid::IsNamedTarget(const AActor* Who) const
+{
+	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	return Who && GS && GS->OpsNamed.Get() == Who;
+}
+
 FVector AZSGameMode_Raid::SquadStartPlace(int32 Index) const
 {
 	// The wedge behind the leader, where he starts.
 	static const FVector2D Offsets[] = { FVector2D(-230.f, -270.f), FVector2D(-230.f, 270.f), FVector2D(-480.f, 0.f) };
 	const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
 	const FVector2D Off = Offsets[FMath::Clamp(Index, 0, 2)];
-	const FVector At = (Me ? Me->GetActorLocation() : FVector(ZSRaidLayout::DropOff, 0.f)) + FRotator(0.f, Me ? Me->GetActorRotation().Yaw : 0.f, 0.f).RotateVector(FVector(Off.X, Off.Y, 0.f));
+	FVector At = (Me ? Me->GetActorLocation() : FVector(ZSRaidLayout::DropOff, 0.f)) + FRotator(0.f, Me ? Me->GetActorRotation().Yaw : 0.f, 0.f).RotateVector(FVector(Off.X, Off.Y, 0.f));
+	// (Inside the fence round the map: by the lake you come ashore two metres from it, and the team began standing in it, stuck,
+	// until the leader was half way up the beach. Round 10.)
+	if (AZSRaidTerrain::IsSealTheatre() && AZSSealMap::GetPlaceNow() != 0)
+	{
+		const FBox2D A = AZSSealMap::Layout().Area;
+		if (A.bIsValid && A.GetExtent().X > 500.0 && A.GetExtent().Y > 500.0)
+		{
+			At.X = FMath::Clamp(At.X, A.Min.X + 70.0, A.Max.X - 70.0);
+			At.Y = FMath::Clamp(At.Y, A.Min.Y + 70.0, A.Max.Y - 70.0);
+		}
+	}
 	return FVector(At.X, At.Y, AZSRaidTerrain::HeightAt(At.X, At.Y));
 }
 
@@ -185,7 +203,19 @@ void AZSGameMode_Raid::SetPhase(EZSRaidPhase NewPhase)
 				}
 			}
 			GS->Verdict = MakeVerdict();
+			// (A mission called off over the people in it: "next time, sooner" is not what command would say to that.)
+			if (NewPhase == EZSRaidPhase::Failed && (GS->CiviliansKilled > 0 || GS->CiviliansHurt > 1) && AZSRaidTerrain::IsSealTheatre()) { GS->Verdict = TEXT("Those were the people we came for. Remember them next time."); }
 			UE_LOG(LogZS, Log, TEXT("Raid debrief: %s"), *GS->Verdict);
+			// (And says it, as the words come up on the page: some were recorded, and none was ever heard.)
+			if (AZSRaidTerrain::IsSealTheatre() && !GS->Verdict.IsEmpty())
+			{
+				FTimerHandle Later;
+				GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this]()
+				{
+					const AZSGameState_Raid* Now = GetGameState<AZSGameState_Raid>();
+					if (UZSVoices* Voices = Now ? UZSVoices::Get(this) : nullptr) { Voices->Say(TEXT("ANCHOR"), Now->Verdict, nullptr, true); }
+				}), 3.6f, false);
+			}
 		}
 		break;
 	}
@@ -281,6 +311,16 @@ void AZSGameMode_Raid::NudgeTowardObjective()
 	const float Metres = To.Size2D() / 100.f;
 	const float Rel = FMath::FindDeltaAngleDegrees(PC->GetControlRotation().Yaw, To.Rotation().Yaw);
 	const TCHAR* Way = FMath::Abs(Rel) < 40.f ? TEXT("dead ahead") : (FMath::Abs(Rel) > 140.f ? TEXT("behind you") : (Rel > 0.f ? TEXT("on your right") : TEXT("on your left")));
+	if (AZSRaidTerrain::IsSealTheatre())
+	{
+		// (What is on the screen is what he says: the place and the floor were never spoken, and the marker shows both.)
+		FString Turn = Way;
+		Turn[0] = FChar::ToUpper(Turn[0]);
+		const TCHAR* First[] = { TEXT("One, we need to move."), TEXT("Eyes up, One."), TEXT("Clock's running.") };
+		Radio(SquadVoice(), FString::Printf(TEXT("%s %s, %.0f meters."), First[Nudges % 3], *Turn, Metres));
+		++Nudges;
+		return;
+	}
 	// (Floors only inside the compound's walls: out on the sand a point up a dune is "up the rise", not a floor.)
 	const bool bIndoorsish = FMath::Abs(GS->ObjectivePoint.X) < ZSRaidLayout::CompoundHalfX && FMath::Abs(GS->ObjectivePoint.Y) < ZSRaidLayout::CompoundHalfY;
 	const TCHAR* Floor = bIndoorsish ? (To.Z > 230.f ? TEXT(", one floor up") : (To.Z < -280.f ? TEXT(", below us") : TEXT("")))
@@ -297,9 +337,9 @@ void AZSGameMode_Raid::NudgeTowardObjective()
 	FString Line;
 	switch (Nudges % 3)
 	{
-	case 0: Line = FString::Printf(TEXT("One, we need to move. %s, %s, %.0f metres%s."), *Place, Way, Metres, Floor); break;
-	case 1: Line = FString::Printf(TEXT("Eyes up, One. %s is %s, %.0f metres%s."), *Place, Way, Metres, Floor); break;
-	default: Line = FString::Printf(TEXT("Clock's running. %s: %.0f metres, %s%s."), *Place, Metres, Way, Floor); break;
+	case 0: Line = FString::Printf(TEXT("One, we need to move. %s, %s, %.0f meters%s."), *Place, Way, Metres, Floor); break;
+	case 1: Line = FString::Printf(TEXT("Eyes up, One. %s is %s, %.0f meters%s."), *Place, Way, Metres, Floor); break;
+	default: Line = FString::Printf(TEXT("Clock's running. %s: %.0f meters, %s%s."), *Place, Metres, Way, Floor); break;
 	}
 	++Nudges;
 	Radio(SquadVoice(), Line);

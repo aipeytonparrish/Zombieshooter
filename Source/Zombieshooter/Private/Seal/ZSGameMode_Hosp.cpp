@@ -6,6 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/ZSCharacterCatalog.h"
 #include "Core/ZSGameUserSettings.h"
+#include "UI/ZSHUD.h"
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -193,6 +194,7 @@ void AZSGameMode_Hosp::SetStep(EStep New)
 	else if (New == EStep::Case)
 	{
 		GS->SideJobs.Reset();
+		MarkPages();      // (the page he still lacks is what he needs now: its mark went out the moment he found the case)
 		SetObjective(LOCTEXT("HospCase", "Make the bomb safe"), LOCTEXT("HospCaseL", "THE BOMB"), CaseAt() + FVector(0.0, 0.0, 165.0));
 	}
 	else
@@ -225,8 +227,17 @@ void AZSGameMode_Hosp::PointOn(const FVector& From)
 	}
 	GS->SideJobs.Reset();
 	for (int32 i = 0; i < Rooms; ++i) { if (i != Goal && !(Looked & (1 << i))) { GS->SideJobs.Add({ RoomAt(i) + FVector(0.0, 0.0, 150.0), RoomName[i], true }); } }
-	for (int32 i = 0; i < Paper.Num(); ++i) { if (Paper[i]) { GS->SideJobs.Add({ Paper[i]->GetActorLocation() + FVector(0.0, 0.0, 40.0), TEXT("HIS NOTES"), true }); } }
+	MarkPages();
 	if (Goal >= 0) { SetObjective(LOCTEXT("HospFind", "Find the bomb"), FText::FromString(RoomName[Goal]), RoomAt(Goal) + FVector(0.0, 0.0, 150.0), true); }
+}
+
+void AZSGameMode_Hosp::MarkPages()
+{
+	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (!GS) { return; }
+	GS->SideJobs.RemoveAll([](const AZSGameState_Raid::FSideJob& J) { return J.Label == TEXT("HIS NOTES") || J.Label == TEXT("THE OFFICER"); });
+	for (int32 i = 0; i < Paper.Num(); ++i) { if (Paper[i]) { GS->SideJobs.Add({ Paper[i]->GetActorLocation() + FVector(0.0, 0.0, 40.0), TEXT("HIS NOTES"), true }); } }
+	if (Broker && !Broker->IsFit() && !(Found & (1u << 3))) { GS->SideJobs.Add({ Broker->GetActorLocation(), TEXT("THE OFFICER"), true }); }
 }
 
 void AZSGameMode_Hosp::TickSearch(float Dt, AZSPlayerCharacter* Me)
@@ -261,7 +272,7 @@ void AZSGameMode_Hosp::TickPages(AZSPlayerCharacter* Me)
 		Found |= 1u << Which;
 		Radio(TEXT("DOC"), Which == 3 ? TEXT("He had a page on him. It is about the wires.") : TEXT("Got a page of his notes. It is about the wires."));
 		UE_LOG(LogZS, Log, TEXT("AMBER WARD: page %d found; %d orders still fit."), Which, Puzzle.StillPossible(Found));
-		if (Step == EStep::Search) { PointOn(P); }
+		if (Step == EStep::Search) { PointOn(P); } else { MarkPages(); }
 		TellScreen();
 	};
 	for (int32 i = 0; i < Paper.Num(); ++i)
@@ -276,7 +287,7 @@ void AZSGameMode_Hosp::TickPages(AZSPlayerCharacter* Me)
 	if (Broker && !(Found & (1u << 3)) && !Broker->IsFit())
 	{
 		const FVector At = Broker->GetActorLocation();
-		if (!bOfficerWord) { bOfficerWord = true; if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->bBrokerDown = true; if (Step == EStep::Search) { GS->SideJobs.Add({ At, TEXT("THE OFFICER"), true }); } } }
+		if (!bOfficerWord) { bOfficerWord = true; if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->bBrokerDown = true; } MarkPages(); }
 		if (FVector::Dist2D(P, At) < 220.0 && FMath::Abs(P.Z - At.Z) < 260.0) { Take(3); }
 	}
 }
@@ -367,7 +378,7 @@ void AZSGameMode_Hosp::CutWire(int32 Wire)
 		Device->Jolt();
 		Cue(TEXT("ZS_DeviceWrong"), 0.8f);
 		const double Cost = Hard() ? 45.0 : 30.0;
-		ClockEnd = Mistakes >= 3 ? Now : FMath::Max(Now + 4.0, ClockEnd - Cost);
+		ClockEnd = Mistakes >= 3 ? Now : FMath::Max(FMath::Min(ClockEnd, Now + 4.0), ClockEnd - Cost);      // (four seconds' grace, and never more than there was)
 		GS->OpsClockEnd = ClockEnd;
 		UE_LOG(LogZS, Log, TEXT("AMBER WARD: %s was wrong, mistake %d; %.0f s left."), FZSWirePuzzle::ColourName(C), Mistakes, ClockEnd - Now);
 		if (Mistakes < 3) { Radio(SquadVoice(), Mistakes == 1 ? TEXT("It jumped! The clock just lost time. Read the notes again.") : TEXT("One more like that and we are all done. Take your time. Not too much of it.")); }
@@ -387,9 +398,10 @@ void AZSGameMode_Hosp::TickCase(float Dt, AZSPlayerCharacter* Me)
 	{
 		const FVector D = CaseAt() - Me->GetActorLocation();
 		const bool bNear = D.Size2D() < 190.0 && FMath::Abs(D.Z) < 200.0 && Now - LeftAt > 0.8;
-		GS->ProgressLabel = bNear ? TEXT("E   WORK ON IT") : TEXT("");
+		GS->bProgressAsk = bNear;
+		GS->ProgressLabel = bNear ? (AZSHUD::PadInHand(PC) ? TEXT("X   WORK ON IT") : TEXT("E   WORK ON IT")) : TEXT("");
 		GS->ConfirmProgress = bNear ? 0.02f : 0.f;
-		if (bNear && !bMenu && (BotMode != 0 || PC->WasInputKeyJustPressed(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))) { GS->ProgressLabel.Empty(); GS->ConfirmProgress = 0.f; Kneel(Me, true); }
+		if (bNear && !bMenu && (BotMode != 0 || PC->WasInputKeyJustPressed(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))) { GS->ProgressLabel.Empty(); GS->bProgressAsk = false; GS->ConfirmProgress = 0.f; Kneel(Me, true); }
 		return;
 	}
 	if (bSafe)
@@ -438,7 +450,7 @@ void AZSGameMode_Hosp::Detonate()
 {
 	if (IsMissionOver()) { return; }
 	Blast(CaseAt() + FVector(0.0, 0.0, 90.0), 20000.f);
-	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->OpsClockEnd = -1.0; GS->Defuse.bOn = false; }
+	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->OpsClockEnd = -1.0; GS->Defuse.bOn = false; GS->bBlownUp = true; }
 	if (bKneeling) { if (AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0))) { Kneel(Me, false); } }
 	UE_LOG(LogZS, Log, TEXT("AMBER WARD: it went off."));
 	Finish(false, LOCTEXT("HospBoom", "The hospital is gone, and everybody in it."));
@@ -497,7 +509,7 @@ void AZSGameMode_Hosp::TickOps(float Dt, AZSPlayerCharacter* Me)
 		SendWave(From[HuntersSent % 4], P);
 		++HuntersSent;
 		NextHunt = Step == EStep::Out ? Now + (Hard() ? 26.0 : 36.0) : -1.0;
-		Radio(SquadVoice(), Step == EStep::Out ? TEXT("More of them, coming round the building.") : TEXT("They are coming back for it. Keep cutting. We have them."));
+		Radio(SquadVoice(), Step == EStep::Out ? TEXT("More of them, coming round the building.") : !bKneeling ? TEXT("Behind us! They are coming back for it!") : TEXT("They are coming back for it. Keep cutting. We have them."));
 	}
 }
 
@@ -520,7 +532,7 @@ void AZSGameMode_Hosp::WorkOutPay(bool bWon)
 	GS->OpsFacts.Reset();
 	GS->OpsFacts.Add({ TEXT("THE BOMB"), bSafe ? FString::Printf(TEXT("SAFE, %d:%02d LEFT"), int32(SafeWith) / 60, int32(SafeWith) % 60) : FString(TEXT("NOT MADE SAFE")), bSafe });
 	GS->OpsFacts.Add({ TEXT("WRONG WIRES"), Mistakes > 0 ? FString::FromInt(Mistakes) : FString(TEXT("NONE")), Mistakes == 0 });
-	GS->OpsFacts.Add({ TEXT("PAGES OF HIS NOTES"), FString::Printf(TEXT("%d OF %d"), FMath::CountBits(uint64(Found)), Pages), true });
+	GS->OpsFacts.Add({ TEXT("PAGES OF HIS NOTES"), FString::Printf(TEXT("%d OF %d"), FMath::CountBits(uint64(Found)), Pages), Found != 0 });
 	if (!bWon) { return; }
 	Pay.Emplace(TEXT("THE HOSPITAL"), 8000);
 	if (Mistakes == 0) { Pay.Emplace(TEXT("STEADY HANDS"), 2500); }
@@ -528,6 +540,7 @@ void AZSGameMode_Hosp::WorkOutPay(bool bWon)
 	if (GS->CiviliansHurt + GS->CiviliansKilled == 0) { Pay.Emplace(TEXT("NO PATIENT HURT"), 1500); }
 	if (GS->SquadUp >= GS->SquadTotal) { Pay.Emplace(TEXT("EVERYONE HOME"), 2000); }
 	if (Hard()) { Pay.Emplace(TEXT("HARDCORE"), 2000); }
+	if (UZSGameUserSettings::bCombatLoadNow) { Pay.Emplace(TEXT("COMBAT LOAD"), 1000); }
 }
 
 FString AZSGameMode_Hosp::MakeVerdict() const

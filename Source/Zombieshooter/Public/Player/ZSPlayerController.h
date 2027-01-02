@@ -461,6 +461,9 @@ private:
 	TArray<FZSMenuPage> MenuStack;
 	bool bConfirmAbandon = false;
 	bool bConfirmRestart = false;
+	bool bConfirmQuit = false;
+	/** Whatever the pause menu was asking twice about: never mind. */
+	void ForgetConfirms();
 	uint32 MenuGeneration = 0;
 	FString LastFocusKey;
 	FString PendingFocusKey;

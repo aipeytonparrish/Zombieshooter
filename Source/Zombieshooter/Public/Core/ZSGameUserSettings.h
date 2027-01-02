@@ -145,6 +145,8 @@ public:
 	/** The raid: only the magazines he carries (false: they never run out). */
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Rules")
 	bool bCombatLoad = false;
+	/** The same as it was when this raid began: changed half way through, it waits for the next one (and so does its pay). */
+	static inline bool bCombatLoadNow = false;
 
 	/** The raid: false = men who aim slower and hit softer; true = as it was built. */
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Rules")

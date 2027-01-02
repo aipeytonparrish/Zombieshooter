@@ -571,6 +571,7 @@ void AZSGameMode_Raid::NotifySoldierDied(AZSRaidSoldier* Soldier, AController* K
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>(); GS && (Garrison.Contains(Soldier) || Soldier == Broker || Pursuit.Contains(Soldier)) && !IsMissionOver())
 	{
 		(bByYou ? GS->KillsByYou : GS->KillsBySquad) += 1;
+		bBrokerByYou |= bByYou && Soldier == Broker;
 		if (Pursuit.Contains(Soldier))
 		{
 			++GS->Tally.PatrolDown;
@@ -893,15 +894,17 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		// "press KEY SECONDS": a real press, held that long (tests of what a finger does). KEY: 0 Enter, 1 Space, 2 the pad's A.
 		// (3: the pad's A by the whole way a pad's press comes in, through the window first. 2 goes straight to the player's input, which
 		// is why no test saw A fire the gun. 4: the pad's Y the same way, which turns a scope.)
-		if (A > 2.5f && FSlateApplication::IsInitialized())
+		// (5: E. 6: the pad's X. 7: the pad's cross, up.)
+		// (8: G, the grenade. 9: V, the strike. 10: the left mouse button. 11: Left Alt. 12: F. 13: F3. 14: C. 15: the pad's B.)
+		if (((A > 2.5f && A < 4.5f) || (A > 5.5f && A < 7.5f)) && FSlateApplication::IsInitialized())
 		{
-			const FKeyEvent Press(A > 3.5f ? EKeys::Gamepad_FaceButton_Top : EKeys::Gamepad_FaceButton_Bottom, FModifierKeysState(), 0, false, 0, 0);
+			const FKeyEvent Press(A > 6.5f ? EKeys::Gamepad_DPad_Up : A > 5.5f ? EKeys::Gamepad_FaceButton_Left : A > 3.5f ? EKeys::Gamepad_FaceButton_Top : EKeys::Gamepad_FaceButton_Bottom, FModifierKeysState(), 0, false, 0, 0);
 			FSlateApplication::Get().ProcessKeyDownEvent(Press);
 			FTimerHandle Up;
 			GetWorldTimerManager().SetTimer(Up, FTimerDelegate::CreateLambda([Press]() { if (FSlateApplication::IsInitialized()) { FSlateApplication::Get().ProcessKeyUpEvent(Press); } }), FMath::Max(B, 0.05f), false);
 			return;
 		}
-		const FKey Key = A > 1.5f ? EKeys::Gamepad_FaceButton_Bottom : A > 0.5f ? EKeys::SpaceBar : EKeys::Enter;
+		const FKey Key = A > 14.5f ? EKeys::Gamepad_FaceButton_Right : A > 13.5f ? EKeys::C : A > 12.5f ? EKeys::F3 : A > 11.5f ? EKeys::F : A > 10.5f ? EKeys::LeftAlt : A > 9.5f ? EKeys::LeftMouseButton : A > 8.5f ? EKeys::V : A > 7.5f ? EKeys::G : A > 4.5f ? EKeys::E : A > 1.5f ? EKeys::Gamepad_FaceButton_Bottom : A > 0.5f ? EKeys::SpaceBar : EKeys::Enter;
 		TWeakObjectPtr<APlayerController> Who(PC);
 		PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
 		FTimerHandle H;

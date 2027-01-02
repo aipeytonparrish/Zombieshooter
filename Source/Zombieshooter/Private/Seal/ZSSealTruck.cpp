@@ -226,6 +226,23 @@ void AZSSealTruck::Tick(float DeltaSeconds)
 			bRunning = false;
 		}
 		Place(DeltaSeconds, false);
+		// (Whoever stands in its way is hit by it: it drove through him as if he were not there.)
+		if (APawn* Him = UGameplayStatics::GetPlayerPawn(this, 0); Him && Speed > 250.f && GetWorld()->GetTimeSeconds() - RanOverAt > 1.5)
+		{
+			const FVector At = GetActorTransform().InverseTransformPosition(Him->GetActorLocation());
+			if (At.X > 60.f && At.X < 285.f && FMath::Abs(At.Y) < 125.f && At.Z < 260.f)
+			{
+				RanOverAt = GetWorld()->GetTimeSeconds();
+				FPointDamageEvent Ev;
+				Ev.Damage = Speed * 0.11f;
+				Ev.ShotDirection = GetActorForwardVector();
+				Ev.HitInfo.ImpactPoint = Ev.HitInfo.Location = Him->GetActorLocation();
+				AZSRaidSoldier* Wheelman = Men.IsValidIndex(CabLeft) ? Men[CabLeft].Get() : nullptr;
+				Him->TakeDamage(Ev.Damage, Ev, Wheelman ? Wheelman->GetController() : nullptr, this);
+				if (ACharacter* C = Cast<ACharacter>(Him)) { C->LaunchCharacter(GetActorRightVector() * (At.Y < 0.f ? -520.f : 520.f) + FVector(0.0, 0.0, 120.0), true, true); }
+				UE_LOG(LogZS, Log, TEXT("Seal: the pickup runs into him at %.0f cm a second."), Speed);
+			}
+		}
 	}
 	else
 	{
@@ -490,11 +507,11 @@ float AZSSealTruck::TakeDamage(float Damage, const FDamageEvent& Event, AControl
 	const AZSRaidSoldier* Theirs = By ? Cast<AZSRaidSoldier>(By->GetPawn()) : nullptr;
 	if (Theirs && Theirs->Team == EZSRaidTeam::Hostile) { return 0.f; }
 	Health -= Damage;
-	if (Health <= 0.f) { Wreck(); }
+	if (Health <= 0.f) { Wreck(By); }
 	return Damage;
 }
 
-void AZSSealTruck::Wreck()
+void AZSSealTruck::Wreck(AController* By)
 {
 	bWrecked = true;
 	Smoke = 95.f;
@@ -532,7 +549,7 @@ void AZSSealTruck::Wreck()
 			S->GetMesh()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		}
 		if (i == Gunner) { S->SetMount(nullptr, FVector::ZeroVector, FVector::ZeroVector); bOff[i] = true; }
-		S->TakeDamage(Ev.Damage, Ev, nullptr, this);
+		S->TakeDamage(Ev.Damage, Ev, By, this);      // (the men on it fell to whoever set it on fire: they counted for nobody)
 	}
 	UE_LOG(LogZS, Log, TEXT("Seal: the pickup burns, %.0f m short of its stop."), GetDistanceLeft() / 100.f);
 }

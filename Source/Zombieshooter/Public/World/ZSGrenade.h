@@ -30,10 +30,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "ZS|Grenade") float Radius = 480.f;
 
 	virtual void Tick(float DeltaSeconds) override;
+	static void Preload();
 
 private:
 	void Explode();
+	/** The raid's: a real hand grenade of steel, and no lamp on it. */
+	void DressAsFrag();
+	UFUNCTION() void OnBounce(const FHitResult& Hit, const FVector& Velocity);
 
+	UPROPERTY(Transient) TObjectPtr<class USkeletalMeshComponent> Frag;
+	int32 Bounces = 0;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USphereComponent> Collision;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Mesh;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UProjectileMovementComponent> Motion;

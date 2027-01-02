@@ -559,6 +559,13 @@ void AZSRaidCivilian::Dress()
 	}
 }
 
+bool AZSRaidCivilian::IsWoman() const
+{
+	const USkeletalMesh* M = GetMesh() ? GetMesh()->GetSkeletalMeshAsset() : nullptr;
+	const FString N = M ? M->GetName() : FString();
+	return N.Contains(TEXT("Woman")) || N.Contains(TEXT("Nurse")) || N.Contains(TEXT("PatientF"));
+}
+
 FVector AZSRaidCivilian::GetChestLocation() const
 {
 	const bool bLow = State == EZSCivState::Cower && !(BodyAnim && BodyAnim->HandsUp());
@@ -894,6 +901,17 @@ void AZSRaidCivilian::HandleDeath(UZSHealthComponent* HealthComp, AController* K
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GetMesh()->SetCollisionResponseToChannel(ZS_TRACE_WEAPON, ECR_Ignore);   // (rounds go on past a body)
 	SetActorTickEnabled(false);
+	// (What was in the hands falls with them: the hoe stayed in the air, the glass beside it.)
+	for (UStaticMeshComponent* C : Tool)
+	{
+		if (!C || !C->IsVisible()) { continue; }
+		C->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		C->SetCollisionProfileName(TEXT("PhysicsActor"));
+		C->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		C->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		C->SetCollisionResponseToChannel(ZS_TRACE_WEAPON, ECR_Ignore);
+		C->SetSimulatePhysics(true);
+	}
 	// He falls the way the round was going: shot from behind, on his face.
 	const bool bForward = FVector::DotProduct(LastHitDirection.GetSafeNormal2D(), GetActorForwardVector()) > 0.3f;
 	float Fall = 0.f;

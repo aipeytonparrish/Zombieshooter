@@ -19,7 +19,9 @@ AZSCityMan::AZSCityMan()
 
 const TCHAR* AZSCityMan::ClothesWord(int32 Look)
 {
-	return Look == 2 ? TEXT("An older man, grey beard") : Look == 4 ? TEXT("A young man, no beard") : TEXT("A man of about forty, dark beard");
+	// (What they really wear. Until 2 January 2027 "a young man, no beard" had a black beard and "about forty, dark beard" a long white
+	// one: in two missions out of three the man described did not exist.)
+	return Look == 2 ? TEXT("White beard, green vest") : Look == 4 ? TEXT("A man of about forty, dark beard") : TEXT("White beard, brown shawl");
 }
 
 const TCHAR* AZSCityMan::BagWord(int32 Bag)
@@ -86,7 +88,17 @@ void AZSCityMan::Bolt(const FVector& From)
 void AZSCityMan::Tick(float DeltaSeconds)
 {
 	// (Scared like the rest of them by shooting - except him, who does not run from it but with a purpose: Bolt.)
-	if (bHim && !bBolting && IsAlive() && (State == EZSCivState::Flee || State == EZSCivState::Cower)) { Bolt(FearFrom); }
+	// (Hit again as he runs he sank down on his knees and stayed there, the clock running out over him: he gets on with it.)
+	if (bHim && IsAlive() && (State == EZSCivState::Flee || State == EZSCivState::Cower))
+	{
+		if (!bBolting) { Bolt(FearFrom); }
+		else
+		{
+			SetState(EZSCivState::Stroll);
+			if (BodyAnim) { BodyAnim->bCower = false; }
+			NextLeg();
+		}
+	}
 	Super::Tick(DeltaSeconds);
 	if (!IsAlive() || !BodyAnim)
 	{

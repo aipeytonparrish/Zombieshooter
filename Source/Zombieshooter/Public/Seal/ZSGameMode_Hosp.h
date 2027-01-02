@@ -41,6 +41,7 @@ private:
 	enum class EStep : uint8 { Avenue, Search, Case, Out };
 	void SetStep(EStep New);
 	void PointOn(const FVector& From);
+	void MarkPages();
 	void TickSearch(float DeltaSeconds, AZSPlayerCharacter* Me);
 	void TickPages(AZSPlayerCharacter* Me);
 	/** Kneeling at it: his hands on the wires, his team at the door. */

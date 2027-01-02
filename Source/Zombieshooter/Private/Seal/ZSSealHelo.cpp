@@ -220,6 +220,8 @@ bool AZSSealHelo::Fly(const TCHAR* Flight, float From)
 	bSnap = true;
 	Heading = Keys[0].bYaw ? Keys[0].Yaw : float((At(From + 0.5f) - At(From)).Rotation().Yaw);
 	SetActorHiddenInGame(false);
+	// (It was faded out when it left: coming back for them it flew, landed and lifted off without a sound.)
+	if (Sound && !Sound->IsPlaying()) { Sound->SetVolumeMultiplier(CVarHeloVolume.GetValueOnGameThread()); Sound->Play(); }
 	Place(0.f);
 	return true;
 }
@@ -356,6 +358,25 @@ void AZSSealHelo::Tick(float DeltaSeconds)
 	TailRotor->SetRelativeRotation(FRotator(FMath::Fmod(Spin * 4.6f, 360.f), 0.f, 0.f));
 	Dust(DeltaSeconds);
 	if (bGunner) { TickGunner(DeltaSeconds); }
+	// (Nobody walks through it while it stands there. Only he is kept out: the others have their ways round it, and it has no walls.)
+	if (ACharacter* Him = IsDown() && !IsHidden() ? UGameplayStatics::GetPlayerCharacter(this, 0) : nullptr; Him && !Him->GetAttachParentActor() && Him->GetCharacterMovement()->MovementMode == MOVE_Walking)
+	{
+		FVector At = GetActorTransform().InverseTransformPosition(Him->GetActorLocation());
+		struct FHull { float Back, Front, Half; };
+		static const FHull Hulls[] = { { -250.f, 470.f, 118.f }, { -640.f, -250.f, 55.f } };
+		for (const FHull& H : Hulls)
+		{
+			const float R = Him->GetSimpleCollisionRadius();
+			if (At.Z < -60.f || At.Z > 330.f || At.X < H.Back - R || At.X > H.Front + R || FMath::Abs(At.Y) > H.Half + R) { continue; }
+			const float Side = H.Half + R - FMath::Abs(float(At.Y)), Nose = H.Front + R - float(At.X);
+			FVector Out = At;
+			if (Nose < Side) { Out.X = H.Front + R + 0.5f; } else { Out.Y = (At.Y < 0.f ? -1.f : 1.f) * (H.Half + R + 0.5f); }
+			FVector To = GetActorTransform().TransformPosition(Out);
+			To.Z = Him->GetActorLocation().Z;
+			Him->SetActorLocation(To, true);
+			break;
+		}
+	}
 }
 
 void AZSSealHelo::Dust(float Dt)
@@ -587,7 +608,8 @@ void AZSSealHelo::TickGunner(float Dt)
 	ZSRaidGunFX::Muzzle(this, EZSWeaponClass::LMG, Muzzle, Dir);
 	ZSRaidGunFX::PlayRecordedShot(this, EZSWeaponClass::LMG, TEXT("SF_LMG"), Muzzle, false, false, 0.8f);
 	if (bHit) { ZSRaidGunFX::Impact(this, Hit, Dir); }
-	if (FMath::FRand() < (OnlyThese.Num() > 0 ? 0.13f : 0.05f))
+	// (Not through a wall he has got behind since the burst began.)
+	if (FMath::FRand() < (OnlyThese.Num() > 0 ? 0.13f : 0.05f) && (!bHit || Hit.GetActor() == S || Hit.Distance > FVector::Dist(Muzzle, S->GetActorLocation()) - 60.f))
 	{
 		FPointDamageEvent Ev(70.f, Hit, Dir, nullptr);
 		S->TakeDamage(70.f, Ev, nullptr, this);

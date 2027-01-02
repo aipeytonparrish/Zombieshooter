@@ -2,6 +2,7 @@
 #include "Raid/ZSGameMode_Raid.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Combat/ZSBloodSubsystem.h"
+#include "Core/ZSGameUserSettings.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
@@ -516,6 +517,7 @@ bool ZSRaidGunFX::Impact(const UObject* WorldContext, const FHitResult& Hit, con
 
 bool ZSRaidGunFX::FleshHit(const UObject* WorldContext, const FVector& At, const FVector& Dir, float Power)
 {
+	if (UZSGameUserSettings::Get()->GoreLevel <= 0) { return false; }      // (BLOOD OFF)
 	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
 	if (!World)
 	{

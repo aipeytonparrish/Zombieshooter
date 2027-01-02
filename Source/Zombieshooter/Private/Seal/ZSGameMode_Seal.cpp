@@ -154,9 +154,10 @@ void AZSGameMode_Seal::TickDoctor(AZSPlayerCharacter* Me, bool bAlive)
 		DoctorBeat = 1;
 		Radio(TEXT("THE DOCTOR"), TEXT("I can walk. I will stay behind you. Please, go."));
 	}
-	// (Left behind by a wall or a gap he cannot take: he turns up again close behind, out of your sight.)
+	// (Left behind by a wall or a gap he cannot take: he turns up again close behind, out of your sight. At the helicopter
+	// nearer than that, or it waited for ever for a man ten metres off who could not get to it.)
 	const FVector P = Me->GetActorLocation();
-	if (DoctorAt(P, 1400.f)) { DoctorNear = Now; return; }
+	if (DoctorAt(P, Stage == EZSSealStage::Board ? 850.f : 1400.f)) { DoctorNear = Now; return; }
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
 	FNavLocation On;
 	if (bAlive && Nav && Now - DoctorNear > 7.0 && Nav->ProjectPointToNavigation(P - Me->GetControlRotation().Vector().GetSafeNormal2D() * 650.0, On, FVector(300.f, 300.f, 400.f)))
@@ -288,6 +289,7 @@ void AZSGameMode_Seal::InitGame(const FString& MapName, const FString& Options, 
 		return;
 	}
 	AZSSealMap::SetPlace(GetPlace());
+	UZSGameUserSettings::bCombatLoadNow = UZSGameUserSettings::Get()->bCombatLoad;
 	AZSRaidTerrain::SetWarTheatre(false);
 	AZSRaidTerrain::SetSealTheatre(true);
 	AZSRaidTerrain::SetNightVision(false);
@@ -889,11 +891,11 @@ AZSSealTruck* AZSGameMode_Seal::SendTruck()
 	return T;
 }
 
-void AZSGameMode_Seal::SendWave(int32 Index, const FVector& Toward)
+int32 AZSGameMode_Seal::SendWave(int32 Index, const FVector& Toward)
 {
 	const TArray<FZSSealWave>& Waves = AZSSealMap::Layout().Waves;
 	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
-	if (Waves.Num() == 0 || !Me) { return; }
+	if (Waves.Num() == 0 || !Me) { return 0; }
 	const FZSSealWave& W = Waves[Index % Waves.Num()];
 	int32 Made = 0;
 	const int32 Men = WaveMen(W.Men);
@@ -941,6 +943,7 @@ void AZSGameMode_Seal::SendWave(int32 Index, const FVector& Toward)
 	}
 	if (AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>()) { GS->Tally.PatrolTotal += Made; }
 	UE_LOG(LogZS, Log, TEXT("Seal: %d reinforcements from %s."), Made, *W.At.ToCompactString());
+	return Made;
 }
 
 int32 AZSGameMode_Seal::WaveMen(int32 Full) const
@@ -997,9 +1000,48 @@ void AZSGameMode_Seal::TickJobs(float DeltaSeconds, AZSPlayerCharacter* Me, bool
 		bRadioCut = true;
 		ZSBlast::Explode(this, Mast + FVector(60.f, 0.f, 20.f), ZSBlast::EKind::Shell);
 		GrenadeBlast(Mast + FVector(60.f, 0.f, 20.f), 420.f, PC, nullptr);
+		// (And it comes down: it stood there as before, with its net "off the air", all the rest of the raid.)
+		UStaticMesh* MastMesh = nullptr;
+		if (const TArray<FTransform> Was = Map ? Map->TakeOut(TEXT("SM_antenna"), Mast, 400.f, &MastMesh) : TArray<FTransform>(); Was.Num() > 0 && MastMesh)
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			MastFalling = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Was[0], Params);
+			if (MastFalling)
+			{
+				MastFalling->SetMobility(EComponentMobility::Movable);
+				MastFalling->GetStaticMeshComponent()->SetCanEverAffectNavigation(false);
+				MastFalling->GetStaticMeshComponent()->SetStaticMesh(MastMesh);
+				MastFalling->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				MastFalling->SetActorScale3D(Was[0].GetScale3D());
+				MastAway = (Was[0].GetLocation() - P).GetSafeNormal2D();
+				if (MastAway.IsNearlyZero()) { MastAway = FVector::ForwardVector; }
+				MastUpright = Was[0].GetRotation();
+				MastSince = Now;
+			}
+		}
 		CodeWord(TEXT("TIN CAN"), TEXT("their radio is off the air"));
 		Radio(TEXT("ANCHOR"), TEXT("Their net just went quiet. Fewer of them will know where to go."));
 		UE_LOG(LogZS, Log, TEXT("Seal: the radio mast is down, %.0f s in."), GS->MissionTime);
+	}
+	if (MastSince > 0.0 && IsValid(MastFalling))
+	{
+		// (Slow to start and quick at the end, as a tall thing falls; it settles on whatever it meets a little short of flat.)
+		const float K = FMath::Clamp(static_cast<float>(Now - MastSince) / 2.1f, 0.f, 1.f);
+		const float Over = 84.f * K * K * K;
+		const FQuat Lean(FVector::CrossProduct(FVector::UpVector, MastAway), FMath::DegreesToRadians(Over));
+		MastFalling->SetActorRotation(Lean * MastUpright);
+		if (K >= 1.f)
+		{
+			MastSince = -1.0;
+			for (const float Along : { 300.f, 650.f, 1000.f })
+			{
+				const FVector Hits = MastFalling->GetActorLocation() + MastAway * Along;
+				ZSBlast::Chunks(GetWorld(), Hits + FVector(0.f, 0.f, 20.f), FVector::UpVector, 4, 160.f, 2.f, 6.f, false);
+			}
+			ReportNoise(Mast, Mast, 3000.f, EZSRaidTeam::Seal, false);
+			UE_LOG(LogZS, Log, TEXT("Seal: the mast is on the ground."));
+		}
 	}
 	if (bCacheSet && !bCacheBlown && Now > CacheAt)
 	{
@@ -1009,6 +1051,14 @@ void AZSGameMode_Seal::TickJobs(float DeltaSeconds, AZSPlayerCharacter* Me, bool
 		ZSBlast::Explode(this, Store + FVector(-420.f, 0.f, 40.f), ZSBlast::EKind::Heavy);
 		GrenadeBlast(At, 900.f, PC, nullptr);
 		if (AZSBlastFire* Fire = GetWorld()->SpawnActor<AZSBlastFire>(AZSBlastFire::StaticClass(), FTransform(Store))) { Fire->Light(2.2f, 150.f); }
+		// (What was in it has gone up with it: every crate and rack stood there untouched in the fire.)
+		if (Map)
+		{
+			int32 Went = 0;
+			for (const TCHAR* Piece : { TEXT("SM_crate_ammo"), TEXT("SM_rockets_crate"), TEXT("SM_crate_stack"), TEXT("SM_weapon_rack"), TEXT("SM_jerrycans"), TEXT("SM_door_leaf"), TEXT("SM_lantern") }) { Went += Map->TakeOut(Piece, Store, 460.f).Num(); }
+			ZSBlast::Chunks(GetWorld(), At, FVector::UpVector, 14, 620.f, 4.f, 16.f, true);
+			UE_LOG(LogZS, Log, TEXT("Seal: %d pieces of the arms store gone with it."), Went);
+		}
 		CodeWord(TEXT("HEARTH"), TEXT("the arms store is burning"));
 		Radio(TEXT("ANCHOR"), TEXT("We can see that one from here. No heavy guns for whoever comes after you."));
 		if (NextWave > 0.0) { NextWave = FMath::Max(NextWave, Now + 14.0); }   // (they run to the fire first)
@@ -1281,6 +1331,15 @@ void AZSGameMode_Seal::TickMission(float DeltaSeconds)
 		GS->bObjectivePoint = !bHideoutKnown || Reach > 260.f || FMath::Abs(P.Z - Stand.Z) > 260.f;
 		if (JobHeld > 0.f) { break; }
 		const bool bThere = bAlive && FMath::Min(Reach, FlatDist(P, Intel)) < 190.f && FMath::Abs(P.Z - Stand.Z) < 230.f && GS->bBrokerDown;
+		GS->bProgressSay = false;
+		if (bHideoutKnown && bAlive && !GS->bBrokerDown && FMath::Min(Reach, FlatDist(P, Intel)) < 190.f && FMath::Abs(P.Z - Stand.Z) < 230.f)
+		{
+			// (He stood at the table, held the key, and nothing said why nothing happened.)
+			GS->ProgressLabel = TEXT("THE QUARTERMASTER FIRST: HE IS STILL ALIVE");
+			GS->ConfirmProgress = 0.f;
+			GS->bProgressSay = true;
+			break;
+		}
 		if (bThere && !bFilmedIntel && !IsRescue())
 		{
 			// (One of the team goes through the table while he takes the drive.)
@@ -1308,7 +1367,8 @@ void AZSGameMode_Seal::TickMission(float DeltaSeconds)
 			NextWave = Now + 34.0;
 		}
 		// (Whatever is still standing round the mark is dealt with by standing on it: three seconds, in the open.)
-		if (Hold(DeltaSeconds, bAlive && JobHeld <= 0.f && FlatDist(P, L.Point(TEXT("mark"))) < 420.f, 3.f, TEXT("MARKING THE PAD")))
+		if (JobHeld > 0.f) { break; }      // (a charge being set has the bar: this one wiped it every frame)
+		if (Hold(DeltaSeconds, bAlive && FlatDist(P, L.Point(TEXT("mark"))) < 420.f, 3.f, TEXT("MARKING THE PAD")))
 		{
 			SetStage(EZSSealStage::Hold);
 		}
@@ -1438,7 +1498,7 @@ bool AZSGameMode_Seal::HandlePlayerDeath(AZSPlayerCharacter* Player)
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
 	if (!GS || IsMissionOver() || Stage >= EZSSealStage::Outro) { return true; }
 	if (Helo) { Helo->SetGunner(false, nullptr); }
-	Radio(SquadVoice(), TEXT("Anchor, Kestrel. One is down. I say again, Kestrel One is down."));
+	if (SquadVoice() != FString(TEXT("ANCHOR"))) { Radio(SquadVoice(), TEXT("Anchor, Kestrel. One is down. I say again, Kestrel One is down.")); }      // (nobody of his left to say it: Anchor told himself)
 	Finish(false, IsRescue() ? LOCTEXT("FailRescue", "Kestrel One is down. The doctor is still theirs.") : GS->bIntelTaken ? LOCTEXT("FailIntel", "You went down with the intel on you. It is still in the valley.") : LOCTEXT("Fail", "Kestrel One is down. The team pulled out without the intel."));
 	GS->DeathCamTime = GetWorld()->GetTimeSeconds();
 	GS->EndTime = GS->DeathCamTime + 2.8f;
@@ -1467,9 +1527,9 @@ void AZSGameMode_Seal::WorkOutPay(bool bWon)
 	if (DoorCall == 2) { Pay.Emplace(TEXT("DOOR GUN HELD"), 1500); }
 	if (LootTaken > 0) { Pay.Emplace(FString::Printf(TEXT("EXTRA INTEL  %d OF 3"), LootTaken), LootTaken * 900); }
 	if (GS->SquadUp >= GS->SquadTotal) { Pay.Emplace(TEXT("EVERYONE HOME"), 1500); }
-	if (GS->CiviliansHurt == 0) { Pay.Emplace(TEXT("NO CIVILIAN HARM"), 1000); }
+	if (GS->CiviliansHurt + GS->CiviliansKilled == 0) { Pay.Emplace(TEXT("NO CIVILIAN HARM"), 1000); }
 	if (Hardcore()) { Pay.Emplace(TEXT("HARDCORE"), 2000); }
-	if (UZSGameUserSettings::Get()->bCombatLoad) { Pay.Emplace(TEXT("COMBAT LOAD"), 1000); }
+	if (UZSGameUserSettings::bCombatLoadNow) { Pay.Emplace(TEXT("COMBAT LOAD"), 1000); }
 }
 
 void AZSGameMode_Seal::Finish(bool bWon, const FText& Reason)
@@ -1490,6 +1550,12 @@ void AZSGameMode_Seal::Finish(bool bWon, const FText& Reason)
 	for (const AZSRaidSoldier* S : Soldiers) { Pinned += IsValid(S) ? S->GetPinRounds() : 0; }
 	UE_LOG(LogZS, Log, TEXT("Seal: %s. Pay %d. Their side of it: %d went round the side; sent after you: %d guns, %d to rush, %d to shoot; %d rounds put on where you last were; %d fell back."), bWon ? TEXT("WON") : TEXT("LOST"), GetPayTotal(),
 		FlanksRun, RolesSent[0], RolesSent[1], RolesSent[2], Pinned, FellBack);
+}
+
+void AZSGameMode_Seal::EndCalledOff()
+{
+	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	Finish(false, GS ? GS->EndReason : FText::GetEmpty());
 }
 
 FString AZSGameMode_Seal::MakeVerdict() const
@@ -1785,6 +1851,22 @@ bool AZSGameMode_Seal::DevExtra(const FString& What, float A)
 #if !UE_BUILD_SHIPPING
 	// "stage N": straight to that part of the valley's mission (EZSSealStage), to look at it.
 	if (What == TEXT("stage")) { SetStage(static_cast<EZSSealStage>(FMath::Clamp(FMath::RoundToInt32(A), 0, static_cast<int32>(EZSSealStage::Board)))); return true; }
+	if (What == TEXT("herd"))
+	{
+		// "herd N": four meters from the Nth animal, looking at it (0 goat, 1 donkey, 2 dog, 3 hen).
+		static const TCHAR* Kinds[] = { TEXT("goat"), TEXT("donkey"), TEXT("dog"), TEXT("hen") };
+		APlayerController* Mine = GetWorld()->GetFirstPlayerController();
+		for (TActorIterator<AZSSealAnimal> It(GetWorld()); It && Mine && Mine->GetPawn(); ++It)
+		{
+			if (It->Kind != FName(Kinds[FMath::Clamp(FMath::RoundToInt32(A), 0, 3)]) || It->IsDown()) { continue; }
+			const FVector At = It->GetActorLocation(), Side = It->GetActorRotation().Vector() * 400.f;      // (its X is its side)
+			const FVector Feet(At.X + Side.X, At.Y + Side.Y, AZSSealMap::HeightAt(At.X + Side.X, At.Y + Side.Y));
+			Mine->GetPawn()->SetActorLocation(Feet + FVector(0.f, 0.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Mine->SetControlRotation((At + FVector(0.f, 0.f, It->Kind == TEXT("donkey") ? 84.f : It->Kind == TEXT("hen") ? 17.f : 44.f) * It->GetActorScale3D().Z - (Feet + FVector(0.f, 0.f, 166.f))).Rotation());
+			break;
+		}
+		return true;
+	}
 	if (What == TEXT("reach"))
 	{
 		// Every place the mission can send somebody to: is there a way there on foot?
@@ -1899,7 +1981,11 @@ bool AZSGameMode_Seal::DevExtra(const FString& What, float A)
 	if (What == TEXT("wreck"))
 	{
 		// "ZSRaid wreck": the pickup takes all it can take (tests).
-		if (IsValid(Pickup)) { UGameplayStatics::ApplyDamage(Pickup, 99999.f, nullptr, nullptr, nullptr); }
+		// (By his own hand, and who is down for it counted before and after.)
+		const AZSGameState_Raid* Count = GetGameState<AZSGameState_Raid>();
+		const int32 Was = Count ? Count->KillsByYou : 0;
+		if (IsValid(Pickup)) { UGameplayStatics::ApplyDamage(Pickup, 99999.f, GetWorld()->GetFirstPlayerController(), nullptr, nullptr); }
+		UE_LOG(LogZS, Log, TEXT("Seal: wreck test: kills of yours %d before, %d after."), Was, Count ? Count->KillsByYou : 0);
 		return true;
 	}
 	if (What == TEXT("home"))
@@ -1995,7 +2081,7 @@ bool AZSGameMode_Seal::TickIntro(float DeltaSeconds)
 			{ 11.5f, TEXT("ANCHOR"), IsRescue() ? TEXT("Kestrel, Anchor. The Quartermaster has the valley's doctor with him, to patch his wounded. Which house, we do not know. Bring him out alive.") : TEXT("Kestrel, Anchor. The Quartermaster is in the compound, and his records are with him. Which house, we do not know.") },
 			{ 18.5f, TEXT("MAKO"), AZSRaidTerrain::IsSealDust() ? TEXT("Cannot see past the first wall. Families in there. Know what you shoot at.") : AZSRaidTerrain::IsSealNight() ? TEXT("Goggles down. Lamps on in the village, families in there. Watch your shots.") : AZSRaidTerrain::GetSealHour() == 1 ? TEXT("Cook fires going. Families in there. Watch your shots.") : TEXT("Village is waking up. Families in there. Watch your shots.") },
 			{ 21.8f, TEXT("LONGBOW TWO"), TEXT("Two is breaking west. We hold behind the ridge until you call.") },
-			{ 28.6f, TEXT("LONGBOW"), DoorCall == 2 ? TEXT("Gun is cold. River bed, right side. Three of them, forty metres, and they have seen us.") : TEXT("Post is down. River bed, right side. The village will have heard that.") },
+			{ 28.6f, TEXT("LONGBOW"), DoorCall == 2 ? TEXT("Gun is cold. River bed, right side. Three of them, forty meters, and they have seen us.") : TEXT("Post is down. River bed, right side. The village will have heard that.") },
 			{ 32.2f, TEXT("LONGBOW"), TEXT("Dust coming up. Ten feet. Five.") } };
 		if (TalkBeat < UE_ARRAY_COUNT(Talk) && T > Talk[TalkBeat].At && !bInsertionSkipped)
 		{

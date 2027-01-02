@@ -21,6 +21,14 @@ public:
 
 	/** Deploying from the SEAL front end: a title card over black (the operation, where and when) while it loads. */
 	void ShowDeployCard(const FString& InTitle, const FString& InPlace, const FString& InLine);
+	/** The card is up: the menu behind it is out of reach. */
+	bool IsDeploying() const { return DeployCardAt >= 0.0; }
+	/** His eye is at a scope: the picture is the glass. */
+	bool IsGlassUp() const { return bGlassUp; }
+	/** The pad was touched last, not the keys: every prompt names the button he has under his hand. */
+	static bool PadInHand(const APlayerController* PC);
+	/** When "SPOTTED" went up (below 0: it is not up). */
+	float SpottedSince = -1.f;
 private:
 	FString DeployTitle, DeployPlace, DeployLine;
 	double DeployCardAt = -1.0;
@@ -211,6 +219,12 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class USceneCaptureComponent2D> OpticCapture;
 	/** How far below the screen's middle the crosshair's bottom tick reached last drawn (the reload bar keeps under it). */
 	float CrossBottom = 0.f;
+	/** The markers' labels already on the screen this frame: the next one is put under them, not over them. */
+	TArray<FBox2D> MarkPlates;
+	/** Where the words said over the radio stood, and in which frame: no marker's name lies under them. */
+	FBox2D WordsPlate = FBox2D(ForceInit);
+	uint64 WordsFrame = 0;
+	uint64 MarkFrame = 0;
 	/** Where the reload bar goes, below the screen's middle (pixels): under the crosshair however far it opens. */
 	float ReloadBarDrop(float Scale) const;
 	void DrawHitMarkers(UZSWeaponComponent* Weapons, float Scale);

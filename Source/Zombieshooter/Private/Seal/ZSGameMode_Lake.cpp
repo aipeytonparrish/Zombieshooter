@@ -3,6 +3,7 @@
 #include "Combat/ZSHealthComponent.h"
 #include "Core/ZSCharacterCatalog.h"
 #include "Core/ZSGameUserSettings.h"
+#include "UI/ZSHUD.h"
 #include "Dom/JsonObject.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
@@ -251,7 +252,9 @@ void AZSGameMode_Lake::TickSearch(float Dt, AZSPlayerCharacter* Me)
 float AZSGameMode_Lake::SightShare(const AZSRaidSoldier* Eyes, const AActor* Of) const
 {
 	if (Of != UGameplayStatics::GetPlayerPawn(this, 0)) { return bAlarm ? 1.f : Knows.Contains(Eyes) ? 0.5f : 0.f; }      // (his men keep out of sight by themselves; whoever has seen him sees them too, the others do not)
-	if (bAlarm) { return FMath::Lerp(0.85f, 1.7f, Light); }
+	// (The alarm wakes them, it does not light the lake: in the dark they still have to find him. At 0.85 he was seen, and hit, as by
+	// day, out of a night in which he could see nobody, and no one who could be hurt ever got home from here. 1 Jan 2027.)
+	if (bAlarm) { return FMath::Lerp(0.45f, 1.6f, Light); }
 	FString A, B;
 	CVarLakeSight.GetValueOnGameThread().Split(TEXT(":"), &A, &B);
 	return FMath::Lerp(FCString::Atof(*A), FCString::Atof(*B), Light);
@@ -429,9 +432,10 @@ void AZSGameMode_Lake::TickAlarm(AZSPlayerCharacter* Me)
 	}
 	if (NextWaveAt > 0.0 && Now > NextWaveAt && Waves < (LakeHard() ? 4 : 3))
 	{
+		// (He stands at the gate they come through: nobody appears out of the air before his eyes. They come when he has gone.)
+		if (SendWave(0, Me->GetActorLocation()) == 0) { NextWaveAt = Now + 6.0; return; }
 		++Waves;
 		NextWaveAt = Now + FMath::FRandRange(45.0, 60.0);
-		SendWave(0, Me->GetActorLocation());
 		Radio(TEXT("ANCHOR"), Waves == 1 ? TEXT("Trucks on the forest road, coming to the north gate. That is their relief.") : TEXT("More of them at the north gate."));
 	}
 }
@@ -621,19 +625,21 @@ void AZSGameMode_Lake::TickOps(float Dt, AZSPlayerCharacter* Me)
 		const bool bKey = PC && (PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Left));
 		PowerHeld = bKey ? PowerHeld + Dt : 0.f;
 		GS->ConfirmProgress = FMath::Clamp(PowerHeld / 2.5f, 0.f, 1.f);
-		GS->ProgressLabel = bKey ? TEXT("CUTTING THE POWER") : TEXT("HOLD TO CUT THE POWER");
+		GS->bProgressAsk = true;
+		GS->ProgressLabel = bKey ? TEXT("CUTTING THE POWER") : AZSHUD::PadInHand(PC) ? TEXT("HOLD X TO CUT THE POWER") : TEXT("HOLD E TO CUT THE POWER");
 		if (PowerHeld >= 2.5f)
 		{
 			Lamps->SetPower(false);
 			GS->ConfirmProgress = 0.f;
 			GS->ProgressLabel.Empty();
+			GS->bProgressAsk = false;
 			if (Step == EStep::Find && !bSeenHim) { PointOn(P); }
 			Radio(TEXT("MAKO"), TEXT("Lights out. Somebody will come and see why. Do not be here."));
 			ReportNoise(Box, Box, 3200.f, EZSRaidTeam::Seal, false);
 			UE_LOG(LogZS, Log, TEXT("STILL WATER: the power is cut, %.0f s in."), GS->MissionTime);
 		}
 	}
-	else if (PowerHeld > 0.f || GS->ProgressLabel == TEXT("HOLD TO CUT THE POWER")) { PowerHeld = 0.f; GS->ConfirmProgress = 0.f; GS->ProgressLabel.Empty(); }
+	else if (GS->bProgressAsk) { PowerHeld = 0.f; GS->bProgressAsk = false; GS->ConfirmProgress = 0.f; GS->ProgressLabel.Empty(); }
 	if (Step == EStep::Find) { TickSearch(Dt, Me); }
 	else if (Step == EStep::Confirm) { if (!bAtBox && Hold(Dt, FVector::Dist2D(P, HisBody) < 320.0 && FMath::Abs(P.Z - HisBody.Z) < 260.0, 1.6f, TEXT("MAKING SURE"))) { SetStep(EStep::Out); } }
 	else if (!bAtBox && Hold(Dt, FVector::Dist2D(P, OutAt()) < 650.0, 2.5f, TEXT("INTO THE WATER")))
@@ -652,7 +658,7 @@ void AZSGameMode_Lake::WorkOutPay(bool bWon)
 	if (!GS) { return; }
 	const FString None = TEXT("NONE");
 	GS->OpsFacts.Reset();
-	GS->OpsFacts.Add({ TEXT("THE COLONEL"), GS->bBrokerDown ? FString::Printf(TEXT("DEAD, IN %s"), HouseName[Chief]) : FString(TEXT("STILL ALIVE")), GS->bBrokerDown });
+	GS->OpsFacts.Add({ TEXT("THE COLONEL"), GS->bBrokerDown ? FString::Printf(TEXT("DEAD, AT THE %s"), HouseName[Chief]) : FString(TEXT("STILL ALIVE")), GS->bBrokerDown });
 	GS->OpsFacts.Add({ TEXT("THE ALARM"), bAlarm ? TEXT("RAISED") : TEXT("NEVER RAISED"), !bAlarm });
 	GS->OpsFacts.Add({ TEXT("MEN WHO SAW YOU AND NEVER TOLD"), Stopped > 0 ? FString::FromInt(Stopped) : None, true });
 	GS->OpsFacts.Add({ TEXT("BODIES FOUND"), Found > 0 ? FString::FromInt(Found) : None, Found == 0 });
@@ -664,6 +670,7 @@ void AZSGameMode_Lake::WorkOutPay(bool bWon)
 	if (Found == 0 && !bAlarm) { Pay.Emplace(TEXT("NOBODY FOUND"), 1000); }
 	if (GS->SquadUp >= GS->SquadTotal) { Pay.Emplace(TEXT("EVERYONE HOME"), 2000); }
 	if (LakeHard()) { Pay.Emplace(TEXT("HARDCORE"), 2000); }
+	if (UZSGameUserSettings::bCombatLoadNow) { Pay.Emplace(TEXT("COMBAT LOAD"), 1000); }
 }
 
 FString AZSGameMode_Lake::MakeVerdict() const
@@ -693,6 +700,15 @@ bool AZSGameMode_Lake::DevExtra(const FString& What, float A)
 	AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
 	if (What == TEXT("light")) { UE_LOG(LogZS, Log, TEXT("STILL WATER: light on him %.2f, noise %.2f, %d who know, alarm %d."), Light, Noise, Knows.Num(), bAlarm ? 1 : 0); return true; }
 	if (What == TEXT("power") && Lamps) { Lamps->SetPower(A > 0.f); return true; }
+	if (What == TEXT("box") && Me)
+	{
+		// At the power box, his eyes on it.
+		const FVector Box = AZSSealMap::Layout().Point(TEXT("power"));
+		const float Yaw = AZSSealMap::Layout().PointYaw(TEXT("power"));
+		Me->TeleportTo(Box + FRotator(0.f, Yaw, 0.f).Vector() * 150.0 + FVector(0.0, 0.0, 100.0), FRotator(0.f, Yaw + 180.f, 0.f), false, true);
+		if (AController* C = Me->GetController()) { C->SetControlRotation(FRotator(-5.f, Yaw + 180.f, 0.f)); }
+		return true;
+	}
 	if (What == TEXT("alarm") && Me) { RaiseAlarm(Me->GetActorLocation()); return true; }
 	if (What == TEXT("mark")) { if (A > 0.f) { TakeThem(); } else { UE_LOG(LogZS, Log, TEXT("STILL WATER: mark %d, %d marked."), TakeMark() ? 1 : 0, Marks.Num()); } return true; }
 	if (What == TEXT("lamp") && Lamps && Me)

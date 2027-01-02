@@ -25,7 +25,7 @@ owner's PC under `Saved/AB/seal/` and `Saved/Logs/`; they are not in the public 
 - [x] **11. With a controller the pages still name keyboard keys** ("Mark men with T", "hold E"). Bad: spoils. **Gone:** xt1: with a controller in hand the notes, the orders line and the wires name the controller (D-PAD, RT, B, VIEW).
 - [x] **12. The key list is wrong.** It lists MAP, a key that does nothing, and leaves out the orders to the team and the mark. Bad: spoils. **Gone:** xm1: both lists; no MAP, the orders and the mark are in.
 - [x] **13. Every lost mission says "No intel, no pay"**, also where there was never any intel (city, roof, lake, Kuwait). Bad: small. **Gone:** xh1: "Nothing for a mission lost. What you learned is yours.".
-- [ ] **14. The pause page says wrong things about leaving.** It talks of a landing zone and a valley in the middle of a city, and says a mission you leave counts as lost; it is not counted at all. Bad: small.
+- [x] **14. The pause page says wrong things about leaving.** It talks of a landing zone and a valley in the middle of a city, and says a mission you leave counts as lost; it is not counted at all. Bad: small. **Gone:** zc2: leaving the city mission it says "Call it off and go back to base. Nothing is paid, and it does not go on your record.".
 - [x] **15. On a 4:3 screen the map lies over the words** on the mission page and the orders page. Bad: spoils. Seen: a run at 1024x768. **Gone:** xm2: both pages at 1024x768, map beside the words.
 - [x] **16. MATCH EVERYTHING does not match everything.** Shirts keep their old colour. Bad: small. **Gone:** xo1 picture 10: shirt, trousers and cap all take the pattern.
 - [x] **17. The end page and the skip line name keyboard and controller at once.** Bad: small. **Gone:** xh5 pictures 5 to 7: "ENTER back to base, R go again", the keyboard alone.
@@ -37,11 +37,11 @@ owner's PC under `Saved/AB/seal/` and `Saved/Logs/`; they are not in the public 
 
 ### The missions
 
-- [ ] **23. STILL WATER: the dark stops hiding you.** After the alarm they see and hit a man lying in total darkness as if it were day. Six lost runs out of six in round 9; the seventh, tonight, was won, hit seven times. Bad: stops. Seen: `pkg_hl.log`; `ZSGameMode_Lake.cpp`, `SightShare`.
+- [x] **23. STILL WATER: the dark stops hiding you.** After the alarm they see and hit a man lying in total darkness as if it were day. Six lost runs out of six in round 9; the seventh, tonight, was won, hit seven times. Bad: stops. Seen: `pkg_hl.log`; `ZSGameMode_Lake.cpp`, `SightShare`. **Gone:** package replays: half the hits at the lake came from more than 56 m before (`hl`), from more than 20 m now (`l1`, `l2`); zd30, standing still in no light with the alarm going: found by a man 6 m off, then a grenade and two hits from 24 and 26 m, none from further. `l1` was won by a player who can be hurt. (In `l2` one man hit him four times from 46 m; he had been firing.).
 - [x] **24. A mission lost over a civilian has an empty end page.** No time, no men down, no losses, and it is missing from the service record. Bad: spoils. **Gone:** xc1: civilian killed in PAPER KITE: time, facts, team and losses all on the end page.
 - [x] **25. No progress bar where you must hold a button**: setting the charge, the intel, the power box, the strobe. You cannot tell whether it works. Bad: spoils. **Gone:** xl2: CUTTING THE POWER with a bar that fills.
 - [x] **26. Pausing at the bomb gives you your gun and legs back** while the screen still shows the wires. Bad: stops. **Gone:** xh1: paused at the case and resumed, still on the knees at the wires.
-- [ ] **27. The helicopter that picks you up makes no sound.** Bad: spoils. Seen: `ZSSealHelo.cpp`: faded out as it leaves, never started again.
+- [x] **27. The helicopter that picks you up makes no sound.** Bad: spoils. Seen: `ZSSealHelo.cpp`: faded out as it leaves, never started again. **Gone:** zd1, sound recorded at the pad: its low rumble (90 to 250 Hz) rises from -32 to -26 dB as it comes in, through a fire fight, and stays while it stands there (picture: on the ground, 33 m off). Measured, not listened to.
 - [x] **28. On the roof your friends ask you to come and help them up**, 300 metres away across the city. Bad: spoils. **Gone:** xw6: one of the three by the bomb is hit as by their rifle: he says so once, and nobody asks you to come.
 - [x] **29. When you die with the whole team down, command reports your death to itself.** Bad: small. **Gone:** xt5: the three down, then you: after "One, I need you" nobody reports your death, and the end page comes with its own words.
 - [x] **30. PAPER KITE: shoot the bomber twice as he runs and he kneels down and stays there.** Bad: stops. **Gone:** xc2: shot twice, he got up again and ran on: 24 m in 4.5 s, until the third hit.
@@ -50,9 +50,9 @@ owner's PC under `Saved/AB/seal/` and `Saved/Logs/`; they are not in the public 
 - [ ] **33. The door gunner hits men through walls.** Bad: small.
 - [x] **34. Blow up a pickup and its crew counts for nobody.** No kill, no pay, no XP. Bad: spoils. **Gone:** xv3: pickup set on fire with three of its crew still aboard: kills of yours 0 before, 3 after.
 - [ ] **35. PAPER KITE pays for one fighter too few.** Bad: small.
-- [ ] **36. A friend hits a civilian and the radio blames the enemy.** Bad: small.
-- [ ] **37. The siren howls on through the end page.** Bad: small.
-- [ ] **38. STILL WATER: "More of them from the forest road!" and nobody comes.** Bad: spoils.
+- [x] **36. A friend hits a civilian and the radio blames the enemy.** Bad: small. **Gone:** zd9: a round of the team's into a villager: "Check fire! Check fire! That is a civilian!", and the mission goes on.
+- [x] **37. The siren howls on through the end page.** Bad: small. **Gone:** xw9 log: the siren is silent 1.4 s after the end page opens. (The first try had not cured it: xw7.).
+- [x] **38. STILL WATER: "More of them from the forest road!" and nobody comes.** Bad: spoils. **Gone:** package replays `l1` and `l2`: each of the seven calls about the north gate comes in the same second as six men who set out from it.
 - [x] **39. NIGHT HERON: the helicopter waits for ever for the doctor** when he is stuck ten metres off. Bad: stops. **Gone:** xu3 log: held ten metres off while Longbow stands on the ground; five seconds later he is beside you again.
 - [x] **40. Holding E at the power box makes you lean; holding X on a controller reloads your gun.** The same at the bomb. Bad: spoils. **Gone:** xh3: X held at the case: no reload, no lean.
 - [x] **41. Kuwait: the marks for the officer and his notes vanish** as soon as you find the case, which is when you need them. Bad: spoils. **Gone:** xu20: the case found, the clock running, and HIS NOTES is still marked through the walls, 12 m and 27 m off.
@@ -61,10 +61,10 @@ owner's PC under `Saved/AB/seal/` and `Saved/Logs/`; they are not in the public 
 ### The streets
 
 - [ ] **43. Kuwait is empty as soon as somebody shoots.** 2,300 people are in the city; in the avenue fight there are none within 50 metres. Bad: spoils. Seen: `pkg_gk.log`, `gk` pictures 29 to 57.
-- [ ] **44. The taxi that brought you drives through you and the team** when it leaves. Bad: spoils.
-- [ ] **45. Its engine stays in your ears for the whole mission.** Bad: spoils.
-- [ ] **46. Its wheels do not turn when it drives off.** Bad: small.
-- [ ] **47. Frightened people from the market stalls run through walls.** Bad: spoils.
+- [x] **44. The taxi that brought you drives through you and the team** when it leaves. Bad: spoils. **Gone:** za1 pictures 5 to 8: the taxi pulls out round the kneeling man and drives away down the street. (It first stood at the kerb for good, because one of the team knelt in front of it: they keep out of the road now.).
+- [x] **45. Its engine stays in your ears for the whole mission.** Bad: spoils. **Gone:** zc1, sound recorded at the kerb: level while the taxi stands there, and 6 to 7 dB lower two seconds after it pulls out.
+- [x] **46. Its wheels do not turn when it drives off.** Bad: small. **Gone:** zd7 pictures 4 to 7, half a second apart: the holes of the rims stand at another angle in each, and the front wheels steer as it pulls out.
+- [x] **47. Frightened people from the market stalls run through walls.** Bad: spoils. **Gone:** ze2 picture 6: she runs along the open lane between the stalls. Each of them makes for the nearest place he can get to, and one with no way out gets down where he is.
 
 ### On the screen
 
@@ -74,16 +74,16 @@ owner's PC under `Saved/AB/seal/` and `Saved/Logs/`; they are not in the public 
 - [x] **51. The prompt at the power box names no button at all.** Bad: spoils. **Gone:** xl2 picture 1: HOLD E TO CUT THE POWER.
 - [x] **52. Two kinds of English.** "Meters" in one line and "metres" in the next; "colour" and "armour" in an American shop. Bad: small. **Gone:** xo1 picture 8 ("PATTERN AND COLOR"); a search of every line the game can show finds no British spelling left.
 - [x] **53. CIVILIAN, HOLD FIRE stands over the bomber** after the team has told you to shoot him. Bad: stops. **Gone:** xc4 pictures 1 to 3: his back in the middle of the screen after "he has seen us", and no HOLD FIRE over him.
-- [ ] **54. SPOTTED stays on the screen all mission long.** Bad: small.
+- [x] **54. SPOTTED stays on the screen all mission long.** Bad: small. **Gone:** package replay `l2`: SPOTTED stands for one picture, as the first guard sees you, then ALERTED once the alarm is up; UNDETECTED before that.
 - [x] **55. Markers lie on top of each other.** BARRACKS and RADIO MAST are one smear of letters; at the lake six at once. Bad: spoils. Seen: `p_v1` picture 46. **Gone:** xl1: four marks side by side, every name readable.
 - [x] **56. Roof: Doc, Brick and Tanner in small letters**, everybody else in capitals. Bad: small. **Gone:** xr1: DOC, BRICK, TANNER.
-- [ ] **57. RELOADING is drawn through the marker** of the place you are going to. Bad: small. Seen: `p_v1` picture 39.
+- [x] **57. RELOADING is drawn through the marker** of the place you are going to. Bad: small. Seen: `p_v1` picture 39. **Gone:** ze3 picture 1: RELOADING stands under the marker, and the marker's name is faint while you aim through it.
 - [ ] **58. LEVEL UP covers "HE IS CALLING IT IN"**, the one warning that matters at the lake. Bad: spoils.
 - [ ] **59. CHECKPOINT REACHED**, in a game with one life. Bad: small. Seen: `p_v1` picture 22.
-- [ ] **60. The words said over the radio are 13 dots high** on a 1600x900 screen; the team's states are grey on grey. Bad: spoils. Seen: any picture of `p_v1`.
+- [x] **60. The words said over the radio are 13 dots high** on a 1600x900 screen; the team's states are grey on grey. Bad: spoils. Seen: any picture of `p_v1`. **Gone:** package replay `r2` picture 10 beside the old `v1`: the spoken words are a quarter larger, and come in three sizes in the settings; the team's states stand in white and amber with a dark edge (`c2` picture 34).
 - [x] **61. "YOU CAN NOW AFFORD" after a mission that paid nothing.** Bad: small. Seen: `p_hc`, the last picture. **Gone:** xc5: YOU CAN AFFORD, and nothing about "now".
 - [x] **62. PAPER KITE: the bomber is dead, and command says "Next time, sooner".** It says so whenever you lose, also after you stopped him in time. Bad: small. Seen: `p_hc`, the last picture. **Gone:** xq4: the bomber dead, then the player lost: "The street is still standing. The man who paid for it still has to answer.".
-- [ ] **63. In a scope the whole glass goes yellow or green at every shot.** The gun's own flash and smoke are drawn in the magnified picture; you cannot see what you hit. Bad: spoils. Seen: `p_fv` picture 44, `p_l1` pictures 15 and 20.
+- [x] **63. In a scope the whole glass goes yellow or green at every shot.** The gun's own flash and smoke are drawn in the magnified picture; you cannot see what you hit. Bad: spoils. Seen: `p_fv` picture 44, `p_l1` pictures 15 and 20. **Gone:** za7: seven shots from the 4x rifle with a picture at each: the glass stays clear (the flash is left out of it; `p_v2` picture 22 shows how it was).
 - [x] **64. The bomb has two sets of wires.** The case was made with a dozen painted wires in the same colors, under the six that count. Bad: spoils. Seen: `p_gk` pictures 44 and 45. **Gone:** xh1: six wires and no painted ones.
 - [x] **65. Half a red ball hangs in the corner at the bomb, and your rifle's ammunition is counted** while you hold the cutters. Bad: small. Seen: the same two. **Gone:** xh1: no red ball, no ammunition at the case.
 - [ ] **66. The lake's markers say UPSTAIRS** over a cottage with one floor. In Kuwait it reads "DAY ROOM, UPSTAIRS / UPSTAIRS". Bad: spoils. Seen: `p_l1` pictures 12 to 22.
@@ -113,7 +113,7 @@ what this round broke and mended itself is not counted.
 - [x] **81. Strike with a friend in front of you: it hurts him**, throws him back, and the screen says you hit. Bad: spoils. **Gone:** xs2 pictures 2 to 4: the strike goes into his back: no mark of a hit, and he stands where he stood.
 - [x] **82. Strike a civilian and it feels like a kill**: the mark, the sound and the jolt of hitting an enemy. Bad: spoils. **Gone:** xp3: struck one with the rifle: no mark, no kill sound in the log, only CEASE FIRE.
 - [x] **83. The right stick goes slow as treacle in the breach's slow motion**; the mouse does not. Bad: small (controller). **Gone:** xt11 log: the stick turns him 82 degrees a real second at full pace and 81 in slow motion.
-- [ ] **84. STILL WATER's orders page says "Mark men with T"** with a controller in hand. Bad: small.
+- [x] **84. STILL WATER's orders page says "Mark men with T"** with a controller in hand. Bad: small. **Gone:** za3: with a controller in hand the page says "aim and tap VIEW", and GO INTO THE WATER has the A beside it.
 
 ### The team
 
@@ -139,7 +139,7 @@ what this round broke and mended itself is not counted.
 - [x] **101. A rocket whose man is already dead does you no harm**, and is counted as your own grenade. Bad: small. **Gone:** xp1: a rocket nobody is left to answer for, two metres off: 74 of his 100, and no grenade on his account.
 - [x] **102. Charges you set are counted as grenades you threw.** Bad: small. **Gone:** xp1: a charge went off: still no grenade on his account.
 - [x] **103. NO CIVILIAN HARMED is paid though one died.** Bad: spoils. **Gone:** xq3: one civilian grazed, the mission won: no pay for "no civilian harmed", and the page says 1 WOUNDED.
-- [ ] **104. UNDETECTED stands on the screen at the lake while HE IS CALLING IT IN.** Bad: spoils.
+- [x] **104. UNDETECTED stands on the screen at the lake while HE IS CALLING IT IN.** Bad: spoils. **Gone:** package replay `l2`: UNDETECTED until he is seen (picture 17), SPOTTED as they try to call it in (18), ALERTED after (19 to 28).
 - [x] **105. And in the city, after you have shot the bomber in the open street.** Bad: small. **Gone:** xc4 pictures 4 and 5: he is shot in the open square, and nothing says UNDETECTED.
 - [x] **106. You killed a civilian, and command says "Next time, sooner."** Bad: spoils. **Gone:** xc5 pictures 2 to 4: "Those were the people we came for. Remember them next time.".
 
@@ -150,25 +150,25 @@ what this round broke and mended itself is not counted.
 - [x] **109. The village dog turns to follow you in jerks**, five a second. Bad: small. **Gone:** xt3: sent round in place, the dog turns through 138 degrees in even steps, frame by frame, in half a second.
 - [x] **110. A dead villager's hoe, or his glass of tea, stays hanging in the air** where his hands were. Bad: spoils. **Gone:** xw4: a villager with something in his hands falls, and nothing is left hanging where they were (four pictures, two seconds).
 - [x] **111. Rounds go through goats, dogs, donkeys and hens.** Nothing flinches, nothing falls. Bad: small. **Gone:** xa1 pictures 7 and 8: a round, and the dog goes down and lies there; the log says the same of the goat.
-- [ ] **112. Under the awnings of the city it is almost black.** You cannot see a man standing there at noon. Bad: spoils. Seen: `p_c1` pictures 20, 22 and 37.
+- [x] **112. Under the awnings of the city it is almost black.** You cannot see a man standing there at noon. Bad: spoils. Seen: `p_c1` pictures 20, 22 and 37. **Gone:** za8 picture 1 and zd7: faces and goods under the awnings read at noon; the near-black share of the shop fronts fell from 14 to 3 % or less (ya1).
 
 ### On the screen and in your ears
 
 - [x] **113. Half of each spoken reminder is silent.** "One, we need to move. Village, on your left, 132 metres": the voice stops after the first words. Bad: spoils. Seen: log `pkg_v1`. **Gone:** xp6 log: "One, we need to move." and then "Dead ahead.", one recording after the other, out of the same man. (Only the number of metres stays written and not spoken.).
-- [ ] **114. "Barracks is clear. He is not here. Next one." is never heard**, nor the same for the other houses. Bad: small.
+- [x] **114. "Barracks is clear. He is not here. Next one." is never heard**, nor the same for the other houses. Bad: small. **Gone:** ze1, the test player searching the compound: "Barracks is clear. He is not here. Next one.", then "This is his room. Records are on the table.".
 - [x] **115. Command's last word, on the end page, is never spoken** though it was recorded. Bad: spoils. **Gone:** xc5 log: "Voice: ANCHOR Those were the people we came for..." 3.4 s, nine seconds after the end.
 - [x] **116. Your heart goes on beating in the pause menu.** Bad: small. **Gone:** xt8 recording (heart.wav), him badly hurt: in the pause the sound drops ten decibels and there is no beat in its low notes.
 - [x] **117. LOOK FOR and the clock lie over the pause menu's rows.** Bad: spoils. **Gone:** xu9 picture 2: with the pause menu up, neither the clock nor LOOK FOR is on the screen; both are back after it.
 - [x] **118. YOU: STILL UP is printed in red**, the color of the dead, when the mission is lost. Bad: small. **Gone:** xh5 pictures 5 to 7: red only for the dead.
-- [ ] **119. The words spoken over the radio are printed across a marker** and its name. Bad: small.
+- [x] **119. The words spoken over the radio are printed across a marker** and its name. Bad: small. **Gone:** ze3 pictures 7 and 8: looking up so that the marker falls on the spoken words, its name steps below them: "GATE 295 m" under "Whole village is waking up.".
 - [x] **120. READY-MADE KITS: the words stand on the sunlit village** and can hardly be read, the rank likewise on yellow leaves. Bad: spoils. **Gone:** xm21 picture 6: the words stand on a dark ground.
 - [x] **121. On a 4:3 screen the words of READY-MADE KITS and CONTROLLER BUTTONS run over the man's face.** Bad: small. Seen: `xm43` pictures 6 and 14. **Gone:** xm44 pictures 1 to 3, a 1024x768 screen: the words stand under the list, clear of his face.
 - [x] **122. Cut a wire of the bomb and pieces of it hang in the air**: its two ends fall through the plate under it. Bad: small. Seen: `xh3` pictures 3 and 4. **Gone:** xh5 pictures 1 to 4: both ends of every cut wire lie on the plate.
 - [x] **123. As you step into the compound three messages stand on top of each other** in the middle of the view, with an armed man behind them: the code word, the old objective and the new one. Bad: spoils. Seen: `xa1` picture 1. **Gone:** xu11: the code word, then the old objective done, then the new one, each alone.
 - [x] **124. Two of the team down beside each other: their names and seconds are printed over each other.** Bad: small. Seen: `xj1` pictures 6 to 9. **Gone:** xj4 picture 7: DOC DOWN and BRICK DOWN, four metres apart, one under the other, each readable.
 - [ ] **125. The team fights the battle for you.** In Kuwait they shoot 50 to 60 of the men and you 5 to 15; in the city 22 and 5. A man you have in your sights drops before you fire. Bad: spoils. Seen: logs `pkg_gk`, `pkg_mk1`, `pkg_mk2`, `pkg_c1`.
-- [ ] **126. Command's last word does not fit how you lost.** Shot down on the way to the helicopter with the records in your pocket, it says they "are still in that compound"; shoot one of your own men on the roof and it says "They were good. Be better." Bad: small. Seen: `MakeVerdict` in the two missions.
-- [ ] **127. The bomb goes off in the hospital, and the end page says CIVILIANS: NONE HURT**, in green, under "the hospital is gone, and everybody in it". The same in the city. Bad: spoils. Seen: `xh5` pictures 5 to 7.
+- [x] **126. Command's last word does not fit how you lost.** Shot down on the way to the helicopter with the records in your pocket, it says they "are still in that compound"; shoot one of your own men on the roof and it says "They were good. Be better." Bad: small. Seen: `MakeVerdict` in the two missions. **Gone:** za5: lost with the records in the pocket, command says "You had it in your hands. Next time, bring it home.".
+- [x] **127. The bomb goes off in the hospital, and the end page says CIVILIANS: NONE HURT**, in green, under "the hospital is gone, and everybody in it". The same in the city. Bad: spoils. Seen: `xh5` pictures 5 to 7. **Gone:** za4: the bomb goes off, and the page says THE BOMB: NOT MADE SAFE, CIVILIANS: MANY DEAD, in red.
 - [x] **128. The black wire of the bomb cannot be made out** on the dark plate in the dark ward: you read its name and take it on trust. Bad: small. Seen: `xh5` pictures 1 to 3. **Gone:** xu2: in the light of his lamp the black wire stands out from the grey plate as plainly as the other five.
 - [x] **129. The team is "IN CONTACT" while the top of the screen says UNDETECTED**, all three of them, in the valley, before a shot has been fired. Bad: small. Seen: `xs2` pictures 1 to 4. **Gone:** xt9: EYES ON beside all three names, in white, while the top of the screen says UNDETECTED.
 - [x] **130. Inside the taxi the pillars, the window frames and the roof look torn**, all through the ride in. Bad: spoils. Seen: `p_rt1` pictures 18 to 42. **Gone:** xt21 pictures 4 to 11: pillars, window frames and roof are whole from the back seat.
@@ -187,3 +187,4 @@ what this round broke and mended itself is not counted.
 - [x] **143. Seen from above, grey shards stick out of the edges of the taxi's roof.** (Brought in by the mending of 130.) Bad: spoils. Seen: `xt21` picture 13. **Gone:** xu22: the taxi from above and from behind (pictures 7, 8, 10 to 12): a whole yellow roof, and a clean ceiling inside.
 - [x] **144. The plate the wires of the bomb lie on is a bare grey box** in the light of his lamp. (Brought in by the mending of 122 and 128.) Bad: spoils. Seen: `xu2`. **Gone:** xw1: a painted plate with worn paint, four screws and a dark frame under the wires.
 - [x] **145. Two places nearly in line: the diamond of the one behind covers how far it is to the one in front** ("BARRACKS 31"). Bad: small. Seen: `xu11` pictures 1 to 4. **Gone:** xw2: BARRACKS 311 m and RADIO MAST 349 m both read, one under the other, each with its own diamond.
+- [x] **146. Men go on buying carpets while a rifle with a suppressor is fired five metres from them.** The crowd heard loud guns only. Bad: spoils. Seen: `za8` pictures 2 to 6. **Gone:** ze2: two quiet rounds into the sky; within two seconds the woman at the next stall runs, and two others crouch with their hands over their heads (pictures 6 to 8); the far side of the market goes on.

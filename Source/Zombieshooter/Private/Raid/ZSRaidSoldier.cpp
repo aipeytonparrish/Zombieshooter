@@ -45,6 +45,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
+#include "Seal/ZSStreetLife.h"
 
 static TAutoConsoleVariable<FString> CVarSoldierBlade(TEXT("zs.Soldier.Blade"), TEXT("0:4:12"),
 	TEXT("SEAL raid: how far (degrees) a man aiming from the matched stance turns his chest behind the gun: carbines, long guns and shotguns, machine guns."));
@@ -226,7 +227,7 @@ static TAutoConsoleVariable<float> CVarSoldierWounded(TEXT("zs.Soldier.Wounded")
 static TAutoConsoleVariable<float> CVarSealWardrobe(TEXT("zs.Seal.Wardrobe"), 1.f, TEXT("SEAL raid: how much the fighters' clothes differ from man to man (0 = as made). Read as they spawn."));
 static TAutoConsoleVariable<float> CVarSealYours(TEXT("zs.Seal.Yours"), 4.f,
 	TEXT("SEAL missions: a man you can see is yours for so many seconds - the team shoots at him, mostly to keep his head down - before they finish it. (Round 10: in Kuwait\n")
-	TEXT("the team had 60 of 65, and you watched.) Not when he is close to you or you are badly hurt. 0 = as it was."));
+	TEXT("the team had 60 of 65, and you watched.) Not when he is close to you or you have been hit. 0 = as it was."));
 static TAutoConsoleVariable<float> CVarSealSquadHealth(TEXT("zs.Seal.SquadHealth"), 190.f, TEXT("SEAL raid: a team mate's health. Read as he spawns."));
 static TAutoConsoleVariable<float> CVarSoldierStagger(TEXT("zs.Soldier.Stagger"), 0.5f,
 	TEXT("Round 5: seconds a heavy hit (a fifth of his health or more) puts him back a step or two, his move broken off. 0 = none. Never a tier 4."));
@@ -3412,7 +3413,7 @@ bool AZSRaidSoldier::FireOneShot()
 		const AZSRaidSoldier* His = Cast<AZSRaidSoldier>(Enemy);
 		const AZSPlayerCharacter* OnePawn = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0));
 		const UZSHealthComponent* OneHealth = OnePawn ? OnePawn->GetHealthComponent() : nullptr;
-		if (His && OneHealth && OneHealth->GetHealth() > 45.f)
+		if (His && OneHealth && OneHealth->GetHealth() > 80.f)      // (hit once, and they fire in earnest)
 		{
 			const FVector Eye = OnePawn->GetPawnViewLocation(), To = His->GetChestLocation() - Eye;
 			const double Off = To.Size();
@@ -3602,6 +3603,7 @@ bool AZSRaidSoldier::FireOneShot()
 		LastNoiseTime = Now;
 		// The others hear the fight and come to where it is.
 		Raid->ReportNoise(bHasLastKnown ? LastKnown : GetActorLocation(), GetActorLocation(), bSuppressedGun ? 1100.f : 6000.f, Team, !bSuppressedGun);
+		if (AZSStreetLife* Street = bSuppressedGun ? AZSStreetLife::Get(GetWorld()) : nullptr) { Street->Scare(GetActorLocation(), 1800.f); }
 	}
 	return true;
 }

@@ -1298,7 +1298,8 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	{
 		BotAdvanceUntil = Now + 4.0;
 	}
-	if (bMission && Now < BotAdvanceUntil)
+	// (Never past a man who is close: he walked by one four metres off, without a shot, and was killed by him.)
+	if (bMission && Now < BotAdvanceUntil && !(AZSRaidTerrain::IsSealTheatre() && Best && BestD < 3000.f))
 	{
 		Best = nullptr;
 	}
@@ -1337,7 +1338,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 				bBotHide = BotCover(Char, BotHideAt);
 			}
 			// (Already down behind something of his own: he stays there and lets it close.)
-			if (bBotHide && !(Best && BestD < 700.f) && !(AZSRaidTerrain::IsSealTheatre() && BotFight == 2 && bBotSpot))
+			if (bBotHide && !(Best && BestD < (AZSRaidTerrain::IsSealTheatre() ? 2200.f : 700.f)) && !(AZSRaidTerrain::IsSealTheatre() && BotFight == 2 && bBotSpot))
 			{
 				BotFight = 0;
 				bHide = true;

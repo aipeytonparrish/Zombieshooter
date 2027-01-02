@@ -1149,6 +1149,8 @@ void AZSWeaponBase::PlayMuzzleFlash()
 			FlashAt = Shooter->ViewModelVisualLocation(FlashAt, &FlashDepth);
 			FlashDepth = FMath::Clamp(FlashDepth, 0.4f, 1.f);
 		}
+		// (A sixth of its size still filled the glass at four times: there it is left out, and the light on what is near tells of the shot.)
+		if (Hud && Hud->IsGlassUp()) { return; }
 		if (ZSRaidGunFX::Muzzle(this, Stats.WeaponClass, FlashAt, Aim, WeaponMesh, (Stats.PelletCount > 1 ? 1.1f : 1.f) * Own * FlashDepth * InGlass * (bOwnEyes ? FMath::Lerp(0.6f, 1.f, FMath::Clamp(MuzzleFlashScale * 2.f - 1.f, 0.f, 1.f)) : 1.f), Tint))
 		{
 			return;

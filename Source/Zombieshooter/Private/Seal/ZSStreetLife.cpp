@@ -403,7 +403,8 @@ void AZSStreetLife::TickPeople(float Dt)
 	const double Now = GetWorld()->GetTimeSeconds();
 	// (Round his team and the gunmen as well, not only round him.)
 	TArray<FVector2D, TInlineAllocator<48>> Others;
-	for (const APawn* One : TActorRange<APawn>(GetWorld())) { if (!One->IsHidden()) { Others.Add(FVector2D(One->GetActorLocation())); } }
+	const APawn* Him = UGameplayStatics::GetPlayerPawn(this, 0);
+	for (const APawn* One : TActorRange<APawn>(GetWorld())) { if (!One->IsHidden() && One != Him) { Others.Add(FVector2D(One->GetActorLocation())); } }
 	Grid.Reset();
 	for (int32 i = 0; i < Passers.Num(); ++i) { if (Passers[i].State != EZSStreet::Gone) { Grid.Add(CellOf(Passers[i].At), i); } }
 	for (int32 i = 0; i < Passers.Num(); ++i)
@@ -457,6 +458,19 @@ void AZSStreetLife::TickPeople(float Dt)
 			}
 		}
 		for (const FVector2D& One : Others) { Avoid(One, 110.0); }
+		// (A man with a rifle gets more room, and early: they walked up to his very face before they stepped aside. On the side they are on already.)
+		if (Him)
+		{
+			const FVector2D Off = P.At - FVector2D(Him->GetActorLocation());
+			if (const double R = Off.Size(); R > 0.1 && R < 300.0)
+			{
+				const double K = 1.0 - R / 300.0;
+				Push += Off / R * (R < 130.0 ? 1.4 : 0.0);
+				const FVector2D Side(-Dir.Y, Dir.X);
+				const double Wide = Off | Side;
+				if (-(Off | Dir) / R > 0.3 && FMath::Abs(Wide) < 95.0) { Push += Side * (Wide >= 0.0 ? 1.0 : -1.0) * (0.45 + K * 1.1); }
+			}
+		}
 		FVector2D Step = Dir * Want + Push * 120.0;
 		const double Most = FMath::Max(Want, 90.f);
 		if (Step.SizeSquared() > Most * Most) { Step = Step.GetSafeNormal() * Most; }
@@ -689,17 +703,26 @@ void AZSStreetLife::TickBodies()
 void AZSStreetLife::Scare(const FVector& From, float Reach)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (Now - LastScare < 0.4) { return; }
-	LastScare = Now;
-	LastScareAt = FVector2D(From);
-	LastReach = Reach;
-	bFought = true;
+	if (Reach < 2500.f)
+	{
+		// (A quiet one, heard by those beside it only: it does not stand for the fight that empties a quarter.)
+		if (Now - LastQuiet < 0.4) { return; }
+		LastQuiet = Now;
+	}
+	else
+	{
+		if (Now - LastScare < 0.4) { return; }
+		LastScare = Now;
+		LastScareAt = FVector2D(From);
+		LastReach = Reach;
+		bFought = true;
+	}
 	const FVector2D F(From);
 	for (int32 i = 0; i < Passers.Num(); ++i)
 	{
 		FZSPasser& P = Passers[i];
 		const double D = FVector2D::Distance(P.At, F);
-		if (P.State == EZSStreet::Gone || D > Reach) { continue; }
+		if (P.State == EZSStreet::Gone || D > Reach || (Reach < 2500.f && FMath::Abs(P.Z - From.Z) > 700.0)) { continue; }      // (a quiet gun up on a roof is not heard in the street)
 		const bool bNew = P.State != EZSStreet::Flee && P.State != EZSStreet::Cower;
 		if (P.State == EZSStreet::Cower) { P.Until = FMath::Max(P.Until, Now + 8.0); continue; }
 		P.Until = Now + 22.0 + 14.0 * (i % 7) / 7.0;
@@ -848,6 +871,22 @@ void AZSStreetLife::Where(const FLoop& L, float S, FVector2D& Out_, FVector2D& F
 	const FVector2D A = L.P[i], B = L.P[(i + 1) % L.P.Num()];
 	Fwd = (B - A).GetSafeNormal();
 	Out_ = A + Fwd * (S - L.At[i]);
+}
+
+bool AZSStreetLife::InRoad(const FVector& P, float Margin) const
+{
+	const FVector2D Q(P);
+	const double Far = FMath::Square(150.0 + Margin);
+	for (const FLoop& L : Loops)
+	{
+		for (int32 i = 0; i < L.P.Num(); ++i)
+		{
+			const FVector2D A = L.P[i], AB = L.P[(i + 1) % L.P.Num()] - A;
+			const double T = FMath::Clamp(((Q - A) | AB) / FMath::Max(1.0, AB.SizeSquared()), 0.0, 1.0);
+			if (FVector2D::DistSquared(Q, A + AB * T) < Far) { return true; }
+		}
+	}
+	return false;
 }
 
 void AZSStreetLife::TickCars(float Dt)

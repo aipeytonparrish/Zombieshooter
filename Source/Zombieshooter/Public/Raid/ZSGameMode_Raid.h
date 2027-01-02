@@ -563,6 +563,7 @@ protected:
 	bool bUnderRoof = false;
 	bool bRoomSound = false;
 	bool bSirenHeard = false;
+	float SirenOver = 1.f;
 	UPROPERTY(Transient) TObjectPtr<class UReverbEffect> RoomSound;
 	bool bRoofLast = false;
 	/** The squad's places were last worked out under this order. */
@@ -701,6 +702,7 @@ protected:
 	double LastCalloutTime = -100.0;
 	bool bInCallout = false;
 	int32 LastCalloutPriority = 0;
+	FString LastCalloutLine;
 	double LastContactCallout = -100.0;
 	FVector LastContactWhere = FVector::ZeroVector;
 	FString LastContactReport;

@@ -588,6 +588,10 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 		SirenL = Gain * FMath::Sqrt(0.5f * (1.f - 0.6f * Side)) * (bUnderRoof ? 0.6f : 1.f);
 		SirenR = Gain * FMath::Sqrt(0.5f * (1.f + 0.6f * Side)) * (bUnderRoof ? 0.6f : 1.f);
 	}
+	// (The end page is not the place for it: it winds down with the fight.)
+	SirenOver = FMath::FInterpConstantTo(SirenOver, GS->Phase == EZSRaidPhase::Success || GS->Phase == EZSRaidPhase::Failed ? 0.f : 1.f, GetWorld()->GetDeltaSeconds(), 0.7f);
+	SirenL *= SirenOver;
+	SirenR *= SirenOver;
 	if (const bool bHowls = (SirenL + SirenR) * Scene > 0.01f; bHowls != bSirenHeard)
 	{
 		bSirenHeard = bHowls;

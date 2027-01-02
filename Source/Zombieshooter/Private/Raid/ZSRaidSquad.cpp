@@ -17,6 +17,7 @@
 #include "NavigationSystem.h"
 #include "Player/ZSPlayerController.h"
 #include "Weapons/ZSWeaponComponent.h"
+#include "Seal/ZSStreetLife.h"
 #include "Weapons/ZSWeaponBase.h"
 #include "Zombieshooter.h"
 
@@ -151,6 +152,8 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 	SquadSlotYaw.SetNum(Squad.Num());
 	SquadSlotOk.SetNumZeroed(Squad.Num());
 	int32 Place = 0;   // the men still on their feet close up the formation
+	const AZSStreetLife* Street = AZSStreetLife::Get(World);
+	if (Street && Street->InRoad(LeadFeet, 60.f)) { Street = nullptr; }
 
 	// (A review of a whole run's frames: no partner was ever clearly on screen - following, they are behind the shoulder
 	// camera. Is one in view now, 3-15 m off and within 30 degrees of where One looks? If none has been for a while, the
@@ -362,6 +365,8 @@ void AZSGameMode_Raid::TickSquad(float DeltaSeconds)
 			{
 				return false;
 			}
+			// (Nor in the lane, while the leader is on the pavement: a man on his knee there held up every car behind him, the team's own taxi first.)
+			if (Street && Try < 3 && Street->InRoad(On.Location)) { return false; }
 			// Not in a doorway, and not in front of his rifle.
 			if (IsNarrowPlace(On.Location))
 			{
@@ -597,6 +602,9 @@ bool AZSGameMode_Raid::Callout(const AZSRaidSoldier* Speaker, const FString& Lin
 	{
 		return false;
 	}
+	// (Nor the same words out of a second mouth: two men cried "RPG! On the roof! Move!" a second apart.)
+	if (Priority != 4 && Line == LastCalloutLine && Now - LastCalloutTime < 7.0) { return false; }
+	LastCalloutLine = Line;
 	bInCallout = true;
 	Radio(*Upper(Speaker), Line);
 	bInCallout = false;

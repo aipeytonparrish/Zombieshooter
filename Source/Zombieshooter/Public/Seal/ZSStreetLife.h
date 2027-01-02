@@ -120,6 +120,8 @@ public:
 	bool Hire(AActor* Car, float Half, const FVector& Near, float RunUp, float Pace, FVector& OutStop, float& OutYaw);
 	/** How far it has still to go (cm), and how fast it goes. */
 	float HiredLeft() const;
+	/** Where the cars drive, half a car's width to either side of their line. */
+	bool InRoad(const FVector& P, float Margin = 0.f) const;
 	float HiredSpeed() const { return Cars.IsValidIndex(Hired) ? Cars[Hired].V : 0.f; }
 	/** On to its stop at once, or (bGo) on its way again. */
 	void HiredJump();
@@ -181,6 +183,7 @@ private:
 	double NextHorn = 0.0;
 	double CostMs = 0.0;
 	double LastScare = -100.0, LastReach = 0.0;
+	double LastQuiet = -100.0;
 	FVector2D LastScareAt = FVector2D::ZeroVector;
 	bool bFought = false;      // (there has been shooting: a way marked -2 in the plan is no way any more)
 	int32 Hired = -1, GreenSig = -1;

@@ -591,6 +591,15 @@ void AZSPlayerController::StartAutoShotIfRequested()
 		FParse::Value(Cmd, TEXT("ZSAutoStepsEvery="), SeqStep);
 		TArray<FString> Steps;
 		SeqStr.ParseIntoArray(Steps, TEXT("|"));
+		// (From the menu into a mission the steps begin again with the new level. Played out a second time, the menu's own left the test player
+		// standing in the street for a minute before he woke up: here they are over and done with.)
+		if (const int32 LastPick = Steps.FindLastByPredicate([](const FString& T) { return T.StartsWith(TEXT("ZSMenuPick")); }); LastPick != INDEX_NONE && !FString(GetWorld()->URL.GetOption(TEXT("game="), TEXT(""))).StartsWith(TEXT("FrontEnd")))
+		{
+			const bool bQuit = Steps[0].Contains(TEXT("quitwhenover"));
+			Steps.RemoveAt(0, LastPick + 1);
+			if (bQuit) { Steps.Insert(TEXT("ZSRaid quitwhenover"), 0); }
+			SeqAt = 1.f;
+		}
 		for (int32 i = 0; i < Steps.Num(); ++i)
 		{
 			FTimerHandle StepTimer;

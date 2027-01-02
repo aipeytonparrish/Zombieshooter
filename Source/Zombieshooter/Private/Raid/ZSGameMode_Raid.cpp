@@ -641,6 +641,8 @@ void AZSGameMode_Raid::NotifyPlayerShot(const FVector& From, const FVector& Dire
 	// A rifle carries a long way over open sand; a suppressed one is only heard close by, and as a noise to go and
 	// look at, not as gunfire (no alarm).
 	ReportNoise(From, From, bSuppressed ? QuietShotHeardAt() : 9000.f, EZSRaidTeam::Seal, !bSuppressed);
+	// (A can on the barrel is not silence: men went on buying carpets with a rifle going off five metres from them. 2 Jan 2027.)
+	if (AZSStreetLife* Street = bSuppressed ? AZSStreetLife::Get(GetWorld()) : nullptr) { Street->Scare(From, 1800.f); }
 }
 
 void AZSGameMode_Raid::NotifyPlayerRound(const FVector& From, const FVector& Direction)
@@ -877,7 +879,7 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		float BestD = 1e12f;
 		for (AZSRaidCivilian* Civ : Civilians)
 		{
-			const float D = Civ && Civ->IsAlive() && (C < 0.5f || Civ->HasTool()) ? FVector::DistSquared(Civ->GetActorLocation(), Char->GetActorLocation()) : 1e12f;      // (a third number: one with something in his hands)
+			const float D = Civ && Civ->IsAlive() && (C < 0.5f || C > 1.5f || Civ->HasTool()) ? FVector::DistSquared(Civ->GetActorLocation(), Char->GetActorLocation()) : 1e12f;      // (a third number: one with something in his hands)
 			if (D < BestD) { BestD = D; Best = Civ; }
 		}
 		if (Best)
@@ -893,7 +895,10 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			Hit.BoneName = TEXT("spine_03");
 			const FVector Dir = (Hit.ImpactPoint - Char->GetPawnViewLocation()).GetSafeNormal();
 			if (B > 1.5f) { return; }
-			UGameplayStatics::ApplyPointDamage(Best, A > 0.5f ? 9999.f : 12.f, Dir, Hit, PC, Char, nullptr);
+			// (C 2: the round is one of the team's, not yours.)
+			AController* Whose = PC;
+			if (C > 1.5f) { for (AZSRaidSoldier* Mate : Squad) { if (Mate && Mate->IsFit() && Mate->GetController()) { Whose = Mate->GetController(); break; } } }
+			UGameplayStatics::ApplyPointDamage(Best, A > 0.5f ? 9999.f : 12.f, Dir, Hit, Whose, Whose->GetPawn(), nullptr);
 			UE_LOG(LogZS, Log, TEXT("Raid test: a round into civilian %s (%s)."), *Best->GetName(), A > 0.5f ? TEXT("killing") : TEXT("graze"));
 		}
 	}

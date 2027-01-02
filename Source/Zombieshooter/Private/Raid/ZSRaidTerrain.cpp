@@ -80,7 +80,7 @@ int32 AZSRaidTerrain::GetSealHour()
 // darkest the eye adapts to (EV100), and the sky's colour over what the air gives it (red, green, blue).
 static TAutoConsoleVariable<FString> CVarCityLight(TEXT("zs.City.Light"), TEXT("36:318:4.0:2.15:0.009:0.6:0.5:2.6:2.5:2.4:2.5"), TEXT("PAPER KITE: the light of a cold morning, the sun through thin cloud (see ZSRaidTerrain.cpp)."));
 static TAutoConsoleVariable<float> CVarCityContrast(TEXT("zs.City.Contrast"), 1.1f, TEXT("PAPER KITE: the film's contrast."));
-static TAutoConsoleVariable<float> CVarCityLocalLow(TEXT("zs.City.LocalLow"), 0.75f, TEXT("PAPER KITE: how dark the dark parts stay (1 = as they are)."));
+static TAutoConsoleVariable<float> CVarCityLocalLow(TEXT("zs.City.LocalLow"), 0.5f, TEXT("PAPER KITE: how dark the dark parts stay (1 = as they are; at 0.75 a man under an awning was a black shape at noon)."));
 static TAutoConsoleVariable<FString> CVarRoofLight(TEXT("zs.Roof.Light"), TEXT("3.5:250:7:1.5:0.005:0.5:-1:2.2:2.0:2.1:0.6"), TEXT("LONG DUSK: the light of the last of the day (see ZSRaidTerrain.cpp)."));
 static TAutoConsoleVariable<FString> CVarHospLight(TEXT("zs.Hosp.Light"), TEXT("52:140:6:1.6:0.012:0.3:0.5:2.3:2.0:1.6:1.6"), TEXT("The hospital: the light of a desert noon under oil smoke (see ZSRaidTerrain.cpp)."));
 static TAutoConsoleVariable<float> CVarSealSkyLeak(TEXT("zs.Seal.SkyLeak"), 0.06f, TEXT("SEAL raid, by day: the share of the sky's light that gets into every corner, so that a wall under an awning is dark and not black (0 = none)."));

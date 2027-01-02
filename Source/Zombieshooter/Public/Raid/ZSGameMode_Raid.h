@@ -562,6 +562,7 @@ protected:
 	double LastCrack = -10.0;
 	bool bUnderRoof = false;
 	bool bRoomSound = false;
+	bool bSirenHeard = false;
 	UPROPERTY(Transient) TObjectPtr<class UReverbEffect> RoomSound;
 	bool bRoofLast = false;
 	/** The squad's places were last worked out under this order. */

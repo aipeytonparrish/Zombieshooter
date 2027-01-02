@@ -3637,6 +3637,10 @@ void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const F
 	if (bRaidMark && MarkChar->GetWeaponComponent() && MarkChar->GetWeaponComponent()->GetReloadProgress() > 0.f && FMath::Abs(P.X - Canvas->ClipX * 0.5f) < 90.f * Scale
 		&& FMath::Abs(P.Y - Canvas->ClipY * 0.5f - ReloadBarDrop(Scale) - 12.f * Scale) < 30.f * Scale) { Fade = FMath::Min(Fade, 0.2f); }
 	const FLinearColor Shade(HudShadow.R, HudShadow.G, HudShadow.B, HudShadow.A * Fade);
+	// (Two nearly in line: the second's diamond lay on the first's name and hid its distance. It goes, smaller, before its own name.)
+	FVector2D C = P;
+	float CD = D;
+	if (Under > 0.f) { for (const FBox2D& B : MarkPlates) { if (B.ExpandBy(D).IsInside(P)) { CD = D * 0.55f; C = FVector2D(TX - Pad - CD * 1.6f, P.Y + D + 6.f + Under + TH * 0.5f); break; } } }
 	// A diamond with a pulse ring; on the edge, a chevron pointing out.
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 4.f);
 	// (Round 6, zs.Hud.MarkerB47: the objective - the one pinned to the edge - is the Bionic 47 compass's framed diamond,
@@ -3649,14 +3653,14 @@ void AZSHUD::DrawWorldMarker(const FVector& World, const FString& Label, const F
 	}
 	else
 	{
-		DrawQuad(FVector2D(P.X, P.Y - D), FVector2D(P.X + D, P.Y), FVector2D(P.X, P.Y + D), FVector2D(P.X - D, P.Y), FLinearColor(Color.R, Color.G, Color.B, 0.85f * Fade));
+		DrawQuad(FVector2D(C.X, C.Y - CD), FVector2D(C.X + CD, C.Y), FVector2D(C.X, C.Y + CD), FVector2D(C.X - CD, C.Y), FLinearColor(Color.R, Color.G, Color.B, 0.85f * Fade));
 	}
-	const float R = D * (1.6f + 0.5f * Pulse);
+	const float R = CD * (1.6f + 0.5f * Pulse);
 	const FLinearColor Ring(Color.R, Color.G, Color.B, 0.5f * (1.f - Pulse) * Fade);
-	DrawLine(P.X, P.Y - R, P.X + R, P.Y, Ring, 2.f);
-	DrawLine(P.X + R, P.Y, P.X, P.Y + R, Ring, 2.f);
-	DrawLine(P.X, P.Y + R, P.X - R, P.Y, Ring, 2.f);
-	DrawLine(P.X - R, P.Y, P.X, P.Y - R, Ring, 2.f);
+	DrawLine(C.X, C.Y - R, C.X + R, C.Y, Ring, 2.f);
+	DrawLine(C.X + R, C.Y, C.X, C.Y + R, Ring, 2.f);
+	DrawLine(C.X, C.Y + R, C.X - R, C.Y, Ring, 2.f);
+	DrawLine(C.X - R, C.Y, C.X, C.Y - R, Ring, 2.f);
 	// (Over it only at the bottom of the edge circle: from halfway down, the label jumped over the diamond as the marker
 	// went from the edge to the picture at the same spot.)
 	float TY = bEdge && P.Y > Canvas->ClipY * 0.75f ? P.Y - D - TH - 6.f : P.Y + D + 6.f + Under;

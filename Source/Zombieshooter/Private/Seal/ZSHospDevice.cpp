@@ -184,6 +184,27 @@ void AZSHospDevice::Set(const FZSWirePuzzle& P)
 	UStaticMeshComponent* Plate = Put(TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(2.0, 0.0, CasePanel + 1.0), FRotator::ZeroRotator, false);
 	Plate->SetRelativeScale3D(FVector(0.185f, 0.40f, 0.05f));
 	if (Mat) { if (UMaterialInstanceDynamic* M = Plate->CreateDynamicMaterialInstance(0, Mat)) { M->SetVectorParameterValue(TEXT("Colour"), FLinearColor(0.17f, 0.175f, 0.16f)); } }   // (grey: on a black one nobody could see the black wire)
+	// (In the light of his lamp the bare plate was a grey box: worn paint, a lip round it and a screw in each corner.)
+	if (UMaterialInterface* Worn = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS_Imported/Seal/Hosp/MI_hp_Frame.MI_hp_Frame"), nullptr, LOAD_NoWarn | LOAD_Quiet)) { Plate->SetMaterial(0, Worn); }
+	auto Piece = [&](const TCHAR* Kind, const FVector& At, float Yaw, const FVector& Size, const FLinearColor& Hue)
+	{
+		UStaticMeshComponent* C = Put(Kind, At, FRotator(0.f, Yaw, 0.f), false);
+		C->SetRelativeScale3D(Size * 0.01);
+		if (Mat) { if (UMaterialInstanceDynamic* M = C->CreateDynamicMaterialInstance(0, Mat)) { M->SetVectorParameterValue(TEXT("Colour"), Hue); } }
+	};
+	const TCHAR* const Box = TEXT("/Engine/BasicShapes/Cube.Cube");
+	const double Top = CasePanel + 3.5;
+	for (const double Way : { -1.0, 1.0 })
+	{
+		Piece(Box, FVector(2.0 + Way * 9.0, 0.0, Top), 0.f, FVector(0.6, 40.0, 0.9), FLinearColor(0.05f, 0.05f, 0.05f));
+		Piece(Box, FVector(2.0, Way * 19.7, Top), 0.f, FVector(18.5, 0.6, 0.9), FLinearColor(0.05f, 0.05f, 0.05f));
+		for (const double Side : { -1.0, 1.0 })
+		{
+			const FVector At(2.0 + Way * 7.4, Side * 18.1, Top);
+			Piece(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), At, 0.f, FVector(1.3, 1.3, 0.5), FLinearColor(0.42f, 0.40f, 0.36f));
+			Piece(Box, At + FVector(0.0, 0.0, 0.24), 35.f + 60.f * float(Way + Side * 0.5), FVector(1.1, 0.2, 0.08), FLinearColor(0.02f, 0.02f, 0.02f));
+		}
+	}
 	// (By the back strip: at the front its lower half hung off the edge of the picture, a red ball.)
 	Lamp = Put(Ball, FVector(-10.0, 19.5, CasePanel + 2.0), FRotator::ZeroRotator, false);
 	Lamp->SetRelativeScale3D(FVector(0.018f));

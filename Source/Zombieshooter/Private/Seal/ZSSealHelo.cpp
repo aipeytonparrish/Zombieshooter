@@ -363,7 +363,7 @@ void AZSSealHelo::Tick(float DeltaSeconds)
 	{
 		FVector At = GetActorTransform().InverseTransformPosition(Him->GetActorLocation());
 		struct FHull { float Back, Front, Half; };
-		static const FHull Hulls[] = { { -250.f, 470.f, 118.f }, { -640.f, -250.f, 55.f } };
+		static const FHull Hulls[] = { { -400.f, 800.f, 135.f }, { -650.f, -400.f, 85.f }, { -980.f, -650.f, 45.f } };      // (measured on the mesh, below two metres: the first try was a third too small, and he stood with his eyes inside it)
 		for (const FHull& H : Hulls)
 		{
 			const float R = Him->GetSimpleCollisionRadius();

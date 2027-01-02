@@ -588,6 +588,11 @@ void AZSGameMode_Raid::TickAudio(float DeltaSeconds)
 		SirenL = Gain * FMath::Sqrt(0.5f * (1.f - 0.6f * Side)) * (bUnderRoof ? 0.6f : 1.f);
 		SirenR = Gain * FMath::Sqrt(0.5f * (1.f + 0.6f * Side)) * (bUnderRoof ? 0.6f : 1.f);
 	}
+	if (const bool bHowls = (SirenL + SirenR) * Scene > 0.01f; bHowls != bSirenHeard)
+	{
+		bSirenHeard = bHowls;
+		UE_LOG(LogZS, Log, TEXT("Raid sound: the siren %s."), bHowls ? TEXT("starts") : TEXT("is silent"));
+	}
 	Synth->SirenL.store(SirenL * Scene, std::memory_order_relaxed);
 	Synth->SirenR.store(SirenR * Scene, std::memory_order_relaxed);
 	Synth->Wind.store(Wind * Scene * UZSVoices::Ambience() * CVarRaidWindVolume.GetValueOnGameThread() * (bUnderRoof ? 0.5f : 1.f), std::memory_order_relaxed);

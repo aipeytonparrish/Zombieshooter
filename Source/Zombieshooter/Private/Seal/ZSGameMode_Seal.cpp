@@ -1451,7 +1451,7 @@ void AZSGameMode_Seal::TickMission(float DeltaSeconds)
 			++HoldAttacks;
 			NextWave = Now + 24.0;
 		}
-		if (Hold(DeltaSeconds, bAlive && FlatDist(P, BotExfilGoal()) < 300.f && DoctorAt(P, 900.f), 1.0f, TEXT("GETTING ABOARD")))
+		if (Hold(DeltaSeconds, bAlive && (FlatDist(P, BotExfilGoal()) < 300.f || (Helo && FlatDist(P, Helo->GetActorLocation()) < 330.f)) && DoctorAt(P, 900.f), 1.0f, TEXT("GETTING ABOARD")))
 		{
 			BeginOutro(Me);
 		}

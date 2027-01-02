@@ -32,6 +32,8 @@
 #include "Weapons/ZSWeaponBase.h"
 #include "Weapons/ZSWeaponTypes.h"
 #include "HAL/PlatformMemory.h"
+#include "Sound/SoundAttenuation.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Kismet/GameplayStatics.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "GameFramework/PlayerStart.h"
@@ -984,6 +986,21 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 				UE_LOG(LogZS, Log, TEXT("PROVE order %d: %s is %s, %.1f m from his place%s, %.1f m from you."), int32(SquadOrder), *Squad[i]->CallSign.ToString(), Squad[i]->IsFit() ? TEXT("up") : TEXT("down"),
 					FVector::Dist2D(Squad[i]->GetActorLocation(), To) / 100.0, To.IsZero() ? TEXT(" (NONE)") : TEXT(""), FVector::Dist2D(Squad[i]->GetActorLocation(), Char->GetActorLocation()) / 100.0);
 			}
+		}
+	}
+	else if (What == TEXT("clap"))
+	{
+		// (A test of the room's echo: one short knock A metres ahead, the same each time, falling off as a footstep does.)
+		static TStrongObjectPtr<USoundAttenuation> Knock;
+		if (!Knock.IsValid())
+		{
+			Knock.Reset(NewObject<USoundAttenuation>(GetTransientPackage()));
+			Knock->Attenuation.AttenuationShapeExtents = FVector(400.f);
+			Knock->Attenuation.FalloffDistance = 2500.f;
+		}
+		if (USoundBase* Short = LoadObject<USoundBase>(nullptr, TEXT("/Game/ZS/Audio/Footsteps/fs_concrete_1.fs_concrete_1")))
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, Short, Char->GetActorLocation() + FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector() * FMath::Max(A, 1.f) * 100.f, 4.f, 1.f, 0.f, Knock.Get());
 		}
 	}
 	else if (What == TEXT("flash"))

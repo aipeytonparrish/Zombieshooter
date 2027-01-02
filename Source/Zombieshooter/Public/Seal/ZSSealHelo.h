@@ -63,7 +63,7 @@ public:
 	FVector GetDoor() const;
 
 	/** The door gunner works over whoever is out there (the pickup). */
-	void SetGunner(bool bFire, class AZSGameMode_Raid* InRaid) { bGunner = bFire; Raid = InRaid; }
+	void SetGunner(bool bFire, class AZSGameMode_Raid* InRaid);
 	int32 GetGunnerKills() const { return GunnerKills; }
 	/** Whom the gunner may shoot at (empty: anyone of theirs). */
 	TArray<TWeakObjectPtr<AZSRaidSoldier>> OnlyThese;
@@ -113,4 +113,6 @@ private:
 	int32 GunnerBurst = 0;
 	float GunnerSide = 1.f;
 	int32 GunnerKills = 0;
+	/** Rounds that would have found a man, and that a wall stopped (the log's, for the tests). */
+	int32 GunnerStopped = 0;
 };

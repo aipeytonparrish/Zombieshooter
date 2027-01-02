@@ -128,11 +128,35 @@ void AZSHUD::DrawOps(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Char
 		}
 		if (GS->StealthKnown > 0.f && GS->StealthKnown < 1.f)
 		{
-			const float BW = 260.f * Scale, Y = 0.16f * H, X = (W - BW) * 0.5f;
+			// (Under the new order or the code word, when one of them is up.)
+			const double Since = GetWorld()->GetTimeSeconds();
+			const bool bUnder = Since - GS->CodeWordTime < 8.5 || Since - GS->ObjectiveTime < 4.8;
+			const float BW = 260.f * Scale, Y = (bUnder ? 0.285f : 0.16f) * H, X = (W - BW) * 0.5f;
 			const FString T = TEXT("HE IS CALLING IT IN");
 			Put(T, Red, (W - Size(T, 1.15f * Scale).X) * 0.5f, Y, 1.15f * Scale);
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X, Y + 27.f * Scale, BW, 6.f * Scale);
 			DrawRect(Red, X, Y + 27.f * Scale, BW * GS->StealthKnown, 6.f * Scale);
+			// (And who: "stop him" was said, and nothing showed which of fifty he was. Over his head when he is in front of you; else which way to turn.)
+			const AActor* Who = GS->StealthCaller.Get();
+			const APlayerController* Mine = GetOwningPlayerController();
+			if (Who && Mine && Mine->PlayerCameraManager)
+			{
+				const FVector Eye = Mine->PlayerCameraManager->GetCameraLocation(), Top = Who->GetActorLocation() + FVector(0.0, 0.0, 112.0);
+				const FVector S = Canvas->Project(Top);
+				const FString Far = FString::Printf(TEXT("%d m"), FMath::RoundToInt32(FVector::Dist(Eye, Top) / 100.0));
+				if (S.Z > 0.f && S.X > 0.04f * W && S.X < 0.96f * W && S.Y > 0.05f * H && S.Y < 0.95f * H)
+				{
+					const float R = 7.f * Scale;
+					for (int32 k = 0; k < 3; ++k) { const float O = k * 1.2f * Scale; DrawLine(S.X - R, S.Y - R - O, S.X, S.Y - O, Red, 2.2f * Scale); DrawLine(S.X, S.Y - O, S.X + R, S.Y - R - O, Red, 2.2f * Scale); }
+					Put(Far, Red, S.X - Size(Far, 0.9f * Scale).X * 0.5f, S.Y - R - 24.f * Scale, 0.9f * Scale);
+				}
+				else
+				{
+					const float Turn = FRotator::NormalizeAxis(float((Top - Eye).Rotation().Yaw) - Mine->PlayerCameraManager->GetCameraRotation().Yaw);
+					const FString T2 = (FMath::Abs(Turn) > 130.f ? FString(TEXT("BEHIND YOU")) : Turn < 0.f ? FString(TEXT("TO YOUR LEFT")) : FString(TEXT("TO YOUR RIGHT"))) + TEXT(", ") + Far;
+					Put(T2, Red, (W - Size(T2, 0.95f * Scale).X) * 0.5f, Y + 37.f * Scale, 0.95f * Scale);
+				}
+			}
 		}
 		for (int32 i = 0; i < GS->StealthMarks.Num(); ++i)
 		{
@@ -221,7 +245,7 @@ void AZSHUD::DrawXP(const AZSGameState_Raid* GS, float Scale)
 	const bool bClock = GS->OpsClockEnd > 0.0;
 	// (Under the code word and the new objective, when one of them is up: a boss down brings all three.)
 	const bool bWords = Now - GS->CodeWordTime < 8.5 || (Now - GS->ObjectiveTime < 4.8 && !GS->bAlarm);
-	const float PW = 430.f * Scale, PH = 96.f * Scale, X = (W - PW) * 0.5f, Y = (bWords ? 0.285f : GS->StealthKnown > 0.f && GS->StealthKnown < 1.f ? 0.215f : bClock ? 0.165f : 0.095f) * H - 10.f * Scale * (1.f - In);
+	const float PW = 430.f * Scale, PH = 96.f * Scale, X = (W - PW) * 0.5f, Y = (bWords && GS->StealthKnown > 0.f && GS->StealthKnown < 1.f ? 0.362f : bWords ? 0.285f : GS->StealthKnown > 0.f && GS->StealthKnown < 1.f ? 0.236f : bClock ? 0.165f : 0.095f) * H - 10.f * Scale * (1.f - In);
 	DrawRect(FLinearColor(0.012f, 0.014f, 0.018f, 0.62f * Al), X, Y, PW, PH);
 	DrawRect(FLinearColor(Sand.R, Sand.G, Sand.B, Al), X + PW * 0.5f * (1.f - In), Y, PW * In, 2.5f * Scale);
 	const FString Head = GS->bNewRank ? TEXT("LEVEL UP  -  PROMOTED") : TEXT("LEVEL UP");

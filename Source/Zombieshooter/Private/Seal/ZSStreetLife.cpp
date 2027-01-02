@@ -22,6 +22,7 @@
 #include "Raid/ZSVoices.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Raid/ZSRaidCivilian.h"
+#include "Raid/ZSRaidSoldier.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Seal/ZSSealMap.h"
 #include "Sound/SoundBase.h"
@@ -31,7 +32,7 @@ static TAutoConsoleVariable<float> CVarCityCullPeople(TEXT("zs.City.PeopleFar"),
 static TAutoConsoleVariable<int32> CVarCityPeopleShadow(TEXT("zs.City.PeopleShadow"), 1, TEXT("The cities: 1 = the street's people throw shadows (read when the level starts)."));
 static TAutoConsoleVariable<float> CVarCitySound(TEXT("zs.City.Sound"), 1.f, TEXT("The cities: how loud the street is (0 = silent)."));
 static TAutoConsoleVariable<float> CVarCityGather(TEXT("zs.City.Gather"), 9000.f, TEXT("The cities: walkers further off than this, and out of sight, turn up again round a corner nearer by, cm (0 = they stay where they are)."));
-static TAutoConsoleVariable<int32> CVarCityShelter(TEXT("zs.City.Shelter"), 60, TEXT("Kuwait, in a fight: so many people lie low along the walls near by, and as many run across further off (0 = the streets empty)."));
+static TAutoConsoleVariable<int32> CVarCityShelter(TEXT("zs.City.Shelter"), 110, TEXT("Kuwait, in a fight: so many people lie low along the walls near by, and half as many run across further off (0 = the streets empty)."));
 static TAutoConsoleVariable<int32> CVarCityFreeze(TEXT("zs.City.Freeze"), 0, TEXT("The cities, tests: 1 = nobody and nothing moves."));
 
 namespace
@@ -283,6 +284,7 @@ void AZSStreetLife::Place(FZSPasser& P, int32 EdgeIndex, float T)
 	P.Goal = B;
 	P.Yaw = FMath::RadiansToDegrees(FMath::Atan2(B.Y - A.Y, B.X - A.X));
 	P.State = EZSStreet::Walk;
+	P.bDash = false;
 }
 
 void AZSStreetLife::Choose(FZSPasser& P, const FVector2D* Away)
@@ -425,6 +427,17 @@ void AZSStreetLife::TickPeople(float Dt)
 		const bool bRun = P.State == EZSStreet::Flee;
 		FVector2D To = P.Goal - P.At;
 		double D = To.Size();
+		if (D < 55.0 && P.bDash)
+		{
+			// (Across the open and down again behind the next thing that stands there.)
+			P.bDash = false;
+			P.State = EZSStreet::Cower;
+			P.Speed = 0.f;
+			P.Until = Now + FMath::FRandRange(25.0, 70.0);
+			if (P.To >= 0) { P.Goal = FVector2D(Nodes[P.To]) + FMath::RandPointInCircle(Nodes[P.To].Z); }
+			Play(P, CowerClip, FMath::FRandRange(0.9f, 1.15f), 0.3f);
+			continue;
+		}
 		if (D < 55.0)
 		{
 			const FVector2D Noise(0.0, 0.0);
@@ -457,7 +470,18 @@ void AZSStreetLife::TickPeople(float Dt)
 				for (auto It = Grid.CreateConstKeyIterator(Cell + FIntPoint(a, b)); It; ++It) { if (It.Value() != i) { Avoid(Passers[It.Value()].At, 85.0); } }
 			}
 		}
-		for (const FVector2D& One : Others) { Avoid(One, 110.0); }
+		for (const FVector2D& One : Others)
+		{
+			Avoid(One, 110.0);
+			// (Round one of the team in good time as well: they brushed through a man on one knee in a doorway.)
+			const FVector2D Off = P.At - One;
+			if (const double R = Off.Size(); R > 0.1 && R < 220.0)
+			{
+				const FVector2D Side(-Dir.Y, Dir.X);
+				const double Wide = Off | Side;
+				if (-(Off | Dir) / R > 0.3 && FMath::Abs(Wide) < 80.0) { Push += Side * (Wide >= 0.0 ? 1.0 : -1.0) * (0.4 + (1.0 - R / 220.0) * 0.9); }
+			}
+		}
 		// (A man with a rifle gets more room, and early: they walked up to his very face before they stepped aside. On the side they are on already.)
 		if (Him)
 		{
@@ -494,6 +518,18 @@ int32 AZSStreetLife::CountNear(const FVector& Of, float Far) const
 {
 	int32 N = 0;
 	for (const FZSPasser& P : Passers) { if (P.State != EZSStreet::Gone && FVector2D::DistSquared(P.At, FVector2D(Of)) < FMath::Square(double(Far))) { ++N; } }
+	return N;
+}
+
+int32 AZSStreetLife::CountOpen(const FVector& Eye, float Far) const
+{
+	int32 N = 0;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSCityOpen), false, UGameplayStatics::GetPlayerPawn(this, 0));
+	for (const FZSPasser& P : Passers)
+	{
+		FHitResult Hit;
+		if (P.State != EZSStreet::Gone && FVector2D::DistSquared(P.At, FVector2D(Eye)) < FMath::Square(double(Far)) && !GetWorld()->LineTraceSingleByChannel(Hit, Eye, FVector(P.At, P.Z + 110.0), ECC_Visibility, Q)) { ++N; }
+	}
 	return N;
 }
 
@@ -559,24 +595,27 @@ void AZSStreetLife::Shelter()
 		for (const FZSPasser& P : Passers)
 		{
 			const double D = FVector2D::DistSquared(P.At, Me);
-			Down += P.State == EZSStreet::Cower && D < FMath::Square(8000.0) ? 1 : 0;
+			Down += P.State == EZSStreet::Cower && D < FMath::Square(13000.0) ? 1 : 0;
 			Running += P.State == EZSStreet::Flee && D < FMath::Square(13000.0) ? 1 : 0;
 		}
 	}
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSCityShelter), false, PC->GetPawn());
-	for (int32 k = 0; k < 4; ++k)
+	// (Down the street he is fighting in, not only in the ones round the corner: counted there were forty near him, and he saw two. Seventy metres
+	// off and more, somebody more against a wall is not seen to arrive - but through a glass he is.)
+	const bool bGlass = PC->PlayerCameraManager->GetFOVAngle() < 60.f;
+	for (int32 k = 0; k < 8; ++k)
 	{
 		const bool bDown = Down < Most;
-		if (!bDown && Running >= Most) { return; }
+		if (!bDown && Running >= Most / 2) { return; }
 		// Somebody he will not miss: far off, and out of his sight.
 		GatherAt = (GatherAt + 1) % Passers.Num();
 		FZSPasser& P = Passers[GatherAt];
 		if (P.State == EZSStreet::Gone || P.State == EZSStreet::Stand || P.Track < 0 || P.To < 0) { continue; }
-		if (FVector2D::DistSquared(P.At, Me) < FMath::Square(P.State == EZSStreet::Cower ? 9500.0 : 13500.0) || SeenByHim(P.At, P.Z, 30000.f)) { continue; }
+		if (FVector2D::DistSquared(P.At, Me) < FMath::Square(P.State == EZSStreet::Cower ? 14500.0 : 13500.0) || SeenByHim(P.At, P.Z, 30000.f)) { continue; }
 		const int32 E = FMath::RandHelper(Edges.Num());
 		const FVector2D A(Nodes[Edges[E].A]), B(Nodes[Edges[E].B]), Mid = FMath::Lerp(A, B, FMath::FRandRange(0.1, 0.9));
 		const double D = FVector2D::Distance(Mid, Me);
-		if (Edges[E].Sig >= 0 || D < 1200.0 || D > (bDown ? 7500.0 : 12500.0)) { continue; }
+		if (Edges[E].Sig >= 0 || D < 1200.0 || D > 12500.0) { continue; }
 		if (EmptyPeople > 0.f && FVector2D::Distance(Mid, EmptyAt) < EmptyPeople + 500.0) { continue; }
 		if (bDown)
 		{
@@ -587,9 +626,13 @@ void AZSStreetLife::Shelter()
 			if (!GetWorld()->LineTraceSingleByChannel(Wall, Chest, Chest + FVector(Side * 900.0, 0.0), ECC_WorldStatic, Q) || Wall.bStartPenetrating || FMath::Abs(Wall.ImpactNormal.Z) > 0.3) { continue; }
 			const FVector2D At = FVector2D(Wall.ImpactPoint) + FVector2D(Wall.ImpactNormal).GetSafeNormal() * FMath::FRandRange(48.0, 75.0);
 			const float Z = AZSSealMap::HeightAt(At.X, At.Y);
-			bool bFree = !SeenByHim(At, Z, 30000.f);
+			bool bFree = !SeenByHim(At, Z, bGlass ? 30000.f : 7000.f);
+			if (FHitResult Between; bFree && k % 4 != 0 && GetWorld()->LineTraceSingleByChannel(Between, Eye, FVector(At, Z + 120.0), ECC_Visibility, Q)) { continue; }      // (three in four where he can see them, when he looks)
 			for (const FZSPasser& O : Passers) { if (O.State != EZSStreet::Gone && FVector2D::DistSquared(O.At, At) < FMath::Square(70.0)) { bFree = false; break; } }
+			// (Not beside a man with a rifle: whoever shoots at him would hit them.)
+			for (const AZSRaidSoldier* One : TActorRange<AZSRaidSoldier>(GetWorld())) { if (bFree && One->IsFit() && FVector2D::DistSquared(FVector2D(One->GetActorLocation()), At) < FMath::Square(900.0)) { bFree = false; } }
 			if (!bFree) { continue; }
+			P.bDash = false;
 			P.Edge = E;
 			P.From = Edges[E].A;
 			P.To = Edges[E].B;
@@ -624,6 +667,89 @@ void AZSStreetLife::Shelter()
 			C->SetInstanceTransforms(P.Id, There, There, true);
 		}
 		return;
+	}
+}
+
+void AZSStreetLife::Line()
+{
+	// (The ways the people walk go round the blocks and never along the avenue itself: counted there were sixty in plain sight of him, every one
+	// in the square behind his back, and nobody on the pavements he fought along.)
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const int32 Most = CVarCityShelter.GetValueOnGameThread(), Runs = Most / 5;
+	if (Most <= 0 || LineFrom == LineTo || Passers.Num() == 0 || !PC || !PC->PlayerCameraManager) { return; }
+	const double Now = GetWorld()->GetTimeSeconds(), Long = FVector2D::Distance(LineFrom, LineTo);
+	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+	const FVector2D Me(Eye), Fwd = (LineTo - LineFrom) / Long, Across(-Fwd.Y, Fwd.X);
+	const double Mine = bLineFill ? 0.0 : (Me - LineFrom) | Fwd;
+	if (!bLineFill && (FMath::Abs((Me - LineFrom) | Across) > 6000.0 || Mine > Long + 3000.0)) { return; }
+	auto OnLine = [&](const FZSPasser& P)
+	{
+		const double Along = (P.At - LineFrom) | Fwd;
+		return (P.State == EZSStreet::Cower || P.bDash) && FMath::Abs((P.At - LineFrom) | Across) < 2600.0 && Along > Mine - 4000.0 && Along < Mine + 13000.0;
+	};
+	if (Now > LineNext)
+	{
+		LineNext = Now + 0.5;
+		LineAt = LineRuns = 0;
+		for (const FZSPasser& P : Passers) { if (OnLine(P)) { ++LineAt; LineRuns += P.bDash ? 1 : 0; } }
+	}
+	const bool bGlass = PC->PlayerCameraManager->GetFOVAngle() < 60.f;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(ZSCityLine), false, PC->GetPawn());
+	const bool bFill = bLineFill;
+	if (bFill && (LineAt >= Most || ++LineTries > 40)) { bLineFill = false; UE_LOG(LogZS, Log, TEXT("Street: %d people along the avenue before he comes."), LineAt); }      // (the walls are not there yet in the first frame)
+	for (int32 k = 0; k < (bFill ? 150 : 6) && LineAt < Most; ++k)
+	{
+		GatherAt = (GatherAt + 1) % Passers.Num();
+		FZSPasser& P = Passers[GatherAt];
+		if (P.State == EZSStreet::Gone || P.State == EZSStreet::Stand || P.Track < 0 || P.To < 0 || OnLine(P)) { continue; }
+		if (!bFill && (FVector2D::DistSquared(P.At, Me) < FMath::Square(7000.0) || SeenByHim(P.At, P.Z, 30000.f))) { continue; }
+		const double Along = FMath::FRandRange(FMath::Max(0.0, Mine - 3000.0), FMath::Min(Long, Mine + 12500.0));
+		const FVector2D Mid = LineFrom + Fwd * Along, Side = Across * (FMath::RandBool() ? 1.0 : -1.0);
+		const FVector Chest(Mid, AZSSealMap::HeightAt(Mid.X, Mid.Y) + 75.0);
+		FHitResult Wall;
+		if (!GetWorld()->LineTraceSingleByChannel(Wall, Chest, Chest + FVector(Side * 3200.0, 0.0), ECC_WorldStatic, Q) || Wall.bStartPenetrating || FMath::Abs(Wall.ImpactNormal.Z) > 0.3) { continue; }
+		if (Cast<APawn>(Wall.GetActor())) { continue; }
+		const FVector2D At = FVector2D(Wall.ImpactPoint) + FVector2D(Wall.ImpactNormal).GetSafeNormal() * FMath::FRandRange(50.0, 80.0);
+		const float Z = AZSSealMap::HeightAt(At.X, At.Y);
+		// (What stands in the road shields one or two; the shop fronts are for the rest.)
+		if (FMath::Abs((At - LineFrom) | Across) < 650.0 && FMath::FRand() < 0.6f) { continue; }
+		if (!bFill && SeenByHim(At, Z, bGlass ? 30000.f : 5500.f)) { continue; }
+		bool bFree = true;
+		for (const FZSPasser& O : Passers) { if (O.State != EZSStreet::Gone && FVector2D::DistSquared(O.At, At) < FMath::Square(85.0)) { bFree = false; break; } }
+		for (const AZSRaidSoldier* One : TActorRange<AZSRaidSoldier>(GetWorld())) { if (bFree && One->IsFit() && FVector2D::DistSquared(FVector2D(One->GetActorLocation()), At) < FMath::Square(900.0)) { bFree = false; } }
+		if (!bFree) { continue; }
+		const int32 Node = NearestOpenNode(FVector(At, Z));
+		if (Node < 0) { continue; }
+		// (One in four runs for it, away from him along the pavement, if nothing stands in the way of it.)
+		FVector2D Dash = FVector2D::ZeroVector;
+		bool bDash = false;
+		if (!bFill && LineRuns < Runs && Along > Mine + 800.0)
+		{
+			Dash = At + FVector2D(Wall.ImpactNormal).GetSafeNormal() * 110.0 + Fwd * FMath::FRandRange(2600.0, 5200.0);
+			const FVector A0(At + FVector2D(Wall.ImpactNormal).GetSafeNormal() * 60.0, Z + 60.0), B0(Dash, AZSSealMap::HeightAt(Dash.X, Dash.Y) + 60.0);
+			FHitResult Way;
+			bDash = !GetWorld()->SweepSingleByChannel(Way, A0, B0, FQuat::Identity, ECC_WorldStatic, FCollisionShape::MakeSphere(32.f), Q);
+		}
+		P.From = P.To = Node;
+		P.Goal = bDash ? Dash : FVector2D(Nodes[Node]) + FMath::RandPointInCircle(Nodes[Node].Z);
+		P.bDash = bDash;
+		P.At = At;
+		P.Z = Z;
+		P.Yaw = float(FMath::RadiansToDegrees(FMath::Atan2(Fwd.Y, Fwd.X))) + (FMath::RandBool() ? 180.f : 0.f) + FMath::FRandRange(-40.f, 40.f);
+		P.State = bDash ? EZSStreet::Flee : EZSStreet::Cower;
+		P.Speed = bDash ? P.Pace * 2.5f : 0.f;
+		P.Until = Now + (bDash ? 30.0 : FMath::FRandRange(60.0, 160.0));
+		P.Clip = -1;
+		if (bDash) { ++LineRuns; } else { Play(P, CowerClip, FMath::FRandRange(0.85f, 1.2f), 0.f); }
+		++LineAt;
+		if (UInstancedSkinnedMeshComponent* C = Bodies.IsValidIndex(P.Body) ? Bodies[P.Body].Get() : nullptr)
+		{
+			FTransform T;
+			C->GetInstanceTransform(P.Id, T, true);
+			const FTransform There(FRotator(0.f, P.Yaw - 90.f, 0.f), FVector(P.At, P.Z), T.GetScale3D());
+			C->SetInstanceTransforms(P.Id, There, There, true);
+		}
+		if (!bFill) { return; }
 	}
 }
 
@@ -1203,6 +1329,7 @@ void AZSStreetLife::Tick(float DeltaSeconds)
 	TickPeople(Dt);
 	Gather();
 	Shelter();
+	Line();
 	TickEmpty();
 	TickCars(Dt);
 	SolidIn -= Dt;

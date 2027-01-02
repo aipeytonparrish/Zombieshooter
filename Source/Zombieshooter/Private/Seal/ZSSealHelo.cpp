@@ -567,6 +567,13 @@ bool AZSSealHelo::ClimbOut(AZSRaidSoldier* Who, int32 Where, float T)
 	return true;
 }
 
+void AZSSealHelo::SetGunner(bool bFire, AZSGameMode_Raid* InRaid)
+{
+	if (bGunner && !bFire) { UE_LOG(LogZS, Log, TEXT("Helo: the door gun is done: %d men down, %d rounds that had a man stopped by a wall."), GunnerKills, GunnerStopped); }
+	bGunner = bFire;
+	Raid = InRaid;
+}
+
 void AZSSealHelo::TickGunner(float Dt)
 {
 	// Bursts from the right door's gun at whoever is nearest the pickup and in its sight: most go wide, some do not.
@@ -609,8 +616,9 @@ void AZSSealHelo::TickGunner(float Dt)
 	ZSRaidGunFX::PlayRecordedShot(this, EZSWeaponClass::LMG, TEXT("SF_LMG"), Muzzle, false, false, 0.8f);
 	if (bHit) { ZSRaidGunFX::Impact(this, Hit, Dir); }
 	// (Not through a wall he has got behind since the burst began.)
-	if (FMath::FRand() < (OnlyThese.Num() > 0 ? 0.13f : 0.05f) && (!bHit || Hit.GetActor() == S || Hit.Distance > FVector::Dist(Muzzle, S->GetActorLocation()) - 60.f))
+	if (FMath::FRand() < (OnlyThese.Num() > 0 ? 0.13f : 0.05f))
 	{
+		if (bHit && Hit.GetActor() != S && Hit.Distance <= FVector::Dist(Muzzle, S->GetActorLocation()) - 60.f) { ++GunnerStopped; return; }
 		FPointDamageEvent Ev(70.f, Hit, Dir, nullptr);
 		S->TakeDamage(70.f, Ev, nullptr, this);
 		GunnerKills += S->IsFit() ? 0 : 1;

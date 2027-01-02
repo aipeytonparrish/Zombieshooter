@@ -339,6 +339,7 @@ void AZSGameMode_Lake::TickStealth(float Dt, AZSPlayerCharacter* Me)
 	for (auto It = Doubt.CreateIterator(); It; ++It) { if (!It.Key().IsValid() || Now > It.Value()) { if (It.Key().IsValid()) { It.Key()->SetHoldFire(false); } It.RemoveCurrent(); } }
 	const float Needs = CVarLakeCall.GetValueOnGameThread() * (LakeHard() ? 1.f : 1.5f);
 	GS->StealthKnown = FMath::Clamp(Most / Needs, 0.f, 1.f);
+	GS->StealthCaller = Most > 0.f ? Who : nullptr;
 	if (Most > 0.f && !bWasKnown && Now - LastSpotWord > 6.0) { LastSpotWord = Now; Callout(NearestOfSquad(P), TEXT("He sees us. Drop him before he calls it in."), 3); }
 	if (Most <= 0.f && bWasKnown) { ++Stopped; Callout(NearestOfSquad(P), TEXT("He never got the word out."), 2); }
 	bWasKnown = Most > 0.f;

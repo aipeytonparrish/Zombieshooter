@@ -119,6 +119,7 @@ static TAutoConsoleVariable<float> CVarSealSharpen(TEXT("zs.Seal.Sharpen"), 0.9f
 static TAutoConsoleVariable<float> CVarSealGrain(TEXT("zs.Seal.Grain"), 0.16f, TEXT("SEAL raid: the film grain."));
 static TAutoConsoleVariable<float> CVarSealContrast(TEXT("zs.Seal.Contrast"), 1.2f, TEXT("SEAL raid: the film's contrast."));
 static TAutoConsoleVariable<float> CVarSealLocalHigh(TEXT("zs.Seal.LocalHigh"), 0.35f, TEXT("SEAL raid: how much of its brightness a bright part of the picture keeps (1 = all: a yard seen through a door burns white; 0.6 = the yard is there)."));
+static TAutoConsoleVariable<float> CVarHospLocalLow(TEXT("zs.Hosp.LocalLow"), 0.48f, TEXT("AMBER WARD: the same under the smoke (at 1 a house wall in the shade was a black sheet two metres from his face)."));
 static TAutoConsoleVariable<float> CVarSealLocalLow(TEXT("zs.Seal.LocalLow"), 1.f, TEXT("SEAL raid: the same for the dark parts (1 = as dark as they are)."));
 static TAutoConsoleVariable<float> CVarSealContact(TEXT("zs.Seal.Contact"), 0.03f, TEXT("SEAL raid: the sun's contact shadows, as a share of the screen (small stones, feet and window bars sit on the ground)."));
 static TAutoConsoleVariable<float> CVarSealShadeCool(TEXT("zs.Seal.ShadeCool"), 0.3f, TEXT("SEAL raid: how much cooler the shade is than the sunlight (0-1)."));
@@ -945,7 +946,7 @@ void AZSRaidTerrain::ApplyGrade()
 	}
 	// (The raid's own, live as well.)
 	const bool bGreyDay = SealPlace == 1;      // (under cloud the shade is soft: no black house fronts)
-	const float SealNow[8] = { bGreyDay ? CVarCityContrast.GetValueOnGameThread() : CVarSealContrast.GetValueOnGameThread(), CVarSealLocalHigh.GetValueOnGameThread(), bGreyDay ? CVarCityLocalLow.GetValueOnGameThread() : CVarSealLocalLow.GetValueOnGameThread(),
+	const float SealNow[8] = { bGreyDay ? CVarCityContrast.GetValueOnGameThread() : CVarSealContrast.GetValueOnGameThread(), CVarSealLocalHigh.GetValueOnGameThread(), (bGreyDay ? CVarCityLocalLow : SealPlace == 4 ? CVarHospLocalLow : CVarSealLocalLow).GetValueOnGameThread(),
 		CVarSealShadeCool.GetValueOnGameThread(), CVarSealSat.GetValueOnGameThread(), CVarSealContact.GetValueOnGameThread(),
 		CVarSealClarity.GetValueOnGameThread(), CVarSealGrain.GetValueOnGameThread() };
 	static float GSealSent[8] = { -1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f, -1.f };

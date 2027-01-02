@@ -1527,7 +1527,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		// Short bursts, as a person would.
 		// (Never with a civilian on the line: he waits for the shot to clear, like anyone on the team.)
 		// (And not with one behind him either: a miss carries on, and a round can go through.)
-		const FVector Beyond = BestAt + (BestAt - From).GetSafeNormal() * 1500.f;
+		const FVector Beyond = BestAt + (BestAt - From).GetSafeNormal() * 7000.f;
 		Weapons->SetTriggerHeld(Off < 1.0f && FMath::Fmod(Now, 0.5) < 0.3 && !IsCivilianInLine(From, Beyond, 110.f));
 		if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); W && W->GetAmmoInMag() <= 0)
 		{

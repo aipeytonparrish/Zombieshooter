@@ -50,6 +50,7 @@ struct FZSPasser
 	float Rate = 1.f;
 	FPrimitiveInstanceId Id;
 	bool bStill = false;      // (his instance is where he is: nothing to send)
+	bool bDash = false;       // (across the open to the next thing that hides him)
 };
 
 struct FZSStreetCar
@@ -131,7 +132,10 @@ public:
 	/** The crowd keeps round here instead of round the player. */
 	void KeepRound(const FVector& Where_) { Middle = FVector2D(Where_); bMiddle = true; }
 	/** How many of them are within this far of him, cm. */
+	void SetLine(const FVector& From, const FVector& To) { LineFrom = FVector2D(From); LineTo = FVector2D(To); bLineFill = true; }
 	int32 CountNear(const FVector& Of, float Far) const;
+	/** So many with nothing between them and his eyes, whichever way he looks (tests). */
+	int32 CountOpen(const FVector& Eye, float Far) const;
 
 private:
 	struct FEdge { int32 A = 0, B = 0, Sig = -1; };
@@ -144,6 +148,12 @@ private:
 	void Gather();
 	/** In a fight (Kuwait): those far off lie low along the walls near him, or run by at the end of the street. */
 	void Shelter();
+	/** The street he fights his way along (Kuwait): people against its shop fronts and behind its cars, from before the first shot. */
+	void Line();
+	FVector2D LineFrom = FVector2D::ZeroVector, LineTo = FVector2D::ZeroVector;
+	double LineNext = 0.0;
+	int32 LineAt = 0, LineRuns = 0, LineTries = 0;
+	bool bLineFill = false;      // (before he has his eyes open: the whole length of it, in his sight or not)
 	double ShelterCount = 0.0;
 	int32 Down = 0, Running = 0;
 	void TickEmpty();

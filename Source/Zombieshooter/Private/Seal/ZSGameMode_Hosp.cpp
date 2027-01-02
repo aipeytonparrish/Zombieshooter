@@ -76,6 +76,8 @@ void AZSGameMode_Hosp::Populate()
 	Life = GetWorld()->SpawnActor<AZSStreetLife>();
 	if (Life) { Life->Begin(FMath::Clamp(CVarHospPeople.GetValueOnGameThread(), 0, 3000), FMath::Clamp(CVarHospCars.GetValueOnGameThread(), 0, 200)); }
 	const FZSSealLayout& L = AZSSealMap::Layout();
+	// (And along the avenue itself, where he fights.)
+	if (Life) { Life->SetLine(FVector(-18500.0, 0.0, 0.0), L.Point(TEXT("door")) - FVector(2500.0, 0.0, 0.0)); }
 	// ---- The wells that burn ----
 	if (UMaterialInterface* Smoke = CVarHospSmoke.GetValueOnGameThread() > 0.f ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_OilSmoke.M_ZS_OilSmoke"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr)
 	{
@@ -600,7 +602,7 @@ bool AZSGameMode_Hosp::DevExtra(const FString& What, float A)
 		return true;
 	}
 	if (What == TEXT("cut")) { if (A >= 0.f) { Chosen = int32(A); CutWire(Chosen); } else { const int32 W = Puzzle.Wires.IndexOfByKey(Puzzle.Order[FMath::Min(NextWire, Puzzle.Order.Num() - 1)]); Chosen = W; CutWire(W); } return true; }
-	if (What == TEXT("life")) { const FVector P = Me->GetActorLocation(); UE_LOG(LogZS, Log, TEXT("AMBER WARD: %d people, %d cars, %.2f ms a frame to move them; %d people within 50 m, %d within 100."), Life ? Life->CountPeople() : 0, Life ? Life->CountCars() : 0, Life ? Life->GetCost() : 0.0, Life ? Life->CountNear(P, 5000.f) : 0, Life ? Life->CountNear(P, 10000.f) : 0); return true; }
+	if (What == TEXT("life")) { const FVector P = Me->GetActorLocation(); UE_LOG(LogZS, Log, TEXT("AMBER WARD: %d people, %d cars, %.2f ms a frame to move them; %d people within 50 m, %d within 100; %d of them in plain sight."), Life ? Life->CountPeople() : 0, Life ? Life->CountCars() : 0, Life ? Life->GetCost() : 0.0, Life ? Life->CountNear(P, 5000.f) : 0, Life ? Life->CountNear(P, 10000.f) : 0, Life ? Life->CountOpen(Me->GetPawnViewLocation(), 10000.f) : 0); return true; }
 	if (What == TEXT("pages")) { Found = 0xE; TellScreen(); return true; }
 	if (What == TEXT("step")) { SetStep(static_cast<EStep>(FMath::Clamp(int32(A), 0, 3))); return true; }
 #endif

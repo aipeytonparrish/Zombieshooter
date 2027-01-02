@@ -254,6 +254,8 @@ public:
 	float StealthLight = -1.f;
 	float StealthNoise = 0.f;
 	float StealthKnown = 0.f;
+	/** Who it is that calls it in: he has to be found before he is done. */
+	TWeakObjectPtr<AActor> StealthCaller;
 	struct FStealthMark { TWeakObjectPtr<AActor> Man; bool bReady = false; };
 	TArray<FStealthMark> StealthMarks;
 	/** The hospital: the case he is bent over - its wires as they lie (Turn: which one it was, once cut), and what is known about them. */

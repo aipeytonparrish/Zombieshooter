@@ -9,6 +9,9 @@
 #include "Raid/ZSRaidTruck.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Components/AudioComponent.h"
+#include "Core/ZSGameUserSettings.h"
+#include "Raid/ZSVoices.h"
+#include "UI/ZSHUD.h"
 #include "GameFramework/PlayerStart.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
@@ -465,6 +468,12 @@ void AZSFrontEndGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	const AZSPlayerController* PC = Cast<AZSPlayerController>(GetWorld()->GetFirstPlayerController());
+	if (Score && !bScoreOut)
+	{
+		const AZSHUD* Screen = PC ? PC->GetHUD<AZSHUD>() : nullptr;
+		if (Screen && Screen->IsDeploying()) { bScoreOut = true; Score->FadeOut(2.5f, 0.f); }
+		else { Score->SetVolumeMultiplier(FMath::Clamp(UZSGameUserSettings::Get()->MusicVolume, 0.001f, 1.f)); }
+	}
 	AActor* Cam = PC ? PC->FrontEndCamera.Get() : nullptr;
 	if (!Cam)
 	{
@@ -532,7 +541,15 @@ void AZSFrontEndGameMode::BeginPlay()
 		return;
 	}
 	if (IsSealFront()) { DressSealStaging(); } else { DressStaging(); }
-	Wind = ZSRaidAudio::StartWindBed(this, 0.55f);   // (the menus' sounds play over it)
+	// (Round 10: a quiet piece over the wind. The drone made in code steps back for it: two low notes side by side growl.)
+	const float Tune = FMath::Clamp(UZSGameUserSettings::Get()->MusicVolume, 0.f, 1.f);
+	if (USoundBase* Piece = IsSealFront() ? UZSVoices::Sound(TEXT("ZS_MenuMusicLoop"), TEXT("/Game/ZS/Audio/UI")) : nullptr)
+	{
+		Score = UGameplayStatics::CreateSound2D(this, Piece, FMath::Max(Tune, 0.001f), 1.f, 0.f, nullptr, false, false);
+		if (Score) { Score->FadeIn(5.f); }
+	}
+	UE_LOG(LogZS, Log, TEXT("Front end: the music is %s, at %.2f."), Score ? TEXT("playing") : TEXT("not there"), Tune);
+	Wind = ZSRaidAudio::StartWindBed(this, 0.55f, Score && Tune > 0.02f ? 0.f : 1.f);   // (the menus' sounds play over it)
 	Super::BeginPlay();   // (opens the main menu a moment later)
 	// (The next mission's files, read while the menu is up.)
 	if (UZSWarFilesSubsystem* Files = AZSRaidTerrain::IsWarTheatre() && GetGameInstance() ? GetGameInstance()->GetSubsystem<UZSWarFilesSubsystem>() : nullptr)
@@ -709,8 +726,8 @@ void AZSFrontEndGameMode::DressStaging()
 					{
 						continue;
 					}
-					const float Score = FMath::Abs(Sz.Z - 44.f) + FMath::Abs(FMath::Max(Sz.X, Sz.Y) - 55.f) * 0.5f;
-					if (Score < Best) { Best = Score; Crate = M; }
+					const float Miss = FMath::Abs(Sz.Z - 44.f) + FMath::Abs(FMath::Max(Sz.X, Sz.Y) - 55.f) * 0.5f;
+					if (Miss < Best) { Best = Miss; Crate = M; }
 				}
 				if (!Crate) { Crate = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/UndergroundBunker/Meshes/SM_Crate.SM_Crate"), nullptr, LOAD_NoWarn | LOAD_Quiet); }
 				if (Crate)

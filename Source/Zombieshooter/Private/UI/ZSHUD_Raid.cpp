@@ -1,6 +1,7 @@
 // The SEAL mission's own part of the HUD: what the team is doing, what was said on the radio, and how it ended.
 
 #include "UI/ZSHUD.h"
+#include "Input/ZSInputSet.h"
 #include "Core/ZSGameUserSettings.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Seal/ZSSealMap.h"
@@ -67,6 +68,15 @@ static TAutoConsoleVariable<int32> CVarRaidSquadTags(TEXT("zs.Raid.SquadTags"), 
 static TAutoConsoleVariable<int32> CVarHudDebriefB47(TEXT("zs.Hud.DebriefB47"), 1,
 	TEXT("1947 (round 6): the debrief on the Bionic 47 plates - loot, pay and experience as lit plates that count up, the mission and the squad on riveted panels, HQ's word on a band, the way on as buttons. 0 = the round-5 text on black."));
 
+/** A spoken line as one row or two: broken at the space nearest the middle, the speaker's name counted in. */
+static TArray<FString> ZSWordRows(const FString& Line, int32 NameChars, bool bTwo)
+{
+	int32 Cut = -1;
+	const int32 Mid = FMath::Max(1, (Line.Len() - NameChars) / 2);
+	if (bTwo) { for (int32 i = 1; i < Line.Len() - 1; ++i) { if (Line[i] == TEXT(' ') && (Cut < 0 || FMath::Abs(i - Mid) < FMath::Abs(Cut - Mid))) { Cut = i; } } }
+	return Cut > 0 ? TArray<FString>{ Line.Left(Cut), Line.Mid(Cut + 1) } : TArray<FString>{ Line };
+}
+
 void AZSHUD::DrawRadioLine(const AZSGameState_Raid* GS, float Scale, float YShare)
 {
 	const float Now = GetWorld()->GetTimeSeconds(), W = Canvas->ClipX, H = Canvas->ClipY;
@@ -97,12 +107,16 @@ void AZSHUD::DrawRadioLine(const AZSGameState_Raid* GS, float Scale, float YShar
 			: (Up.Contains(TEXT("BROKER")) || Up.Contains(TEXT("GUARD")) || Up.Contains(TEXT("SARAB")) ? FLinearColor(0.93f, 0.36f, 0.3f) : Amber));
 		float WW, WH, LW, LH;
 		// (1.1 was thirteen dots high on a 900 line screen: the orders are in these words, and nobody could read them in a fight.)
-		const float Sub = bSealHud ? 1.34f : 1.1f;
+		const float Sub = (bSealHud ? 1.34f : 1.1f) * FMath::Clamp(UZSGameUserSettings::Get()->SubtitleSize, 1.f, 1.5f);
 		GetTextSize(Who, WW, WH, Cond, Sub * Scale);
 		GetTextSize(GS->RadioLine, LW, LH, Body, Sub * Scale);
-		// (One line, made smaller if the screen is narrow: never off the edges.)
+		// (Too long for the screen: two rows, and only then smaller. Never off the edges.)
+		const TArray<FString> Rows = ZSWordRows(GS->RadioLine, Who.Len(), WW + LW > W * 0.8f);
+		float W0 = LW, W1 = 0.f, RowH = LH;
+		if (Rows.Num() > 1) { GetTextSize(Rows[0], W0, RowH, Body, Sub * Scale); GetTextSize(Rows[1], W1, RowH, Body, Sub * Scale); LH = RowH * 2.f; }
+		LW = FMath::Max(W0, W1 - WW);
 		const float Fit = FMath::Min(1.f, W * 0.8f / FMath::Max(WW + LW, 1.f));
-		const float RX = W * 0.5f - (WW + LW) * Fit * 0.5f, RY = H * YShare;
+		const float RX = W * 0.5f - (WW + LW) * Fit * 0.5f, RY = H * YShare - (Rows.Num() > 1 ? RowH * Fit : 0.f);
 		WordsPlate = FBox2D(FVector2D(RX - 8.f * Scale, RY - 2.f * Scale), FVector2D(RX + (WW + LW) * Fit + 8.f * Scale, RY + FMath::Max(WH, LH) * Fit + 4.f * Scale));
 		WordsFrame = GFrameCounter;
 		if (bHolo)
@@ -119,8 +133,10 @@ void AZSHUD::DrawRadioLine(const AZSGameState_Raid* GS, float Scale, float YShar
 			}
 			else { DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f * A), RX - 16.f * Scale, RY - 8.f * Scale, (WW + LW) * Fit + 32.f * Scale, FMath::Max(WH, LH) * Fit + 16.f * Scale); }
 		}
-		Text(Who, RX, RY, Cond, Sub * Scale * Fit, FLinearColor(WhoColour.R, WhoColour.G, WhoColour.B, A));
-		Text(GS->RadioLine, RX + WW * Fit, RY, Body, Sub * Scale * Fit, FLinearColor(Bone.R, Bone.G, Bone.B, A));
+		const float X0 = W * 0.5f - (WW + W0) * Fit * 0.5f;
+		Text(Who, X0, RY, Cond, Sub * Scale * Fit, FLinearColor(WhoColour.R, WhoColour.G, WhoColour.B, A));
+		Text(Rows[0], X0 + WW * Fit, RY, Body, Sub * Scale * Fit, FLinearColor(Bone.R, Bone.G, Bone.B, A));
+		if (Rows.Num() > 1) { Text(Rows[1], W * 0.5f - W1 * Fit * 0.5f, RY + RowH * Fit, Body, Sub * Scale * Fit, FLinearColor(Bone.R, Bone.G, Bone.B, A)); }
 	}
 }
 
@@ -209,11 +225,16 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			const float A = FMath::Clamp(SinceLine / 0.25f, 0.f, 1.f) * FMath::Clamp((ForLine - SinceLine) / 0.6f, 0.f, 1.f);
 			const FString Who = GS->RadioWho + TEXT(":  ");
 			float WW, WH, LW, LH;
-			GetTextSize(Who, WW, WH, Cond, 1.15f * Scale);
-			GetTextSize(GS->RadioLine, LW, LH, Body, 1.15f * Scale);
-			const float RX = W * 0.5f - (WW + LW) * 0.5f, RY = H - Bar * 0.5f - FMath::Max(WH, LH) * 0.5f;
-			DrawText(Who, FLinearColor(Amber.R, Amber.G, Amber.B, A), RX, RY, Cond, 1.15f * Scale);
-			DrawText(GS->RadioLine, FLinearColor(Bone.R, Bone.G, Bone.B, A), RX + WW, RY, Body, 1.15f * Scale);
+			const float Sub = 1.15f * Scale * FMath::Clamp(UZSGameUserSettings::Get()->SubtitleSize, 1.f, 1.5f);
+			GetTextSize(Who, WW, WH, Cond, Sub);
+			GetTextSize(GS->RadioLine, LW, LH, Body, Sub);
+			const TArray<FString> Rows = ZSWordRows(GS->RadioLine, Who.Len(), WW + LW > W * 0.86f);
+			float W1 = 0.f;
+			if (Rows.Num() > 1) { GetTextSize(Rows[0], LW, LH, Body, Sub); GetTextSize(Rows[1], W1, LH, Body, Sub); }
+			const float RX = W * 0.5f - (WW + LW) * 0.5f, RY = H - Bar * 0.5f - FMath::Max(WH, LH) * 0.5f * Rows.Num();
+			DrawText(Who, FLinearColor(Amber.R, Amber.G, Amber.B, A), RX, RY, Cond, Sub);
+			DrawText(Rows[0], FLinearColor(Bone.R, Bone.G, Bone.B, A), RX + WW, RY, Body, Sub);
+			if (Rows.Num() > 1) { DrawText(Rows[1], FLinearColor(Bone.R, Bone.G, Bone.B, A), W * 0.5f - W1 * 0.5f, RY + LH, Body, Sub); }
 		}
 		if (bOutro)
 		{
@@ -344,7 +365,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		{
 			// Called off: what he did, in plain words, before the debrief comes up over it.
 			const FLinearColor Blood(FColor(196, 62, 48));
-			const float DA = FMath::Clamp((Now - (GS->EndTime - 3.f)) / 0.4f, 0.f, 1.f) * (1.f - A);
+			const float DA = FMath::Clamp((Now - (GS->EndTime - 3.f)) / 0.4f, 0.f, 1.f) * FMath::Clamp((GS->EndTime + 0.65f - Now) / 0.6f, 0.f, 1.f);      // (gone before the page is there: it showed through it)
 			if (DA > 0.f)
 			{
 				DrawCentered(TEXT("CEASE FIRE"), H * 0.30f, Display, 2.4f * Scale, FLinearColor(Blood.R, Blood.G, Blood.B, DA));
@@ -356,7 +377,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			// Down: the camera rising off him, a red edge, and the words, before the debrief comes up over it.
 			const FLinearColor Blood(FColor(196, 62, 48));
 			const float T = Now - GS->DeathCamTime;
-			const float DA = FMath::Clamp((T - 0.4f) / 0.8f, 0.f, 1.f) * (1.f - A);
+			const float DA = FMath::Clamp((T - 0.4f) / 0.8f, 0.f, 1.f) * FMath::Clamp((GS->EndTime + 0.65f - Now) / 0.6f, 0.f, 1.f);
 			DrawRect(FLinearColor(0.35f, 0.02f, 0.01f, 0.28f * FMath::Clamp(T / 0.5f, 0.f, 1.f) * (1.f - A)), 0.f, 0.f, W, H);
 			if (DA > 0.f)
 			{
@@ -811,7 +832,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		// (The orders' key list only while it is being learnt - the first minute - and for a few seconds after an order.)
 		const bool bOrderHints = GS->SquadUp > 0 && !GS->bOpsWind && (GS->MissionTime < 60.f || Now - GS->OrderTime < 4.f);
 		// (A dark backing: against the bright sky the list washed out.)
-		const TCHAR* OrderKeys = PadInHand(PlayerOwner) ? TEXT("VIEW  FOLLOW OR HOLD    HOLD VIEW  MOVE UP    LT + HOLD VIEW  BREACH") : TEXT("1 FOLLOW    2 HOLD    3 MOVE UP    4 BREACH");
+		const FString OrderKeys = PadInHand(PlayerOwner) ? FString(TEXT("VIEW  FOLLOW OR HOLD    HOLD VIEW  MOVE UP    LT + HOLD VIEW  BREACH")) : FString::Printf(TEXT("%s FOLLOW    %s HOLD    %s MOVE UP    %s BREACH"), *UZSInputSet::KeyWord(TEXT("Team1")), *UZSInputSet::KeyWord(TEXT("Team2")), *UZSInputSet::KeyWord(TEXT("Team3")), *UZSInputSet::KeyWord(TEXT("Team4")));
 		float KeysW = 0.f, KeysH = 0.f;
 		GetTextSize(OrderKeys, KeysW, KeysH, Cond, 1.06f * Scale);
 		// (Quiet when nothing is happening to the team - a review counted the panel among nine things on screen walking
@@ -1304,17 +1325,25 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.92f), 0.f, H - BarH, W, BarH);
 		}
 	}
+	// (What his hands are doing, on a plate of its own: thin white words on a sunlit wall could not be read. Round 10.)
+	auto Plated = [&](const FString& Words, float At)
+	{
+		float PW = 0.f, PH = 0.f;
+		GetTextSize(Words, PW, PH, Cond, 1.25f * Scale);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), W * 0.5f - PW * 0.5f - 10.f * Scale, At - 4.f * Scale, PW + 20.f * Scale, PH + 8.f * Scale);
+		DrawCentered(Words, At, Cond, 1.25f * Scale, Bone);
+	};
 	if (GS->HelpProgress > 0.f)
 	{
 		const float BW = 320.f * Scale, BH = 8.f * Scale, BX = W * 0.5f - BW * 0.5f, BY = H * 0.62f;
-		DrawCentered(GS->HelpLabel, BY - 30.f * Scale, Cond, 1.1f * Scale, Bone);
+		Plated(GS->HelpLabel, BY - 32.f * Scale);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), BX, BY, BW, BH);
 		DrawRect(Amber, BX, BY, BW * GS->HelpProgress, BH);
 	}
 	else if (AZSRaidTerrain::IsSealTheatre() && GS->ConfirmProgress <= 0.03f && !GS->ProgressLabel.IsEmpty() && (GS->ConfirmProgress > 0.f || GS->bProgressAsk || GS->bProgressSay) && GS->Phase >= EZSRaidPhase::Approach && GS->Phase <= EZSRaidPhase::Exfil)
 	{
 		// Something here to work on: the button and what it does, and no bar yet.
-		DrawCentered(GS->ProgressLabel, H * 0.62f - 30.f * Scale, Cond, 1.1f * Scale, Bone);
+		Plated(GS->ProgressLabel, H * 0.62f - 32.f * Scale);
 	}
 	// (The SEAL raids hold things in every part of the mission - the intel, the doctor's ropes, the charges, the power: only in
 	// these two phases did any of it show, and a man stood there not knowing that it was working.)
@@ -1324,7 +1353,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		const bool bShot = Char && Char->IsInConfirmShot() && Char->GetConfirmCam() > 0.55f;   // (once the bars are in)
 		const float BW = 320.f * Scale, BH = (bShot ? 4.f : 8.f) * Scale, BX = W * 0.5f - BW * 0.5f;
 		const float BY = bShot ? FMath::Min(H - 24.f * Scale, H * 0.5f + W / 2.3f * 0.5f + 34.f * Scale) : H * 0.62f;
-		DrawCentered(GS->ProgressLabel.IsEmpty() ? FString(TEXT("CONFIRMING TARGET")) : GS->ProgressLabel, BY - 30.f * Scale, Cond, 1.1f * Scale, Bone);
+		Plated(GS->ProgressLabel.IsEmpty() ? FString(TEXT("CONFIRMING TARGET")) : GS->ProgressLabel, BY - 32.f * Scale);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), BX, BY, BW, BH);
 		DrawRect(Amber, BX, BY, BW * GS->ConfirmProgress, BH);
 	}
@@ -1416,10 +1445,12 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		const float A = FMath::Clamp(SinceShout / 0.12f, 0.f, 1.f) * FMath::Clamp((3.2f - SinceShout) / 0.6f, 0.f, 1.f);
 		const FString Tag = !GS->bWar ? TEXT("[TRANSLATED]  ") : (EZSWarSide(GS->WarSide) == EZSWarSide::US ? TEXT("[GERMAN]  ") : TEXT(""));
 		float TW, TH, LW, LH;
-		const float Big = bSealHud ? 1.16f : 1.f;
+		const float Big = (bSealHud ? 1.16f : 1.f) * FMath::Clamp(UZSGameUserSettings::Get()->SubtitleSize, 1.f, 1.5f);
 		GetTextSize(Tag, TW, TH, Cond, 1.06f * Big * Scale);
 		GetTextSize(GS->ShoutLine, LW, LH, Body, 1.12f * Big * Scale);
-		const float SX = W * 0.5f - (TW + LW) * 0.5f, SY = H * (bSealHud ? 0.788f : 0.795f);
+		// (Bigger words, or two rows of them, on the radio: above those.)
+		const bool bRadioUp = WordsPlate.bIsValid && WordsFrame == GFrameCounter;
+		const float SX = W * 0.5f - (TW + LW) * 0.5f, SY = FMath::Min(H * (bSealHud ? 0.788f : 0.795f), bRadioUp ? float(WordsPlate.Min.Y) - FMath::Max(TH, LH) - 14.f * Scale : H);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.4f * A), SX - 12.f * Scale, SY - 6.f * Scale, TW + LW + 24.f * Scale, FMath::Max(TH, LH) + 12.f * Scale);
 		Text(Tag, SX, SY + 2.f * Scale, Cond, 1.06f * Big * Scale, FLinearColor(0.93f, 0.36f, 0.3f, A * 0.9f));
 		Text(GS->ShoutLine, SX + TW, SY, Body, 1.12f * Big * Scale, FLinearColor(0.93f, 0.86f, 0.8f, A * 0.92f));

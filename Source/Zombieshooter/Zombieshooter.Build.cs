@@ -12,6 +12,7 @@ public class Zombieshooter : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"InputCore",
+			"ApplicationCore",
 			"EnhancedInput",
 			"GameplayTags",
 			"UMG",

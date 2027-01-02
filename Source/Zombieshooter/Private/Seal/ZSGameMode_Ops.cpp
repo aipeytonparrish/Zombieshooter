@@ -1302,6 +1302,8 @@ bool AZSGameMode_Roof::DevExtra(const FString& What, float A)
 {
 #if !UE_BUILD_SHIPPING
 	if (What == TEXT("life")) { UE_LOG(LogZS, Log, TEXT("Roof: %d people, %d cars, %.2f ms a frame to move them; %d people within 50 m, %d within 100."), Life ? Life->CountPeople() : 0, Life ? Life->CountCars() : 0, Life ? Life->GetCost() : 0.0, Life ? Life->CountNear(UGameplayStatics::GetPlayerPawn(this, 0)->GetActorLocation(), 5000.f) : 0, Life ? Life->CountNear(UGameplayStatics::GetPlayerPawn(this, 0)->GetActorLocation(), 10000.f) : 0); return true; }
+	// "mate N": one of the three at the bomb is shot (what does he ask of a man on a roof?).
+	if (What == TEXT("mate")) { const int32 N = FMath::RoundToInt32(A); if (Team.IsValidIndex(N) && Team[N]) { UGameplayStatics::ApplyDamage(Team[N], 9999.f, nullptr, nullptr, nullptr); } return true; }
 	// "rifle N": look at where that one is. "rifle 2": both brought in now.
 	if (What == TEXT("rifle"))
 	{

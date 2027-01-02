@@ -88,7 +88,7 @@ class UAudioComponent;
 namespace ZSRaidAudio
 {
 	/** The mission's made desert wind on its own (the SEAL front end), at this loudness (1 = a steady breeze). */
-	ZOMBIESHOOTER_API UAudioComponent* StartWindBed(UObject* Owner, float Loudness);
+	ZOMBIESHOOTER_API UAudioComponent* StartWindBed(UObject* Owner, float Loudness, float DroneShare = 1.f);
 }
 
 UCLASS()
@@ -702,6 +702,7 @@ protected:
 	int32 LastCalloutPriority = 0;
 	double LastContactCallout = -100.0;
 	FVector LastContactWhere = FVector::ZeroVector;
+	FString LastContactReport;
 	double LastAimedYield = -100.0;
 	double LastKillCallout = -100.0;
 	double LastYouHitCallout = -100.0;

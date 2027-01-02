@@ -1,4 +1,5 @@
 #include "Seal/ZSGameMode_Hosp.h"
+#include "Input/ZSInputSet.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -400,9 +401,9 @@ void AZSGameMode_Hosp::TickCase(float Dt, AZSPlayerCharacter* Me)
 		const FVector D = CaseAt() - Me->GetActorLocation();
 		const bool bNear = D.Size2D() < 190.0 && FMath::Abs(D.Z) < 200.0 && Now - LeftAt > 0.8;
 		GS->bProgressAsk = bNear;
-		GS->ProgressLabel = bNear ? (AZSHUD::PadInHand(PC) ? TEXT("X   WORK ON IT") : TEXT("E   WORK ON IT")) : TEXT("");
+		GS->ProgressLabel = bNear ? (AZSHUD::PadInHand(PC) ? FString(TEXT("X")) : UZSInputSet::KeyWord(TEXT("Use"))) + TEXT("   WORK ON IT") : FString();
 		GS->ConfirmProgress = bNear ? 0.02f : 0.f;
-		if (bNear && !bMenu && (BotMode != 0 || PC->WasInputKeyJustPressed(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))) { GS->ProgressLabel.Empty(); GS->bProgressAsk = false; GS->ConfirmProgress = 0.f; Kneel(Me, true); }
+		if (bNear && !bMenu && (BotMode != 0 || PC->WasInputKeyJustPressed(UZSInputSet::KeyOf(TEXT("Use"))) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))) { GS->ProgressLabel.Empty(); GS->bProgressAsk = false; GS->ConfirmProgress = 0.f; Kneel(Me, true); }
 		return;
 	}
 	if (bSafe)
@@ -420,14 +421,14 @@ void AZSGameMode_Hosp::TickCase(float Dt, AZSPlayerCharacter* Me)
 		const float Stick = PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
 		Slide += Dx * 0.10f + (FMath::Abs(Stick) > 0.3f ? Stick * Dt * 5.f : 0.f);
 		int32 By = 0;
-		if (PC->WasInputKeyJustPressed(EKeys::A) || PC->WasInputKeyJustPressed(EKeys::Left) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)) { By = -1; }
-		if (PC->WasInputKeyJustPressed(EKeys::D) || PC->WasInputKeyJustPressed(EKeys::Right) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)) { By = 1; }
+		if (PC->WasInputKeyJustPressed(UZSInputSet::KeyOf(TEXT("Left"))) || PC->WasInputKeyJustPressed(EKeys::Left) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left)) { By = -1; }
+		if (PC->WasInputKeyJustPressed(UZSInputSet::KeyOf(TEXT("Right"))) || PC->WasInputKeyJustPressed(EKeys::Right) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right)) { By = 1; }
 		if (FMath::Abs(Slide) > 1.f) { By = Slide > 0.f ? 1 : -1; Slide = 0.f; }
 		if (By != 0) { Chosen = FMath::Clamp(Chosen + By, 0, N - 1); Slide = 0.f; TellScreen(); }
 		const bool bCutKey = PC->IsInputKeyDown(EKeys::LeftMouseButton) || PC->IsInputKeyDown(EKeys::SpaceBar) || PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom) || PC->IsInputKeyDown(EKeys::Gamepad_RightTrigger);
 		if (bCutKey && bKeyFresh && Now - LastCut > 0.6) { bKeyFresh = false; CutWire(Chosen); }
 		else if (!bCutKey) { bKeyFresh = true; }
-		if (PC->WasInputKeyJustPressed(EKeys::S) || PC->WasInputKeyJustPressed(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::RightMouseButton) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right)) { Kneel(Me, false); return; }
+		if (PC->WasInputKeyJustPressed(UZSInputSet::KeyOf(TEXT("Back"))) || PC->WasInputKeyJustPressed(UZSInputSet::KeyOf(TEXT("Use"))) || PC->WasInputKeyJustPressed(EKeys::RightMouseButton) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Right)) { Kneel(Me, false); return; }
 #if !UE_BUILD_SHIPPING
 		// (The test player reads what he has found, and takes the first order that fits it: he can be wrong when a page is missing.)
 		if (BotMode != 0 && Now - LastCut > 3.0 && Now - KneltAt > 4.0)

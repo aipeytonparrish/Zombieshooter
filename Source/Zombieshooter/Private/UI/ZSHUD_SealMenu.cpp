@@ -1,4 +1,5 @@
 #include "UI/ZSHUD.h"
+#include "Input/ZSInputSet.h"
 
 #include "Seal/ZSGameMode_Seal.h"
 #include "CommonInputSubsystem.h"
@@ -208,7 +209,7 @@ void AZSHUD::DrawSealOrders(float Age, float Ready)
 		DrawText(Wide(Paras[i][0]), Fade(Sand, A), X0, Y, Cond, HS);
 		Y += 21.f * K;
 		TArray<FString> Words;
-		FString(Paras[i][1]).Replace(TEXT("with T and"), PadInHand(GetOwningPlayerController()) ? TEXT("(aim and tap VIEW) and") : TEXT("with T and")).ParseIntoArray(Words, TEXT(" "), true);
+		FString(Paras[i][1]).Replace(TEXT("with T and"), PadInHand(GetOwningPlayerController()) ? TEXT("(aim and tap VIEW) and") : *(TEXT("with ") + UZSInputSet::KeyWord(TEXT("Mark")) + TEXT(" and"))).ParseIntoArray(Words, TEXT(" "), true);
 		FString Cur;
 		for (int32 w = 0; w <= Words.Num(); ++w)
 		{

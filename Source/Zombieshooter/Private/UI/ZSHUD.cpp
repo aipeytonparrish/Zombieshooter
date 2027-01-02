@@ -1,4 +1,5 @@
 #include "UI/ZSHUD.h"
+#include "Input/ZSInputSet.h"
 #include "Core/ZSCost.h"
 #include "Raid/ZSGameMode_Raid.h"
 #include "Profile/ZSSaveGame.h"
@@ -3196,7 +3197,7 @@ void AZSHUD::DrawInteractPrompt(const AZSPlayerCharacter* Char, float Scale)
 	}
 	// A key chip (the menus' style) and the prompt, below the reload bar so the two never overlap.
 	UFont* Font = ZSFonts::Condensed();
-	const FString Key = bGamepad ? TEXT("X") : TEXT("E");
+	const FString Key = bGamepad ? FString(TEXT("X")) : UZSInputSet::KeyWord(TEXT("Use"));
 	const FString Text = Interaction->GetPrompt().ToString();
 	const float TS = 1.4f * Scale;
 	float KW, KH, TW, TH;

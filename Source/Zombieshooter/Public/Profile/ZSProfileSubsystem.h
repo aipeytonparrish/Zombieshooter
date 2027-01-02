@@ -191,6 +191,11 @@ public:
 
 	void Save();
 
+	/** Writes a save beside the old one and then puts it in its place, keeping the one before; false when nothing could be written. */
+	static bool WriteSlot(class USaveGame* Object, const FString& Slot);
+	/** Reads a save; the one before it when the newest will not open. */
+	static class USaveGame* ReadSlot(const FString& Slot);
+
 private:
 	void Load();
 	void EnsureStarterWeapons();

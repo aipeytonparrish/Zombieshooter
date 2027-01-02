@@ -64,6 +64,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<AZSRaidCompound> Compound;
 	UPROPERTY(Transient) TObjectPtr<APlayerStart> Start;
 	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> Wind;
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> Score;
+	bool bScoreOut = false;
 	UPROPERTY(Transient) TObjectPtr<class AZSRaidSoldier> Operator;
 	FString OperatorKey;
 	UPROPERTY(Transient) TObjectPtr<class AZSSealHelo> Helo;

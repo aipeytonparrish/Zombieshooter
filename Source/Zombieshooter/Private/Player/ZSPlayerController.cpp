@@ -1,5 +1,6 @@
 #include "Player/ZSPlayerController.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Raid/ZSRaidTerrain.h"
 #include "Seal/ZSSealMenus.h"
 #include "Zombies/ZSPackSubsystem.h"
@@ -10,6 +11,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Input/ZSInputSet.h"
+#include "AudioMixerBlueprintLibrary.h"
+#include "Misc/App.h"
 #include "Core/ZSGameUserSettings.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -91,6 +94,23 @@ UZSInputSet* AZSPlayerController::GetInputSet()
 		InputSet->Build();
 	}
 	return InputSet;
+}
+
+bool AZSPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	if (KeyAsked && Params.Event == IE_Pressed)
+	{
+		// (A key that will not do is let go by, and he is still asked.)
+		const bool bNever = Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right || Params.Key == EKeys::Gamepad_Special_Right;
+		if (bNever || UZSInputSet::MayUse(Params.Key))
+		{
+			const TFunction<void(const FKey&)> Then = MoveTemp(KeyAsked);
+			KeyAsked = nullptr;
+			Then(bNever ? EKeys::Invalid : Params.Key);
+		}
+		return true;
+	}
+	return Super::InputKey(Params);
 }
 
 void AZSPlayerController::SetupInputComponent()
@@ -435,6 +455,18 @@ void AZSPlayerController::BeginPlay()
 	// gun and never jumped. The owner, 31 December. This game's menus listen for A themselves, so the click is not wanted anywhere.)
 	if (IConsoleVariable* Click = IConsoleManager::Get().FindConsoleVariable(TEXT("CommonUI.ShouldVirtualAcceptSimulateMouseButton"))) { Click->Set(0, ECVF_SetByCode); }
 	if (IsLocalController()) { UZSGameUserSettings::Get()->ApplySound(this); }
+	// (Another window in front, or the controller gone: one life, and the fight went on without him. The pause menu comes up by itself. Round 10.)
+	if (IsLocalController() && !GIsEditor)
+	{
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().OnApplicationActivationStateChanged().AddWeakLambda(this, [this](const bool bActive) { if (!bActive) { PauseWhileAway(TEXT("another window is in front"), false); } });
+		}
+		IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddWeakLambda(this, [this](EInputDeviceConnectionState Now, FPlatformUserId, FInputDeviceId)
+		{
+			if (Now == EInputDeviceConnectionState::Disconnected && AZSHUD::PadInHand(this)) { PauseWhileAway(TEXT("the controller is gone"), false); }
+		});
+	}
 
 	// Once per launch: a full-screen game must actually run at the monitor's native size (a saved windowed size made
 	// full screen blurry). Launches that ask for a size or a window (-ResX / -windowed) are left alone.
@@ -1763,6 +1795,30 @@ void AZSPlayerController::OpenPauseMenu()
 	PushMenu(Page);
 }
 
+void AZSPlayerController::PauseWhileAway(const TCHAR* Why, bool bTest)
+{
+	// (Test runs sit in windows nobody looks at: only when a test asks for it.)
+	if (!bTest && FCString::Strifind(FCommandLine::Get(), TEXT("-ZSAuto")) != nullptr) { return; }
+	const AZSGameMode_Raid* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AZSGameMode_Raid>() : nullptr;
+	if (!Raid || !GetPawn() || IsFrontEnd() || Raid->IsMissionOver() || IsMenuOpen() || IsPaused()) { return; }
+	UE_LOG(LogZS, Log, TEXT("Paused: %s."), Why);
+	OpenPauseMenu();
+}
+
+void AZSPlayerController::ZSAway(int32 Which)
+{
+#if !UE_BUILD_SHIPPING
+	// (Tests: what happens when the window goes to the back, 0, or the controller is pulled out, 1.)
+	PauseWhileAway(Which == 1 ? TEXT("the controller is gone") : TEXT("another window is in front"), true);
+	TWeakObjectPtr<AZSPlayerController> WeakThis(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+	{
+		if (AZSPlayerController* PC = WeakThis.Get()) { UE_LOG(LogZS, Log, TEXT("PROVE away: paused %d, menu open %d."), PC->IsPaused() ? 1 : 0, PC->IsMenuOpen() ? 1 : 0); PC->CloseAllMenus(); }
+		return false;
+	}), 1.5f);
+#endif
+}
+
 void AZSPlayerController::Input_Pause(const FInputActionValue& Value)
 {
 	const AZSGameState_Survival* GS = GetWorld()->GetGameState<AZSGameState_Survival>();
@@ -1849,6 +1905,35 @@ void AZSPlayerController::Input_MenuConfirm(const FInputActionValue& Value)
 			if (At != INDEX_NONE) { Now.Index = At; }
 		}
 	}
+}
+
+void AZSPlayerController::RefreshMenu()
+{
+	if (MenuStack.Num() > 0 && MenuStack.Last().Refresh) { MenuStack.Last().Refresh(MenuStack.Last()); }
+}
+
+void AZSPlayerController::ZSRecord(int32 bOn)
+{
+	if (bOn != 0) { FApp::SetUnfocusedVolumeMultiplier(1.f); UAudioMixerBlueprintLibrary::StartRecordingOutput(this, 60.f); }
+	else { UAudioMixerBlueprintLibrary::StopRecordingOutput(this, EAudioRecordingExportType::WavFile, TEXT("raid"), FString()); FApp::SetUnfocusedVolumeMultiplier(0.f); }
+}
+
+void AZSPlayerController::ZSWords(float Size) { UZSGameUserSettings::Get()->SubtitleSize = Size; SaveSettings(); }
+
+void AZSPlayerController::ZSBind(const FString& Id, const FString& Name)
+{
+	UZSInputSet::Rebind(*Id, FKey(*Name));
+	GetInputSet()->Remap(this);
+	FString All;
+	for (const UZSInputSet::FBind& B : UZSInputSet::Binds()) { All += FString::Printf(TEXT(" %s=%s"), B.Id, *UZSInputSet::KeyWord(B.Id)); }
+	UE_LOG(LogZS, Log, TEXT("PROVE keys:%s"), *All);
+}
+
+void AZSPlayerController::ZSTap(const FString& Name)
+{
+	const FKey Key(*Name);
+	InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+	InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f));
 }
 
 void AZSPlayerController::ForgetConfirms()

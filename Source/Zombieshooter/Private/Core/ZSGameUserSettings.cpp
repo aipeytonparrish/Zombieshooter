@@ -74,10 +74,13 @@ void UZSGameUserSettings::SetToDefaults()
 	bToggleCrouch = Defaults->bToggleCrouch;
 	MasterVolume = Defaults->MasterVolume;
 	VoiceVolume = Defaults->VoiceVolume;
+	SubtitleSize = Defaults->SubtitleSize;
 	EffectsVolume = Defaults->EffectsVolume;
 	AmbienceVolume = Defaults->AmbienceVolume;
+	MusicVolume = Defaults->MusicVolume;
 	bCombatLoad = Defaults->bCombatLoad;
 	bHardcoreRaid = Defaults->bHardcoreRaid;
+	OwnKeys.Empty();
 }
 
 void UZSGameUserSettings::LoadSettings(bool bForceReload)

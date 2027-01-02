@@ -21,6 +21,10 @@ public:
 
 	/** Lazily builds and returns all input actions / contexts. */
 	UZSInputSet* GetInputSet();
+	/** The next key he presses goes to this, and to nothing else (Escape: never mind). */
+	void AskForKey(TFunction<void(const FKey&)> Then) { KeyAsked = MoveTemp(Then); }
+	bool IsAskingForKey() const { return bool(KeyAsked); }
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
 	bool IsMovementDebugVisible() const { return bShowMovementDebug; }
 
@@ -219,6 +223,20 @@ public:
 	/** Presses the menu's keys, for tests: D down, U up, L left, R right, C confirm, B back. */
 	UFUNCTION(Exec)
 	void ZSKeys(const FString& Keys);
+	/** Dev: one key down and up by its engine name, as the window sends it. */
+	UFUNCTION(Exec)
+	void ZSTap(const FString& Name);
+	/** Dev: ZSBind Crouch K: as the keyboard page does it. */
+	UFUNCTION(Exec)
+	void ZSBind(const FString& Id, const FString& Name);
+	/** ZSWords 1.5 -> how big the spoken words stand. */
+	UFUNCTION(Exec)
+	void ZSWords(float Size);
+	/** Dev: 1 = record what the speakers get, 0 = write it (Saved/BouncedWavFiles/raid.wav); the raid's "rec" for the menus. */
+	UFUNCTION(Exec)
+	void ZSRecord(int32 bOn);
+	/** The page on top again, its rows as they are now. */
+	void RefreshMenu();
 	UFUNCTION(Exec)
 	void ZSFloorMap(int32 X0, int32 X1, int32 Y0, int32 Y1, int32 Step, int32 TopZ);
 
@@ -289,6 +307,12 @@ public:
 	 *  steps run on the game clock, which stops while paused). */
 	UFUNCTION(Exec)
 	void ZSPause(float ResumeAfter = 0.f);
+
+	/** The pause menu, when he cannot be at the game: another window in front, or his controller gone. */
+	void PauseWhileAway(const TCHAR* Why, bool bTest);
+	/** Tests: as if the window went to the back (0) or the controller was pulled out (1). */
+	UFUNCTION(Exec)
+	void ZSAway(int32 Which = 0);
 	/** HUD testing: 0 double kill, 1 triple, 2 excommunicated, 3 horde banner, 4 exotic drop, 5 headshot. */
 	UFUNCTION(Exec)
 	void ZSCallout(int32 Kind = 0);
@@ -431,6 +455,7 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UZSInputSet> InputSet;
+	TFunction<void(const FKey&)> KeyAsked;
 
 	/** The developer's movement read-out, top left: off until F3 (or ZSMoveDebug) asks for it, in every build. */
 	bool bShowMovementDebug = false;

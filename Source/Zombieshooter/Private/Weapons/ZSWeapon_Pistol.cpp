@@ -110,6 +110,9 @@ AZSWeapon_Pistol::AZSWeapon_Pistol()
 		A.Equip = Soft<UAnimSequence>(An + TEXT("AS_Player_PistolV2_Draw"));
 		A.Holster = Soft<UAnimSequence>(An + TEXT("AS_Player_PistolV2_Holster"));
 
+		// (It had no throw at all: a grenade went off by itself out of two hands that never left the pistol. Round 10.)
+		A.GrenadeThrow = Soft<UAnimSequence>(TEXT("/Game/ProFPSAnimationBundleV2/FirstPersonGrenadeAnimation/Animations/AS_Player_Grenade_Throw"));
+
 		A.WeaponIdle = Soft<UAnimSequence>(An + TEXT("PistolV2/AS_SK_PistolV2_Idle"));
 		A.WeaponFire = Soft<UAnimSequence>(An + TEXT("PistolV2/AS_SK_PistolV2_Fire"));
 		A.WeaponReload = Soft<UAnimSequence>(An + TEXT("PistolV2/AS_SK_PistolV2_Reload"));

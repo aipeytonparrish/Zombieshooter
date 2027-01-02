@@ -181,7 +181,12 @@ def fine(poly, step=.02):
     return out
 
 
-def sheet(outer, holes, cuts, place, whose, inward, mat=lambda u, v: 3 if v < 1.052 else 2, step=.022, deep=CLOTH):
+def under(p, deep=.012):
+    """Never through the skin: where the fitted surface runs out past the car's own (the roof's edges, the front corners), it lies just under it."""
+    at, n, *_ = TREE.find_nearest(p); n = -n if n.dot(at - V((-.4, 0, .95))) < 0 else n; return at - n * deep if (p - at).dot(n) > -deep else p
+
+
+def sheet(outer, holes, cuts, place, whose, inward, mat=lambda u, v: 3 if v < 1.052 else 2, step=.022, deep=CLOTH, top=lambda u, v: v > 1.418):
     """A cloth panel: outer outline, windows left out of it, cut along `cuts`; place(u, v, in) -> where that point lies, `in` metres inside the skin."""
     from mathutils.geometry import delaunay_2d_cdt
     vs, es = [], []
@@ -194,7 +199,7 @@ def sheet(outer, holes, cuts, place, whose, inward, mat=lambda u, v: 3 if v < 1.
     vo, _, fo, *_ = delaunay_2d_cdt(vs, es, [], 0, 1e-6); bms = {}
     def where(p):
         d = min((edge_way(h, p[0], p[1]) for h in holes), default=1.); k = min(1., d / .035); return place(p[0], p[1], .008 + (deep - .008) * math.sqrt(1 - (1 - k) ** 2))
-    at3 = [V(where(p)) for p in vo]
+    at3 = [under(V(where(p))) if top(p[0], p[1]) else V(where(p)) for p in vo]      # (only along the roof: round the windows the skin is ragged)
     for f in fo:
         c = sum((vo[i] for i in f), V((0, 0))) / len(f)
         if not inside(outer, c.x, c.y) or any(inside(h, c.x, c.y) for h in holes): continue
@@ -222,7 +227,7 @@ body_ = lambda u, v: "SM_taxi_body"
 sheet([(-.76, LOW), (.76, LOW), (.62, 1.47), (-.62, 1.47)], [SCREEN], [], lambda u, v, i: (FRONT(u, v) - i, u, v), body_, (-1, 0, 0))
 sheet([(-.72, LOW), (.72, LOW), (.62, 1.45), (-.62, 1.45)], [REAR], [], lambda u, v, i: (BACK(u, v) + i, u, v), body_, (1, 0, 0))
 xf, xb = FRONT(0, 1.43) + .02, BACK(0, 1.40) - .02
-sheet([(xb, -.64), (xf, -.64), (xf, .64), (xb, .64)], [], [], lambda u, v, i: (u, v, ROOF(u, v) - .035 - .03 * max(0., (abs(v) - .5) / .14) ** 2), body_, (0, 0, -1), lambda u, v: 2, .04)
+sheet([(xb, -.64), (xf, -.64), (xf, .64), (xb, .64)], [], [], lambda u, v, i: (u, v, ROOF(u, v) - .035 - .03 * max(0., (abs(v) - .5) / .14) ** 2), body_, (0, 0, -1), lambda u, v: 2, .04, top=lambda u, v: abs(v) > .56 or u > xf - .10 or u < xb + .10)
 # ---- what hangs from it: two sun visors, the mirror, a handle over each passenger's window ----
 b = bmesh.new(); b.from_mesh(body.data)
 
@@ -274,7 +279,7 @@ if shot:
         o.location = V(o["at"])
         if "door" in o.name: o.rotation_euler.z = math.radians(-58)
     cam = bpy.data.objects.new("c", bpy.data.cameras.new("c")); SC.collection.objects.link(cam); SC.camera = cam; cam.data.lens = 30; cam.data.clip_start = .01
-    for i, (at, to, hide) in enumerate((((-.80, .43, 1.24), (2, -.25, 1.05), ()), ((-.80, -.43, 1.24), (.3, .9, 1.1), ()), ((2.9, -3.4, 1.7), (0, -.2, .8), ()), ((-2.6, -3.0, 2.2), (-.2, 0, .8), ()), ((-.62, -.05, 1.25), (2, -.1, 1.0), ()), ((0, -4.4, 1.0), (0, 0, .85), ("SM_taxi_body", "SM_taxi_door_f", "SM_taxi_door_r")))):
+    for i, (at, to, hide) in enumerate((((-.80, .43, 1.24), (2, -.25, 1.05), ()), ((-.80, -.43, 1.24), (.3, .9, 1.1), ()), ((2.9, -3.4, 1.7), (0, -.2, .8), ()), ((-2.6, -3.0, 2.2), (-.2, 0, .8), ()), ((-.62, -.05, 1.25), (2, -.1, 1.0), ()), ((.6, -2.2, 3.0), (-.1, 0, 1.3), ()), ((1.8, 1.6, 2.6), (0, 0, 1.3), ()), ((0, -4.4, 1.0), (0, 0, .85), ("SM_taxi_body", "SM_taxi_door_f", "SM_taxi_door_r")))):
         for o in parts: o.hide_render = o.name in hide
         cam.data.lens = 18 if i in (0, 1, 4) else 30; cam.location = at; cam.rotation_euler = (V(to) - V(at)).to_track_quat("-Z", "Y").to_euler(); SC.render.filepath = OUT + "shot%d.png" % i; bpy.ops.render.render(write_still=True)
     for o in parts: o.rotation_euler.z = 0; o.hide_render = False

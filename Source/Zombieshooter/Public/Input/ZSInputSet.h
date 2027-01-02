@@ -8,6 +8,7 @@
 class UInputAction;
 class UInputMappingContext;
 struct FKey;
+class APlayerController;
 
 /**
  * Builds every Enhanced Input action and the default mapping contexts in C++, so the project needs
@@ -37,6 +38,22 @@ public:
 	void Build();
 
 	bool IsBuilt() const { return GameplayContext != nullptr; }
+
+	// ---- The player's own keys (round 10: the keyboard could not be changed) ----------------
+	/** Something he does, and the key it is on until he chooses another. */
+	struct FBind { const TCHAR* Id; const TCHAR* Name; const TCHAR* Key; const TCHAR* Line; };
+	static const TArray<FBind>& Binds();
+	/** The key he does it with now. */
+	static FKey KeyOf(const TCHAR* Id);
+	/** That key in the words the screen uses: "E", "LEFT MOUSE", "SPACE". */
+	static FString KeyWord(const TCHAR* Id);
+	static FString WordFor(const FKey& Key);
+	/** Puts it on another key. What was on that key takes the old one, so nothing is ever left without. Returns that thing, or -1. */
+	static int32 Rebind(const TCHAR* Id, const FKey& Key);
+	static bool MayUse(const FKey& Key);
+	static void AllBack();
+	/** The mappings again, after a change. */
+	void Remap(const APlayerController* PC);
 
 	/** Gameplay context: movement, combat, interaction. Used in the bunker and in matches. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "ZS|Input")
@@ -93,4 +110,7 @@ private:
 	UInputAction* MakeAction(const TCHAR* Name, EInputActionValueType ValueType);
 	void MapKey(UInputAction* Action, const FKey& Key);
 	void MapWASD(UInputAction* Action);
+	void MapAll();
+	/** A second key for something, unless he has given that key another job. */
+	void MapSpare(UInputAction* Action, const FKey& Key);
 };

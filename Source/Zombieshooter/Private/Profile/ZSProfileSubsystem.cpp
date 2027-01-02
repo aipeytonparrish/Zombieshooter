@@ -3,6 +3,7 @@
 #include "Core/ZSGearCatalog.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Core/ZSCharacterCatalog.h"
 #include "Profile/ZSSaveGame.h"
 #include "Weapons/ZSWeaponCatalog.h"
@@ -30,10 +31,61 @@ void UZSProfileSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Load();
 }
 
+// The engine writes a save straight over the old one: the power going at that moment left half a file and nothing else. So the new one is
+// written beside it, read back, and only then takes its place; the one before it is kept, and read when the newest will not open. (Round 10.)
+namespace ZSSafeSave
+{
+	FString PathOf(const FString& Slot, const TCHAR* Tail = TEXT("")) { return FPaths::ProjectSavedDir() / TEXT("SaveGames") / (Slot + Tail + TEXT(".sav")); }
+	const TCHAR* const NewTail = TEXT("_new");
+	const TCHAR* const BeforeTail = TEXT("_before");
+
+	/** A file that opens and is all there: what the engine writes last is the word None. Of a file cut short it would make a half-empty profile without a word. */
+	USaveGame* Open(const FString& File)
+	{
+		TArray<uint8> Data;
+		if (!FFileHelper::LoadFileToArray(Data, *File, FILEREAD_Silent) || Data.Num() < 64) { return nullptr; }
+		bool bWhole = false;
+		for (int32 i = Data.Num() - 24; i + 5 <= Data.Num() && !bWhole; ++i) { bWhole = FMemory::Memcmp(Data.GetData() + i, "None", 5) == 0; }
+		return bWhole ? UGameplayStatics::LoadGameFromMemory(Data) : nullptr;
+	}
+}
+
+bool UZSProfileSubsystem::WriteSlot(USaveGame* Object, const FString& Slot)
+{
+	using namespace ZSSafeSave;
+	TArray<uint8> Data, Back;
+	IFileManager& Files = IFileManager::Get();
+	if (!Object || !UGameplayStatics::SaveGameToMemory(Object, Data) || Data.Num() == 0) { return false; }
+	const FString NewFile = PathOf(Slot, NewTail), Now = PathOf(Slot), Old = PathOf(Slot, BeforeTail);
+	if (FFileHelper::SaveArrayToFile(Data, *NewFile) && FFileHelper::LoadFileToArray(Back, *NewFile, FILEREAD_Silent) && Back == Data)
+	{
+		// (Only a save that opens is worth keeping as the one before.)
+		if (Files.FileExists(*Now) && Open(Now)) { Files.Move(*Old, *Now, true, true); }
+		if (Files.Move(*Now, *NewFile, true, true)) { return true; }
+	}
+	UE_LOG(LogZS, Warning, TEXT("Save: %s could not be put in place the careful way, written straight."), *Now);
+	return UGameplayStatics::SaveGameToSlot(Object, Slot, 0);
+}
+
+USaveGame* UZSProfileSubsystem::ReadSlot(const FString& Slot)
+{
+	if (USaveGame* Now = ZSSafeSave::Open(ZSSafeSave::PathOf(Slot))) { return Now; }
+	// (The newest is damaged, or the power went between the two moves: the finished new one first, then the one before.)
+	for (const TCHAR* Tail : { ZSSafeSave::NewTail, ZSSafeSave::BeforeTail })
+	{
+		if (USaveGame* Kept = ZSSafeSave::Open(ZSSafeSave::PathOf(Slot, Tail)))
+		{
+			UE_LOG(LogZS, Warning, TEXT("Save: %s would not open; %s%s was read instead."), *Slot, *Slot, Tail);
+			return Kept;
+		}
+	}
+	return nullptr;
+}
+
 void UZSProfileSubsystem::Load()
 {
-	Profile = Cast<UZSSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0));
-	if (!Profile && UGameplayStatics::DoesSaveGameExist(SlotName, 0))
+	Profile = Cast<UZSSaveGame>(ReadSlot(SlotName));
+	if ((!Profile || !ZSSafeSave::Open(ZSSafeSave::PathOf(SlotName))) && UGameplayStatics::DoesSaveGameExist(SlotName, 0))
 	{
 		// A save is there but would not load (locked, damaged, from a newer build): keep a copy before anything
 		// can write over it.
@@ -41,7 +93,7 @@ void UZSProfileSubsystem::Load()
 		const FString Src = Dir / (FString(SlotName) + TEXT(".sav"));
 		const FString Bak = Dir / FString::Printf(TEXT("%s.unreadable-%s.sav"), *FString(SlotName), *FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")));
 		IFileManager::Get().Copy(*Bak, *Src);
-		UE_LOG(LogZS, Error, TEXT("Save %s exists but failed to load - copied to %s before starting a new profile."), *Src, *Bak);
+		UE_LOG(LogZS, Error, TEXT("Save %s exists but failed to load - copied to %s; %s."), *Src, *Bak, Profile ? TEXT("the one before it is used") : TEXT("a new profile is started"));
 	}
 	if (!Profile)
 	{
@@ -107,7 +159,7 @@ void UZSProfileSubsystem::Save()
 #endif
 	if (Profile)
 	{
-		UGameplayStatics::SaveGameToSlot(Profile, SlotName, 0);
+		WriteSlot(Profile, SlotName);
 	}
 }
 

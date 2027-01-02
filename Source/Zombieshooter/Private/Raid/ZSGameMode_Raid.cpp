@@ -60,6 +60,8 @@
 #include "Engine/OverlapResult.h"
 #include "EngineUtils.h"
 #include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
+#include "Profile/ZSSaveGame.h"
 #include "Misc/Paths.h"
 #include "Zombieshooter.h"
 
@@ -950,6 +952,27 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 			UZSGameUserSettings* Set = UZSGameUserSettings::Get();
 			Set->bCombatLoad = !Set->bCombatLoad;
 			UE_LOG(LogZS, Log, TEXT("PROVE ammunition: the setting says %s, this mission runs on %s."), Set->bCombatLoad ? TEXT("COMBAT LOAD") : TEXT("UNLIMITED"), UZSGameUserSettings::bCombatLoadNow ? TEXT("COMBAT LOAD") : TEXT("UNLIMITED"));
+		}
+		else if (Which == 5)
+		{
+			// (A save cut off half way, one full of noughts, one gone: in a slot of its own, never the player's. The levels say which save was read.)
+			const FString Slot(TEXT("ProveSave"));
+			const FString File = FPaths::ProjectSavedDir() / TEXT("SaveGames") / (Slot + TEXT(".sav"));
+			auto Write = [&Slot](int32 Level) { UZSSaveGame* P = NewObject<UZSSaveGame>(); P->Level = Level; return UZSProfileSubsystem::WriteSlot(P, Slot); };
+			auto Read = [&Slot](const TCHAR* When) { const UZSSaveGame* P = Cast<UZSSaveGame>(UZSProfileSubsystem::ReadSlot(Slot)); UE_LOG(LogZS, Log, TEXT("PROVE save, %s: level %d."), When, P ? P->Level : -1); };
+			TArray<uint8> Bytes;
+			const bool bOne = Write(11), bTwo = Write(12);
+			UE_LOG(LogZS, Log, TEXT("PROVE save: written at level 11 (%d), then at level 12 (%d)."), bOne, bTwo);
+			Read(TEXT("whole"));
+			FFileHelper::LoadFileToArray(Bytes, *File); Bytes.SetNum(Bytes.Num() / 2); FFileHelper::SaveArrayToFile(Bytes, *File);
+			Read(TEXT("cut in half"));
+			FMemory::Memzero(Bytes.GetData(), Bytes.Num()); FFileHelper::SaveArrayToFile(Bytes, *File);
+			Read(TEXT("full of noughts"));
+			Write(13);
+			Read(TEXT("written again over the damaged one"));
+			IFileManager::Get().Delete(*File);
+			Read(TEXT("gone"));
+			for (const TCHAR* Tail : { TEXT(""), TEXT("_new"), TEXT("_before") }) { UGameplayStatics::DeleteGameInSlot(Slot + Tail, 0); }
 		}
 		else if (Which == 2) { Say(TEXT("before the charge")); GrenadeBlast(Ahead + Ahead - Char->GetActorLocation(), 500.f, PC, nullptr); Say(TEXT("after the charge")); }
 		else

@@ -2,6 +2,7 @@
 // (Part of AZSGameMode_Raid; what each man does about it is AZSRaidSoldier::ThinkFollow.)
 
 #include "Raid/ZSGameMode_Raid.h"
+#include "Input/ZSInputSet.h"
 #include "Core/ZSCost.h"
 #include "Raid/ZSVoices.h"
 #include "Raid/ZSRaidTerrain.h"
@@ -649,8 +650,16 @@ void AZSGameMode_Raid::CalloutContact(const AZSRaidSoldier* Spotter, const AActo
 	}
 	Count = FMath::Max(Count, 1);
 	const TCHAR* Many = Count >= 4 ? TEXT("Contact, several of them, ") : (Count == 3 ? TEXT("Three, ") : (Count == 2 ? TEXT("Two, ") : TEXT("Contact ")));
-	if (Callout(Spotter, FString(Many) + DescribeBearing(Where) + TEXT("."), 2))
+	const FString Report = FString(Many) + DescribeBearing(Where) + TEXT(".");
+	// (The same words from a second man a moment later told nobody anything: they count as said. Round 10.)
+	if (Report == LastContactReport && Now - LastContactCallout < 15.0)
 	{
+		for (const AZSRaidSoldier* S : Called) { S->ContactCalledAt = Now; }
+		return;
+	}
+	if (Callout(Spotter, Report, 2))
+	{
+		LastContactReport = Report;
 		LastContactCallout = Now;
 		LastContactWhere = Where;
 		for (const AZSRaidSoldier* S : Called)
@@ -931,10 +940,10 @@ void AZSGameMode_Raid::TickOrders(float DeltaSeconds)
 	// while aiming). ----
 	if (!PC->IsMenuOpen())
 	{
-		if (PC->WasInputKeyJustPressed(EKeys::One)) { GiveOrder(EZSRaidOrder::Follow); }
-		else if (PC->WasInputKeyJustPressed(EKeys::Two)) { GiveOrder(EZSRaidOrder::Hold); }
-		else if (PC->WasInputKeyJustPressed(EKeys::Three)) { GiveOrder(EZSRaidOrder::MoveUp); }
-		else if (PC->WasInputKeyJustPressed(EKeys::Four)) { GiveOrder(EZSRaidOrder::Breach); }
+		if (PC->WasInputKeyJustPressed(UZSInputSet::KeyOf(TEXT("Team1")))) { GiveOrder(EZSRaidOrder::Follow); }
+		else if (PC->WasInputKeyJustPressed(UZSInputSet::KeyOf(TEXT("Team2")))) { GiveOrder(EZSRaidOrder::Hold); }
+		else if (PC->WasInputKeyJustPressed(UZSInputSet::KeyOf(TEXT("Team3")))) { GiveOrder(EZSRaidOrder::MoveUp); }
+		else if (PC->WasInputKeyJustPressed(UZSInputSet::KeyOf(TEXT("Team4")))) { GiveOrder(EZSRaidOrder::Breach); }
 		if (PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Left))
 		{
 			PadOrderDown = Now;

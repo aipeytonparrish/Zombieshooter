@@ -32,6 +32,8 @@
 #include "Weapons/ZSWeaponCatalog.h"
 #include "Weapons/ZSWeaponComponent.h"
 #include "Components/BrushComponent.h"
+#include "Components/DecalComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
@@ -1055,7 +1057,39 @@ void AZSGameMode_Seal::TickJobs(float DeltaSeconds, AZSPlayerCharacter* Me, bool
 		if (Map)
 		{
 			int32 Went = 0;
-			for (const TCHAR* Piece : { TEXT("SM_crate_ammo"), TEXT("SM_rockets_crate"), TEXT("SM_crate_stack"), TEXT("SM_weapon_rack"), TEXT("SM_jerrycans"), TEXT("SM_door_leaf"), TEXT("SM_lantern") }) { Went += Map->TakeOut(Piece, Store, 460.f).Num(); }
+			for (const TCHAR* Piece : { TEXT("SM_crate_ammo"), TEXT("SM_rockets_crate"), TEXT("SM_crate_stack"), TEXT("SM_weapon_rack"), TEXT("SM_jerrycans"), TEXT("SM_door_leaf"), TEXT("SM_lantern") }) 
+			{
+				UStaticMesh* Was = nullptr;
+				const TArray<FTransform> There = Map->TakeOut(Piece, Store, 460.f, &Was);
+				Went += There.Num();
+				// (A few crates lie where they were thrown, burnt black.)
+				if (!Was || FCString::Strcmp(Piece, TEXT("SM_crate_ammo")) != 0) { continue; }
+				for (int32 i = 0; i < FMath::Min(There.Num(), 5); ++i)
+				{
+					const FVector Flat = (There[i].GetLocation() - Store).GetSafeNormal2D() * 60.0;
+					AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FVector(There[i].GetLocation().X + Flat.X, There[i].GetLocation().Y + Flat.Y, Store.Z + 12.0), FRotator(FMath::FRandRange(-14.f, 14.f), FMath::FRandRange(0.f, 360.f), FMath::FRandRange(-24.f, 24.f)));
+					if (!A) { continue; }
+					A->SetMobility(EComponentMobility::Movable);
+					UStaticMeshComponent* C = A->GetStaticMeshComponent();
+					C->SetCanEverAffectNavigation(false);
+					C->SetStaticMesh(Was);
+					C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					if (UMaterialInstanceDynamic* M = C->CreateDynamicMaterialInstance(0)) { M->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.05f, 0.045f, 0.042f)); M->SetScalarParameterValue(TEXT("Saturation"), 0.1f); }
+				}
+			}
+			// (And the room it stood in is black: clean walls round an empty floor looked as if somebody had tidied up.)
+			UMaterialInterface* Soot = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_Scorch.M_ZS_Scorch"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			FCollisionObjectQueryParams Walls(ECC_WorldStatic);
+			for (int32 i = 0; Soot && i < 14; ++i)
+			{
+				const float Turn = 30.f * i;
+				const FVector Dir = i < 12 ? FRotator(i % 2 ? 24.f : -4.f, Turn, 0.f).Vector() : i == 12 ? FVector(0.0, 0.0, -1.0) : FVector(0.0, 0.0, 1.0);
+				FHitResult On;
+				if (!GetWorld()->LineTraceSingleByObjectType(On, At, At + Dir * 700.f, Walls)) { continue; }
+				const float Wide = i < 12 ? FMath::FRandRange(150.f, 230.f) : 330.f;
+				const FRotator Into = FRotationMatrix::MakeFromX(-On.ImpactNormal).Rotator() + FRotator(0.f, 0.f, FMath::FRandRange(0.f, 360.f));
+				if (UDecalComponent* D = UGameplayStatics::SpawnDecalAtLocation(GetWorld(), Soot, FVector(45.f, Wide, Wide), On.ImpactPoint, Into, 0.f)) { D->SetFadeScreenSize(0.001f); D->SortOrder = 3; }
+			}
 			ZSBlast::Chunks(GetWorld(), At, FVector::UpVector, 14, 620.f, 4.f, 16.f, true);
 			UE_LOG(LogZS, Log, TEXT("Seal: %d pieces of the arms store gone with it."), Went);
 		}

@@ -1,5 +1,6 @@
 // The city and the rooftop on the HUD: the clock that runs out, the man they are after, the wind and the range.
 #include "UI/ZSHUD.h"
+#include "Input/ZSInputSet.h"
 #include "Core/ZSGameUserSettings.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Canvas.h"
@@ -101,7 +102,7 @@ void AZSHUD::DrawOps(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Char
 		float NY = PY + 56.f * Scale;
 		for (const AZSGameState_Raid::FDefuse::FNote& N : D.Notes) { DrawText(N.Text, Ink, PX + 18.f * Scale, NY, Cond, 1.34f * Scale); NY += Row; }
 		if (D.Missing > 0) { DrawText(FString::Printf(TEXT("%d MORE PAGE%s SOMEWHERE IN THE BUILDING"), D.Missing, D.Missing == 1 ? TEXT("") : TEXT("S")), InkRed, PX + 18.f * Scale, NY + 4.f * Scale, Cond, 1.0f * Scale); }
-		const FString Help = PadInHand(PC) ? TEXT("D-PAD   CHOOSE        RT   CUT        B   STEP BACK") : TEXT("A  D   CHOOSE        LEFT MOUSE   CUT        E   STEP BACK");
+		const FString Help = PadInHand(PC) ? FString(TEXT("D-PAD   CHOOSE        RT   CUT        B   STEP BACK")) : FString::Printf(TEXT("%s  %s   CHOOSE        LEFT MOUSE   CUT        %s   STEP BACK"), *UZSInputSet::KeyWord(TEXT("Left")), *UZSInputSet::KeyWord(TEXT("Right")), *UZSInputSet::KeyWord(TEXT("Use")));
 		const FVector2D Hz = Size(Help, 1.f * Scale);
 		DrawRect(FLinearColor(0.012f, 0.014f, 0.018f, 0.6f), (W - Hz.X) * 0.5f - 14.f * Scale, 0.90f * H - 5.f * Scale, Hz.X + 28.f * Scale, Hz.Y + 10.f * Scale);
 		Put(Help, Bone, (W - Hz.X) * 0.5f, 0.90f * H, 1.f * Scale);

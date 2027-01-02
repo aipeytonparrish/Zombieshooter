@@ -7,7 +7,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Zombieshooter.h"
 
-static TAutoConsoleVariable<float> CVarHospTorch(TEXT("zs.Hosp.Torch"), 260.f, TEXT("AMBER WARD: how bright the lamp on his helmet is while he works on the bomb (0 = none)."));
+static TAutoConsoleVariable<float> CVarHospTorch(TEXT("zs.Hosp.Torch"), 340.f, TEXT("AMBER WARD: how bright the lamp on his helmet is while he works on the bomb (0 = none)."));
 
 namespace
 {
@@ -183,7 +183,7 @@ void AZSHospDevice::Set(const FZSWirePuzzle& P)
 	// (The case came with a dozen wires of its own, in the same colors, under the ones that count: a dark plate over them. Round 10.)
 	UStaticMeshComponent* Plate = Put(TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(2.0, 0.0, CasePanel + 1.0), FRotator::ZeroRotator, false);
 	Plate->SetRelativeScale3D(FVector(0.185f, 0.40f, 0.05f));
-	if (Mat) { if (UMaterialInstanceDynamic* M = Plate->CreateDynamicMaterialInstance(0, Mat)) { M->SetVectorParameterValue(TEXT("Colour"), FLinearColor(0.10f, 0.105f, 0.095f)); } }   // (grey: on a black one nobody could see the black wire)
+	if (Mat) { if (UMaterialInstanceDynamic* M = Plate->CreateDynamicMaterialInstance(0, Mat)) { M->SetVectorParameterValue(TEXT("Colour"), FLinearColor(0.17f, 0.175f, 0.16f)); } }   // (grey: on a black one nobody could see the black wire)
 	// (By the back strip: at the front its lower half hung off the edge of the picture, a red ball.)
 	Lamp = Put(Ball, FVector(-10.0, 19.5, CasePanel + 2.0), FRotator::ZeroRotator, false);
 	Lamp->SetRelativeScale3D(FVector(0.018f));
@@ -199,7 +199,7 @@ void AZSHospDevice::Set(const FZSWirePuzzle& P)
 	Torch = NewObject<UPointLightComponent>(this);
 	Torch->SetupAttachment(GetRootComponent());
 	Torch->SetUsingAbsoluteScale(true);
-	Torch->SetRelativeLocation(FVector(46.0, -16.0, CasePanel + 58.0));
+	Torch->SetRelativeLocation(FVector(46.0, 8.0, CasePanel + 58.0));
 	Torch->SetAttenuationRadius(260.f);
 	Torch->SetSourceRadius(3.f);
 	Torch->SetCastShadows(true);

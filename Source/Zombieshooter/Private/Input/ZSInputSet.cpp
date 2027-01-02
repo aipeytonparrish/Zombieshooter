@@ -4,6 +4,116 @@
 #include "InputModifiers.h"
 #include "InputTriggers.h"
 #include "InputCoreTypes.h"
+#include "EnhancedInputSubsystems.h"
+#include "Engine/LocalPlayer.h"
+#include "GameFramework/PlayerController.h"
+#include "Core/ZSGameUserSettings.h"
+
+const TArray<UZSInputSet::FBind>& UZSInputSet::Binds()
+{
+	static const TArray<FBind> All = {
+		{ TEXT("Forward"), TEXT("FORWARD"), TEXT("W"), TEXT("Walk.") },
+		{ TEXT("Back"), TEXT("BACK"), TEXT("S"), TEXT("Walk.") },
+		{ TEXT("Left"), TEXT("LEFT"), TEXT("A"), TEXT("Walk.") },
+		{ TEXT("Right"), TEXT("RIGHT"), TEXT("D"), TEXT("Walk.") },
+		{ TEXT("Fire"), TEXT("FIRE"), TEXT("LeftMouseButton"), TEXT("Squeeze.") },
+		{ TEXT("Aim"), TEXT("AIM"), TEXT("RightMouseButton"), TEXT("Down the sights he steadies.") },
+		{ TEXT("Reload"), TEXT("RELOAD"), TEXT("R"), TEXT("A fresh magazine.") },
+		{ TEXT("Gun"), TEXT("CHANGE GUN"), TEXT("F"), TEXT("Rifle to pistol and back. The mouse wheel does it too.") },
+		{ TEXT("Mode"), TEXT("FIRE SELECTOR"), TEXT("B"), TEXT("Automatic or single shots, on the guns that have both.") },
+		{ TEXT("Grenade"), TEXT("GRENADE"), TEXT("G"), TEXT("Mind the families.") },
+		{ TEXT("Strike"), TEXT("STRIKE"), TEXT("V"), TEXT("The butt of the gun.") },
+		{ TEXT("Use"), TEXT("TAKE / OPEN"), TEXT("E"), TEXT("When there is something in front of you to use. With nothing there, he leans right.") },
+		{ TEXT("LeanL"), TEXT("LEAN LEFT"), TEXT("Q"), TEXT("Press once and he stays leaned out. Press again and he stands straight.") },
+		{ TEXT("LeanR"), TEXT("LEAN RIGHT"), TEXT("X"), TEXT("Press once and he stays leaned out. Press again and he stands straight.") },
+		{ TEXT("Crouch"), TEXT("CROUCH"), TEXT("C"), TEXT("Smaller, steadier, slower. Left Ctrl does it too.") },
+		{ TEXT("Prone"), TEXT("LIE DOWN"), TEXT("Z"), TEXT("Flat on the ground.") },
+		{ TEXT("Jump"), TEXT("CLIMB / JUMP"), TEXT("SpaceBar"), TEXT("Over a wall, or up onto it.") },
+		{ TEXT("Sprint"), TEXT("SPRINT"), TEXT("LeftShift"), TEXT("Gun across the chest and go.") },
+		{ TEXT("Light"), TEXT("LIGHT"), TEXT("L"), TEXT("The light on the gun.") },
+		{ TEXT("Night"), TEXT("NIGHT VISION"), TEXT("N"), TEXT("Night raids: the goggles down or up.") },
+		{ TEXT("Team1"), TEXT("TEAM: WITH ME"), TEXT("One"), TEXT("They follow you.") },
+		{ TEXT("Team2"), TEXT("TEAM: WAIT"), TEXT("Two"), TEXT("They hold where they are.") },
+		{ TEXT("Team3"), TEXT("TEAM: MOVE UP"), TEXT("Three"), TEXT("To the place you are looking at.") },
+		{ TEXT("Team4"), TEXT("TEAM: BREACH"), TEXT("Four"), TEXT("Look at a door. They stack up and go in.") },
+		{ TEXT("Mark"), TEXT("TEAM: MARK HIM"), TEXT("T"), TEXT("By the lake, before the alarm: look at a man and tap. They shoot when you shoot, or when you hold it.") } };
+	return All;
+}
+
+FKey UZSInputSet::KeyOf(const TCHAR* Id)
+{
+	if (const FString* Own = UZSGameUserSettings::Get()->OwnKeys.Find(Id))
+	{
+		const FKey K(**Own);
+		if (K.IsValid()) { return K; }
+	}
+	for (const FBind& B : Binds()) { if (FCString::Strcmp(B.Id, Id) == 0) { return FKey(B.Key); } }
+	return EKeys::Invalid;
+}
+
+FString UZSInputSet::WordFor(const FKey& Key)
+{
+	if (Key == EKeys::LeftMouseButton) { return TEXT("LEFT MOUSE"); }
+	if (Key == EKeys::RightMouseButton) { return TEXT("RIGHT MOUSE"); }
+	if (Key == EKeys::MiddleMouseButton) { return TEXT("WHEEL CLICK"); }
+	if (Key == EKeys::ThumbMouseButton) { return TEXT("MOUSE 4"); }
+	if (Key == EKeys::ThumbMouseButton2) { return TEXT("MOUSE 5"); }
+	if (Key == EKeys::SpaceBar) { return TEXT("SPACE"); }
+	if (Key == EKeys::LeftControl) { return TEXT("LEFT CTRL"); }
+	if (Key == EKeys::RightControl) { return TEXT("RIGHT CTRL"); }
+	// (1 to 0 along the top: their long names are ONE to ZERO.)
+	static const FKey Digits[] = { EKeys::Zero, EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Digits); ++i) { if (Key == Digits[i]) { return FString::FromInt(i); } }
+	return Key.GetDisplayName(false).ToString().ToUpper();
+}
+
+FString UZSInputSet::KeyWord(const TCHAR* Id) { return WordFor(KeyOf(Id)); }
+
+bool UZSInputSet::MayUse(const FKey& Key)
+{
+	// (Not the pad, not the wheel or the mouse's own movement, not the keys the menus and the machine need.)
+	if (!Key.IsValid() || Key.IsGamepadKey() || Key.IsTouch() || Key.IsGesture() || Key.IsAnalog()) { return false; }
+	for (const FKey& No : { EKeys::Escape, EKeys::Enter, EKeys::MouseScrollUp, EKeys::MouseScrollDown, EKeys::MouseWheelAxis, EKeys::AnyKey, EKeys::LeftCommand, EKeys::RightCommand, EKeys::Tilde, EKeys::F3 }) { if (Key == No) { return false; } }
+	return true;
+}
+
+int32 UZSInputSet::Rebind(const TCHAR* Id, const FKey& Key)
+{
+	UZSGameUserSettings* S = UZSGameUserSettings::Get();
+	const FKey Was = KeyOf(Id);
+	if (!MayUse(Key) || Was == Key) { return -1; }
+	auto Put = [S](const TCHAR* What, const FKey& On)
+	{
+		for (const FBind& B : Binds()) { if (FCString::Strcmp(B.Id, What) == 0 && On == FKey(B.Key)) { S->OwnKeys.Remove(What); return; } }
+		S->OwnKeys.Add(What, On.ToString());
+	};
+	int32 Other = -1;
+	for (int32 i = 0; i < Binds().Num(); ++i) { if (KeyOf(Binds()[i].Id) == Key) { Other = i; break; } }
+	Put(Id, Key);
+	if (Other >= 0) { Put(Binds()[Other].Id, Was); }
+	return Other;
+}
+
+void UZSInputSet::AllBack() { UZSGameUserSettings::Get()->OwnKeys.Empty(); }
+
+void UZSInputSet::Remap(const APlayerController* PC)
+{
+	if (!GameplayContext) { return; }
+	GameplayContext->UnmapAll();
+	MapAll();
+	UEnhancedInputLocalPlayerSubsystem* Sub = PC ? ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()) : nullptr;
+	if (!Sub) { return; }
+	FModifyContextOptions Now;
+	Now.bForceImmediately = true;
+	Now.bIgnoreAllPressedKeysUntilRelease = true;
+	Sub->RequestRebuildControlMappings(Now);
+}
+
+void UZSInputSet::MapSpare(UInputAction* Action, const FKey& Key)
+{
+	for (const FBind& B : Binds()) { if (KeyOf(B.Id) == Key) { return; } }
+	GameplayContext->MapKey(Action, Key);
+}
 
 UInputAction* UZSInputSet::MakeAction(const TCHAR* Name, EInputActionValueType ValueType)
 {
@@ -20,17 +130,17 @@ void UZSInputSet::MapKey(UInputAction* Action, const FKey& Key)
 void UZSInputSet::MapWASD(UInputAction* Action)
 {
 	// D = +X
-	GameplayContext->MapKey(Action, EKeys::D);
+	GameplayContext->MapKey(Action, KeyOf(TEXT("Right")));
 
 	// A = -X
 	{
-		FEnhancedActionKeyMapping& Mapping = GameplayContext->MapKey(Action, EKeys::A);
+		FEnhancedActionKeyMapping& Mapping = GameplayContext->MapKey(Action, KeyOf(TEXT("Left")));
 		Mapping.Modifiers.Add(NewObject<UInputModifierNegate>(GameplayContext));
 	}
 
 	// W = +Y (swizzle X into Y)
 	{
-		FEnhancedActionKeyMapping& Mapping = GameplayContext->MapKey(Action, EKeys::W);
+		FEnhancedActionKeyMapping& Mapping = GameplayContext->MapKey(Action, KeyOf(TEXT("Forward")));
 		UInputModifierSwizzleAxis* Swizzle = NewObject<UInputModifierSwizzleAxis>(GameplayContext);
 		Swizzle->Order = EInputAxisSwizzle::YXZ;
 		Mapping.Modifiers.Add(Swizzle);
@@ -38,7 +148,7 @@ void UZSInputSet::MapWASD(UInputAction* Action)
 
 	// S = -Y
 	{
-		FEnhancedActionKeyMapping& Mapping = GameplayContext->MapKey(Action, EKeys::S);
+		FEnhancedActionKeyMapping& Mapping = GameplayContext->MapKey(Action, KeyOf(TEXT("Back")));
 		UInputModifierSwizzleAxis* Swizzle = NewObject<UInputModifierSwizzleAxis>(GameplayContext);
 		Swizzle->Order = EInputAxisSwizzle::YXZ;
 		Mapping.Modifiers.Add(Swizzle);
@@ -96,6 +206,11 @@ void UZSInputSet::Build()
 		A->bTriggerWhenPaused = true;
 	}
 
+	MapAll();
+}
+
+void UZSInputSet::MapAll()
+{
 	// ---- Gamepad (primary) ------------------------------------------------------------------
 	// Sticks are mapped raw; dead zones and response curves are applied in C++ from user settings.
 	MapKey(Move,                EKeys::Gamepad_Left2D);
@@ -148,34 +263,35 @@ void UZSInputSet::Build()
 	// ---- Keyboard + mouse -------------------------------------------------------------------
 	MapWASD(Move);
 	MapKey(LookMouse,           EKeys::Mouse2D);
-	MapKey(Jump,                EKeys::SpaceBar);
-	MapKey(CrouchSlide,         EKeys::LeftControl);
-	MapKey(CrouchSlide,         EKeys::C);
-	MapKey(Prone,               EKeys::Z);
-	MapKey(SprintKeyboard,      EKeys::LeftShift);
-	MapKey(Dash,                EKeys::LeftAlt);
-	MapKey(Dash,                EKeys::ThumbMouseButton2);
-	MapKey(Fire,                EKeys::LeftMouseButton);
-	MapKey(AimDownSights,       EKeys::RightMouseButton);
-	MapKey(Reload,              EKeys::R);
-	MapKey(Interact,            EKeys::E);
+	MapKey(Jump,                KeyOf(TEXT("Jump")));
+	MapSpare(CrouchSlide,         EKeys::LeftControl);
+	MapKey(CrouchSlide,         KeyOf(TEXT("Crouch")));
+	MapKey(Prone,               KeyOf(TEXT("Prone")));
+	MapKey(SprintKeyboard,      KeyOf(TEXT("Sprint")));
+	MapSpare(Dash,                EKeys::LeftAlt);
+	MapSpare(Dash,                EKeys::ThumbMouseButton2);
+	MapKey(Fire,                KeyOf(TEXT("Fire")));
+	MapKey(AimDownSights,       KeyOf(TEXT("Aim")));
+	MapKey(Reload,              KeyOf(TEXT("Reload")));
+	MapKey(Interact,            KeyOf(TEXT("Use")));
 	MapKey(SwitchWeapon,        EKeys::MouseScrollUp);
 	MapKey(SwitchWeapon,        EKeys::MouseScrollDown);
-	MapKey(Melee,               EKeys::V);
-	MapKey(Melee,               EKeys::ThumbMouseButton);
-	MapKey(Lethal,              EKeys::G);
-	MapKey(Tactical,            EKeys::Q);
-	MapKey(FireMode,            EKeys::B);
+	MapKey(Melee,               KeyOf(TEXT("Strike")));
+	MapSpare(Melee,               EKeys::ThumbMouseButton);
+	MapKey(Lethal,              KeyOf(TEXT("Grenade")));
+	MapKey(Tactical,            KeyOf(TEXT("LeanL")));
+	MapKey(FireMode,            KeyOf(TEXT("Mode")));
 	MapKey(Pause,               EKeys::Escape);
-	MapKey(MapToggle,           EKeys::M);
-	MapKey(MapToggle,           EKeys::Tab);
+	MapSpare(MapToggle,           EKeys::M);
+	MapSpare(MapToggle,           EKeys::Tab);
 	// (Their pad mappings tell a tap from a hold, so these two fire on Triggered: once a press here, not every frame.)
-	GameplayContext->MapKey(Flashlight, EKeys::L).Triggers.Add(NewObject<UInputTriggerPressed>(GameplayContext));
-	GameplayContext->MapKey(NightVision, EKeys::N).Triggers.Add(NewObject<UInputTriggerPressed>(GameplayContext));
+	GameplayContext->MapKey(Flashlight, KeyOf(TEXT("Light"))).Triggers.Add(NewObject<UInputTriggerPressed>(GameplayContext));
+	GameplayContext->MapKey(NightVision, KeyOf(TEXT("Night"))).Triggers.Add(NewObject<UInputTriggerPressed>(GameplayContext));
 	MapKey(ToggleMovementDebug, EKeys::F3);
-	MapKey(Cover,               EKeys::F);
-	MapKey(ShoulderSwap,        EKeys::X);
-	MapKey(LeanRightKey,        EKeys::E);
+	MapKey(SwitchWeapon,        KeyOf(TEXT("Gun")));
+	MapSpare(Cover,             EKeys::F);
+	MapKey(ShoulderSwap,        KeyOf(TEXT("LeanR")));
+	MapKey(LeanRightKey,        KeyOf(TEXT("Use")));
 	MapKey(MenuConfirm,         EKeys::Enter);
 	MapKey(MenuConfirm,         EKeys::SpaceBar);
 	MapKey(MenuBack,            EKeys::BackSpace);

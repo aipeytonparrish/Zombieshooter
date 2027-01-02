@@ -360,7 +360,7 @@ struct FZSRaidSynth
 static TAutoConsoleVariable<float> CVarFrontEndDrone(TEXT("zs.FrontEnd.Drone"), 1.f,
 	TEXT("SEAL front end: loudness of the low drone and far pulse under the menu's wind (made in code; 0 = none, 1 = as tuned). Read when the front end opens."));
 
-UAudioComponent* ZSRaidAudio::StartWindBed(UObject* Owner, float Loudness)
+UAudioComponent* ZSRaidAudio::StartWindBed(UObject* Owner, float Loudness, float DroneShare)
 {
 	if (!Owner || CVarRaidSound.GetValueOnGameThread() == 0 || IsRunningDedicatedServer())
 	{
@@ -370,7 +370,7 @@ UAudioComponent* ZSRaidAudio::StartWindBed(UObject* Owner, float Loudness)
 	TSharedRef<FZSRaidSynth, ESPMode::ThreadSafe> S = MakeShared<FZSRaidSynth, ESPMode::ThreadSafe>();
 	S->Wind.store(Loudness * CVarRaidWindVolume.GetValueOnGameThread(), std::memory_order_relaxed);
 	S->NoPauseDuck.store(true, std::memory_order_relaxed);
-	S->Drone.store(FMath::Clamp(CVarFrontEndDrone.GetValueOnGameThread(), 0.f, 3.f), std::memory_order_relaxed);
+	S->Drone.store(FMath::Clamp(CVarFrontEndDrone.GetValueOnGameThread() * DroneShare, 0.f, 3.f), std::memory_order_relaxed);
 	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(Owner);
 	Wave->SetSampleRate(FZSRaidSynth::Rate);
 	Wave->NumChannels = 2;

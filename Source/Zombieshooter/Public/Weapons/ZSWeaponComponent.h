@@ -315,6 +315,8 @@ private:
 	bool bInspecting = false;
 	double InspectEndTime = 0.0;
 	double ThrowUntil = 0.0;
+	/** The sidearm goes out of his hand while that hand throws. */
+	TWeakObjectPtr<class USkeletalMeshComponent> AwayForThrow;
 	/** A weapon switch asked for while a grenade is being thrown: done when the throw is over. */
 	bool bSwitchAfterThrow = false;
 	void StopInspect();

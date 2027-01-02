@@ -12,6 +12,7 @@ for t in tasks:
     a = unreal.load_asset(f"{t.destination_path}/{t.destination_name}")
     if not a: unreal.log_error(f"VOICE not imported: {t.destination_name}"); continue
     if t.destination_path == "/Game/ZS_Voice": a.set_editor_property("sound_class_object", voice)
+    if "Music" in t.destination_name: a.set_editor_property("sound_class_object", unreal.load_asset("/Engine/EngineSounds/Music"))
     if t.destination_name.endswith("Loop") or t.destination_name in ("ZS_CityCarEngine", "ZS_Helicopter", "ZS_TruckEngine"): a.set_editor_property("looping", True)
     lib.save_loaded_asset(a, False); n += 1
 open(os.path.join(root, "Saved/voice_import.txt"), "w").write(f"{n} of {len(tasks)} new recordings in, {len(files) + len(fx)} in all\n")

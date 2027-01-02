@@ -1,4 +1,5 @@
 #include "Seal/ZSGameMode_Lake.h"
+#include "Input/ZSInputSet.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Combat/ZSHealthComponent.h"
 #include "Core/ZSCharacterCatalog.h"
@@ -556,9 +557,10 @@ void AZSGameMode_Lake::TickMarks(float Dt, AZSPlayerCharacter* Me)
 	// T: a tap puts a mark on the man he looks at (or takes it off), held it is the word to shoot.
 	if (PC && !PC->IsMenuOpen())
 	{
-		if (PC->WasInputKeyJustPressed(EKeys::T)) { MarkDown = Now; }
-		else if (MarkDown > 0.0 && PC->IsInputKeyDown(EKeys::T) && Now - MarkDown > 0.4) { MarkDown = -1.0; TakeThem(); }
-		else if (MarkDown > 0.0 && !PC->IsInputKeyDown(EKeys::T)) { MarkDown = -1.0; TakeMark(); }
+		const FKey MarkKey = UZSInputSet::KeyOf(TEXT("Mark"));
+		if (PC->WasInputKeyJustPressed(MarkKey)) { MarkDown = Now; }
+		else if (MarkDown > 0.0 && PC->IsInputKeyDown(MarkKey) && Now - MarkDown > 0.4) { MarkDown = -1.0; TakeThem(); }
+		else if (MarkDown > 0.0 && !PC->IsInputKeyDown(MarkKey)) { MarkDown = -1.0; TakeMark(); }
 	}
 	if (BotMode == 2) { TickBotPlan(Me); }
 	Marks.RemoveAll([](const FMark& M) { return !M.Man.IsValid() || !M.Man->IsFit(); });
@@ -626,7 +628,7 @@ void AZSGameMode_Lake::TickOps(float Dt, AZSPlayerCharacter* Me)
 		PowerHeld = bKey ? PowerHeld + Dt : 0.f;
 		GS->ConfirmProgress = FMath::Clamp(PowerHeld / 2.5f, 0.f, 1.f);
 		GS->bProgressAsk = true;
-		GS->ProgressLabel = bKey ? TEXT("CUTTING THE POWER") : AZSHUD::PadInHand(PC) ? TEXT("HOLD X TO CUT THE POWER") : TEXT("HOLD E TO CUT THE POWER");
+		GS->ProgressLabel = bKey ? FString(TEXT("CUTTING THE POWER")) : FString::Printf(TEXT("HOLD %s TO CUT THE POWER"), AZSHUD::PadInHand(PC) ? TEXT("X") : *UZSInputSet::KeyWord(TEXT("Use")));
 		if (PowerHeld >= 2.5f)
 		{
 			Lamps->SetPower(false);

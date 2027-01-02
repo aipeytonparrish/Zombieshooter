@@ -1,4 +1,5 @@
 #include "Seal/ZSSealMenus.h"
+#include "Input/ZSInputSet.h"
 #include "Seal/ZSGameMode_Seal.h"
 #include "Bunker/ZSBunkerMenus.h"
 #include "Bunker/ZSFrontEndGameMode.h"
@@ -630,7 +631,7 @@ namespace ZSSealMenus
 			P.Title = Word(AZSGameMode_Seal::OperationTitle());
 			P.Items.Emplace(Op == 5 ? NSLOCTEXT("ZS", "HospGo", "DRIVE INTO THE CITY") : Op == 4 ? NSLOCTEXT("ZS", "LakeGo", "GO INTO THE WATER") : Op == 3 ? NSLOCTEXT("ZS", "RoofGo", "TAKE THE ROOF") : Op == 2 ? NSLOCTEXT("ZS", "CityGo", "GET IN THE TAXI") : NSLOCTEXT("ZS", "SealGo", "BOARD THE HELICOPTER"), [PC]() { Travel(PC, AZSGameMode_Seal::OperationLevel(), true); }, FText::GetEmpty(),
 				Op == 5 ? NSLOCTEXT("ZS", "HospGoD", "THE JOB\nThe men who held this city are leaving it, and they have left a bomb in the hospital. Another room every time. The patients are still in their beds.\n\nFight up the avenue and in at the front doors. The clock starts when you are inside. Find the case, and the pages its maker wrote: together they say in what order the wires come out. A wrong wire costs time, and the third is the last. Then out at the back, to the helicopter.")
-				: Op == 4 ? FText::Format(NSLOCTEXT("ZS", "LakeGoD2", "THE JOB\nA garrison on a lake in the northern forest, and a colonel who sells what is stored there. He sleeps in another building every night. Swim in, find him, kill him, and be gone.\n\nLamps show you to them: shoot them out, or cut the power. Take a man from behind and he makes no sound. Mark men ({0}) and the team shoots when you shoot. Whoever sees you needs a few seconds to call it in. Do not let him."), Word(OnPad(PC) ? TEXT("aim and tap VIEW") : TEXT("T")))
+				: Op == 4 ? FText::Format(NSLOCTEXT("ZS", "LakeGoD2", "THE JOB\nA garrison on a lake in the northern forest, and a colonel who sells what is stored there. He sleeps in another building every night. Swim in, find him, kill him, and be gone.\n\nLamps show you to them: shoot them out, or cut the power. Take a man from behind and he makes no sound. Mark men ({0}) and the team shoots when you shoot. Whoever sees you needs a few seconds to call it in. Do not let him."), OnPad(PC) ? Word(TEXT("aim and tap VIEW")) : FText::FromString(UZSInputSet::KeyWord(TEXT("Mark"))))
 				: Op == 3 ? NSLOCTEXT("ZS", "RoofGoD", "THE JOB\nA bomb in the middle of a city street, and our men taking it apart. Two rifles somewhere in the buildings mean to stop them. You have a roof, a good glass and three minutes.\n\nRounds fall and the wind moves them. Miss three times and they will come looking for you. They are somewhere else every time.")
 				: Op == 2 ? NSLOCTEXT("ZS", "CityGoD", "THE JOB\nSomewhere in this crowd a man is carrying the trigger to a bomb. Anchor hears his telephone each time he uses it. Find him, stop him, take the telephone, and it will lead you to the man who planned it.\n\nHundreds of people are out. Harm one and it is over. He is somewhere else every time.")
 				: bRescue ? NSLOCTEXT("ZS", "SealGoD3", "THE JOB\nThis valley had one doctor. Nineteen days ago the Quartermaster took him out of his clinic to patch up wounded fighters. He keeps him close, in whichever house he sleeps in. Find them. Deal with the one and bring the other home alive.\n\nThe doctor will follow you out, and he cannot shoot back. Some seventy fighters: rifles, machine guns, a marksman, rockets. Families live here. Harm one and the mission is over.\n\nYou have one life.")
@@ -657,7 +658,7 @@ namespace ZSSealMenus
 			};
 			if (Op < 2)
 			{
-				P.Items.Emplace(NSLOCTEXT("ZS", "SealHour", "HOUR"), [Hour]() { AZSRaidTerrain::SetSealHour((Hour + 1) % 4); }, Word(HourName[Hour]), Word(HourLine[Hour]));
+				P.Items.Emplace(NSLOCTEXT("ZS", "SealHour", "HOUR"), [Hour]() { AZSRaidTerrain::SetSealHour((Hour + 1) % 4); }, Word(HourName[Hour]), FText::FromString(FString(HourLine[Hour]).Replace(TEXT("down (N)"), *(TEXT("down (") + UZSInputSet::KeyWord(TEXT("Night")) + TEXT(")")))));
 				P.Items.Last().OnTurn = [Hour](int32 Way) { AZSRaidTerrain::SetSealHour((Hour + (Way < 0 ? 3 : 1)) % 4); };
 			}
 			const bool bHard = UZSGameUserSettings::Get()->bHardcoreRaid;
@@ -700,8 +701,8 @@ namespace ZSSealMenus
 		const float Next = FMath::RoundToFloat(Now * 10.f + (GTurn < 0 ? -1.f : 1.f)) * 0.1f;
 		return GTurn != 0 ? FMath::Clamp(Next, 0.f, 1.f) : Next > 1.01f ? 0.f : Next;
 	}
-	/** Every button and what it does, for the pad or for the keyboard. */
-	static void OpenButtons(const FWeakPC& PC, bool bPad)
+	/** Every button of the pad and what it does. */
+	static void OpenButtons(const FWeakPC& PC)
 	{
 		if (!PC.IsValid()) { return; }
 		static const TCHAR* Pad[][3] = {
@@ -722,36 +723,65 @@ namespace ZSSealMenus
 			{ TEXT("TEAM: MOVE UP"), TEXT("HOLD VIEW"), TEXT("To the place you are looking at.") },
 			{ TEXT("TEAM: MARK HIM"), TEXT("LT AND VIEW"), TEXT("By the lake, before the alarm: aim at a man and tap. They shoot when you shoot.") },
 			{ TEXT("TEAM: BREACH"), TEXT("LT AND HOLD VIEW"), TEXT("Aim at a door. They stack up and go in.") } };
-		static const TCHAR* Keys[][3] = {
-			{ TEXT("AIM / FIRE"), TEXT("RIGHT / LEFT MOUSE"), TEXT("Down the sights he steadies. Squeeze.") },
-			{ TEXT("LEAN LEFT"), TEXT("Q"), TEXT("Press once and he stays leaned out. Press again and he stands straight.") },
-			{ TEXT("LEAN RIGHT"), TEXT("E OR X"), TEXT("Press once and he stays leaned out. Press again and he stands straight.") },
-			{ TEXT("FIRE SELECTOR"), TEXT("B"), TEXT("Automatic or single shots, on the guns that have both.") },
-			{ TEXT("LIGHT"), TEXT("L"), TEXT("The light on the gun.") },
-			{ TEXT("NIGHT VISION"), TEXT("N"), TEXT("Night raids: the goggles down or up.") },
-			{ TEXT("RELOAD"), TEXT("R"), TEXT("A fresh magazine.") },
-			{ TEXT("TAKE / OPEN"), TEXT("E"), TEXT("When there is something in front of you to use.") },
-			{ TEXT("CHANGE GUN"), TEXT("MOUSE WHEEL"), TEXT("Rifle to pistol and back.") },
-			{ TEXT("CROUCH"), TEXT("C OR LEFT CTRL"), TEXT("Smaller, steadier, slower.") },
-			{ TEXT("LIE DOWN"), TEXT("Z"), TEXT("Flat on the ground.") },
-			{ TEXT("CLIMB / JUMP"), TEXT("SPACE"), TEXT("Over a wall, or up onto it.") },
-			{ TEXT("SPRINT"), TEXT("LEFT SHIFT"), TEXT("Gun across the chest and go.") },
-			{ TEXT("GRENADE"), TEXT("G"), TEXT("Mind the families.") },
-			{ TEXT("STRIKE"), TEXT("V"), TEXT("The butt of the gun.") },
-			{ TEXT("TEAM: WITH ME / WAIT"), TEXT("1 / 2"), TEXT("They follow you, or they hold where they are.") },
-			{ TEXT("TEAM: MOVE UP"), TEXT("3"), TEXT("To the place you are looking at.") },
-			{ TEXT("TEAM: BREACH"), TEXT("4"), TEXT("Look at a door. They stack up and go in.") },
-			{ TEXT("TEAM: MARK HIM"), TEXT("T"), TEXT("By the lake, before the alarm: look at a man and tap. They shoot when you shoot, or when you hold T.") } };
 		FZSMenuPage Page;
-		Page.Title = Word(bPad ? TEXT("CONTROLLER BUTTONS") : TEXT("KEYBOARD AND MOUSE"));
+		Page.Title = Word(TEXT("CONTROLLER BUTTONS"));
 		Page.bPausesGame = !PC->IsFrontEnd();
-		const int32 Num = bPad ? UE_ARRAY_COUNT(Pad) : UE_ARRAY_COUNT(Keys);
-		for (int32 i = 0; i < Num; ++i)
-		{
-			const TCHAR* const* R = bPad ? Pad[i] : Keys[i];
-			Page.Items.Emplace(Word(R[0]), []() {}, Word(R[1]), Word(R[2]));
-		}
+		for (const auto& R : Pad) { Page.Items.Emplace(Word(R[0]), []() {}, Word(R[1]), Word(R[2])); }
 		Page.Items.Add(Back(PC));
+		PC->PushMenu(Page);
+	}
+
+	/** Every key, and another for it if he wants: press the row, then the key. */
+	static void OpenKeys(const FWeakPC& PC)
+	{
+		if (!PC.IsValid()) { return; }
+		static int32 Asked = -1, Moved = -1;
+		static FString Told;
+		Asked = Moved = -1;
+		FZSMenuPage Page;
+		Page.Title = Word(TEXT("KEYBOARD AND MOUSE"));
+		Page.bPausesGame = !PC->IsFrontEnd();
+		Page.ConfirmWord = TEXT("CHANGE THE KEY");
+		Page.Refresh = [PC](FZSMenuPage& P)
+		{
+			P.Items.Reset();
+			if (PC.IsValid() && !PC->IsAskingForKey()) { Asked = -1; }
+			const TArray<UZSInputSet::FBind>& All = UZSInputSet::Binds();
+			for (int32 i = 0; i < All.Num(); ++i)
+			{
+				const FString Line = Asked == i ? FString(TEXT("Press the key you want for it. Escape leaves it as it is.")) : Moved == i && !Told.IsEmpty() ? Told : FString(All[i].Line);
+				P.Items.Emplace(Word(All[i].Name), [PC, i]()
+				{
+					if (!PC.IsValid()) { return; }
+					Asked = i;
+					PC->AskForKey([PC, i](const FKey& Key)
+					{
+						Asked = -1;
+						if (!PC.IsValid()) { return; }
+						if (Key.IsValid())
+						{
+							const TArray<UZSInputSet::FBind>& Each = UZSInputSet::Binds();
+							const int32 Other = UZSInputSet::Rebind(Each[i].Id, Key);
+							Moved = i;
+							Told = Other < 0 ? FString(Each[i].Line) : FString::Printf(TEXT("%s was on that key. It is on %s now."), Each[Other].Name, *UZSInputSet::KeyWord(Each[Other].Id));
+							PC->GetInputSet()->Remap(PC.Get());
+							KeepSettings(PC);
+							UE_LOG(LogZS, Log, TEXT("Keys: %s is on %s now.%s"), Each[i].Name, *UZSInputSet::KeyWord(Each[i].Id), Other < 0 ? TEXT("") : *(TEXT(" ") + Told));
+						}
+						PC->RefreshMenu();
+					});
+					PC->RefreshMenu();
+				}, Asked == i ? Word(TEXT("PRESS A KEY")) : FText::FromString(UZSInputSet::KeyWord(All[i].Id)), FText::FromString(Line));
+			}
+			P.Items.Emplace(Word(TEXT("PUT THEM ALL BACK")), [PC]()
+			{
+				UZSInputSet::AllBack();
+				Moved = -1;
+				if (PC.IsValid()) { PC->GetInputSet()->Remap(PC.Get()); KeepSettings(PC); PC->RefreshMenu(); }
+			}, FText::GetEmpty(), Word(TEXT("Every key as it was when you first started the game.")));
+			P.Items.Last().bGapBefore = true;
+			P.Items.Add(Back(PC));
+		};
 		PC->PushMenu(Page);
 	}
 
@@ -808,14 +838,16 @@ namespace ZSSealMenus
 					Row(Name, FText::FromString(FString::Printf(TEXT("%d"), FMath::RoundToInt(Is * 100.f))), Tip, [Which](UZSGameUserSettings* X) { X->*Which = StepOf(X->*Which); });
 				};
 				Part(TEXT("VOICES"), &UZSGameUserSettings::VoiceVolume, S->VoiceVolume, TEXT("Your team, the radio and the other side. They always have subtitles."));
+				Row(TEXT("SUBTITLE SIZE"), Word(S->SubtitleSize > 1.4f ? TEXT("LARGEST") : S->SubtitleSize > 1.1f ? TEXT("LARGE") : TEXT("NORMAL")), TEXT("The words spoken, at the foot of the screen. Bigger ones take two lines."), [](UZSGameUserSettings* X) { X->SubtitleSize = NextOf(X->SubtitleSize, { 1.f, 1.25f, 1.5f }); });
 				Part(TEXT("EFFECTS"), &UZSGameUserSettings::EffectsVolume, S->EffectsVolume, TEXT("Guns, blasts, feet and engines. They drop a little by themselves while the radio is speaking."));
 				Part(TEXT("SURROUNDINGS"), &UZSGameUserSettings::AmbienceVolume, S->AmbienceVolume, TEXT("Wind, birds, crowds and traffic."));
+				Part(TEXT("MUSIC"), &UZSGameUserSettings::MusicVolume, S->MusicVolume, TEXT("In the menus. There is none in a mission."));
 			}
 			else if (Which == 2)
 			{
 				auto One = [](float V) { return FText::FromString(FString::Printf(TEXT("%.1f"), V)); };
-				P.Items.Emplace(Word(TEXT("CONTROLLER BUTTONS")), [PC]() { OpenButtons(PC, true); }, FText::GetEmpty(), Word(TEXT("What every button does.")));
-				P.Items.Emplace(Word(TEXT("KEYBOARD AND MOUSE")), [PC]() { OpenButtons(PC, false); }, FText::GetEmpty(), Word(TEXT("What every key does.")));
+				P.Items.Emplace(Word(TEXT("CONTROLLER BUTTONS")), [PC]() { OpenButtons(PC); }, FText::GetEmpty(), Word(TEXT("What every button does.")));
+				P.Items.Emplace(Word(TEXT("KEYBOARD AND MOUSE")), [PC]() { OpenKeys(PC); }, FText::GetEmpty(), Word(TEXT("What every key does, and another key for it if you like.")));
 				Row(TEXT("MOUSE SENSITIVITY"), One(S->MouseSensitivity), TEXT("From the hip."), [](UZSGameUserSettings* X) { X->SetMouseSensitivity(NextOf(X->MouseSensitivity, { 0.4f, 0.6f, 0.8f, 1.f, 1.2f, 1.5f, 2.f })); });
 				Row(TEXT("MOUSE ON THE SIGHTS"), One(S->MouseADSSensitivity), TEXT("A share of the speed above."), [](UZSGameUserSettings* X) { X->MouseADSSensitivity = NextOf(X->MouseADSSensitivity, { 0.4f, 0.55f, 0.7f, 0.85f, 1.f }); });
 				Row(TEXT("INVERT MOUSE"), OnOff(S->bInvertMouseY), TEXT("Up is down."), [](UZSGameUserSettings* X) { X->bInvertMouseY = !X->bInvertMouseY; });

@@ -1453,6 +1453,7 @@ void UZSWeaponComponent::UpdateADS(float DeltaTime)
 	const bool bCanADS = (bADSHeld || bSightView) && !bSprinting && LowerAlpha < 0.5f &&
 		State != EZSWeaponState::Reloading && State != EZSWeaponState::Unequipping && !IsThrowing()
 		&& !(UsesFPSights() && (State == EZSWeaponState::Melee || State == EZSWeaponState::Equipping));
+	if (AwayForThrow.IsValid() && GetWorld()->GetTimeSeconds() > ThrowUntil - 0.12) { AwayForThrow->SetHiddenInGame(false, true); AwayForThrow.Reset(); }
 	if (bSwitchAfterThrow && !IsThrowing())
 	{
 		bSwitchAfterThrow = false;
@@ -1747,6 +1748,13 @@ float UZSWeaponComponent::PlayGrenadeThrow()
 	}
 	const float Time = FMath::Clamp(CVarFPThrowTime.GetValueOnGameThread(), 0.3f, 3.f);
 	ArmsAnim->PlayAction(Clip, FMath::Clamp(Clip->GetPlayLength() / Time, 0.5f, 3.f), 0.06f, 0.18f);
+	if (W->Stats.WeaponClass == EZSWeaponClass::Pistol && W->GetWeaponMesh())
+	{
+		// (Both hands are wanted for it: the pistol is out of them until it has gone.)
+		AwayForThrow = W->GetWeaponMesh();
+		AwayForThrow->SetHiddenInGame(true, true);
+	}
+	UE_LOG(LogZS, Log, TEXT("Grenade: thrown with %s in hand, a clip of %.2f s in %.2f s."), *W->Stats.DisplayName.ToString(), Clip->GetPlayLength(), Time);
 	ThrowUntil = GetWorld()->GetTimeSeconds() + Time;
 	return Time * FMath::Clamp(CVarFPThrowRelease.GetValueOnGameThread(), 0.05f, 0.95f);
 }

@@ -130,6 +130,10 @@ public:
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
 	float MasterVolume = 1.f;
 
+	/** How big the spoken words stand on the screen: 1, 1.25 or 1.5. */
+	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
+	float SubtitleSize = 1.f;
+
 	/** What people say, near and on the radio, 0-1. */
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
 	float VoiceVolume = 1.f;
@@ -137,6 +141,10 @@ public:
 	/** Guns, feet, engines and everything else that is not a voice, 0-1. */
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
 	float EffectsVolume = 1.f;
+
+	/** The menu's music, 0-1. */
+	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
+	float MusicVolume = 0.7f;
 
 	/** The place itself: wind, birds, the street, 0-1. */
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Sound")
@@ -151,6 +159,10 @@ public:
 	/** The raid: false = men who aim slower and hit softer; true = as it was built. */
 	UPROPERTY(config, BlueprintReadOnly, Category = "ZS|Rules")
 	bool bHardcoreRaid = true;
+
+	/** The keyboard as he wants it: only what he has moved (UZSInputSet::Binds), by the key's own name. */
+	UPROPERTY(config)
+	TMap<FString, FString> OwnKeys;
 
 	/** Puts the volume and the picture quality into effect (the renderer's scale always stays at 100%). */
 	void ApplySound(const UObject* WorldContext) const;

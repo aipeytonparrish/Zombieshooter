@@ -1251,14 +1251,19 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	{
 		// (The man with the telephone; a rifle three hundred metres off: one aimed shot at a time, and never through anybody.)
 		const FRotator Want = (Mark - From).Rotation();
-		PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, DeltaSeconds, 12.f));
+		// (With seconds left a person takes the shot a careful one would not: somebody far behind him is no longer a reason to let the whole street go up.
+		// And they follow a running man: the slower turn never caught up with him.)
+		const bool bNow = GS->OpsClockLabel == TEXT("HE IS SETTING IT OFF");
+		PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, DeltaSeconds, bNow ? 35.f : 12.f));
 		const float Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, Want.Vector()), -1.0, 1.0)));
 		const double D = FVector::Dist(Mark, From);
 		Weapons->SetADSHeld(true);
 		if (Move) { Move->SetSprintInput(false); }
-		Weapons->SetTriggerHeld(Weapons->GetADSAlpha() > 0.95f && Off < FMath::Clamp((D < 6000.0 ? 500.0 : 1100.0) / D, 0.03, 0.8) && FMath::Fmod(Now, D < 6000.0 ? 0.55 : 1.6) < 0.1 && !IsCivilianInLine(From, Mark + (Mark - From).GetSafeNormal() * 1200.0, 75.f));
+		const double Past = bNow ? 250.0 : 1200.0;
+		const float Room = bNow ? 40.f : 75.f;
+		Weapons->SetTriggerHeld(Weapons->GetADSAlpha() > 0.95f && Off < FMath::Clamp((bNow ? 1100.0 : D < 6000.0 ? 500.0 : 1100.0) / D, 0.03, 0.8) && FMath::Fmod(Now, D < 6000.0 ? 0.55 : 1.6) < 0.1 && !IsCivilianInLine(From, Mark + (Mark - From).GetSafeNormal() * Past, Room));
 		// (Somebody in the way: he does not stand and wait, he walks to where the shot is clear.)
-		auto Foul = [this, &Mark](const FVector& Eye) { return IsCivilianInLine(Eye, Mark + (Mark - Eye).GetSafeNormal() * 1200.0, 75.f); };
+		auto Foul = [this, &Mark, Past, Room](const FVector& Eye) { return IsCivilianInLine(Eye, Mark + (Mark - Eye).GetSafeNormal() * Past, Room); };
 		if (D < 6000.0 && Foul(From))
 		{
 			if (Now >= BotSideAt)
@@ -1319,7 +1324,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	if (const UZSHealthComponent* HC = Char->GetHealthComponent(); bMission && HC && !bFlee && GS->Phase <= EZSRaidPhase::Exfil)
 	{
 		const float Hp = HC->GetHealth() / FMath::Max(1.f, HC->MaxHealth);
-		if (!bBotHurt && Hp < (AZSRaidTerrain::IsSealTheatre() ? 0.6f : 0.5f))
+		if (!bBotHurt && Hp < (AZSRaidTerrain::IsSealTheatre() ? 0.78f : 0.5f))      // (four rounds kill him here: he takes cover at the first, as a person does)
 		{
 			bBotHurt = true;
 			BotHurtSince = Now;

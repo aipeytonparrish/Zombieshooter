@@ -539,7 +539,7 @@ void AZSGameMode_Raid::LogSquadStats() const
 	{
 		{
 			extern int32 GZSTeamWhy[8];
-			UE_LOG(LogZS, Log, TEXT("Raid squad fire, frames: told to hold %d, not fighting %d, fighting but sees nobody %d, sees one %d; held a shot for a civilian %d, for a friend %d."), GZSTeamWhy[0], GZSTeamWhy[1], GZSTeamWhy[2], GZSTeamWhy[3], GZSTeamWhy[4], GZSTeamWhy[5]);
+			UE_LOG(LogZS, Log, TEXT("Raid squad fire, frames: told to hold %d, not fighting %d, fighting but sees nobody %d, sees one %d; held a shot for a civilian %d, for a friend %d; rounds of theirs that would have hit but for somebody in between %d."), GZSTeamWhy[0], GZSTeamWhy[1], GZSTeamWhy[2], GZSTeamWhy[3], GZSTeamWhy[4], GZSTeamWhy[5], GZSTeamWhy[6]);
 			FMemory::Memzero(GZSTeamWhy);
 		}
 		UE_LOG(LogZS, Log, TEXT("Raid squad stats: %d samples; mean %.1f m from the leader, furthest %.1f m, more than 15 m away %.1f%% of the time, in his line of fire %.2f%% of the time"),

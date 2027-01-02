@@ -315,5 +315,5 @@ void AZSHospDevice::Tick(float Dt)
 	const FLinearColor C = bSafe ? FLinearColor(0.05f, 1.f, 0.15f) : FLinearColor(1.f, 0.05f, 0.02f);
 	const float V = bSafe ? 0.7f : FMath::Max(On, Shake);
 	if (Lamp) { if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(Lamp->GetMaterial(0))) { M->SetVectorParameterValue(TEXT("Colour"), C * 0.3f); M->SetScalarParameterValue(TEXT("Glow"), V * 40.f); } }
-	if (Glow) { Glow->SetLightColor(C); Glow->SetIntensity(V * 900.f); }
+	if (Glow) { Glow->SetLightColor(C); Glow->SetIntensity(V * (Torch && Torch->IsVisible() ? 900.f : 70.f)); }      // (on his feet beside it: it lit his whole rifle green)
 }

@@ -879,7 +879,7 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 		float BestD = 1e12f;
 		for (AZSRaidCivilian* Civ : Civilians)
 		{
-			const float D = Civ && Civ->IsAlive() && (C < 0.5f || C > 1.5f || Civ->HasTool()) ? FVector::DistSquared(Civ->GetActorLocation(), Char->GetActorLocation()) : 1e12f;      // (a third number: one with something in his hands)
+			const float D = Civ && Civ->IsAlive() && (C < 0.5f || C > 1.5f || Civ->HasTool()) && (C < 2.5f || Civ->IsWoman()) ? FVector::DistSquared(Civ->GetActorLocation(), Char->GetActorLocation()) : 1e12f;      // (a third number: one with something in his hands)
 			if (D < BestD) { BestD = D; Best = Civ; }
 		}
 		if (Best)

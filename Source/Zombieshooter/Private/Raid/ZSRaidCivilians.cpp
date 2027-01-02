@@ -166,6 +166,7 @@ void AZSGameMode_Raid::TickMuzzleDiscipline(float DeltaSeconds)
 	{
 		static const TCHAR* Lines[] = { TEXT("That's a civilian, One. Muzzle off him."), TEXT("Civilian! Lower it, One."), TEXT("He's not a threat. Watch your muzzle.") };
 		const AZSRaidCivilian* Whom = Cast<AZSRaidCivilian>(On);      // (never "him" of a woman)
+		UE_LOG(LogZS, Log, TEXT("Raid: the sights rest on %s."), Whom && Whom->IsWoman() ? TEXT("a woman") : TEXT("a man of the village"));
 		Callout(Near, Whom && Whom->IsWoman() ? Lines[1] : Lines[FMath::RandRange(0, UE_ARRAY_COUNT(Lines) - 1)], 4);
 	}
 }

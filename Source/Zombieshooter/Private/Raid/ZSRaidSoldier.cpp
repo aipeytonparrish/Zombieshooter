@@ -3445,7 +3445,7 @@ bool AZSRaidSoldier::FireOneShot()
 	}
 	// (Somebody in the way is in the way of both: his men held their fire for the people in an alley, and the fighters shot all four of them
 	// through the same people.)
-	if (bOnTarget && Team == EZSRaidTeam::Hostile && Raid.IsValid() && AZSRaidTerrain::IsSealTheatre() && Raid->IsCivilianInLine(Muzzle, At, 42.f)) { bOnTarget = false; }
+	if (bOnTarget && Team == EZSRaidTeam::Hostile && Raid.IsValid() && AZSRaidTerrain::IsSealTheatre() && Raid->IsCivilianInLine(Muzzle, At, 42.f)) { bOnTarget = false; ++GZSTeamWhy[6]; }
 	// The team leader is only hit so often, however many rifles are on him: the further the shooter, the longer
 	// between hits. (Four or five hits kill him: this is what gives him the time to do something about it.)
 	const bool bAtLeader = Team == EZSRaidTeam::Hostile && Enemy == UGameplayStatics::GetPlayerPawn(this, 0);

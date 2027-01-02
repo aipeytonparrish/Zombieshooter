@@ -303,3 +303,60 @@ What was done:
 **Average 9.1, the same as round 7, and no category is a 9.5.** The round fixed what had been scored too high and added two missions; it did not raise the average. The wins in the city
 were with a test player that cannot be hurt: they show it can be finished, not that it is fair. What would raise the rest: the owner's word on feel, sound and difficulty, their
 answers on the holds, and a yes or no on recorded voices.
+
+## Round 9 (1 January 2027)
+
+The owner played round 8's build, asked for fourteen things, and then for a Kuwait that is a huge and crowded city. The first number below is what round 8 deserved
+once their findings are counted.
+
+What was done:
+
+- **The ride in.** The player's own head, and the team beside them, were missing in the packaged game's helicopter. Both are there now, in every shot, in the kit the player chose.
+  The city has a ride of its own: the four of them in the yellow taxi, through the traffic, to the kerb. The lake and the hospital have theirs.
+- **The convoy.** Three vehicles and fifteen fighters block the way out of the city; the car cannot leave until they are beaten.
+- **Level up.** Every kill gives experience during the run, a new level is shown and heard, and it is saved however the mission ends.
+- **Hips.** The bodies had proper bones. The fault was in the movement: clips made for another skeleton left the hips at standing height and turned them too far. Mended for
+  every body, and the body check now measures hips.
+- **Voices.** 606 spoken lines by designed voices, one for each of the team, the radio, the crews, the enemy in their own languages and civilians; with subtitles and volume sliders.
+- **STILL WATER, the lake** and **AMBER WARD, the hospital** ([SealNewMissions.md](SealNewMissions.md)). In Kuwait: 2,300 people, 70 cars, and a city to the horizon.
+- **Found late, by reading the packaged game's log and not by looking:** four of this round's materials (the lake's water, the lamps' glow, the oil smoke, the colours of the
+  bomb's wires) were in the editor's game and **missing from every packaged one**. Mended; `Tools/Package/check_missing.py` now reads a packaged run's log for this.
+- **Lights nobody had ever seen:** the flash off an enemy sniper's scope and the strobe on the night pad hung on something the engine hides. Both seen now.
+- **No kill at the lake was a quiet one:** a guard shot through the head still gave a shout as he died. Mended.
+- **The freezes.** The "two-second hitch" in the test logs was the test's own camera taking a picture. The real ones were 0.2 to 0.4 s, as a helicopter came and went: the game measured its
+  cabin for people to walk on. Gone from the log since.
+
+### Every mission played to its end, and whether the player could be hurt (HARDCORE)
+
+Every win below was by a test player **who could be hurt**, unless it says otherwise. The test player is told where the enemy is and never misses a turning it was taught, so a
+win shows that the mission can be won, not that it is fair. "Packaged" is the game the owner plays, from the menu to the debrief.
+
+| Mission | Packaged game | Editor's game |
+|---|---|---|
+| COLD LANTERN, valley | **Not won this round.** Lost `mv1` (332 s, 38 of 75 down); `fv` ran out of test time (65 of 77 down) | Not replayed to the end |
+| PAPER KITE, city with the convoy | **Won** `mc5` (426 s, $19,120). `mc6` and `fc` ran out of time: the test player stood outside the yard (the test's fault, mended). Lost `hc` (353 s, the last build: the bomber was not stopped) | Won `cityreal4`, `cityreal8`; lost 8, one of them on STANDARD |
+| LONG DUSK, roof | **Won** `fr` ($14,000) | Won `roof9` |
+| STILL WATER, lake | **Never won.** Lost six times: `ml1`, `ml2`, `ml3`, `fl`, `gl`, `hl` (100 to 275 s) | Won `lakeplay4` (408 s, 49 of 53 down); lost others. `lakegod` won, but that player **could not be hurt** |
+| AMBER WARD, Kuwait | **Won** `mk1`, `mk2`, `gk` (449, 487, 613 s; 48 of 48 down; $15,000 each) | Won `hkplay6`; lost `hospplay2`, `hkplay1` to `5`, `hkplay7`. `hospgod` won, but that player **could not be hurt** |
+
+| Category | Round 8 said | It deserved | Now | Evidence | What keeps it from 9.5 |
+|---|---|---|---|---|---|
+| Insertion scene | 9.4 | 8.6 | 9.3 | Pictures of every ride: helicopter, taxi (`taxi3`), swim (`swim5`), Kuwait (`rh1`) | The team mate beside the driver bends over their rifle too often; the taxi's cabin is rough at the pillars |
+| Map and environment | 9.4 | 9.3 | 9.4 | Five places; Kuwait is built up to the horizon | The same houses come back; most are shut |
+| Lighting and atmosphere | 9.4 | 9.1 | 9.4 | Grittier and sharper pictures, before and after (`hkbefore`, `hkcity2`); night, dust and dusk | Shaded walls close by still go flat |
+| SEALs and outfits | 9.3 | 9.3 | 9.3 | 521 body files checked, 0 wrong | A few pieces look modelled, not sewn |
+| Enemies | 9.3 | 9.3 | 9.3 | Russian soldiers and the Kuwait fighters are new, to the body standard | Twins are seen in the crowds; one civilian woman holds her arms stiffly |
+| Guns: look | 9.3 | 9.3 | 9.3 | Unchanged | The owner has not approved the second set of holds |
+| Guns: feel | 8.0 | 8.0 | 8.0 (provisional) | Not touched: only the owner may | Needs the owner's word |
+| Sound | 7.9 | 7.5 | 8.6 (provisional) | Everyone speaks; files checked for level, length and clipping; world sounds for three places | **Nobody has listened.** Only the owner can judge it by ear |
+| Animation | 9.2 | 8.6 | 9.1 | Hips mended and measured. Packaged runs: 0.4 to 1.6 % of looks wrong (limit 2), but **two were over it**: `mc5` 2.1 %, `gl` 2.3 %. Cause found with a frame by frame trace: a man dropping to a knee dragged his feet instead of stepping. Mended after those runs: no standing or kneeling slide in the same minute played again. In the last build: `hl` 2.0 %, `hc` 1.2 %, both passed; `hl` still had one man slide as he turned on the spot | Feet still slip about 1 look in 100 in sharp turns and stops |
+| Enemy and squad AI | 9.2 | 9.0 | 9.2 | The lake's guards see by light, hear by distance and find the dead | Not judged by a person |
+| Mission flow and tension | 9.4 | 9.0 | 9.4 | Five missions, each from the menu to the debrief in the packaged game | The two new ones were not yet played by a person, and the lake has not been won in the packaged game |
+| Difficulty | 8.5 | 8.3 | 8.5 (provisional) | Kuwait won three times in the packaged game, the city once, the roof once, the lake never. In Kuwait the team did most of it (5 by the player, 60 by the team in `gk`) | The lake is too hard once the alarm goes; only the owner can say if the rest is fair |
+| HUD and menus | 9.4 | 9.3 | 9.4 | The level up; light, noise and "known" at the lake; the wires with pad and mouse | The wires were not tried by a person |
+| Rewards | 9.3 | 8.8 | 9.3 | Experience during the run, two more paydays | Whether it keeps you playing needs many runs |
+| Performance | 9.0 | 8.9 | 9.2 | Kuwait packaged at 2560x1440, held to 60, no pictures: 55 a second on average over nine minutes, four freezes of 0.2 to 0.4 s, two of them mended since | Two freezes of 0.4 s as its first fight begins are not explained |
+| Stability | 9.0 | 9.0 | 9.0 | Fourteen packaged missions this round, none crashed. `check_missing.py`: nothing missing. The clean full build failed on names used twice; mended, and it passes | Packing stopped once by chance inside the engine and passed when run again; no long session by a person yet |
+
+**Average 9.1. No category is a 9.5, and it would not be honest to write one.** What is left needs the owner: their ear for the voices, their hands on the guns, their word on
+how hard it is, and their answers on the holds.

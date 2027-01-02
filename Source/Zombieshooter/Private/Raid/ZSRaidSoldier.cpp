@@ -3492,6 +3492,7 @@ bool AZSRaidSoldier::FireOneShot()
 			if (bAtLeader && Raid.IsValid())
 			{
 				Raid->NoteLeaderHit(this, Dist);
+				Damage *= AZSGameMode_Raid::LeaderHurt();
 			}
 			UGameplayStatics::ApplyPointDamage(Enemy, Damage, Dir, Body, GetController(), this, UDamageType::StaticClass());
 		}

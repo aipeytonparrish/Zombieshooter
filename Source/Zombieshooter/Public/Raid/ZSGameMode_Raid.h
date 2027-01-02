@@ -370,6 +370,8 @@ public:
 	virtual void CivilianHurt(AZSRaidCivilian* Civilian, AController* By, bool bKilled);
 	/** A living civilian within Margin of the line From -> To (short of To): the team holds its fire. */
 	bool IsCivilianInLine(const FVector& From, const FVector& To, float Margin) const;
+	/** What their rounds and blasts do to the player, times this: 0.75 on STANDARD in the SEAL theatre, else 1. */
+	static float LeaderHurt();
 	/** The test player: would a round at this man, or one that misses him, hurt somebody who has nothing to do with it? Up to the first wall behind him. */
 	bool BotFoul(const FVector& From, const FVector& At) const;
 	const TArray<TObjectPtr<AZSRaidCivilian>>& GetCivilians() const { return Civilians; }

@@ -1750,6 +1750,15 @@ void AZSGameMode_Raid::LeaderShotAt()
 	LastAtLeader = Now;
 }
 
+// (STANDARD says "You can take a hit or two more", and until 2 January their rounds hurt the same on both settings.)
+float AZSGameMode_Raid::LeaderHurt()
+{
+	if (!AZSRaidTerrain::IsSealTheatre()) { return 1.f; }
+	static IConsoleVariable* Opposition = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Seal.Hardcore"));
+	const int32 K = Opposition ? Opposition->GetInt() : -1;
+	return (K < 0 ? UZSGameUserSettings::Get()->bHardcoreRaid : K > 0) ? 1.f : 0.75f;
+}
+
 bool AZSGameMode_Raid::MayHitLeader(float Distance) const
 {
 	if (GetWorld()->GetTimeSeconds() < NoHitBefore) { return false; }

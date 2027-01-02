@@ -608,7 +608,7 @@ void AZSGameMode_Raid::GrenadeBlast(const FVector& Where, float Radius, AControl
 		const float D = FVector::Dist(Me->GetActorLocation(), From);
 		if (D < Reach && !Shielded(Me->GetActorLocation()))
 		{
-			Mine = 130.f * FMath::Pow(1.f - D / Reach, 1.5f);
+			Mine = 130.f * FMath::Pow(1.f - D / Reach, 1.5f) * LeaderHurt();
 			UGameplayStatics::ApplyDamage(Me, Mine, By, Grenade, UDamageType::StaticClass());
 			AZSHUD::AddScreenBlood(Me, 0.4f);
 		}

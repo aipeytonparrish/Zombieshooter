@@ -77,7 +77,9 @@ private:
 	float Light = 0.f, Noise = 0.f, StepNoiseIn = 0.f;
 	TMap<TWeakObjectPtr<AZSRaidSoldier>, float> Knows;
 	TMap<TWeakObjectPtr<AZSRaidSoldier>, double> Doubt;
-	double ShotHeardAt = -1.0, NextSnap = 0.0, NextBodyCheck = 0.0, NextWaveAt = -1.0, LastSpotWord = -100.0, LastLookWord = -100.0;
+	double ShotHeardAt = -1.0, NextSnap = 0.0, NextBodyCheck = 0.0, NextWaveAt = -1.0, LastSpotWord = -100.0, LastLookWord = -100.0, LastLightWord = -100.0;
+	float InLight = 0.f;
+	bool bPowerWord = false;
 	bool bWasKnown = false, bAlarmTold = false;
 	struct FFallen { FVector At; bool bFound = false; };
 	TArray<FFallen> Fallen;

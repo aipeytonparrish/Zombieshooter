@@ -1376,7 +1376,8 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 	}
 	// (Going for the ship, only what is close stops him: in the last mission the drops kept coming and he stood in the
 	// square shooting at men 30 m off till the test ran out.)
-	if (bMission && Best && GS->Phase >= EZSRaidPhase::Exfil && BestD > 1500.f && !BotHolds())
+	// (SEALs: whoever can hit him from 45 m is his business. He ran for the boat past men at 17 to 28 m who shot him dead in eight seconds.)
+	if (bMission && Best && GS->Phase >= EZSRaidPhase::Exfil && BestD > (AZSRaidTerrain::IsSealTheatre() ? 4500.f : 1500.f) && !BotHolds())
 	{
 		Best = nullptr;
 	}
@@ -1397,7 +1398,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		{
 			BotOutFightSince = Now;
 		}
-		else if (Now - BotOutFightSince > 8.0)
+		else if (Now - BotOutFightSince > (AZSRaidTerrain::IsSealTheatre() ? 24.0 : 8.0))
 		{
 			BotWalkOnUntil = Now + 5.0;
 			BotOutFightSince = -1.0;
@@ -1492,7 +1493,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		if (What == 1) { return; }
 		bToSpot = What == 2;
 		Best = nullptr;
-		if (What == 0 && (GS->Phase < EZSRaidPhase::Exfil || BotHolds()) && BotWaitsForSquad(Char))
+		if (What == 0 && BotWaitsForSquad(Char))
 		{
 			if (BotWaitSince < 0.0) { BotWaitSince = Now; }
 			if (Now - BotWaitSince < 6.0)
@@ -1527,8 +1528,7 @@ void AZSGameMode_Raid::TickBot(float DeltaSeconds)
 		// Short bursts, as a person would.
 		// (Never with a civilian on the line: he waits for the shot to clear, like anyone on the team.)
 		// (And not with one behind him either: a miss carries on, and a round can go through.)
-		const FVector Beyond = BestAt + (BestAt - From).GetSafeNormal() * 7000.f;
-		Weapons->SetTriggerHeld(Off < 1.0f && FMath::Fmod(Now, 0.5) < 0.3 && !IsCivilianInLine(From, Beyond, 110.f));
+		Weapons->SetTriggerHeld(Off < 1.0f && FMath::Fmod(Now, 0.5) < 0.3 && !BotFoul(From, BestAt));
 		if (const AZSWeaponBase* W = Weapons->GetCurrentWeapon(); W && W->GetAmmoInMag() <= 0)
 		{
 			Weapons->RequestReload();

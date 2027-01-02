@@ -9,7 +9,7 @@ start straight into one with `L_Raid?game=City` or `L_Raid?game=Roof`. The citie
 **The way in (round 9).** The team comes in the back of a yellow taxi, through the traffic and the people, and gets out at the kerb where the
 mission starts; then the picture goes into his own eyes (`ZSCityRide.cpp`, `ZSCityTaxi.cpp`). Holding the key skips it. `zs.City.Taxi 0` leaves it out.
 
-A cold, overcast day in a crowded city. 640 people walk the streets, 60 cars drive and several hundred more stand at the kerbs.
+A cold, overcast day in a crowded city. 1,300 people walk the streets, 60 cars drive and several hundred more stand at the kerbs.
 
 1. **Find him.** He starts somewhere else every time, with another face, another pack and another planner's house. You are told what he looks like.
    Eleven other men with telephones look something like him. Each time he calls, the search circle on the map gets smaller. Hold the
@@ -46,7 +46,7 @@ Each is a console variable; a line `name=value` under `[ConsoleVariables]` in `C
 
 | Name | Now | What it is |
 |---|---|---|
-| `zs.City.People` | 640 | People in the streets |
+| `zs.City.People` | 1300 | People in the streets |
 | `zs.City.Cars` | 60 | Cars driving |
 | `zs.City.Clock` | 420 | Seconds to find him |
 | `zs.City.Trigger` | 14 | Seconds he needs once he knows |

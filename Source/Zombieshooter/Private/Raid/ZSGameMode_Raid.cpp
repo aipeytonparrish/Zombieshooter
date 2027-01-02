@@ -1774,9 +1774,17 @@ bool AZSGameMode_Raid::MayHitLeader(float Distance) const
 	return GetWorld()->GetTimeSeconds() - LastLeaderHit >= Spacing;
 }
 
+bool AZSGameMode_Raid::JustHitLeader(const AActor* Who) const
+{
+	return Who && LeaderHitBy.Get() == Who && GetWorld()->GetTimeSeconds() - LastLeaderHit < 5.0;
+}
+
 void AZSGameMode_Raid::NoteLeaderHit(const AZSRaidSoldier* By, float Distance)
 {
 	LastLeaderHit = GetWorld()->GetTimeSeconds();
+	// (One man hit him four times at 29 to 15 m, and three team mates beside him shot at others.)
+	LeaderHitBy = By;
+	if (By && AZSRaidTerrain::IsSealTheatre()) { for (AZSRaidSoldier* S : Squad) { if (S && S->IsFit()) { S->SetPrize(const_cast<AZSRaidSoldier*>(By), 4000.f); } } }
 #if !UE_BUILD_SHIPPING
 	UE_LOG(LogZS, Log, TEXT("Raid: %s hits you from %.0f m."), By ? *By->CallSign.ToString() : TEXT("?"), Distance / 100.f);
 #endif

@@ -223,6 +223,18 @@ void AZSGameMode_Raid::TickCivilians(float DeltaSeconds)
 	}
 }
 
+bool AZSGameMode_Raid::BotFoul(const FVector& From, const FVector& At) const
+{
+	if (IsCivilianInLine(From, At, 90.f)) { return true; }
+	const FVector Way = (At - From).GetSafeNormal();
+	FVector End = At + Way * 7000.0;
+	FHitResult Wall;
+	FCollisionObjectQueryParams Still;
+	Still.AddObjectTypesToQuery(ECC_WorldStatic);
+	if (GetWorld()->LineTraceSingleByObjectType(Wall, At, End, Still)) { End = Wall.ImpactPoint; }
+	return IsCivilianInLine(At, End, 60.f);
+}
+
 bool AZSGameMode_Raid::IsCivilianInLine(const FVector& From, const FVector& To, float Margin) const
 {
 	const FVector Seg = To - From;

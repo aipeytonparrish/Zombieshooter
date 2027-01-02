@@ -44,7 +44,7 @@
 
 static TAutoConsoleVariable<int32> CVarOpsWhy(TEXT("zs.Ops.Why"), 0, TEXT("City, tests: 1 writes down where every man of the convoy stands and whether he has a way to you."));
 static TAutoConsoleVariable<int32> CVarOpsAll(TEXT("zs.Ops.All"), 1, TEXT("1 = the menu offers PAPER KITE and LONG DUSK as well."));
-static TAutoConsoleVariable<int32> CVarCityPeople(TEXT("zs.City.People"), 640, TEXT("PAPER KITE: how many people are in the streets (read when the level starts)."));
+static TAutoConsoleVariable<int32> CVarCityPeople(TEXT("zs.City.People"), 1300, TEXT("PAPER KITE: how many people are in the streets (read when the level starts)."));
 static TAutoConsoleVariable<int32> CVarCityCars(TEXT("zs.City.Cars"), 60, TEXT("PAPER KITE: how many cars are moving (hundreds more stand at the kerbs)."));
 static TAutoConsoleVariable<float> CVarCityClock(TEXT("zs.City.Clock"), 420.f, TEXT("PAPER KITE: seconds to find the man with the telephone."));
 static TAutoConsoleVariable<float> CVarCityTrigger(TEXT("zs.City.Trigger"), 14.f, TEXT("PAPER KITE: seconds he needs to set it off once he knows they are there."));

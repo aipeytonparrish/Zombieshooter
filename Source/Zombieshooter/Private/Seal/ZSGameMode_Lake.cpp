@@ -322,6 +322,17 @@ void AZSGameMode_Lake::TickStealth(float Dt, AZSPlayerCharacter* Me)
 	GS->StealthLight = Light;
 	GS->StealthNoise = Noise;
 	if (bAlarm) { GS->StealthKnown = 1.f; return; }
+	// (The light decides this mission, and only the briefing said so.)
+	if (Step == EStep::Find && Lamps && Lamps->HasPower() && !IsMissionOver())
+	{
+		if (!bPowerWord && Now - StepAt > 13.0) { bPowerWord = true; LastLightWord = Now; Radio(TEXT("MAKO"), TEXT("It is lit up like a ball game. Cut the power, and the dark is ours.")); }
+		InLight = Light > 0.6f ? InLight + Dt : 0.f;
+		if (InLight > 1.2f && Now - LastLightWord > 40.0)
+		{
+			LastLightWord = Now;
+			Radio(TEXT("MAKO"), FMath::RandBool() ? TEXT("You are standing in the light. Get out of it.") : TEXT("Too bright here. Shoot the lamp, or go round it."));
+		}
+	}
 	StepNoiseIn -= Dt;
 	if (Step2 > 0.f && StepNoiseIn <= 0.f) { StepNoiseIn = 0.45f; ReportNoise(P, P, Step2 > 0.5f ? 1000.f : 380.f, EZSRaidTeam::Seal, false); }
 	// ---- Anybody who has seen him, and how near he is to having said so ----
@@ -625,7 +636,7 @@ void AZSGameMode_Lake::TickOps(float Dt, AZSPlayerCharacter* Me)
 	const bool bAtBox = Lamps && Lamps->HasPower() && FVector::Dist2D(P, Box) < 260.0;
 	if (bAtBox)
 	{
-		const bool bKey = PC && (PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Left));
+		const bool bKey = BotMode == 2 || PC && (PC->IsInputKeyDown(UZSInputSet::KeyOf(TEXT("Use"))) || PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Left));
 		PowerHeld = bKey ? PowerHeld + Dt : 0.f;
 		GS->ConfirmProgress = FMath::Clamp(PowerHeld / 2.5f, 0.f, 1.f);
 		GS->bProgressAsk = true;
@@ -685,7 +696,9 @@ FString AZSGameMode_Lake::MakeVerdict() const
 
 FVector AZSGameMode_Lake::BotGoal() const
 {
-	// (The test player is told which house: it looks for him in the order anybody would, nearest first.)
+	// (The test player is told which house: it looks for him in the order anybody would, nearest first. The lamps go out before all else, if nobody
+	// knows yet that he is there: whoever reads the briefing does that.)
+	if (Step == EStep::Find && !bAlarm && !bSeenHim && Lamps && Lamps->HasPower() && GetGameState<AZSGameState_Raid>()->MissionTime < 240.f) { return AZSSealMap::Layout().Point(TEXT("power")); }
 	return Step == EStep::Confirm ? HisBody : bSeenHim && Broker ? Broker->GetActorLocation() : Goal == Chief || Goal < 0 ? AZSSealMap::Layout().Point(*FString::Printf(TEXT("chief%d"), Chief)) : House(Goal);
 }
 

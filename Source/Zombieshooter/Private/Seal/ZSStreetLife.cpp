@@ -711,8 +711,8 @@ void AZSStreetLife::Line()
 		if (Cast<APawn>(Wall.GetActor())) { continue; }
 		const FVector2D At = FVector2D(Wall.ImpactPoint) + FVector2D(Wall.ImpactNormal).GetSafeNormal() * FMath::FRandRange(50.0, 80.0);
 		const float Z = AZSSealMap::HeightAt(At.X, At.Y);
-		// (What stands in the road shields one or two; the shop fronts are for the rest.)
-		if (FMath::Abs((At - LineFrom) | Across) < 650.0 && FMath::FRand() < 0.6f) { continue; }
+		// (What stands in the road is for whoever has to fight there: nearly all of them keep to the shop fronts.)
+		if (FMath::Abs((At - LineFrom) | Across) < 650.0 && FMath::FRand() < 0.94f) { continue; }
 		if (!bFill && SeenByHim(At, Z, bGlass ? 30000.f : 5500.f)) { continue; }
 		bool bFree = true;
 		for (const FZSPasser& O : Passers) { if (O.State != EZSStreet::Gone && FVector2D::DistSquared(O.At, At) < FMath::Square(85.0)) { bFree = false; break; } }

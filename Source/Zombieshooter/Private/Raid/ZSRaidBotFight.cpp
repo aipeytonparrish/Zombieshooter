@@ -86,9 +86,9 @@ int32 AZSGameMode_Raid::TickBotFight(AZSPlayerCharacter* Char, const AZSRaidSold
 		PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Want, DeltaSeconds, 9.f));
 		const float Miss = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(PC->GetControlRotation().Vector(), Want.Vector()), -1.0, 1.0)));
 		Weapons->SetADSHeld(BestD > 1000.f);
-		const FVector Beyond = BestAt + (BestAt - From).GetSafeNormal() * 7000.f;      // (and whoever stands well behind him)
+
 		// (He needs a moment to see a man before he shoots at him, as anyone does.)
-		Weapons->SetTriggerHeld(Now - BotTargetSince > 0.28 && Miss < 1.1f && FMath::Fmod(Now, 0.55) < 0.32 && !IsCivilianInLine(From, Beyond, 110.f));
+		Weapons->SetTriggerHeld(Now - BotTargetSince > 0.28 && Miss < 1.1f && FMath::Fmod(Now, 0.55) < 0.32 && !BotFoul(From, BestAt));
 	};
 	if (Gun && Gun->GetAmmoInMag() <= 0) { Weapons->RequestReload(); if (BotFight == 2) { bBotUp = false; BotPhaseUntil = Now + 2.2; } }
 	if (Best) { BotContactAt = Now; }

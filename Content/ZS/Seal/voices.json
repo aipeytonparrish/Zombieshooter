@@ -5278,6 +5278,27 @@
 },
 {
 "who": "mako",
+"key": "it is lit up like a ball game cut the power and the dark is ours",
+"file": "VO_mako_h_0_00",
+"secs": 4.33,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "you are standing in the light get out of it",
+"file": "VO_mako_h_0_01",
+"secs": 2.38,
+"radio": 1
+},
+{
+"who": "mako",
+"key": "too bright here shoot the lamp or go round it",
+"file": "VO_mako_h_0_02",
+"secs": 2.63,
+"radio": 1
+},
+{
+"who": "mako",
 "key": "right of the bomb about higher than you",
 "file": "VO_mako_roof_0_00",
 "secs": 1.83,

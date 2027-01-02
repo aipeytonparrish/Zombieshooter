@@ -140,6 +140,9 @@ SPEAKERS |= {"anchor_h": [("[calm] [professional]", [f"White beard, {w}, a {c} p
 # ---- Round 10: lost on the way out of the valley, with what they came for in hand ---
 SPEAKERS |= {"anchor_i": [("[calm] [dry]", ["You had it in your hands. Next time, bring it home."])]}
 
+# ---- Round 10: the light is what decides the lake, and nobody said so ---
+SPEAKERS |= {"mako_h": [("[whispering] [firm]", ["It is lit up like a ball game. Cut the power, and the dark is ours.", "You are standing in the light. Get out of it.", "Too bright here. Shoot the lamp, or go round it."])]}
+
 def parts(who, most=2400):
     """[(text to send, [(key, subtitle, said, take)])]"""
     out = []

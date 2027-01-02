@@ -370,6 +370,8 @@ public:
 	virtual void CivilianHurt(AZSRaidCivilian* Civilian, AController* By, bool bKilled);
 	/** A living civilian within Margin of the line From -> To (short of To): the team holds its fire. */
 	bool IsCivilianInLine(const FVector& From, const FVector& To, float Margin) const;
+	/** The test player: would a round at this man, or one that misses him, hurt somebody who has nothing to do with it? Up to the first wall behind him. */
+	bool BotFoul(const FVector& From, const FVector& At) const;
 	const TArray<TObjectPtr<AZSRaidCivilian>>& GetCivilians() const { return Civilians; }
 
 	// ---- The squad as a team (ZSRaidSquad.cpp) ----
@@ -420,6 +422,9 @@ public:
 	/** One of theirs fires at the leader. After a quiet spell the first second or so of it only goes past him: he hears it before he feels it (zs.Raid.FirstRounds). */
 	void LeaderShotAt();
 	void NoteLeaderHit(const AZSRaidSoldier* By, float Distance);
+	/** Did this man hit the team leader just now? (The team shoots at him before all others.) */
+	bool JustHitLeader(const AActor* Who) const;
+	TWeakObjectPtr<const AZSRaidSoldier> LeaderHitBy;
 	void NoteOwnFire();
 	void NoteHelped(bool bByYou);
 	/** From the pause menu: start the mission again, or go back to the bunker. Nothing is lost either way. */

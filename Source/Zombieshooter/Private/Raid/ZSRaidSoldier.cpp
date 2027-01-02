@@ -3431,6 +3431,7 @@ bool AZSRaidSoldier::FireOneShot()
 			}
 		}
 	}
+	if (Team == EZSRaidTeam::Seal && Raid.IsValid() && AZSRaidTerrain::IsSealTheatre() && Raid->JustHitLeader(Enemy)) { Chance = FMath::Max(Chance * 2.f, Dist < 4000.f ? 0.3f : 0.1f); }
 	// (The least chance is for a man whose turn it is. Without that, thirty men firing in his direction from the far
 	// wall at two in a hundred each were the whole of the danger, and the turns counted for nothing.)
 	Chance = FMath::Clamp(Chance, bHisTurn ? 0.02f : 0.004f, 0.92f);

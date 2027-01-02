@@ -25,8 +25,11 @@ static TAutoConsoleVariable<float> CVarRaidMuzzleWarn(TEXT("zs.Raid.MuzzleWarn")
 
 static TAutoConsoleVariable<int32> CVarRaidCivilians(TEXT("zs.Raid.Civilians"), 1,
 	TEXT("Raid: the village outside the wall and the compound's workers (civilians). 0 = nobody but fighters."));
-static TAutoConsoleVariable<int32> CVarRaidCheckFires(TEXT("zs.Raid.CheckFires"), 1,
-	TEXT("Raid: how many of your rounds may wound a civilian (each one a 'check fire!') before the next ends the operation. A civilian killed by you always ends it."));
+static TAutoConsoleVariable<int32> CVarRaidCheckFires(TEXT("zs.Raid.CheckFires"), -1,
+	TEXT("Raid: how many of your rounds may wound a civilian (each one a 'check fire!') before the next ends the operation. -1 = by the difficulty: 2 on HARDCORE, 3 on STANDARD. A civilian killed by you always ends it."));
+
+static TAutoConsoleVariable<int32> CVarRaidBotCareless(TEXT("zs.Raid.BotCareless"), 0,
+	TEXT("Tests: 1 = the test player shoots at whoever he fights without a thought for the people round him."));
 
 void AZSGameMode_Raid::SpawnCivilians()
 {
@@ -226,6 +229,7 @@ void AZSGameMode_Raid::TickCivilians(float DeltaSeconds)
 
 bool AZSGameMode_Raid::BotFoul(const FVector& From, const FVector& At) const
 {
+	if (CVarRaidBotCareless.GetValueOnGameThread() != 0) { return false; }
 	if (IsCivilianInLine(From, At, 90.f)) { return true; }
 	const FVector Way = (At - From).GetSafeNormal();
 	FVector End = At + Way * 7000.0;
@@ -304,19 +308,20 @@ void AZSGameMode_Raid::CivilianHurt(AZSRaidCivilian* Civilian, AController* By, 
 		return;
 	}
 	// One trigger pull is one mistake: the pellets of a shotgun, or the rounds of one short burst, within half a second.
-	const bool bSameBurst = Now - LastCivilianHitByYou < 0.5;
+	const bool bSameBurst = Now - LastCivilianHitByYou < 1.0;      // (a second: nobody lets go of a trigger sooner after the shout)
 	LastCivilianHitByYou = Now;
 	if (!bKilled && bSameBurst)
 	{
 		return;
 	}
 	++GS->CivilianHitsByYou;
-	if (bKilled || GS->CivilianHitsByYou > FMath::Max(0, CVarRaidCheckFires.GetValueOnGameThread()))
+	if (bKilled || GS->CivilianHitsByYou > CheckFiresAllowed())
 	{
 		CallOffForCivilian(bKilled);
 		return;
 	}
 	GS->CheckFireTime = float(Now);
+	GS->CheckFiresLeft = CheckFiresAllowed() - GS->CivilianHitsByYou + 1;
 	LastCivilianCall = Now;
 	Radio(SquadVoice(), TEXT("Check fire! Check fire! That is a civilian!"));
 }
@@ -336,7 +341,7 @@ void AZSGameMode_Raid::CallOffForCivilian(bool bKilled)
 	// (A few seconds to see what was done before the debrief comes up.)
 	GS->EndTime = GetWorld()->GetTimeSeconds() + 3.f;
 	Radio(TEXT("ANCHOR"), bKilled ? TEXT("Kestrel, Anchor. Cease fire, cease fire. You have killed a civilian. This operation is over.")
-		: TEXT("Kestrel, Anchor. Cease fire. That is twice into civilians. This operation is over."));
+		: TEXT("Kestrel, Anchor. Cease fire. You keep hitting civilians. This operation is over."));
 	if (AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
 	{
 		Me->SetCanBeDamaged(false);

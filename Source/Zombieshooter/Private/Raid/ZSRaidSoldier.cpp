@@ -808,8 +808,9 @@ void AZSRaidSoldier::Suppress(float Seconds)
 		{
 			Raid->EnemyShout(this, AZSGameMode_Raid::EShout::Pinned);
 		}
-		bDucked = true;
 		DuckUntil = FMath::Max(DuckUntil, Now + Seconds * 0.8);
+		if (bInCover && TacKind == 2 && UsesTactics()) { if (bPeeking) { Out(false); } return; }      // (at a corner: back behind it)
+		bDucked = true;
 		Crouch();
 	}
 }
@@ -1839,7 +1840,7 @@ void AZSRaidSoldier::Tick(float DeltaSeconds)
 		float Cap = TNumericLimits<float>::Max();
 		if (State == EZSRaidState::Combat && bRunning && !(bRejoining && Leader.IsValid() && FVector::DistSquared2D(GetActorLocation(), Leader->GetActorLocation()) > FMath::Square(2600.f)))
 		{
-			Cap = FMath::Max(CVarSoldierRushSpeed.GetValueOnGameThread(), 150.f) * (Gait == 1 ? 1.1f : 1.f);
+			Cap = FMath::Max(CVarSoldierRushSpeed.GetValueOnGameThread() * (UsesTactics() ? 1.3f : 1.f), 150.f) * (Gait == 1 ? 1.1f : 1.f);
 		}
 		const bool bSquadMan = Raid.IsValid() && Raid->GetSquad().Contains(this);
 		if (Gait >= 4 && !bSquadMan)
@@ -1853,6 +1854,7 @@ void AZSRaidSoldier::Tick(float DeltaSeconds)
 		}
 		Move->MaxWalkSpeed = FMath::Min(Move->MaxWalkSpeed, Cap);
 	}
+	TickTacSlide(DeltaSeconds);
 	UpdateFacing(DeltaSeconds);
 	UpdateFire(DeltaSeconds);
 	UpdateGunAndAnim(DeltaSeconds);
@@ -1872,6 +1874,8 @@ void AZSRaidSoldier::EnterState(EZSRaidState NewState)
 	{
 		BurstLeft = 0;
 		bGoingToCover = bInCover = bDucked = false;
+		bPeeking = bTucked = TacSlide = bHaveNext = bSearching = Look11.bOn = false;
+		TacPeeks = TacWiden = 0;
 		bRejoining = bChasing = false;
 		FarSince = 0.0;
 		CoverFails = 0;
@@ -2231,6 +2235,8 @@ void AZSRaidSoldier::ThinkInvestigate(float Dt)
 
 void AZSRaidSoldier::ThinkCombat(float Dt)
 {
+	CountTactics();
+	if (UsesTactics() && ThinkTactics(Dt)) { return; }
 	const double Now = GetWorld()->GetTimeSeconds();
 	AActor* Enemy = Target.Get();
 	const bool bGuard = Team == EZSRaidTeam::Hostile;
@@ -3189,7 +3195,7 @@ void AZSRaidSoldier::UpdateFire(float Dt)
 	}
 	// The SEAL raid's machine gunners: out of sight is not out of danger. He goes on working the place he last saw a man, in
 	// long bursts, for as long as his patience lasts: it holds you there while the others come round.
-	if (State == EZSRaidState::Combat && !bTargetVisible && IsMachineGunner() && bHasLastKnown && !bDucked && !bHoldFire && !IsFlashed() && TimeSinceSeen < 6.f && AimAlpha > 0.8f
+	if (State == EZSRaidState::Combat && !bTargetVisible && (IsMachineGunner() || (bPeeking && UsesTactics())) && bHasLastKnown && !bDucked && !bHoldFire && !IsFlashed() && TimeSinceSeen < (IsMachineGunner() ? 6.f : 4.f) && AimAlpha > 0.8f
 		&& Target.IsValid() && IsTargetAlive(Target.Get()) && RoundsInMag > 0 && CVarRaidAIFire.GetValueOnGameThread() != 0 && !(Raid.IsValid() && (Raid->IsMissionOver() || Raid->IsOutro())))
 	{
 		const double PNow = GetWorld()->GetTimeSeconds();
@@ -3202,7 +3208,7 @@ void AZSRaidSoldier::UpdateFire(float Dt)
 			PQ.AddIgnoredActor(Gun);
 			const float Whole = FVector::Dist(From, To);
 			const bool bClear = !GetWorld()->LineTraceSingleByChannel(Wall, From, To, ECC_Visibility, PQ) || Wall.Distance > Whole * 0.7f;
-			BurstLeft = bClear ? FMath::Min(RoundsInMag, FMath::RandRange(6, 13)) : 0;
+			BurstLeft = bClear ? FMath::Min(RoundsInMag, IsMachineGunner() ? FMath::RandRange(6, 13) : FMath::RandRange(2, 4)) : 0;
 			NextBurstTime = PNow + (bClear ? 0.0 : 1.0);
 			NextShotTime = FMath::Max(NextShotTime, PNow);
 			TracerCount = 0;

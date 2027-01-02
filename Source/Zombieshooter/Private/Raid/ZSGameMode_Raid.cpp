@@ -157,6 +157,7 @@ void AZSGameMode_Raid::Tick(float DeltaSeconds)
 	TickGarrison(DeltaSeconds);
 	TickCivilians(DeltaSeconds);
 	TickMuzzleDiscipline(DeltaSeconds);
+	TickFireLanes(DeltaSeconds);
 	TickCasualties(DeltaSeconds);
 	TickAudio(DeltaSeconds);
 	TickSquad(DeltaSeconds);
@@ -1026,6 +1027,10 @@ void AZSGameMode_Raid::DevCommand(AZSPlayerController* PC, const FString& What, 
 	{
 		// (A test turning the briefing's pages; "next 1" skips the rest of it. On the ride in: skip to the dismount.)
 		if (IsInsertion()) { SkipInsertion(); } else { AdvanceBriefing(A > 0.5f); }
+	}
+	else if (What == TEXT("tac"))
+	{
+		AZSRaidSoldier::PrintTactics(A > 0.5f);      // (what the other side did in its fights so far)
 	}
 	else if (What == TEXT("press"))
 	{

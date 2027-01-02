@@ -242,6 +242,10 @@ public:
 	int32 CiviliansHurt = 0;
 	int32 CiviliansKilled = 0;
 	int32 CivilianHitsByYou = 0;
+	/** How many more may be hit before it is over (the warning on the screen says it). */
+	int32 CheckFiresLeft = 1;
+	/** Rounds of his that went past a bystander. */
+	int32 NearMisses = 0;
 	float CheckFireTime = -100.f;
 	bool bRulesBroken = false;
 	/** Called off for a dead civilian (else for rounds into them after the warning). */
@@ -644,6 +648,24 @@ protected:
 	FVector SquadStartPlace(int32 Index) const;
 	/** PAPER KITE: the man in the crowd the team has named as the one to shoot: nobody calls him a civilian any more. */
 	virtual bool IsNamedTarget(const AActor* Who) const;
+public:
+	/** Somebody in the crowd who is no bystander, named or not (PAPER KITE's man). */
+	virtual bool IsQuarry(const AActor* Who) const { return IsNamedTarget(Who); }
+	/** A round of the leader's that was meant for an armed man on the same line (fit, or only just down) and would have struck a
+	 *  bystander behind him or beside him: it goes past, and the bystander gets down (zs.Raid.NearMiss). */
+	bool RoundGoesBy(const FVector& From, const FVector& Dir, float ToBystander) const;
+	/** How many rounds of his may wound a bystander before the next ends it (zs.Raid.CheckFires; by the difficulty). */
+	static int32 CheckFiresAllowed();
+	/** The next round of his into a bystander is still a warning: it wounds, it does not kill. */
+	bool MayStillWarn() const;
+	/** Where people are between the leader and the armed men, or just behind those: they get down, out of the way of both. */
+protected:
+	void TickFireLanes(float DeltaSeconds);
+	float LaneCheck = 0.f;
+	void StrayTest();
+public:
+	static bool IsHardcoreNow();
+protected:
 	UPROPERTY(Transient) TObjectPtr<class AZSRaidTruck> Truck;
 	/** Assets kept loaded for the whole mission: the ride in's vehicle comes back for the extraction, and loading its
 	 *  parts afresh then stalled the game for half a second. */

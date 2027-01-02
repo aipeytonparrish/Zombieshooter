@@ -14,6 +14,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Raid/ZSRaidSoldier.h"
 #include "Raid/ZSRaidCivilian.h"
+#include "Seal/ZSStreetLife.h"
 #include "Weapons/ZSWeaponTypes.h"
 #include "Player/ZSPlayerCharacter.h"
 #include "Player/ZSPlayerController.h"
@@ -1403,8 +1404,7 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 		{
 			const float CA = FMath::Clamp(Since / 0.15f, 0.f, 1.f) * FMath::Clamp((3.2f - Since) / 0.6f, 0.f, 1.f) * (0.75f + 0.25f * FMath::Sin(Since * 18.f));
 			DrawCentered(TEXT("CHECK YOUR FIRE"), H * 0.29f, Display, 1.5f * Scale, FLinearColor(0.85f, 0.25f, 0.18f, CA));
-			static IConsoleVariable* ChecksVar = IConsoleManager::Get().FindConsoleVariable(TEXT("zs.Raid.CheckFires"));
-			const int32 Left = (ChecksVar ? ChecksVar->GetInt() : 1) - GS->CivilianHitsByYou + 1;
+			const int32 Left = GS->CheckFiresLeft;
 			const FString Warn = Left <= 1 ? FString(TEXT("CIVILIAN HIT.  ONE MORE AND THE OPERATION IS OVER."))
 				: FString::Printf(TEXT("CIVILIAN HIT.  %d MORE AND THE OPERATION IS OVER."), Left);
 			DrawCentered(Warn, H * 0.29f + 48.f * Scale, Cond, 1.1f * Scale, FLinearColor(Bone.R, Bone.G, Bone.B, CA * 0.9f));
@@ -1420,7 +1420,15 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 			Char->GetAttachedActors(Held, true, true);
 			Q.AddIgnoredActors(Held);
 			FHitResult Hit;
-			if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Look * 7000.f, ZS_TRACE_WEAPON, Q))
+			const bool bOn = GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Look * 30000.f, ZS_TRACE_WEAPON, Q);
+			// (The people of the streets have no bodies to trace, and were never named under the sights: every one of Kuwait's crowd.)
+			if (const AZSStreetLife* Street = AZSStreetLife::Get(GetWorld()))
+			{
+				int32 Who = INDEX_NONE;
+				FHitResult Passer;
+				bCivilian = Street->TraceBody(Eye, Look, bOn ? Hit.Distance : 30000.f, Passer, Who);
+			}
+			if (bOn && !bCivilian)
 			{
 				const AZSRaidCivilian* Civ = Cast<AZSRaidCivilian>(Hit.GetActor());
 				// (Not the bomber once he has been named: "THAT IS HIM" and "CIVILIAN, HOLD FIRE" stood over the same man.)

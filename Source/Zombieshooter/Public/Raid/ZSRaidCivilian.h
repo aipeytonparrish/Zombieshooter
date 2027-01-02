@@ -150,6 +150,8 @@ public:
 
 	/** A gunshot or an explosion at Where. */
 	void HearShooting(const FVector& Where);
+	/** Rounds are going past him, or somebody is shooting through where he runs: flat on the ground, now. */
+	void GetLow();
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;

@@ -69,7 +69,7 @@ static TAutoConsoleVariable<float> CVarZSRaidSightTime(TEXT("zs.Raid.SightTime")
 	TEXT("Mission: seconds the eye takes to go down onto the sights after a tap (0.16 before 20 Dec: a snap; 0.24 lets the eye travel onto the stock, the Division 2 pace)."));
 static TAutoConsoleVariable<float> CVarZSRaidHoldZoom(TEXT("zs.Raid.HoldZoom"), 0.3f,
 	TEXT("Mission, over the shoulder: how much of the gun's aiming zoom holding aim gives (0 = none, 1 = all of it, as before)."));
-static TAutoConsoleVariable<float> CVarZSRaidSightZoom(TEXT("zs.Raid.SightZoom"), 1.f,
+static TAutoConsoleVariable<float> CVarZSRaidSightZoom(TEXT("zs.Raid.SightZoom"), 0.88f,
 	TEXT("Mission: the zoom down the sights, times the gun's own (below 1 zooms further in)."));
 static TAutoConsoleVariable<float> CVarZSAimScopeZoom(TEXT("zs.Aim.ScopeZoom"), 3.f,
 	TEXT("Mission: the magnification down a real scope (a gun with Stats.bSightScope - the captured Gewehr 41; never a machine gun), times the plain view (1.5-5; 0 = the gun's own aiming zoom, as before 20 Dec)."));
@@ -2545,10 +2545,16 @@ bool UZSWeaponComponent::FlyRound(FRound& R, const FVector& Direction, float Dis
 		{
 			int32 Who = INDEX_NONE;
 			FHitResult Passer;
-			if (Street->TraceBody(SegmentStart, Direction, bHit ? Hit.Distance : (Until - Travelled), Passer, Who))
+			const AZSGameMode_Raid* Judge = World->GetAuthGameMode<AZSGameMode_Raid>();
+			while (Street->TraceBody(SegmentStart, Direction, bHit ? Hit.Distance : (Until - Travelled), Passer, Who, &R.PassedInStreet))
 			{
-				Street->Strike(Who, Direction, Char->GetController(), W);
-				return false;
+				if (!Judge || R.PassedInStreet.Num() > 12 || !Judge->RoundGoesBy(SegmentStart - Direction * Travelled, Direction, Travelled + Passer.Distance))
+				{
+					Street->Strike(Who, Direction, Char->GetController(), W);
+					return false;
+				}
+				R.PassedInStreet.Add(Who);      // (it was for the man with the rifle: it goes by, and this one throws himself down)
+				Street->GetLow(Who, 9.f);
 			}
 		}
 		if (!bHit)
@@ -2602,6 +2608,18 @@ bool UZSWeaponComponent::FlyRound(FRound& R, const FVector& Direction, float Dis
 			Passed.Add(HitActor);
 			SegmentStart = Hit.ImpactPoint + Direction * 1.f;
 			continue;
+		}
+		if (AZSRaidCivilian* Bystander = Cast<AZSRaidCivilian>(HitActor))
+		{
+			const AZSGameMode_Raid* Judge = World->GetAuthGameMode<AZSGameMode_Raid>();
+			if (Judge && Bystander->IsAlive() && !Bystander->bCaptive && !Judge->IsQuarry(Bystander) && Judge->RoundGoesBy(Hit.ImpactPoint - Direction * Travelled, Direction, Travelled))
+			{
+				Bystander->GetLow();
+				Params.AddIgnoredActor(HitActor);
+				Passed.Add(HitActor);
+				SegmentStart = Hit.ImpactPoint + Direction * 1.f;
+				continue;
+			}
 		}
 		if (Health && Health->IsDead() && HitActor->IsA<AZSZombieBase>())
 		{
@@ -2755,9 +2773,12 @@ void UZSWeaponComponent::UpdateSpread(float DeltaTime)
 	const float SpeedAlpha = Move ? FMath::Clamp(Move->Velocity.Size2D() / FMath::Max(Move->JogSpeed, 1.f), 0.f, 1.f) : 0.f;
 	const bool bAir = Move && Move->IsFalling() && !Move->IsWallRunning();
 	const float Base = FMath::Lerp(S.HipSpread, S.ADSSpread, ADSAlpha);
-	const float MoveTerm = S.MoveSpread * SpeedAlpha * FMath::Lerp(1.f, 0.25f, ADSAlpha);
+	// (The missions: down the sights the round goes where the dot is. The kick moves the gun, and that is seen; a scatter on top of it that
+	// nobody sees put the sixth round of a burst a metre and a half off the dot at 100 m. The owner, 2 January: "making sure we can hit people downrange".)
+	const bool bTrue = Char->IsRaid();
+	const float MoveTerm = S.MoveSpread * SpeedAlpha * FMath::Lerp(1.f, bTrue ? 0.08f : 0.25f, ADSAlpha);
 	const float AirTerm = bAir ? S.AirSpread * FMath::Lerp(1.f, 0.4f, ADSAlpha) : 0.f;
-	const float BloomTerm = Bloom * FMath::Lerp(1.f, 0.35f, ADSAlpha);
+	const float BloomTerm = Bloom * FMath::Lerp(1.f, bTrue ? 0.04f : 0.35f, ADSAlpha);
 	const float Target = Base + MoveTerm + AirTerm + BloomTerm;
 	CurrentSpread = FMath::FInterpTo(CurrentSpread, Target, DeltaTime, 18.f);
 }

@@ -243,6 +243,7 @@ private:
 		float Travelled = 0.f, Damage = 0.f, DepthLeft = 0.f;
 		int32 Penetrations = 0;
 		TArray<AActor*> Passed;
+		TArray<int32> PassedInStreet;      // (bystanders of the street it went by)
 		FCollisionQueryParams Params;
 	};
 	/** Takes it Distance (cm) further along Direction; false once it has stopped. */

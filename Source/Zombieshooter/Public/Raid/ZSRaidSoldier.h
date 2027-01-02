@@ -117,6 +117,7 @@ public:
 	// ---- Queries ----
 	bool IsAlive() const { return State != EZSRaidState::Dead; }
 	bool IsDown() const { return State == EZSRaidState::Down; }
+	double GetDeathTime() const { return DeathTime; }
 	/** Can fight right now. */
 	bool IsFit() const { return State != EZSRaidState::Dead && State != EZSRaidState::Down; }
 	/** A tank of his own side wants the road he stands in: he goes to Spot (the side of it) and stays there until
@@ -574,6 +575,45 @@ protected:
 	bool bBlindShot = false;
 	/** The SEAL raid: a machine gunner keeps his gun on the place he last saw a man; one with a launcher shoulders it, is seen
 	 *  to, and fires a round slow enough to run from. */
+	// ---- Round 11: how they fight (ZSRaidTactics.cpp) ----
+	struct FTacSpot { FVector Feet = FVector::ZeroVector, Peek = FVector::ZeroVector; uint8 Kind = 0; };
+	/** His look round for a place to fight from, a few places at a time. */
+	struct FTacLook
+	{
+		bool bOn = false, bFar = false, bHave = false;
+		FVector Centre = FVector::ZeroVector;
+		float Radius = 0.f, CloserThan = 0.f, Turn = 0.f;
+		int32 Next = 0;
+		TArray<TPair<double, FTacSpot>> Found;
+		FTacSpot Best;
+	};
+	bool UsesTactics() const;
+	bool ThinkTactics(float Dt);
+	void CountTactics();
+	void TeamUp();
+	void ForTeam(TFunctionRef<void(AZSRaidSoldier&)> Do) const;
+	bool MayMoveNow() const;
+	/** How near to his man he likes to be, by the gun in his hands. */
+	float WantedRange() const;
+	uint8 JudgeSpot(const FVector& Feet, const FVector& EnemyChest, FVector& OutPeek) const;
+	void BeginLook(const FVector& Feet, float Radius, float CloserThan, bool bFar = false);
+	bool TickLook(const FVector& EnemyChest);
+	bool GoTo(const FTacSpot& Spot);
+	/** Out from behind it to shoot, or back in. */
+	void Out(bool bOut);
+	void TickTacSlide(float Dt);
+	void SearchFor(float Dt);
+	FTacLook Look11;
+	FVector TacPeek = FVector::ZeroVector, TacSlideTo = FVector::ZeroVector, TacSearchTo = FVector::ZeroVector;
+	int32 TacTeam = -1, TacPeeks = 0, TacPeekMost = 3, TacWiden = 0, TacSearchLeg = 0;
+	uint8 TacKind = 1;
+	bool bPeeking = false, bTucked = false, TacSlide = false, bHaveNext = false, bFlankDone = false, bSearching = false;
+	float TacSlideFor = 0.f, TacSearchSide = 0.f;
+	double TacTeamCheck = 0.0, TacUntil = 0.0, TacCheckAt = 0.0, TacLookNext = 0.0, TacNextGood = 0.0, TacOpenNext = 0.0, TacRunUntil = 0.0, TacTrackNext = 0.0, TacSearchBy = 0.0, TacSearchLookUntil = -100.0;
+public:
+	/** What they did in their fights so far (ZSRaid tac). */
+	static void PrintTactics(bool bReset);
+protected:
 	bool IsMachineGunner() const;
 	bool IsRocketMan() const;
 	/** His launcher put down, a rifle in his hands. */

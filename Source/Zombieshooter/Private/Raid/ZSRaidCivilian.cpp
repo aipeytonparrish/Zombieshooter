@@ -12,6 +12,7 @@
 #include "Core/ZSGearCatalog.h"
 #include "Profile/ZSProfileTypes.h"
 #include "Weapons/ZSWeaponTypes.h"
+#include "Weapons/ZSWeaponBase.h"
 #include "AIController.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Animation/AnimSequence.h"
@@ -694,6 +695,13 @@ void AZSRaidCivilian::HearShooting(const FVector& Where)
 	SetState(EZSCivState::Flee);
 }
 
+void AZSRaidCivilian::GetLow()
+{
+	if (bCaptive || State == EZSCivState::Dead || State == EZSCivState::Cower || State == EZSCivState::Follow) { return; }
+	StopMoving();
+	SetState(EZSCivState::Cower);
+}
+
 void AZSRaidCivilian::Tick(float DeltaSeconds)
 {
 	const FZSCost Cost(TEXT("a villager"));
@@ -806,6 +814,14 @@ float AZSRaidCivilian::TakeDamage(float Damage, const FDamageEvent& DamageEvent,
 	}
 	// (He cannot keep his own head down as you do: a stray that was not meant for him costs him a third.)
 	if (bCaptive && !(EventInstigator && EventInstigator->IsPlayerController())) { Damage *= 0.33f; }
+	// (A round of his that strays wounds, and the team shouts; it kills only once he has been told and goes on. Not a knife, nor a grenade.)
+	if (!bCaptive && EventInstigator && EventInstigator->IsPlayerController() && Cast<AZSWeaponBase>(DamageCauser) && Raid.IsValid() && Health && !Raid->IsQuarry(this))
+	{
+		const APawn* Who = EventInstigator->GetPawn();
+		const float Off = Who ? FVector::Dist(Who->GetActorLocation(), GetActorLocation()) : 0.f;
+		UE_LOG(LogZS, Log, TEXT("Raid: a round of yours meets a bystander at %.0f m%s."), Off / 100.f, State == EZSCivState::Cower ? TEXT(", low on the ground") : TEXT(""));
+		if (Off > 230.f && Raid->MayStillWarn()) { Damage = FMath::Min(Damage, FMath::Max(1.f, Health->GetHealth() - 5.f)); if (Health->GetHealth() <= 6.f) { Damage = 0.01f; } }
+	}
 	return Super::TakeDamage(Damage, DamageEvent, EventInstigator, DamageCauser);
 }
 

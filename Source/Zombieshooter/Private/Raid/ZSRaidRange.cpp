@@ -34,7 +34,16 @@ void ZSRaidFarTest(AZSPlayerCharacter* Me, APlayerController* PC, float Metres, 
 	{
 		// "far -1": the sights back on his chest and one round at once (what the gun does, with no hand to hold it still).
 		if (!Man.IsValid()) { return; }
-		const FVector Eye = Me->GetFirstPersonCamera()->GetComponentLocation(), Chest = Man->GetActorLocation() + FVector(0.f, 0.f, 36.f);
+		// (His chest as it is drawn: that is what a person aims at.)
+		const FVector Eye = Me->GetFirstPersonCamera()->GetComponentLocation(), Chest = Man->GetMesh()->GetBoneLocation(TEXT("spine_02"));
+		FHitResult See;
+		FCollisionQueryParams SQ(SCENE_QUERY_STAT(ZSRaidFarSee), true, Me);
+		TArray<AActor*> Held;
+		Me->GetAttachedActors(Held, true, true);
+		SQ.AddIgnoredActors(Held);
+		World->LineTraceSingleByChannel(See, Eye, Eye + (Chest - Eye).GetSafeNormal() * 60000.0, ZS_TRACE_WEAPON, SQ);
+		UE_LOG(LogZS, Log, TEXT("Raid far: a round: his chest is drawn %.0f cm from the middle of him; the straight line to it meets %s %s at %.1f m; drawn %d; spread %.3f."), FVector::Dist2D(Chest, Man->GetActorLocation()),
+			*GetNameSafe(See.GetActor()), *See.BoneName.ToString(), See.Distance / 100.f, Man->GetMesh()->WasRecentlyRendered(0.3f) && !Man->IsHidden() ? 1 : 0, WC->GetCurrentSpread());
 		FRotator Aim = (Chest - Eye).Rotation();
 		if (const FZSBallistics& Air = FZSBallistics::Get(); Air.bFly && Side < 0.5f)
 		{
@@ -57,7 +66,7 @@ void ZSRaidFarTest(AZSPlayerCharacter* Me, APlayerController* PC, float Metres, 
 	Man = nullptr;
 	for (AZSRaidSoldier* S : TActorRange<AZSRaidSoldier>(World))
 	{
-		if (S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && S->IsActorTickEnabled()) { Man = S; break; }
+		if (S && S->Team == EZSRaidTeam::Hostile && S->IsFit() && S->IsActorTickEnabled() && !S->IsHidden() && !S->GetAttachParentActor()) { Man = S; break; }
 	}
 	if (!Man.IsValid()) { UE_LOG(LogZS, Log, TEXT("Raid far: nobody left to stand there.")); return; }
 	const FVector Eye = Me->GetFirstPersonCamera()->GetComponentLocation();

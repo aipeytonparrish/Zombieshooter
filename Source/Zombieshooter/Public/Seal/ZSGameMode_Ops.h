@@ -55,6 +55,7 @@ public:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void InitGameState() override;
 	virtual void CivilianHurt(AZSRaidCivilian* Civilian, AController* By, bool bKilled) override;
+	virtual bool IsQuarry(const AActor* Who) const override;
 	virtual bool DevExtra(const FString& What, float A) override;
 
 protected:

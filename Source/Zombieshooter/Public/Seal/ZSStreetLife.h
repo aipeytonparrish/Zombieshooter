@@ -89,7 +89,13 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	/** Does a round from here meet one of them? Who, and where. */
-	bool TraceBody(const FVector& From, const FVector& Direction, float Distance, FHitResult& OutHit, int32& OutWho) const;
+	bool TraceBody(const FVector& From, const FVector& Direction, float Distance, FHitResult& OutHit, int32& OutWho, const TArray<int32>* Skip = nullptr) const;
+	/** A round went by him: flat on the ground where he is. */
+	void GetLow(int32 Who, float Seconds);
+	/** Where rounds go (from, and to past the man they are meant for): who stands or runs there gets down, and nobody is put there. */
+	struct FLane { FVector2D A, B; };
+	void SetLanes(TArray<FLane>&& Now_) { Lanes = MoveTemp(Now_); bLanes = true; }
+	bool InLane(const FVector2D& P, float Margin) const;
 	/** ...he falls: a civilian in his place, and the damage is his. */
 	void Strike(int32 Who, const FVector& Direction, class AController* By, AActor* With);
 	/** A grenade among them: everybody within Radius whom no wall covers. */
@@ -155,6 +161,8 @@ private:
 	int32 LineAt = 0, LineRuns = 0, LineTries = 0;
 	bool bLineFill = false;      // (before he has his eyes open: the whole length of it, in his sight or not)
 	double ShelterCount = 0.0;
+	TArray<FLane> Lanes;
+	bool bLanes = false;      // (new since the last look at the people)
 	int32 Down = 0, Running = 0;
 	void TickEmpty();
 	bool SeenByHim(const FVector2D& At, float Z, float Far) const;

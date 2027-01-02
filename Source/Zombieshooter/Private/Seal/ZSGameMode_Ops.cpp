@@ -393,6 +393,8 @@ void AZSGameMode_City::CivilianHurt(AZSRaidCivilian* Civilian, AController* By, 
 	Super::CivilianHurt(Civilian, By, bKilled);
 }
 
+bool AZSGameMode_City::IsQuarry(const AActor* Who) const { return Who && (Who == Him || IsNamedTarget(Who)); }
+
 void AZSGameMode_City::HeDown()
 {
 	AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();

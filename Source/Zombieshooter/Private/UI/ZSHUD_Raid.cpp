@@ -162,6 +162,10 @@ void AZSHUD::DrawRaid(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Cha
 	}
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const float Now = GetWorld()->GetTimeSeconds();
+	if (GS->Phase != EZSRaidPhase::Insertion && GS->InsertionOutTime > 0.f && AZSSealMap::GetPlaceNow() == 3 && Now - GS->InsertionOutTime < 0.7f)
+	{
+		return;   // (round 11: still black after the swim, the goggles coming down; the squad is counted a moment later)
+	}
 	const bool bOutro = GS->OutroTime > 0.f && GS->Phase == EZSRaidPhase::Exfil;
 	if (GS->Phase == EZSRaidPhase::Insertion || bOutro)
 	{
@@ -1967,8 +1971,25 @@ void AZSHUD::DrawSealDebrief(const AZSGameState_Raid* GS, bool bWon, float A, fl
 	}
 	if (!bWon)
 	{
-		Put(TEXT("Nothing for a mission lost. What you learned is yours."), M + Pad, Y, Body, 1.1f * Scale, Col(Bone, 0.85f * A));
-		Y += RowH;
+		// What it cost him: one of everything he paid for and had with him.
+		const TArray<ZSSealProgress::FLoss>& Gone = ZSSealMenus::Lost();
+		Put(Gone.Num() > 0 ? TEXT("LOST WITH THE MISSION") : TEXT("You had nothing with you that you paid for. What you learned is yours."), M + Pad, Y, Gone.Num() > 0 ? Cond : Body, 1.1f * Scale, Col(Gone.Num() > 0 ? Red : Bone, 0.9f * In(0.4f, 0.3f)));
+		Y += 32.f * Scale;
+		const float GoneH = 27.f * Scale;
+		const int32 Room = FMath::Max(1, FMath::FloorToInt32((Top + PanelH - 262.f * Scale - Y) / GoneH));
+		for (int32 i = 0; i < Gone.Num(); ++i)
+		{
+			const float GA = In(0.5f + 0.12f * i, 0.25f);
+			if (i == Room - 1 && Gone.Num() > Room)
+			{
+				Put(FString::Printf(TEXT("AND %d MORE"), Gone.Num() - i), M + Pad, Y, Cond, 1.02f * Scale, Col(Dim, GA));
+				Y += GoneH;
+				break;
+			}
+			Put(Gone[i].Name, M + Pad, Y, Cond, 1.02f * Scale, Col(Bone, GA));
+			PutRight(Gone[i].Left > 0 ? FString::Printf(TEXT("%d LEFT"), Gone[i].Left) : FString(TEXT("NONE LEFT")), M + ColW - Pad, Y, Cond, 1.02f * Scale, Col(Gone[i].Left > 0 ? Dim : Red, GA));
+			Y += GoneH;
+		}
 	}
 	Y += 8.f * Scale;
 	DrawRect(Col(Dim, 0.4f * A), M + Pad, Y, ColW - 2.f * Pad, 1.f);
@@ -1983,7 +2004,7 @@ void AZSHUD::DrawSealDebrief(const AZSGameState_Raid* GS, bool bWon, float A, fl
 		Row(M, FY, TEXT("ACCOUNT"), Money(int32(Prof->GetCash())), Al2, Bone);
 		FY += 34.f * Scale;
 		const bool bUp = GS->LevelBefore > 0 && Prof->GetLevel() > GS->LevelBefore;
-		Row(M, FY, bUp ? FString::Printf(TEXT("LEVEL UP  %d TO %d"), GS->LevelBefore, Prof->GetLevel()) : FString::Printf(TEXT("LEVEL %d"), Prof->GetLevel()), FString::Printf(TEXT("+%s XP"), *FText::AsNumber(ZSSealMenus::RaidXP(bWon, GS->KillsByYou)).ToString()), Al2, bUp ? Green : Bone);
+		Row(M, FY, bUp ? FString::Printf(TEXT("LEVEL UP  %d TO %d"), GS->LevelBefore, Prof->GetLevel()) : FString::Printf(TEXT("LEVEL %d"), Prof->GetLevel()), FString::Printf(TEXT("+%s XP"), *FText::AsNumber(ZSSealMenus::RaidXP(this, bWon, GS->KillsByYou)).ToString()), Al2, bUp ? Green : Bone);
 		FY += 36.f * Scale;
 		FString Next;
 		int32 Price = 0;

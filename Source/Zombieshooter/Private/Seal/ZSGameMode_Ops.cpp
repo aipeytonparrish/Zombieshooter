@@ -883,13 +883,15 @@ void AZSGameMode_Roof::EndPlay(const EEndPlayReason::Type Reason)
 
 TArray<FZSInventoryWeapon> AZSGameMode_Roof::GetLoadoutWeapons() const
 {
-	// His own long rifle if that is what he carries; else the team's bolt action. The pistol stays.
+	// His own sniper rifle: the one he carries, else the best he has in the store room. (The briefing does not let him go without one;
+	// a test that starts here with none has the bolt action, and loses nothing by it.) The pistol stays.
 	TArray<FZSInventoryWeapon> Out = Super::GetLoadoutWeapons();
-	static const TSet<FName> Long = { TEXT("SF_BOLT"), TEXT("SF_LONG"), TEXT("SF_FIFTY"), TEXT("SF_SPR"), TEXT("SF_DMR"), TEXT("SF_AR10"), TEXT("SF_EBR"), TEXT("SF_SVD") };
-	if (Out.Num() > 0 && !Long.Contains(Out[0].ItemId) && ZSWeaponCatalog::Find(TEXT("SF_BOLT")))
+	FName Own = ZSSealGuns::Sniper(this);
+	if (Own.IsNone()) { Own = TEXT("SF_BOLT"); }
+	if (Out.Num() > 0 && Out[0].ItemId != Own && ZSWeaponCatalog::Find(Own))
 	{
-		Out[0].ItemId = TEXT("SF_BOLT");
-		Out[0].Attachments = ZSSealGuns::Fitted(this, TEXT("SF_BOLT"));
+		Out[0].ItemId = Own;
+		Out[0].Attachments = ZSSealGuns::Fitted(this, Own);
 	}
 	return Out;
 }

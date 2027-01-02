@@ -608,7 +608,7 @@ void AZSPlayerController::StartAutoShotIfRequested()
 				TArray<FString> Lines;
 				Step.ParseIntoArray(Lines, TEXT(","));
 				for (const FString& L : Lines) { RunTestLine(this, L); }
-			}), FMath::Max(0.1f, SeqAt + i * FMath::Max(0.2f, SeqStep)), false);
+			}), FMath::Max(0.1f, SeqAt + i * FMath::Max(0.03f, SeqStep)), false);
 		}
 	}
 	FString ExecStr;
@@ -1764,6 +1764,8 @@ void AZSPlayerController::OpenPauseMenu()
 				: NSLOCTEXT("ZS", "Pause_RaidRestartDetail2", "Start this mission again from the beginning. Nothing is paid for this attempt.");
 			const FText LeaveDetail = bWarLoss ? FText::Format(NSLOCTEXT("ZS", "Pause_WarLeaveDetail", "Leave the mission. It counts as lost: they win {0}% back here, or at full strength they strike your nearest ground. In Defend the President, the war is lost."), FText::AsNumber(Give))
 				: NSLOCTEXT("ZS", "Pause_RaidLeaveDetail2", "Call it off and go back to base. Nothing is paid, and it does not go on your record.");
+			const AZSGameState_Raid* RaidNow = PC->GetWorld()->GetGameState<AZSGameState_Raid>();
+			const bool bSealCost = !bWarLoss && AZSRaidTerrain::IsSealTheatre() && RaidNow && RaidNow->MissionTime >= 15.f;
 			P.Items.Emplace(PC->bConfirmRestart ? NSLOCTEXT("ZS", "Pause_RaidRestartConfirm", "CONFIRM RESTART") : NSLOCTEXT("ZS", "Pause_RaidRestart", "RESTART MISSION"),
 				[WeakThis]()
 				{
@@ -1773,7 +1775,7 @@ void AZSPlayerController::OpenPauseMenu()
 					Me->CloseAllMenus();
 					if (AZSGameMode_Raid* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { M->AbandonMission(true); }
 				},
-				FText::GetEmpty(), RestartDetail);
+				FText::GetEmpty(), bSealCost ? NSLOCTEXT("ZS", "Pause_SealRestart", "Start this mission again from the beginning. It counts as a mission lost: one of everything you paid for and have with you is gone.") : RestartDetail);
 			P.Items.Emplace(PC->bConfirmAbandon ? NSLOCTEXT("ZS", "Pause_RaidLeaveConfirm", "CONFIRM: LEAVE THE MISSION") : NSLOCTEXT("ZS", "Pause_RaidLeaveBase", "BACK TO BASE"),
 				[WeakThis]()
 				{
@@ -1783,7 +1785,7 @@ void AZSPlayerController::OpenPauseMenu()
 					Me->CloseAllMenus();
 					if (AZSGameMode_Raid* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { M->AbandonMission(false); }
 				},
-				FText::GetEmpty(), LeaveDetail);
+				FText::GetEmpty(), bSealCost ? NSLOCTEXT("ZS", "Pause_SealLeave", "Call it off and go back to base. It counts as a mission lost: one of everything you paid for and have with you is gone.") : LeaveDetail);
 		}
 		if (AZSRaidTerrain::IsSealTheatre()) { P.Items.Emplace(NSLOCTEXT("ZS", "Pause_Settings", "SETTINGS"), [WeakThis]() { if (WeakThis.IsValid()) { ZSSealMenus::OpenSettings(WeakThis.Get()); } }); }
 		const bool bAskQuit = AZSRaidTerrain::IsSealTheatre();
@@ -1795,8 +1797,9 @@ void AZSPlayerController::OpenPauseMenu()
 			// Quitting mid-run is a fail (same as the force-quit rule), so settle it first.
 			if (AZSGameMode_Survival* M = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Survival>(); M && !M->IsRunOver()) { M->AbandonRun(); }
 			if (AZSGameMode_War* W = Me->GetWorld()->GetAuthGameMode<AZSGameMode_War>()) { W->ForfeitMission(); }   // (quitting mid-mission is a loss, as walking away is)
+			if (AZSGameMode_Raid* R = Me->GetWorld()->GetAuthGameMode<AZSGameMode_Raid>()) { R->WalkedAway(); }
 			Me->ConsoleCommand(TEXT("quit"));
-		}, FText::GetEmpty(), bAskQuit ? NSLOCTEXT("ZS", "Pause_QuitDetail", "Close the game. This mission is not kept.") : FText::GetEmpty());
+		}, FText::GetEmpty(), bAskQuit ? NSLOCTEXT("ZS", "Pause_QuitDetail2", "Close the game. This mission counts as lost, with everything you paid for and have with you.") : FText::GetEmpty());
 	};
 	bConfirmAbandon = false;
 	bConfirmRestart = false;

@@ -5,6 +5,8 @@
 #include "Seal/ZSSealGuns.h"
 #include "Seal/ZSSealKit.h"
 #include "Seal/ZSSealMenus.h"
+#include "Seal/ZSSealGuns.h"
+#include "Seal/ZSSealProgress.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "Seal/ZSSealHelo.h"
 #include "Seal/ZSSealTruck.h"
@@ -408,8 +410,29 @@ void AZSGameMode_Seal::CountXP()
 	if (GS->KillsByYou <= KillsPaid || IsMissionOver()) { return; }
 	const int32 New = GS->KillsByYou - KillsPaid;
 	KillsPaid = GS->KillsByYou;
-	int32 Worth = New * ZSSealMenus::KillXP;
+	int32 Worth = FMath::RoundToInt32(New * ZSSealMenus::KillXP * ZSSealProgress::Multiplier(P->GetPrestige()));
 	XPGiven += Worth;
+	if (const AZSPlayerCharacter* Me = Cast<AZSPlayerCharacter>(UGameplayStatics::GetPlayerCharacter(this, 0)))
+	{
+		// The gun in his hands learns too, and what it opens is said at once.
+		const AZSWeaponBase* Gun = Me->GetWeaponComponent() ? Me->GetWeaponComponent()->GetCurrentWeapon() : nullptr;
+		const FName Id = Gun && ZSSealGuns::FindGun(Gun->ItemId) ? Gun->ItemId : NAME_None;
+		int32 Each = 100;
+#if !UE_BUILD_SHIPPING
+		if (CVarSealXPTest.GetValueOnGameThread() > 0 && FParse::Param(FCommandLine::Get(), TEXT("ZSNoSave"))) { Each = CVarSealXPTest.GetValueOnGameThread(); }
+#endif
+		const int32 Before = P->GetWeaponLevel(Id);
+		if (!Id.IsNone() && P->EarnGunXP(Id, FMath::RoundToInt32(New * Each * ZSSealProgress::Multiplier(P->GetPrestige()))) > 0)
+		{
+			const int32 GunNow = P->GetWeaponLevel(Id);
+			FString Opens;
+			for (int32 L = Before; L < GunNow; ) { FString One; const int32 At = ZSSealProgress::NextPart(Id, L, One); if (At <= 0 || At > GunNow) { break; } Opens += (Opens.IsEmpty() ? TEXT("") : TEXT(", ")) + One; L = At; }
+			const ZSWeaponCatalog::FEntry* E = ZSWeaponCatalog::Find(Id);
+			const FString Name = E ? E->DisplayName.ToString().ToUpper() : Id.ToString();
+			AZSHUD::Toast(Me, FText::FromString(Name + FString::Printf(TEXT("  GUN LEVEL %d"), GunNow) + (Opens.IsEmpty() ? FString() : TEXT("   OPEN: ") + Opens)));
+			UE_LOG(LogZS, Log, TEXT("Seal: GUN LEVEL: %s is level %d. Opens: %s"), *Id.ToString(), GunNow, Opens.IsEmpty() ? TEXT("nothing") : *Opens);
+		}
+	}
 #if !UE_BUILD_SHIPPING
 	if (CVarSealXPTest.GetValueOnGameThread() > 0 && FParse::Param(FCommandLine::Get(), TEXT("ZSNoSave"))) { Worth = New * CVarSealXPTest.GetValueOnGameThread(); }
 #endif
@@ -470,7 +493,8 @@ void AZSGameMode_Seal::SpawnSquad()
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Mates); ++i)
 	{
 		const FMate& M = Mates[i];
-		if (AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Seal, SquadStartPlace(i) + FVector(0.f, 0.f, 50.f), Me->GetActorRotation().Yaw, M.Body, M.Gun, FText::FromString(M.Name)))
+		const FString On = MateWears(i);
+		if (AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Seal, SquadStartPlace(i) + FVector(0.f, 0.f, 50.f), Me->GetActorRotation().Yaw, On.IsEmpty() ? M.Body : ZSCharacterCatalog::KitBody, M.Gun, FText::FromString(M.Name), false, 1.f, On))
 		{
 			S->SetFollow(Me, M.Offset);
 			Me->GetCapsuleComponent()->IgnoreActorWhenMoving(S, true);
@@ -1573,6 +1597,17 @@ void AZSGameMode_Seal::Finish(bool bWon, const FText& Reason)
 	GS->EndReason = Reason;
 	CountXP();      // (the last man may have fallen in this very frame)
 	WorkOutPay(bWon);
+	if (!bWon)
+	{
+		// (Nobody is left with nothing: the men he dropped are worth something whatever came after.)
+		if (GS->KillsByYou > 0) { Pay.Emplace(FString::Printf(TEXT("HAZARD PAY  %d DOWN"), GS->KillsByYou), GS->KillsByYou * 40); }
+		ZSSealMenus::Lose(this, GetLoadoutWeapons());
+	}
+	if (const UZSProfileSubsystem* P = UZSProfileSubsystem::Get(this); P && P->GetPrestige() > 0 && GetPayTotal() > 0)
+	{
+		const float By = ZSSealProgress::Multiplier(P->GetPrestige());
+		Pay.Emplace(FString::Printf(TEXT("PRESTIGE %d  x%.1f"), P->GetPrestige(), By), FMath::RoundToInt32(GetPayTotal() * (By - 1.f)));
+	}
 	ZSSealMenus::Bank(this, bWon, GetPayTotal(), GS->KillsByYou, LootTaken, GS->MissionTime, GS->SquadUp >= GS->SquadTotal, XPGiven);
 	bHadIt = Stage >= EZSSealStage::Exfil && Stage < EZSSealStage::Over;
 	Stage = EZSSealStage::Over;
@@ -1585,6 +1620,17 @@ void AZSGameMode_Seal::Finish(bool bWon, const FText& Reason)
 	for (const AZSRaidSoldier* S : Soldiers) { Pinned += IsValid(S) ? S->GetPinRounds() : 0; }
 	UE_LOG(LogZS, Log, TEXT("Seal: %s. Pay %d. Their side of it: %d went round the side; sent after you: %d guns, %d to rush, %d to shoot; %d rounds put on where you last were; %d fell back."), bWon ? TEXT("WON") : TEXT("LOST"), GetPayTotal(),
 		FlanksRun, RolesSent[0], RolesSent[1], RolesSent[2], Pinned, FellBack);
+}
+
+void AZSGameMode_Seal::WalkedAway()
+{
+	// (Out of a mission that has begun is a mission lost: else nobody would ever lose anything. In the first moments it costs nothing.)
+	const AZSGameState_Raid* GS = GetGameState<AZSGameState_Raid>();
+	if (!GS || IsMissionOver() || bWalkedAway || GS->MissionTime < 15.f) { return; }
+	bWalkedAway = true;
+	CountXP();
+	ZSSealMenus::Lose(this, GetLoadoutWeapons());
+	ZSSealMenus::Bank(this, false, 0, GS->KillsByYou, 0, GS->MissionTime, false, XPGiven);
 }
 
 void AZSGameMode_Seal::EndCalledOff()

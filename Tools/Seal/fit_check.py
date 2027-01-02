@@ -7,7 +7,7 @@ import numpy as np
 from mathutils import Matrix, Vector, Euler
 from mathutils.bvhtree import BVHTree
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/"); CH = ROOT + "/Saved/Blender/Meshy/"; GE = ROOT + "/Saved/Blender/Seal/gear/"
-argv = sys.argv[sys.argv.index("--") + 1:]; A = {"what": "feet,top,belt,vest,pack,hands", "men": "ABCDEFGHIJKLMNOP", "least": "0.4", "n": "2500", "show": "70"}
+argv = sys.argv[sys.argv.index("--") + 1:]; A = {"what": "feet,top,belt,vest,pack,hands", "men": "ABCDEFGHIJKLMNOPQRST", "least": "0.4", "n": "2500", "show": "70"}
 for i in range(0, len(argv) - 1, 2): A[argv[i].lstrip("-")] = argv[i + 1]
 POSES = {"stand": {},
          "aim": {"upperarm_l": (0, -35, 60), "upperarm_r": (0, 35, -50), "lowerarm_l": (0, 0, 60), "lowerarm_r": (0, 0, -80), "thigh_l": (-25, 0, 0), "calf_l": (25, 0, 0), "spine_02": (12, 0, 0)},

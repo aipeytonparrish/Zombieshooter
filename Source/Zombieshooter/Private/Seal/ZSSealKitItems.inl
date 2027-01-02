@@ -37,6 +37,7 @@
 { TEXT("HAT_FLAPCAP"), ESlot::Head, TEXT("Desert Cap"), TEXT("A brim in front, a curtain behind, no sunburn."), TEXT("hat_flapcap"), EDye::Cloth, 900, 0 },
 { TEXT("HAT_TRAPPER"), ESlot::Head, TEXT("Winter Trapper"), TEXT("Fur lined. Somebody's grandfather was right."), TEXT("hat_trapper"), EDye::Cloth, 2400, 1 },
 { TEXT("HAT_STETSON"), ESlot::Head, TEXT("Campaign Hat"), TEXT("Not regulation. Nobody is going to say so."), TEXT("hat_stetson"), EDye::Cloth, 5200, 2 },
+{ TEXT("HELM_NIGHT_RAID"), ESlot::Head, TEXT("Night Raid Helmet"), TEXT("Full cut, smoked shield, nothing on it that catches light."), TEXT("helm_night"), EDye::Cloth, 7800, 2 },
 // ---- night vision
 { TEXT("NVG_TWIN"), ESlot::Nvg, TEXT("Twin-Tube Goggles"), TEXT("Two tubes, folded up until they are needed."), TEXT("nvg_pvs15"), EDye::Hard, 0, 0 },
 { TEXT("NVG_QUAD"), ESlot::Nvg, TEXT("Panoramic Goggles"), TEXT("Four tubes, a hundred degrees of green. Very few exist."), TEXT("nvg_quad"), EDye::Hard, 12000, 3 },
@@ -53,6 +54,7 @@
 { TEXT("EYES_AVIATOR"), ESlot::Eyes, TEXT("Aviators"), TEXT("Borrowed from a pilot who has not asked for them back."), TEXT("eye_aviator"), EDye::None, 1500, 1 },
 { TEXT("EYES_GLACIER"), ESlot::Eyes, TEXT("Glacier Glasses"), TEXT("Leather at the sides. Snow blindness is slow and stupid."), TEXT("eye_glacier"), EDye::None, 2100, 1 },
 { TEXT("EYES_TURBO"), ESlot::Eyes, TEXT("Fan Goggles"), TEXT("A small fan keeps them clear when you are not."), TEXT("eye_turbo"), EDye::None, 2900, 2 },
+{ TEXT("EYES_NIGHT_DIVE"), ESlot::Eyes, TEXT("Dive Mask"), TEXT("Low volume, black lenses, no shine above the surface."), TEXT("eye_dive"), EDye::None, 1200, 0 },
 // ---- face and neck
 { TEXT("NECK_GAITER"), ESlot::Neck, TEXT("Neck Gaiter"), TEXT("Pulled up over the nose."), TEXT("face_gaiter"), EDye::Cloth, 0, 0 },
 { TEXT("NECK_SHEMAGH"), ESlot::Neck, TEXT("Shemagh"), TEXT("Cotton scarf: filter, towel, sling."), TEXT("neck_shemagh"), EDye::Scarf, 700, 0 },
@@ -62,6 +64,8 @@
 { TEXT("NECK_BANDANA"), ESlot::Neck, TEXT("Face Bandana"), TEXT("Tied behind the neck. Dust stays outside."), TEXT("face_bandana"), EDye::Cloth, 600, 0 },
 { TEXT("NECK_HALF"), ESlot::Neck, TEXT("Half Mask"), TEXT("Neoprene. Warm on the ridge, awful by noon."), TEXT("face_half"), EDye::Cloth, 1300, 1 },
 { TEXT("NECK_MESH"), ESlot::Neck, TEXT("Mesh Face Guard"), TEXT("Steel mesh over the jaw. Stops chips of wall."), TEXT("face_mesh"), EDye::None, 2200, 1 },
+{ TEXT("NECK_NIGHT_HOOD"), ESlot::Neck, TEXT("Neoprene Hood"), TEXT("Warm at forty feet, silent at the shore."), TEXT("face_hood"), EDye::Cloth, 1400, 0 },
+{ TEXT("NECK_NIGHT_FULL"), ESlot::Neck, TEXT("Full-Face Dive Mask"), TEXT("Breathe, see and talk without showing an inch of skin."), TEXT("eye_fullmask"), EDye::None, 7200, 2 },
 // ---- upper body
 { TEXT("TOP_COMBAT"), ESlot::Top, TEXT("Combat Shirt"), TEXT("Quarter zip, stretch body, sleeves that take a beating."), TEXT("OpA_Top"), EDye::Cloth, 0, 0 },
 { TEXT("TOP_FIELD"), ESlot::Top, TEXT("Field Shirt"), TEXT("Stand collar, slant pockets, cut to wear loose."), TEXT("OpB_Top"), EDye::Cloth, 0, 0 },
@@ -79,6 +83,10 @@
 { TEXT("TOP_CHORE"), ESlot::Top, TEXT("Canvas Work Jacket"), TEXT("Waxed twice. It stands up by itself."), TEXT("OpN_Top"), EDye::Cloth, 3200, 2 },
 { TEXT("TOP_RAIN"), ESlot::Top, TEXT("Rain Shell"), TEXT("Two hours of rain a year, all of it tonight."), TEXT("OpO_Top"), EDye::Cloth, 2600, 1 },
 { TEXT("TOP_GILET"), ESlot::Top, TEXT("Quilted Vest and Shirt"), TEXT("Warm in the middle, quick in the arms."), TEXT("OpP_Top"), EDye::Cloth, 2800, 2 },
+{ TEXT("TOP_NIGHT_WET"), ESlot::Top, TEXT("Wetsuit Jacket"), TEXT("Five millimeters of neoprene and a zip across the chest."), TEXT("OpQ_Top"), EDye::Cloth, 1800, 0 },
+{ TEXT("TOP_NIGHT_DRY"), ESlot::Top, TEXT("Dry Suit"), TEXT("Sealed at the neck and wrists. He walks out of the lake dry."), TEXT("OpR_Top"), EDye::Cloth, 4200, 1 },
+{ TEXT("TOP_NIGHT_STEALTH"), ESlot::Top, TEXT("Stealth Suit"), TEXT("Ribbed and quilted so that no sleeve ever rustles."), TEXT("OpS_Top"), EDye::Cloth, 7800, 2 },
+{ TEXT("TOP_NIGHT_ARMOR"), ESlot::Top, TEXT("Armored Night Suit"), TEXT("Plates at the shoulder and forearm, all of it matte."), TEXT("OpT_Top"), EDye::Cloth, 14000, 3 },
 // ---- plate carriers
 { TEXT("PC_ASSAULT"), ESlot::Vest, TEXT("Assault Plate Carrier"), TEXT("Three rifle magazines, radio, tourniquet where either hand finds it."), TEXT("pc_assault"), EDye::Cloth, 0, 0 },
 { TEXT("PC_SLIM"), ESlot::Vest, TEXT("Slim Plate Carrier"), TEXT("Two plates and as little else as possible."), TEXT("pc_slim"), EDye::Cloth, 0, 0 },
@@ -92,6 +100,8 @@
 { TEXT("PC_MARITIME"), ESlot::Vest, TEXT("Maritime Carrier"), TEXT("Floats until you tell it not to."), TEXT("pc_maritime"), EDye::Cloth, 5600, 2 },
 { TEXT("RIG_RECCE"), ESlot::Vest, TEXT("Recce Vest"), TEXT("Eight pockets, a zip, and nothing that rattles."), TEXT("rig_recce"), EDye::Cloth, 1900, 1 },
 { TEXT("RIG_BANDOLEER"), ESlot::Vest, TEXT("Harness and Bandoleer"), TEXT("Old way of doing it. Still works."), TEXT("rig_bandoleer"), EDye::Cloth, 1600, 0 },
+{ TEXT("PC_NIGHT_SLIM"), ESlot::Vest, TEXT("Night Carrier"), TEXT("Laser cut and flat. A knife on the strap for the quiet part."), TEXT("pc_night"), EDye::Cloth, 6200, 2 },
+{ TEXT("PC_NIGHT_REBREATHER"), ESlot::Vest, TEXT("Chest Rebreather"), TEXT("No bubbles. Nobody on the shore ever knows."), TEXT("pc_rebreather"), EDye::Cloth, 9200, 3 },
 // ---- back
 { TEXT("PACK_HYDRO"), ESlot::Pack, TEXT("Hydration Carrier"), TEXT("Three liters, flat against the plate."), TEXT("pack_hydro"), EDye::Cloth, 0, 0 },
 { TEXT("PACK_ASSAULT"), ESlot::Pack, TEXT("Assault Pack"), TEXT("One night out."), TEXT("pack_assault"), EDye::Cloth, 900, 0 },
@@ -105,6 +115,8 @@
 { TEXT("PACK_ROPE"), ESlot::Pack, TEXT("Climbing Pack"), TEXT("Sixty meters of rope and an axe."), TEXT("pack_rope"), EDye::Cloth, 2600, 1 },
 { TEXT("PACK_DRAG"), ESlot::Pack, TEXT("Rifle Drag Bag"), TEXT("The long gun rides dry and straight."), TEXT("pack_drag"), EDye::Cloth, 3200, 1 },
 { TEXT("PACK_AMMO"), ESlot::Pack, TEXT("Belt-Feed Pack"), TEXT("Five hundred rounds, already linked."), TEXT("pack_ammo"), EDye::Cloth, 6400, 3 },
+{ TEXT("PACK_NIGHT_DRY"), ESlot::Pack, TEXT("Dry Pack"), TEXT("Roll top, welded seams, rope on the outside."), TEXT("pack_night"), EDye::Cloth, 2400, 1 },
+{ TEXT("PACK_NIGHT_FINS"), ESlot::Pack, TEXT("Fin Carrier"), TEXT("How he got here, strapped where he can reach it."), TEXT("pack_fins"), EDye::Cloth, 3400, 1 },
 // ---- belt and holster
 { TEXT("BELT_WAR"), ESlot::Belt, TEXT("War Belt"), TEXT("Padded: pistol magazines, dump pouch, trauma kit."), TEXT("belt_war"), EDye::Cloth, 0, 0 },
 { TEXT("BELT_SLICK"), ESlot::Belt, TEXT("Low-Profile Belt"), TEXT("Pistol at the hip and two magazines."), TEXT("belt_slick"), EDye::Cloth, 1400, 1 },
@@ -130,6 +142,10 @@
 { TEXT("LEGS_CANVAS"), ESlot::Legs, TEXT("Canvas Trousers"), TEXT("Double cloth on the front. Built for fences."), TEXT("OpN_Legs"), EDye::Cloth, 1700, 1 },
 { TEXT("LEGS_RAIN"), ESlot::Legs, TEXT("Overtrousers"), TEXT("Pulled on over whatever was there."), TEXT("OpO_Legs"), EDye::Cloth, 1600, 1 },
 { TEXT("LEGS_AIRCREW"), ESlot::Legs, TEXT("Aircrew Trousers"), TEXT("Zips at the ankle, a pocket where a kneeboard goes."), TEXT("OpP_Legs"), EDye::Cloth, 2300, 2 },
+{ TEXT("LEGS_NIGHT_WET"), ESlot::Legs, TEXT("Wetsuit Trousers"), TEXT("Ribbed rubber at the knees, for rock and boat decks."), TEXT("OpQ_Legs"), EDye::Cloth, 1500, 0 },
+{ TEXT("LEGS_NIGHT_DRY"), ESlot::Legs, TEXT("Dry Suit Trousers"), TEXT("Double cloth where he kneels and where he sits."), TEXT("OpR_Legs"), EDye::Cloth, 3600, 1 },
+{ TEXT("LEGS_NIGHT_STEALTH"), ESlot::Legs, TEXT("Stealth Trousers"), TEXT("Hard caps at the knee, soft everywhere else."), TEXT("OpS_Legs"), EDye::Cloth, 6400, 2 },
+{ TEXT("LEGS_NIGHT_ARMOR"), ESlot::Legs, TEXT("Armored Night Trousers"), TEXT("Thigh plates, knee caps and shin guards."), TEXT("OpT_Legs"), EDye::Cloth, 12000, 3 },
 // ---- gloves
 { TEXT("HANDS_ASSAULT"), ESlot::Hands, TEXT("Assault Gloves"), TEXT("Goatskin palm, knit back."), TEXT("OpA_Hands"), EDye::Glove, 0, 0 },
 { TEXT("HANDS_FLIGHT"), ESlot::Hands, TEXT("Flight Gloves"), TEXT("Thin, long in the cuff, fireproof."), TEXT("OpB_Hands"), EDye::Glove, 0, 0 },
@@ -147,6 +163,10 @@
 { TEXT("HANDS_RAWHIDE"), ESlot::Hands, TEXT("Rawhide Gloves"), TEXT("Ranch gloves. They will outlast him."), TEXT("OpN_Hands"), EDye::Glove, 1300, 1 },
 { TEXT("HANDS_DIVE"), ESlot::Hands, TEXT("Dive Gloves"), TEXT("Three millimeters of neoprene, a long way from the sea."), TEXT("OpO_Hands"), EDye::Glove, 1700, 2 },
 { TEXT("HANDS_ARMOUR"), ESlot::Hands, TEXT("Armored Gloves"), TEXT("Plates on every knuckle and down the fingers."), TEXT("OpP_Hands"), EDye::Glove, 2200, 2 },
+{ TEXT("HANDS_NIGHT_WET"), ESlot::Hands, TEXT("Neoprene Gloves"), TEXT("Textured palm. Holds a wet ladder."), TEXT("OpQ_Hands"), EDye::Glove, 1100, 0 },
+{ TEXT("HANDS_NIGHT_DRY"), ESlot::Hands, TEXT("Dry Gloves"), TEXT("Ringed at the wrist, thin at the trigger."), TEXT("OpR_Hands"), EDye::Glove, 1700, 1 },
+{ TEXT("HANDS_NIGHT_STEALTH"), ESlot::Hands, TEXT("Stealth Gloves"), TEXT("Long cuff, low knuckle, no noise."), TEXT("OpS_Hands"), EDye::Glove, 2400, 1 },
+{ TEXT("HANDS_NIGHT_ARMOR"), ESlot::Hands, TEXT("Night Gauntlets"), TEXT("Plates to the wrist and the whole hand still closes."), TEXT("OpT_Hands"), EDye::Glove, 4500, 2 },
 // ---- boots
 { TEXT("FEET_ASSAULT"), ESlot::Feet, TEXT("Assault Boots"), TEXT("Suede and nylon, low and quick."), TEXT("OpA_Feet"), EDye::Boot, 0, 0 },
 { TEXT("FEET_TALL"), ESlot::Feet, TEXT("Desert Boots"), TEXT("Eight inches of tan suede."), TEXT("OpB_Feet"), EDye::Boot, 0, 0 },
@@ -164,3 +184,7 @@
 { TEXT("FEET_MOC"), ESlot::Feet, TEXT("Moc-Toe Work Boots"), TEXT("A flat wedge sole and a good stitch."), TEXT("OpN_Feet"), EDye::Boot, 1500, 1 },
 { TEXT("FEET_DIVE"), ESlot::Feet, TEXT("Dive Boots"), TEXT("He came by sea once. He kept the boots."), TEXT("OpO_Feet"), EDye::Boot, 1900, 2 },
 { TEXT("FEET_CANVAS"), ESlot::Feet, TEXT("Canvas High-Tops"), TEXT("No support whatsoever. Fast."), TEXT("OpP_Feet"), EDye::Boot, 1200, 1 },
+{ TEXT("FEET_NIGHT_WET"), ESlot::Feet, TEXT("Neoprene Boots"), TEXT("Pulled on, not laced. Quiet on wet stone."), TEXT("OpQ_Feet"), EDye::Boot, 1300, 0 },
+{ TEXT("FEET_NIGHT_DRY"), ESlot::Feet, TEXT("Dry Suit Boots"), TEXT("Strapped at the ankle so the mud cannot have them."), TEXT("OpR_Feet"), EDye::Boot, 1900, 1 },
+{ TEXT("FEET_NIGHT_STEALTH"), ESlot::Feet, TEXT("Soft-Sole Boots"), TEXT("He can hear you. You cannot hear him."), TEXT("OpS_Feet"), EDye::Boot, 2800, 1 },
+{ TEXT("FEET_NIGHT_ARMOR"), ESlot::Feet, TEXT("Armored Boots"), TEXT("Buckled high, capped at the toe."), TEXT("OpT_Feet"), EDye::Boot, 5200, 2 },

@@ -244,7 +244,8 @@ void AZSHUD::DrawHUD()
 		bGlassUp = GOpticGlassFrame + 1 >= GFrameCounter && GFrameCounter > 2;
 		DrawRaid(RaidGS, Char, Scale);
 		if (!bGlassUp) { DrawOps(RaidGS, Char, Scale); DrawXP(RaidGS, Scale); }
-		if (RaidGS->Phase == EZSRaidPhase::Success || RaidGS->Phase == EZSRaidPhase::Failed || bRaidIntro || RaidGS->IsRetrying(GetWorld()->GetTimeSeconds()))
+		const bool bGogglesComing = AZSRaidTerrain::IsSealNight() && RaidGS->InsertionOutTime > 0.f && GetWorld()->GetTimeSeconds() - RaidGS->InsertionOutTime < 0.7f;   // (black after the swim: no sight or rounds on it)
+		if (RaidGS->Phase == EZSRaidPhase::Success || RaidGS->Phase == EZSRaidPhase::Failed || bRaidIntro || bGogglesComing || RaidGS->IsRetrying(GetWorld()->GetTimeSeconds()))
 		{
 			return;   // the end screen / the briefing / the way back to a checkpoint has it
 		}

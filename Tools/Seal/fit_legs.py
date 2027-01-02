@@ -13,7 +13,7 @@ from mathutils.bvhtree import BVHTree
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/"); CH = ROOT + "/Saved/Blender/Meshy/"
 argv = sys.argv[sys.argv.index("--") + 1:]; A = {"only": "", "dry": "0", "shot": "", "men": "ABCDEFGH"}
 for i in range(0, len(argv) - 1, 2): A[argv[i].lstrip("-")] = argv[i + 1]
-MEN = A["men"]; TALL = "BE"      # (tall boots and bloused trousers come from the same scans)
+MEN = A["men"]; TALL = "BEQ"      # (tall boots and bloused trousers come from the same scans)
 bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
 arms, legs, feet = {}, {}, {}
 for X in MEN:
@@ -166,6 +166,26 @@ def widen(bm):
         for _ in range(3): push = np.maximum(push, (push + np.roll(push, 1, 1) + np.roll(push, -1, 1) + np.pad(push, ((1, 0), (0, 0)), mode="edge")[:-1] + np.pad(push, ((0, 1), (0, 0)), mode="edge")[1:]) / 5)
         c = axis(s, P[:, 2]); fade = np.clip((0.30 - P[:, 2]) / 0.04, 0, 1); r1 = np.maximum(r + push[iz, it] * fade, 0); print("    widened %s by up to %.1f cm" % (s, 100 * push.max()))
         for v, p, a, b, c0 in zip(vs, P, r, r1, c): v.co.x, v.co.y = c0 + (p[:2] - c0) * (b / max(a, 1e-5))
+def carry_down(bm, X):      # (a leg that ends above the boot's collar, as a dry suit's does: cut level where it still is cloth all round, and carried on down to where a hem can be cut)
+    uv = bm.loops.layers.uv.active
+    for s in "lr" if X in A["only"] else "":
+        low = lambda: [e for e in bm.edges if e.is_boundary and np.sign(e.verts[0].co.x) == SIDES[s] and max(v.co.z for v in e.verts) < 0.26]
+        ed = [e for e in low() if min(v.co.z for v in e.verts) > 0.08]
+        if not ed: continue
+        z0 = float(np.percentile([v.co.z for e in ed for v in e.verts], 92)) + 0.004
+        gs = [f for f in bm.faces if np.sign(f.calc_center_median().x) == SIDES[s] and f.calc_center_median().z < 0.35]; ge = {e for f in gs for e in f.edges}; gv = {v for f in gs for v in f.verts}
+        bmesh.ops.bisect_plane(bm, geom=gs + list(ge) + list(gv), dist=1e-5, plane_co=Vector((0, 0, z0)), plane_no=Vector((0, 0, 1)), clear_inner=True)
+        ed = [e for e in low() if max(abs(v.co.z - z0) for v in e.verts) < 0.002]; made_ = []
+        q = [f for f in bm.faces if np.sign(f.calc_center_median().x) == SIDES[s] and z0 < f.calc_center_median().z < z0 + 0.10]; l_ = [lum_of(X, *(sum((l[uv].uv for l in f.loops), Vector((0, 0))) / len(f.loops))) for f in q]; plain = sum((l[uv].uv for l in q[int(np.argsort(l_)[len(l_) // 2])].loops), Vector((0, 0))) / 3
+        for k_ in range(6):
+            r = bmesh.ops.extrude_edge_only(bm, edges=ed); nv = [v for v in r["geom"] if isinstance(v, bmesh.types.BMVert)]; ed = [e for e in r["geom"] if isinstance(e, bmesh.types.BMEdge)]; made_ += [f for f in r["geom"] if isinstance(f, bmesh.types.BMFace)]
+            P = pts(nv); z1 = P[:, 2] + (0.07 - P[:, 2]) / (6 - k_); move = axis(s, z1) - axis(s, P[:, 2]); near = {v: [e.other_vert(v).co.copy() for e in v.link_edges if e.is_boundary] for v in nv}
+            for v, z, m_ in zip(nv, z1, move):
+                c = v.co.lerp(sum(near[v], Vector()) / len(near[v]), 0.5) if near[v] else v.co; v.co = (c.x + m_[0], c.y + m_[1], z)      # (and its folds die out on the way)
+        for f in made_:
+            f.smooth = True
+            for l in f.loops: l[uv].uv = plain
+        print("    leg %s cut level at %.1f cm and carried down" % (s, 100 * z0))
 def finish_hem(bm, ob, X):
     # cut along the slanted plane, even the ring, then turn it in and up like a real hem
     fwd, back = 0.118, 0.084
@@ -243,7 +263,7 @@ for X in MEN:
         bm = L_[X].copy(); let_down(bm, legs[X], X); LONG[X] = bm; cuff(X, L_[X])
     else: bm = L_[X]
     dl = bm.verts.layers.deform.active; ob = legs[X]
-    widen(bm); finish_hem(bm, ob, X)
+    carry_down(bm, X); widen(bm); finish_hem(bm, ob, X)
     for v in bm.verts:      # (the last of the leg goes with the shin, all of it: a hem that followed the foot opened up at the heel)
         if v.co.z < 0.30:
             s = "l" if np.sign(v.co.x) == SIDES["l"] else "r"; w = float(np.clip((0.30 - v.co.z) / 0.08, 0, 1)); old = {ob.vertex_groups[g].name: x * (1 - w) for g, x in v[dl].items()}

@@ -78,5 +78,14 @@
  "pack_rope": {"on": "back", "h": 0.56, "at": [0, -0.185, 0.04], "rot": [0, 0, 180], "tris": 36000},
  "pack_ammo": {"on": "back", "h": 0.46, "at": [0, -0.21, 0], "rot": [0, 0, 180], "tris": 36000},
  "hol_leather": {"on": "thigh_r", "h": 0.44, "at": [-0.004, -0.01, -0.09], "rot": [0, 0, -90], "tris": 30000, "gap": 0.001, "stretch": [0.9, 1, 1], "drop": [[0, 1, 0, 1, 0.57, 1]]},
- "hol_maglight": {"on": "thigh_r", "h": 0.46, "at": [-0.03, -0.01, -0.09], "rot": [0, 0, -90], "tris": 30000, "gap": 0.001, "trim": 0.5}
+ "hol_maglight": {"on": "thigh_r", "h": 0.46, "at": [-0.03, -0.01, -0.09], "rot": [0, 0, -90], "tris": 30000, "gap": 0.001, "trim": 0.5},
+ "face_hood": {"on": "head", "w": 0.208, "at": [0, 0.004, -0.204], "stretch": [1, 1.04, 1.08], "wear": "neck", "over": "_HeadMask", "floor": [1.486, 1.55], "skin": [0.0038, 0.003], "even": 16, "outer": 1, "gap": 0.003, "tris": 30000},
+ "eye_fullmask": {"on": "eyes", "w": 0.205, "at": [0, -0.071, -0.03], "tris": 34000, "skin": [0.009, 0.01], "even": 60, "rounds": 16, "over": "_HeadMask", "only": [1, -0.085, -0.02, 2, 1.745, 1.775]},
+ "eye_dive": {"on": "eyes", "w": 0.18, "at": [0, -0.022, 0.0], "stretch": [1, 1.08, 1], "skin": [0.001, 0], "only": [1, -0.1, -0.07], "over": "_Head", "cutback": -0.035, "strapto": [0.004, 0.012, 0.034, -0.045], "tris": 30000},
+ "eye_divemask": {"from": "eye_dive", "lift": 0.0095, "on": "eyes", "w": 0.18, "at": [0, -0.025, 0.0], "stretch": [1, 1.08, 1], "skin": [0.001, 0], "only": [1, -0.1, -0.07], "over": "_HeadMask", "cutback": -0.035, "strapto": [0.004, 0.012, 0.034, -0.045], "tris": 30000},
+ "helm_night": {"on": "head", "w": 0.284, "at": [0, -0.014, -0.132], "unstrap": 0.012, "tris": 34000},
+ "pc_night": {"on": "torso", "h": 0.48, "at": [0, 0, 0.012], "stretch": [1.1, 1.1, 1], "tris": 52000},
+ "pc_rebreather": {"on": "torso", "h": 0.5, "at": [0, 0, 0.012], "stretch": [1.1, 1.1, 1], "tris": 52000},
+ "pack_night": {"on": "back", "h": 0.5, "at": [0, -0.05, 0], "rot": [0, 0, 180], "tris": 32000},
+ "pack_fins": {"on": "back", "h": 0.6, "at": [0, -0.06, 0.02], "rot": [0, 0, 180], "tris": 32000}
 }

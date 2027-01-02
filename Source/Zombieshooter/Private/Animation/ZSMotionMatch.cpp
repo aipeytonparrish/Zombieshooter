@@ -454,6 +454,9 @@ namespace
 		return Speed > 60.f && (Q.Pos[TrajNum - 1] - Q.Vel * Ahead).Size() < Speed * Ahead * 0.15f;
 	}
 
+	/** How many times its own pace a loop may be made to go: played faster, and its strides drawn out a little. */
+	constexpr float LongestWalk = 1.5f;
+
 	/** What a loop is asked when he goes on as he goes: the same way at the loop's own pace, since it is played slower or
 	 *  faster to fit him. (The pack walks at 130 and runs at 470 with nothing between: a man at 300 was given the moment of
 	 *  that speed in the clip that slows from a run to a walk, over and over, his hips pitching 40 degrees. 1 Jan 2027.) */
@@ -463,7 +466,8 @@ namespace
 		FMemory::Memcpy(Out, Want, sizeof(Want));
 		const float Raw[8] = { Q.Vel.X, Q.Vel.Y, Q.Pos[0].X, Q.Pos[0].Y, Q.Pos[1].X, Q.Pos[1].Y, Q.Pos[2].X, Q.Pos[2].Y };
 		for (int32 d = 0; d < 8; ++d) { Out[12 + d] = (Raw[d] * K - Mean[12 + d]) * Scale[12 + d]; }
-		return 1.2f * FMath::Square(FMath::Loge(FMath::Max(K, 0.01f)));
+		// (Round 11: a walk cannot be stretched into a jog. At 3 m/s one went on walking, his feet sliding over a metre a second.)
+		return 1.2f * FMath::Square(FMath::Loge(FMath::Max(K, 0.01f))) + (Q.Vel.Size() > LongestWalk * C.Pace ? 2.f : 0.f);
 	}
 
 	/** Going on as he goes: a loop, not the run-in of a stop or the tail of a start, which match for a moment and then
@@ -472,7 +476,10 @@ namespace
 	{
 		if (K == EKind::Loop) { return -0.05f; }
 		if (K != EKind::Start && K != EKind::Stop && K != EKind::Pivot) { return 0.f; }
-		return IsSteady(Q) ? 1.5f : 0.f;
+		if (IsSteady(Q)) { return 1.5f; }
+		// (Round 11: no stop for a man who means to go on, however he wavers: one waded ashore at a walk on the legs of somebody standing still.)
+		const float Speed = Q.Vel.Size();
+		return K == EKind::Stop && Speed > 60.f && Q.Pos[TrajNum - 1].Size() > 0.65f * Speed * TrajTimes[TrajNum - 1] ? 1.2f : 0.f;
 	}
 
 	FResult Search(const FState& S, const FQuery& Q, const float (&Want)[Dims])
@@ -609,8 +616,10 @@ void Update(FState& S, const FQuery& Q, float Dt, float YawRate, bool bNear)
 		&& !(Q.Stance == EStance::CrouchEasy && C->Stance == EStance::CrouchAim && !Q.bStill);
 	const bool bUnidle = C && C->Kind == EKind::Idle && !Q.bStill;
 	// (He goes much faster than these steps can be stretched to, as when he runs on out of a stop or a turn: other steps at once, or his feet drag. 1 Jan.)
-	const bool bOutrun = C && !Q.bStill && !C->bLoop && S.SinceSwitch > 0.2f && Q.Vel.Size() > 200.f && Q.Vel.Size() > 1.5f * C->Vel[FMath::Clamp(FMath::RoundToInt32(S.Time * Rate), 0, C->Num - 1)].Size();
-	const bool bMust = !C || bEnded || bOutrun || (bWrongStance && S.SinceSwitch > 0.2f) || bUnidle || (Q.bStill && !bSettling && !bIdling);
+	const bool bOutrun = C && !Q.bStill && !C->bLoop && S.SinceSwitch > 0.2f
+		&& Q.Vel.Size() > (C->Kind == EKind::Stop ? 75.f : 200.f) && Q.Vel.Size() > 1.5f * C->Vel[FMath::Clamp(FMath::RoundToInt32(S.Time * Rate), 0, C->Num - 1)].Size() + (Q.Vel.Size() > 200.f ? 0.f : 15.f);
+	const bool bOutpaced = C && !Q.bStill && C->bLoop && S.SinceSwitch > 0.15f && C->Pace > 20.f && Q.Vel.Size() > 1.1f * LongestWalk * C->Pace && IsSteady(Q);
+	const bool bMust = !C || bEnded || bOutrun || bOutpaced || (bWrongStance && S.SinceSwitch > 0.2f) || bUnidle || (Q.bStill && !bSettling && !bIdling);
 	if (bMust || (S.NextSearch <= 0.f && S.SinceSwitch > 0.15f && !bSettling && !bIdling))
 	{
 		S.NextSearch = FMath::Clamp(CVarZSMMSearch.GetValueOnGameThread(), 0.02f, 1.f) * (bNear ? 1.f : 3.f);

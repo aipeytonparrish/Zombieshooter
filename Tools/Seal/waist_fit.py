@@ -1,12 +1,13 @@
 # Every shirt and jacket over every pair of trousers. The bodies were cut at the belt one man at a time, so one man's seat came
 # through another's hem and some waistbands were torn cloth. Here all sixteen get one waist: trousers are trimmed above it and
 # drawn in to a common shape under it, every top hangs over them (short hems let down), and both bend alike.
-#   blender -b --factory-startup --python Tools/Seal/waist_fit.py [-- --dry 1]      (after fit_legs.py; then make_belt.py, import_kit.sh)
+# --new QRST: men who came later are brought to the waist the first sixteen already share; nobody else is written.
+#   blender -b --factory-startup --python Tools/Seal/waist_fit.py [-- --new QRST] [--dry 1]      (after fit_legs.py; then make_belt.py, import_kit.sh)
 import bpy, bmesh, sys, os, json, shutil
 import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/"); CH = ROOT + "/Saved/Blender/Meshy/"; SRC = ROOT + "/Saved/Blender/Seal/waist_src/"; os.makedirs(SRC, exist_ok=True)
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []; A = dict(zip([a.lstrip("-") for a in argv[::2]], argv[1::2]))
-MEN = "ABCDEFGHIJKLMNOP"; NT = 96; CY = 0.008; DZ = 0.01; Z0, Z1 = 0.72, 1.22; NZ = int(round((Z1 - Z0) / DZ)) + 1; ZS = Z0 + np.arange(NZ) * DZ
+NEW = A.get("new", ""); MEN = "ABCDEFGHIJKLMNOP" + NEW; NT = 96; CY = 0.008; DZ = 0.01; Z0, Z1 = 0.72, 1.22; NZ = int(round((Z1 - Z0) / DZ)) + 1; ZS = Z0 + np.arange(NZ) * DZ
 CUT = 1.015; HEM = 0.950      # (where trousers end, out of sight; where the shortest hem comes down to)
 bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
 mark = SRC + "made.json"; MADE = json.load(open(mark)) if os.path.exists(mark) else {}
@@ -163,7 +164,7 @@ def cut_webs(p):
 for k, p in tops.items(): mend_sides(p); print("TOP", k, cut_webs(p), "of web cut", flush=True)
 for k, p in tops.items(): print("TOP", k, mend_sides(p), "holes at the sides mended", flush=True)
 for k, p in tops.items(): print("TOP", k, off_the_arms(p), "spots taken off the arms", flush=True)
-RL = {k: outside(p) for k, p in legs.items()}; S_ = np.stack([np.where(r > 0, r, np.nan) for r in RL.values()]); STD = np.nanmedian(S_, 0)
+RL = {k: outside(p) for k, p in legs.items()}; S_ = np.stack([np.where(r > 0, r, np.nan) for k, r in RL.items() if k[0] not in NEW]); STD = np.nanmedian(S_, 0)
 for j in range(NZ):      # (above the lowest waistband: as wide as the last height most of them reach)
     if j and np.isfinite(S_[:, j]).mean() < 0.7: STD[j] = STD[j - 1]
     k = np.isfinite(STD[j]); STD[j] = np.interp(np.arange(NT), np.where(k)[0], STD[j][k], period=NT)
@@ -171,7 +172,7 @@ STD = smooth(STD)
 bones = sorted({b for p in list(legs.values()) + list(tops.values()) for d in p.W for b in d}); bi = {b: i for i, b in enumerate(bones)}
 Wf = np.zeros((NZ, NT, len(bones))); Wn = np.full((NZ, NT), 1e-6)
 for group, lo, hi in ((legs, 0, 1.03), (tops, 0.97, 9)):
-    for p in group.values():
+    for p in [q for k_, q in group.items() if k_[0] not in NEW]:
         k = np.where(p.body & (p.P[:, 2] > max(lo, Z0 - .005)) & (p.P[:, 2] < min(hi, Z1 + .005)))[0]; t, _ = polar(p.P[k]); j = np.clip(np.round((p.P[k, 2] - Z0) / DZ).astype(int), 0, NZ - 1); i = np.round(t / (2 * np.pi) * NT).astype(int) % NT
         for a, jj, ii in zip(k, j, i):
             for b, w in p.W[a].items(): Wf[jj, ii, bi[b]] += w
@@ -227,7 +228,7 @@ for k, p in tops.items():
 
 # ---- 4. out
 if A.get("dry") != "1":
-    for p in list(legs.values()) + list(tops.values()):
+    for p in [q for d in (legs, tops) for k_, q in d.items() if not NEW or k_[0] in NEW]:
         f = CH + p.n.rsplit("_", 1)[0] + "/" + p.n + ".fbx"; p.ob.data.shade_smooth(); p.arm.name = "Armature"
         bpy.ops.object.select_all(action="DESELECT"); p.ob.select_set(True); p.arm.select_set(True); bpy.context.view_layer.objects.active = p.arm
         bpy.ops.export_scene.fbx(filepath=f, use_selection=True, object_types={"ARMATURE", "MESH"}, add_leaf_bones=False, bake_anim=False, use_armature_deform_only=False, apply_unit_scale=True, global_scale=1.0, mesh_smooth_type="FACE", use_tspace=True, use_mesh_modifiers=False)

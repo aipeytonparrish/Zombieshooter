@@ -3854,6 +3854,7 @@ void AZSRaidSoldier::UpdateGunAndAnim(float Dt)
 		IK.LeftAlpha = 1.f - BodyAnim->GetLeftHandFree();
 		if (bMotionOn)
 		{
+			IK.TorsoTwist -= 9.f * RunSwing * RunLife;   // (the shoulders against the legs)
 			MotionHands(IK, BodyXf);   // (round 5: the left hand to the belt for a magazine, or a signal)
 		}
 		IK.RightAlpha *= 1.f - FMath::SmoothStep(0.05f, 0.6f, Slung);
@@ -4359,6 +4360,9 @@ void AZSRaidSoldier::UpdateMotionInput(FZSBodyAnimInput& In, float Dt)
 	}
 }
 
+static TAutoConsoleVariable<float> CVarSoldierRunLife(TEXT("zs.Soldier.RunLife"), 1.f,
+	TEXT("Round 11: how much the chest and the carried gun answer each stride - the shoulders against the legs, the gun's weight a little behind them (0 = a chest like a board, as before)."));
+
 void AZSRaidSoldier::MotionGunOffset(FVector& Anchor, FQuat& Rot, float Dt)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -4369,6 +4373,20 @@ void AZSRaidSoldier::MotionGunOffset(FVector& Anchor, FQuat& Rot, float Dt)
 	if (bMatchMoves && BodyAnim)
 	{
 		Anchor += Fwd * BodyAnim->GetMatchHips();   // (round 9: his body brought in over his feet, the gun with it)
+	}
+	if (const USkeletalMeshComponent* Legs = GetMesh(); Legs && Dt > 0.f)
+	{
+		// (Which foot is ahead, from the legs themselves, so it is always in step with them. The hands stay where the hold has them: gun and hands swing as one.)
+		const float Ahead = static_cast<float>(FVector::DotProduct(Legs->GetBoneLocation(TEXT("foot_l")) - Legs->GetBoneLocation(TEXT("foot_r")), GetVelocity().GetSafeNormal2D()));
+		const float Life = CVarSoldierRunLife.GetValueOnGameThread() * FMath::Clamp((Speed - 50.f) / 330.f, 0.f, 1.2f) * (1.f - 0.8f * AimAlpha) * (bIsCrouched ? 0.6f : 1.f);
+		RunLife = FMath::FInterpTo(RunLife, Life, Dt, 6.f);
+		RunSwing = FMath::FInterpTo(RunSwing, FMath::Clamp(Ahead / 55.f, -1.f, 1.f), Dt, 22.f);
+		RunBounce = FMath::FInterpTo(RunBounce, FMath::Abs(FMath::Clamp(Ahead / 55.f, -1.f, 1.f)) - 0.5f, Dt, 14.f);
+		if (RunLife > 0.01f)
+		{
+			Anchor += (Right * (-2.6f * RunSwing) + Fwd * (-1.2f * RunBounce) + FVector::UpVector * (-3.6f * RunBounce)) * RunLife;
+			Rot = FQuat(FVector::UpVector, FMath::DegreesToRadians(-7.f * RunSwing * RunLife)) * Rot * FRotator(-4.f * RunBounce * RunLife, 0.f, 3.5f * RunSwing * RunLife).Quaternion();
+		}
 	}
 	// The reload: the gun pulled in to the middle of his chest and canted, the muzzle up a little, while the left hand
 	// goes for a fresh magazine (MotionHands).

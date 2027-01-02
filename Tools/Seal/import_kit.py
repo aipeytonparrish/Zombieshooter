@@ -86,7 +86,7 @@ def gun_material():
     on = g.op("Multiply", g.s("Paint", 0.0), g.op("OneMinus", g.op("Saturate", k)))
     g.out(g.op("LinearInterpolate", bare, coat, on), "BASE_COLOR"); g.out((n, "RGB"), "NORMAL"); g.out((ao, "R"), "AMBIENT_OCCLUSION")
     rr = g.op("Saturate", g.op("Multiply", (r, "R"), g.s("RoughnessScale", 1.0)))
-    g.out(g.op("LinearInterpolate", rr, None, on, const_b=0.68), "ROUGHNESS"); g.out(g.op("Multiply", (m, "R"), g.op("OneMinus", on)), "METALLIC"); g.out(g.s("Specular", 0.45), "SPECULAR")
+    g.out(g.op("LinearInterpolate", rr, g.s("PaintRough", 0.68), on), "ROUGHNESS"); g.out(g.op("LinearInterpolate", (m, "R"), g.s("PaintMetal", 0.0), on), "METALLIC"); g.out(g.s("Specular", 0.45), "SPECULAR")
     return g.done()
 
 

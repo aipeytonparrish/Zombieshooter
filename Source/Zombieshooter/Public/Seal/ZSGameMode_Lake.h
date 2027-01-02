@@ -36,6 +36,7 @@ protected:
 	virtual int32 PickFighterBody(const struct FZSSealPost& Post, bool bPatrol) override;
 	virtual void Populate() override;
 	virtual void SpawnSquad() override;
+	virtual FString MateWears(int32 i) const override;
 	virtual void StartMission() override;
 	virtual void TickOps(float DeltaSeconds, AZSPlayerCharacter* Me) override;
 	virtual FText DeathReason() const override;
@@ -98,6 +99,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<AZSRaidSoldier>> Divers;
 	UPROPERTY(Transient) TObjectPtr<class UZSSealDust> Spray;
 	UPROPERTY(Transient) TObjectPtr<class USpotLightComponent> FilmLight;
+	UPROPERTY(Transient) TObjectPtr<class USpotLightComponent> RimLight;
 	FVector FallFrom[4];
 	bool bWet[4] = {}, bWading[4] = {}, bSwimming = false;
 protected:

@@ -1,5 +1,5 @@
 # No shirt or jacket comes through a vest: each vest's front and back are moved out, softly, wherever any top it is worn over stands outside it.
-# The plain size is worn over the seven thin tops, the "_l" size over the nine thick ones (ZSSealKit::Dress).
+# The plain size is worn over the ten thin tops, the "_l" size over the ten thick ones (ZSSealKit::Dress).
 #   blender -b --factory-startup --python Tools/Seal/over_tops.py -- [--gear g_pc_breacher,g_pc_breacher_l] [--fix 1]      then import_kit.sh with the names it changed
 import bpy, sys, os, glob, shutil
 import numpy as np
@@ -7,7 +7,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/"); CH = ROOT + "/Saved/Blender/Meshy/"; GEAR = ROOT + "/Saved/Blender/Seal/gear/"
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []; A = {argv[i].lstrip("-"): argv[i + 1] for i in range(0, len(argv) - 1, 2)}
-THIN, THICK, GAP = "ABCEGIL", "DFHJKMNOP", 0.0035; names = A["gear"].split(",") if "gear" in A else [os.path.basename(f)[:-4] for f in sorted(glob.glob(GEAR + "g_pc_*.fbx") + glob.glob(GEAR + "g_rig_*.fbx")) if "before" not in f]
+THIN, THICK, GAP = "ABCEGILQST", "DFHJKMNOPR", 0.0035; names = A["gear"].split(",") if "gear" in A else [os.path.basename(f)[:-4] for f in sorted(glob.glob(GEAR + "g_pc_*.fbx") + glob.glob(GEAR + "g_rig_*.fbx")) if "before" not in f]
 X = np.arange(-0.15, 0.1501, 0.005); Z = np.arange(1.00, 1.50, 0.005)
 
 
@@ -21,7 +21,7 @@ def depth(t, s):      # (how far out it stands behind, s = 1, or in front, s = -
 
 
 TD = {}
-for c in "ABCDEFGHIJKLMNOP": t = load(CH + "SK_ZS_Op%s/SK_ZS_Op%s_Top.fbx" % (c, c))[2]; TD[c] = {s: depth(t, s) for s in (1, -1)}
+for c in "ABCDEFGHIJKLMNOPQRST": t = load(CH + "SK_ZS_Op%s/SK_ZS_Op%s_Top.fbx" % (c, c))[2]; TD[c] = {s: depth(t, s) for s in (1, -1)}
 blur = lambda R, n: R if n == 0 else blur(sum(np.roll(np.roll(np.pad(R, 2, mode="edge"), i, 0), j, 1) for i in (-1, 0, 1) for j in (-1, 0, 1))[2:-2, 2:-2] / 9, n - 1)
 for n in names:
     arm, ob, t = load(GEAR + n + ".fbx"); W = ob.matrix_world.copy(); I = W.inverted(); V = np.array([(W @ v.co)[:] for v in ob.data.vertices]); said = []; P = V.copy()

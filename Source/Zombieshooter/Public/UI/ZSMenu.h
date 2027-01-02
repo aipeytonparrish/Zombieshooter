@@ -15,6 +15,8 @@ struct FZSMenuItem
 	/** Shown in the detail panel while the item is highlighted. */
 	FText Detail;
 	bool bEnabled = true;
+	/** Not open to him yet: shown darker, and it can still be looked at (a press says when it opens). */
+	bool bLocked = false;
 	TFunction<void()> OnSelect;
 	/** Called when the highlight lands on this row (the gunsmith tries the attachment / camo on the gun). */
 	TFunction<void()> OnFocus;
@@ -100,6 +102,8 @@ struct FZSMenuPage
 	int32 GridCols = 0;
 	/** The tiles' picture shape, width / height: 2 for guns and camos, 1 for gear, charms and parts. */
 	float TileAspect = 2.f;
+	/** The tiles take the whole width of the screen (the missions, each with its picture). */
+	bool bWide = false;
 	/** 1947 gunsmith: the gun big in the middle of the screen in its studio, its parts called out round it (the items
 	 *  with a Callout; left / right move between them too), its level and bars bottom left, the chosen part's words
 	 *  bottom right. Set with bShowcase (the right stick / mouse turns the gun). */

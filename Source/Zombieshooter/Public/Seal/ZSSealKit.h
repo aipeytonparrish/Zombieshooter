@@ -38,11 +38,19 @@ namespace ZSSealKit
 		FString Key() const;
 	};
 	FKit Issue();
-	FKit FromSave(const FZSSealState& St);
-	void ToSave(const FKit& Kit, FZSSealState& St);
+	/** The black suit he starts with, for the night mission. */
+	FKit NightIssue();
+	/** What may be worn there: dark pieces in dark colours, and nothing else. */
+	bool ForNight(const FItem& I);
+	bool ForNight(EDye Kind, const FDye& D);
+	/** In the menus: the black suit is what he is dressing in just now. (In the night mission itself it is always the one he wears.) */
+	bool& NightRoom();
+	bool AtNight(const UObject* WorldContext);
+	FKit FromSave(const FZSSealState& St, bool bNight = false);
+	void ToSave(const FKit& Kit, FZSSealState& St, bool bNight = false);
 	FKit Current(const UObject* WorldContext);
 	/** Ready-made kits: the seven roles, all in pieces he could put together himself. */
-	struct FPreset { const TCHAR* Name; const TCHAR* Line; const TCHAR* Kit; };
+	struct FPreset { const TCHAR* Name; const TCHAR* Line; const TCHAR* Kit; bool bNight = false; };
 	const TArray<FPreset>& Presets();
 	FKit Parse(const FString& Text, const FKit& Base);
 	/** The kit as Parse reads it. */

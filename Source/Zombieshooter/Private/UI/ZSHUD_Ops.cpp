@@ -9,6 +9,7 @@
 #include "Player/ZSPlayerController.h"
 #include "Profile/ZSProfileSubsystem.h"
 #include "Raid/ZSGameMode_Raid.h"
+#include "Raid/ZSRaidTerrain.h"
 #include "Seal/ZSSealMenus.h"
 #include "UI/ZSFonts.h"
 #include "Weapons/ZSWeaponComponent.h"
@@ -16,6 +17,7 @@
 void AZSHUD::DrawOps(const AZSGameState_Raid* GS, const AZSPlayerCharacter* Char, float Scale)
 {
 	if (!GS || !Canvas || !Char || GS->Phase < EZSRaidPhase::Approach || GS->Phase > EZSRaidPhase::Exfil) { return; }
+	if (GS->InsertionOutTime > 0.f && AZSRaidTerrain::IsSealNight() && GetWorld()->GetTimeSeconds() - GS->InsertionOutTime < 0.7f) { return; }
 	if (GS->OpsClockEnd < 0.0 && !GS->bOpsWind && GS->OpsNotes.Num() == 0 && GS->StealthLight < 0.f && !GS->Defuse.bOn) { return; }
 	const double Now = GetWorld()->GetTimeSeconds();
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
@@ -259,7 +261,9 @@ void AZSHUD::DrawXP(const AZSGameState_Raid* GS, float Scale)
 	const FString Rank = ZSSealMenus::RankName(GS->LevelMade);
 	Put(Rank, Bone, Al, Tx, Y + 32.f * Scale, 1.35f * Scale);
 	const int32 NextAt = ZSSealMenus::NextRankLevel(GS->LevelMade);
-	if (NextAt > 0) { Put(FString::Printf(TEXT("NEXT: %s AT LEVEL %d"), ZSSealMenus::RankName(NextAt), NextAt), Bone, 0.62f * Al, Tx, Y + 57.f * Scale, 0.85f * Scale); }
+	const TArray<FString> Opens = Prof->GetPrestige() == 0 ? ZSSealProgress::OpensAt(GS->LevelMade) : TArray<FString>();
+	if (Opens.Num() > 0) { Put(TEXT("OPEN TO BUY: ") + Opens[0] + (Opens.Num() > 1 ? FString::Printf(TEXT(" AND %d MORE"), Opens.Num() - 1) : FString()), Bone, 0.75f * Al, Tx, Y + 57.f * Scale, 0.85f * Scale); }
+	else if (NextAt > 0) { Put(FString::Printf(TEXT("NEXT: %s AT LEVEL %d"), ZSSealMenus::RankName(NextAt), NextAt), Bone, 0.62f * Al, Tx, Y + 57.f * Scale, 0.85f * Scale); }
 	const float Bw = PW - 110.f * Scale, Full = FMath::Clamp(float(Prof->GetLevelXP()) / FMath::Max(1, Prof->GetXPToNextLevel()), 0.f, 1.f);
 	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.16f * Al), Tx, Y + 80.f * Scale, Bw, 4.f * Scale);
 	DrawRect(FLinearColor(Sand.R, Sand.G, Sand.B, Al), Tx, Y + 80.f * Scale, Bw * Full * In, 4.f * Scale);

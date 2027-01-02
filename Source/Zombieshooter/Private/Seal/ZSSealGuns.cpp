@@ -6,6 +6,7 @@
 #include "Profile/ZSProfileSubsystem.h"
 #include "Profile/ZSProfileTypes.h"
 #include "Profile/ZSSaveGame.h"
+#include "Seal/ZSSealProgress.h"
 
 namespace ZSSealGuns
 {
@@ -103,7 +104,41 @@ namespace ZSSealGuns
 			{ TEXT("FIN_BRUSH"), EPlace::Finish, TEXT("Brushstroke"), TEXT("Painted by hand, once, a long way south of here."), 3000, 2, FLinearColor::White, TEXT("T_ZS_Camo_Brush") },
 			{ TEXT("FIN_TIGER"), EPlace::Finish, TEXT("Tiger Stripe"), TEXT("His father wore it."), 3600, 2, FLinearColor::White, TEXT("T_ZS_Camo_Tiger") },
 			{ TEXT("FIN_MBLACK"), EPlace::Finish, TEXT("Midnight Multi-Terrain"), TEXT("For the raids nobody writes down."), 5000, 3, FLinearColor::White, TEXT("T_ZS_Camo_MultiBlack") },
-			{ TEXT("FIN_ALPINE"), EPlace::Finish, TEXT("Alpine Multi-Terrain"), TEXT("For the passes, eight months of the year."), 5000, 3, FLinearColor::White, TEXT("T_ZS_Camo_MultiAlpine") } };
+			{ TEXT("FIN_ALPINE"), EPlace::Finish, TEXT("Alpine Multi-Terrain"), TEXT("For the passes, eight months of the year."), 5000, 3, FLinearColor::White, TEXT("T_ZS_Camo_MultiAlpine") },
+			// (Round 11, so that a gun has more than fifty to choose from: the plated, blued and made ones, most of them opened by what the gun has done.)
+			{ TEXT("FIN_GUNMETAL"), EPlace::Finish, TEXT("Gunmetal"), TEXT("Stripped, blasted and blued. Nothing on it that does not belong."), 1200, 1, FLinearColor(0.105f, 0.112f, 0.122f), nullptr, 0.20f, 2, 0.40f, 1.00f, 34.0f },
+			{ TEXT("FIN_DEEPSEA"), EPlace::Finish, TEXT("Deep Sea"), TEXT("The color of the water at the bottom of the ladder."), 1500, 1, FLinearColor(0.012f, 0.045f, 0.055f), nullptr, 0.30f, 3, 0.55f, 0.00f, 34.0f },
+			{ TEXT("FIN_OXBLOOD"), EPlace::Finish, TEXT("Oxblood"), TEXT("Dark enough to pass for brown until the sun finds it."), 1800, 1, FLinearColor(0.075f, 0.012f, 0.012f), nullptr, 0.30f, 4, 0.50f, 0.00f, 34.0f },
+			{ TEXT("FIN_BONE"), EPlace::Finish, TEXT("Bone"), TEXT("Off-white, for salt flats and bad jokes."), 1800, 1, FLinearColor(0.420f, 0.370f, 0.280f), nullptr, 0.55f, 5, 0.70f, 0.00f, 34.0f },
+			{ TEXT("FIN_URBAN"), EPlace::Finish, TEXT("Urban Digital"), TEXT("Four grays, for a city with the power out."), 2400, 1, FLinearColor::White, TEXT("T_ZS_Camo_UrbanDig"), 0.45f, 3, 0.68f, 0.00f, 34.0f },
+			{ TEXT("FIN_SPLFIELD"), EPlace::Finish, TEXT("Field Splinter"), TEXT("Hard edges. The eye slides off them."), 2600, 1, FLinearColor::White, TEXT("T_ZS_Camo_SplinterField"), 0.45f, 4, 0.68f, 0.00f, 34.0f },
+			{ TEXT("FIN_SPLGREY"), EPlace::Finish, TEXT("Gray Splinter"), TEXT("The same idea, for concrete."), 2600, 1, FLinearColor::White, TEXT("T_ZS_Camo_SplinterGrey"), 0.45f, 6, 0.68f, 0.00f, 34.0f },
+			{ TEXT("FIN_SCRIM"), EPlace::Finish, TEXT("Scrim Wrap"), TEXT("Torn sacking, the way the long gun men do it."), 2800, 1, FLinearColor::White, TEXT("T_ZS_Camo_Scrim"), 0.10f, 5, 0.95f, 0.00f, 26.0f },
+			{ TEXT("FIN_TOPO"), EPlace::Finish, TEXT("Contour"), TEXT("Somebody's map of somewhere high. He will not say where."), 3200, 2, FLinearColor::White, TEXT("T_ZS_Camo_Topo"), 0.25f, 7, 0.60f, 0.00f, 34.0f },
+			{ TEXT("FIN_ASH"), EPlace::Finish, TEXT("Ash Stripe"), TEXT("What is left after the jungle burns."), 3400, 2, FLinearColor::White, TEXT("T_ZS_Camo_Ash"), 0.40f, 8, 0.68f, 0.00f, 34.0f },
+			{ TEXT("FIN_TIDE"), EPlace::Finish, TEXT("Night Tide"), TEXT("Blue over black over blue. Made for getting out of the water."), 3600, 2, FLinearColor::White, TEXT("T_ZS_Camo_NightTide"), 0.25f, 9, 0.62f, 0.00f, 34.0f },
+			{ TEXT("FIN_CARBON"), EPlace::Finish, TEXT("Carbon Twill"), TEXT("Laid by hand over the steel. It weighs about as much as a promise."), 4200, 2, FLinearColor::White, TEXT("T_ZS_Camo_Carbon"), 0.05f, 6, 0.30f, 0.25f, 11.0f },
+			{ TEXT("FIN_FORGED"), EPlace::Finish, TEXT("Forged Carbon"), TEXT("Chopped, pressed and cooked. No two are the same."), 4800, 2, FLinearColor::White, TEXT("T_ZS_Camo_Forged"), 0.05f, 10, 0.34f, 0.20f, 20.0f },
+			{ TEXT("FIN_HEX"), EPlace::Finish, TEXT("Hex Plate"), TEXT("Six sides to everything."), 4400, 2, FLinearColor::White, TEXT("T_ZS_Camo_Hex"), 0.15f, 11, 0.45f, 0.45f, 26.0f },
+			{ TEXT("FIN_RUST"), EPlace::Finish, TEXT("Salvage"), TEXT("Pulled out of a harbor and made to shoot again."), 3800, 2, FLinearColor::White, TEXT("T_ZS_Camo_Rust"), 0.15f, 8, 0.80f, 0.15f, 30.0f },
+			{ TEXT("FIN_VERDI"), EPlace::Finish, TEXT("Verdigris"), TEXT("Old copper left out in the sea air."), 5200, 2, FLinearColor::White, TEXT("T_ZS_Camo_Verdigris"), 0.20f, 12, 0.62f, 0.40f, 28.0f },
+			{ TEXT("FIN_BURL"), EPlace::Finish, TEXT("Walnut Burl"), TEXT("Oiled, rubbed, oiled again. Somebody's grandfather would approve."), 5600, 2, FLinearColor::White, TEXT("T_ZS_Camo_Burl"), 0.08f, 9, 0.42f, 0.00f, 30.0f },
+			{ TEXT("FIN_SNAKE"), EPlace::Finish, TEXT("Night Adder"), TEXT("Black scales. They do not shine until you are close."), 5800, 2, FLinearColor::White, TEXT("T_ZS_Camo_Snake"), 0.10f, 13, 0.48f, 0.20f, 20.0f },
+			{ TEXT("FIN_COPPER"), EPlace::Finish, TEXT("Copperhead"), TEXT("It was lying in the leaves the whole time."), 6200, 2, FLinearColor::White, TEXT("T_ZS_Camo_Copperhead"), 0.10f, 14, 0.48f, 0.20f, 20.0f },
+			{ TEXT("FIN_VIPER"), EPlace::Finish, TEXT("Red Viper"), TEXT("A warning, for whoever gets close enough to read it."), 6800, 3, FLinearColor::White, TEXT("T_ZS_Camo_Viper"), 0.10f, 16, 0.45f, 0.25f, 20.0f },
+			{ TEXT("FIN_BLOODT"), EPlace::Finish, TEXT("Blood Tiger"), TEXT("The old jungle stripe with the lights out."), 6400, 3, FLinearColor::White, TEXT("T_ZS_Camo_BloodTiger"), 0.30f, 15, 0.62f, 0.00f, 34.0f },
+			{ TEXT("FIN_IVORY"), EPlace::Finish, TEXT("Cracked Ivory"), TEXT("White once. It has been carried a long way since."), 7000, 3, FLinearColor::White, TEXT("T_ZS_Camo_Ivory"), 0.15f, 17, 0.45f, 0.00f, 24.0f },
+			{ TEXT("FIN_STORM"), EPlace::Finish, TEXT("Storm Front"), TEXT("Weather, about an hour before it gets here."), 7200, 3, FLinearColor::White, TEXT("T_ZS_Camo_Storm"), 0.12f, 18, 0.50f, 0.00f, 34.0f },
+			{ TEXT("FIN_ICE"), EPlace::Finish, TEXT("Black Ice"), TEXT("Lake ice, from underneath."), 7600, 3, FLinearColor::White, TEXT("T_ZS_Camo_Ice"), 0.10f, 19, 0.25f, 0.15f, 32.0f },
+			{ TEXT("FIN_NICKEL"), EPlace::Finish, TEXT("Brushed Nickel"), TEXT("Plated. It will show every fingerprint and he does not care."), 6000, 2, FLinearColor(0.560f, 0.545f, 0.510f), nullptr, 0.18f, 12, 0.30f, 1.00f, 34.0f },
+			{ TEXT("FIN_BRASS"), EPlace::Finish, TEXT("Old Brass"), TEXT("The color of a shell case, and about as quiet."), 6600, 3, FLinearColor(0.430f, 0.285f, 0.105f), nullptr, 0.28f, 16, 0.36f, 1.00f, 34.0f },
+			{ TEXT("FIN_TITAN"), EPlace::Finish, TEXT("Heat Tint"), TEXT("Titanium, and a man with a torch who knew when to stop."), 8800, 3, FLinearColor::White, TEXT("T_ZS_Camo_Titanium"), 0.10f, 20, 0.28f, 0.85f, 34.0f },
+			{ TEXT("FIN_CASE"), EPlace::Finish, TEXT("Case Hardened"), TEXT("Bone charcoal, a furnace and a bucket of cold water. Every one comes out different."), 9500, 3, FLinearColor::White, TEXT("T_ZS_Camo_CaseHard"), 0.15f, 21, 0.34f, 0.85f, 26.0f },
+			{ TEXT("FIN_DAMASC"), EPlace::Finish, TEXT("Damascus"), TEXT("Four hundred layers, folded by hand."), 12000, 3, FLinearColor::White, TEXT("T_ZS_Camo_Damascus"), 0.10f, 23, 0.32f, 0.90f, 20.0f },
+			{ TEXT("FIN_EMBER"), EPlace::Finish, TEXT("Ember"), TEXT("The crust has cooled. What is under it has not."), 11000, 3, FLinearColor::White, TEXT("T_ZS_Camo_Ember"), 0.05f, 24, 0.60f, 0.10f, 26.0f },
+			{ TEXT("FIN_SCROLL"), EPlace::Finish, TEXT("Engraved"), TEXT("Eight weeks under one man's chisel."), 15000, 3, FLinearColor::White, TEXT("T_ZS_Camo_Scroll"), 0.08f, 26, 0.30f, 0.85f, 17.0f },
+			{ TEXT("FIN_MARBLE"), EPlace::Finish, TEXT("Black and Gold"), TEXT("Black stone with a vein of gold in it. For a gun that has earned it."), 18000, 3, FLinearColor::White, TEXT("T_ZS_Camo_Marble"), 0.05f, 28, 0.26f, 0.20f, 24.0f },
+			{ TEXT("FIN_GOLD"), EPlace::Finish, TEXT("Old Gold"), TEXT("Not polished. Worn in, like the man who carries it."), 25000, 3, FLinearColor(0.620f, 0.400f, 0.120f), nullptr, 0.30f, 30, 0.34f, 1.00f, 34.0f } };
 		return P;
 	}
 	const FPart* FindPart(FName Id) { return Parts().FindByPredicate([Id](const FPart& X) { return Id == FName(X.Id); }); }
@@ -151,10 +186,18 @@ namespace ZSSealGuns
 		return Save ? &Save->Seal : nullptr;
 	}
 
-	bool OwnsGun(const FZSSealState& St, FName Gun) { const FGun* G = FindGun(Gun); return G && (G->Price == 0 || St.OwnedGuns.Contains(Gun)); }
+	bool OwnsGun(const FZSSealState& St, FName Gun) { const FGun* G = FindGun(Gun); return G && (G->Price == 0 || ZSSealProgress::Stock(St, Gun) > 0); }
 	bool OwnsPart(const FZSSealState& St, const FPart& P)
 	{
-		return P.Price == 0 || St.OwnedParts.Contains(FName(P.Id));
+		return P.Price == 0 || (P.Place == EPlace::Finish ? St.OwnedParts.Contains(FName(P.Id)) : ZSSealProgress::Stock(St, FName(P.Id)) > 0);
+	}
+	FName FinishKey(FName Gun, FName Finish) { return FName(FString::Printf(TEXT("%s.%s"), *Gun.ToString(), *Finish.ToString())); }
+	bool OwnsFinish(const FZSSealState& St, FName Gun, const FPart& P) { return OwnsPart(St, P) || St.GunSkins.Contains(FinishKey(Gun, FName(P.Id))); }
+
+	bool IsSniper(FName Gun)
+	{
+		static const TSet<FName> S = { TEXT("SF_SPR"), TEXT("SF_DMR"), TEXT("SF_EBR"), TEXT("SF_BOLT"), TEXT("SF_FIFTY") };
+		return S.Contains(Gun);
 	}
 
 	static FName Key(FName Gun, EPlace P) { return FName(FString::Printf(TEXT("%s.%d"), *Gun.ToString(), int32(P))); }
@@ -171,14 +214,26 @@ namespace ZSSealGuns
 		return Bare(P);
 	}
 
+	bool CameWith(FName Gun, EPlace P, FName Part)
+	{
+		const FGun* G = FindGun(Gun);
+		if (!G || Part.IsNone()) { return false; }
+		// (Moulded on, or on it from the armourer.)
+		TArray<FString> Each;
+		FString(G->Issue).ParseIntoArray(Each, TEXT(","));
+		return Each.ContainsByPredicate([Part](const FString& E) { return Part == FName(*E); }) || IssueOf(Gun, P) == Part;
+	}
+	FName Chosen(const FZSSealState& St, FName Gun, EPlace P) { return P == EPlace::Finish ? St.GunFinish.FindRef(Gun) : St.GunPart.FindRef(Key(Gun, P)); }
+
 	FName On(const FZSSealState* St, FName Gun, EPlace P)
 	{
 		const FName Def = IssueOf(Gun, P);
 		if (!St || Def.IsNone()) { return Def; }
 		const FName* Is = P == EPlace::Finish ? St->GunFinish.Find(Gun) : St->GunPart.Find(Key(Gun, P));
 		if (!Is) { return Def; }
+		// (Picked, and none left of it: the armourer's own goes back on until he buys another.)
 		const TArray<const FPart*> Can = PartsFor(Gun, P);
-		return Can.ContainsByPredicate([Is](const FPart* X) { return *Is == FName(X->Id); }) ? *Is : Def;
+		return Can.ContainsByPredicate([Is, St, Gun, P](const FPart* X) { return *Is == FName(X->Id) && (CameWith(Gun, P, *Is) || (P == EPlace::Finish ? OwnsFinish(*St, Gun, *X) : OwnsPart(*St, *X))); }) ? *Is : Def;
 	}
 
 	void Put(FZSSealState& St, FName Gun, EPlace P, FName Part)
@@ -216,6 +271,15 @@ namespace ZSSealGuns
 		const FGun* G = St ? FindGun(St->Primary) : nullptr;
 		return G && !G->bSidearm && OwnsGun(*St, St->Primary) ? St->Primary : FName(TEXT("SF_CQB"));
 	}
+	FName Sniper(const UObject* World)
+	{
+		const FName Now = Primary(World);
+		if (IsSniper(Now)) { return Now; }
+		const FZSSealState* St = StateOf(World);
+		const FGun* Best = nullptr;
+		if (St) { for (const FGun& G : Guns()) { if (IsSniper(G.Id) && OwnsGun(*St, G.Id) && (!Best || G.Price > Best->Price)) { Best = &G; } } }
+		return Best ? FName(Best->Id) : NAME_None;
+	}
 	FName Sidearm(const UObject* World)
 	{
 		const FZSSealState* St = StateOf(World);
@@ -240,6 +304,9 @@ namespace ZSSealGuns
 				UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(Own, Outer);
 				D->SetScalarParameterValue(TEXT("Paint"), 1.f);
 				D->SetScalarParameterValue(TEXT("PaintWear"), Fin->Wear);
+				D->SetScalarParameterValue(TEXT("PaintRough"), Fin->Rough);
+				D->SetScalarParameterValue(TEXT("PaintMetal"), Fin->Metal);
+				D->SetScalarParameterValue(TEXT("CamoSize"), Fin->Size);
 				D->SetScalarParameterValue(TEXT("PaintCamoOn"), Cloth ? 1.f : 0.f);
 				D->SetVectorParameterValue(TEXT("PaintColour"), Fin->Colour);
 				if (Cloth) { D->SetTextureParameterValue(TEXT("Camo"), Cloth); }

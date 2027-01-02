@@ -340,7 +340,7 @@ FVector AZSGameMode_Raid::BesideLoose(const FHitResult& Hit, const FVector& Grou
 	return Ground;
 }
 
-AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign, bool bLeader, float Toughness)
+AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign, bool bLeader, float Toughness, const FString& Wears)
 {
 	// On the floor at that height (a roof, a tower's deck, a room), else on the sand.
 	FVector Ground(Where.X, Where.Y, AZSRaidTerrain::HeightAt(Where.X, Where.Y));
@@ -393,6 +393,7 @@ AZSRaidSoldier* AZSGameMode_Raid::SpawnSoldier(EZSRaidTeam Team, const FVector& 
 	S->CallSign = CallSign;
 	S->bLeader = bLeader;
 	S->Toughness = Toughness;
+	S->Wears = Wears;
 	S->FinishSpawning(At);
 	return S;
 }

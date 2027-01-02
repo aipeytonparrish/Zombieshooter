@@ -25,6 +25,9 @@ y, x = np.mgrid[-1:1:256j, -1:1:256j]; g = np.clip(1 - np.hypot(x, y), 0, 1); fa
 Image.open(SRC + "panel.png").convert("RGB").resize((1344, 756), Image.LANCZOS).save(OUT + "T_SealUI_Panel.png")
 for f in glob.glob(ROOT + "/Saved/Blender/Seal/thumbs/*.png"): Image.open(f).save(OUT + "T_SealTh_" + os.path.basename(f)[:-4].replace("SK_ZS_", "").replace("g_", "", 1) + ".png")
 for f in glob.glob(ROOT + "/Saved/Blender/Seal/camo/T_ZS_Camo_*.png"): im = Image.open(f).convert("RGB"); n = im.width // 2; im.crop((0, 0, n, n)).resize((256, 256), Image.LANCZOS).save(OUT + "T_SealTh_" + os.path.basename(f)[5:])
+for f in glob.glob(SRC + "badges/*.png"):      # (the twenty prestige badges)
+    im = Image.open(f).convert("RGBA"); a = np.asarray(im)[..., 3]; ys, xs = np.where(a > 20); im = im.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)); k = 372 / max(im.size); im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+    o = Image.new("RGBA", (384, 384), (0, 0, 0, 0)); o.paste(im, ((384 - im.width) // 2, (384 - im.height) // 2)); o.save(OUT + "T_SealBadge_%s.png" % os.path.basename(f)[:-4])
 print(len(glob.glob(OUT + "*.png")), "pictures")
 # The briefing's picture from above and the operation's card: the game's own valley (ZSRaid over -50 60 747, ZSRaid eye -60 -120 60 at 2560x1440).
 R = ROOT + "/Saved/AB/seal/rec1/seal_rec1_0%d.png"

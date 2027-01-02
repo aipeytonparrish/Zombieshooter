@@ -435,6 +435,8 @@ public:
 	void NoteHelped(bool bByYou);
 	/** From the pause menu: start the mission again, or go back to the bunker. Nothing is lost either way. */
 	void AbandonMission(bool bRestart);
+	/** He walks away from a mission that is not over (to base, to start again, or out of the game): what that costs him. */
+	virtual void WalkedAway() {}
 	/** That place is in front of the leader's rifle while he is aiming or shooting. OutSide: the way out of it. */
 	bool InLeadersLine(const FVector& Point, FVector& OutSide, float& OutLateral) const;
 	/** This partner is in the leader's line of fire or in his way: where to step to get out of it. */
@@ -463,7 +465,7 @@ public:
 	/** Puts a fighter on whatever floor is at (or just under) Where: the sand, a roof, a tower's deck. */
 	/** The place on the floor beside a loose thing (pots, a table) he was to stand on or in; Ground itself when there is none. */
 	FVector BesideLoose(const FHitResult& Hit, const FVector& Ground, const FString& Who) const;
-	AZSRaidSoldier* SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign = FText(), bool bLeader = false, float Toughness = 1.f);
+	AZSRaidSoldier* SpawnSoldier(EZSRaidTeam Team, const FVector& Where, float Yaw, int32 Body, FName GunId, const FText& CallSign = FText(), bool bLeader = false, float Toughness = 1.f, const FString& Wears = FString());
 	/**
 	 * A loud sound made at From by someone on Maker's side. The guards within Radius react: to the SEALs' noise they go
 	 * to where it came from; to their own side's gunfire they go to About (where the shooter was shooting).

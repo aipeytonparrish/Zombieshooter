@@ -137,11 +137,80 @@ def alpine(): return recolour((rgb(214, 218, 220), rgb(200, 206, 210)), (rgb(186
 def marid(): return recolour((rgb(196, 170, 132), rgb(184, 164, 128)), (rgb(176, 148, 112), rgb(150, 122, 90), rgb(208, 188, 154), rgb(220, 206, 178), rgb(104, 80, 62)), 780)
 
 
+# ---- the gun finishes (Round 11). SKINS are pictures made with Higgsfield, made to wrap round here; the rest are drawn.
+SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "SourceArt", "ThirdParty", "SealAfghan", "skins")
+
+
+def wrap(a, k=0.16):
+    """A picture made seamless: near each edge it gives way to itself moved half a tile."""
+    t = np.linspace(0, 1, N); w = np.clip(np.minimum(t, 1 - t) / k, 0, 1); w = w * w * (3 - 2 * w)
+    a = a * w[None, :, None] + np.roll(a, N // 2, 1) * (1 - w[None, :, None]); return a * w[:, None, None] + np.roll(a, N // 2, 0) * (1 - w[:, None, None])
+
+
+def skin(name, gain=1.0, gamma=1.0, tint=(1, 1, 1), sat=1.0):
+    def make():
+        a = np.asarray(Image.open(os.path.join(SRC, name + ".png")).convert("RGB").resize((N, N), Image.LANCZOS), np.float64) / 255; a = wrap(a)
+        g = a.mean(-1, keepdims=True); a = np.clip(g + (a - g) * sat, 0, 1) ** gamma * gain * np.array(tint); return np.clip(a * 255, 0, 255)
+    return make
+
+
+def carbon():
+    """A two by two twill: each tow shaded across its own width."""
+    y, x = np.mgrid[0:N, 0:N]; T = 32; i, j = x // T, y // T; over = ((i + j) % 4) < 2; u = np.where(over, (y % T), (x % T)) / (T - 1.0); s = np.where(over, x, y)
+    v = np.sin(u * np.pi) ** 0.7 * np.where(over, 1.0, 0.62) * (0.9 + 0.1 * np.sin(s * 1.5)) + 0.18; return v[..., None] * rgb(74, 77, 82)
+
+
+def splinter(base, tones, seed):
+    """Hard edged shards: long thin triangles and broken quads thrown across the cloth, biggest first."""
+    from PIL import ImageDraw
+    r = np.random.default_rng(seed); im = Image.new("RGB", (N, N), tuple(int(v) for v in base)); d = ImageDraw.Draw(im)
+    for c, count, big in tones:
+        for _ in range(count):
+            cx, cy = r.uniform(0, N, 2); a0 = r.choice([0.35, 2.6, 1.2]) + r.normal(0, 0.16); L, W_ = r.uniform(.5, 1) * big, r.uniform(.14, .34) * big; u = np.array([np.cos(a0), np.sin(a0)]); v = np.array([-u[1], u[0]])
+            p = [u * L * .5 + v * W_ * r.uniform(-.2, .2), v * W_ * .5 + u * L * r.uniform(-.2, .1), -u * L * .5 + v * W_ * r.uniform(-.1, .4), -v * W_ * .5 + u * L * r.uniform(-.1, .2)]
+            for ox in (-N, 0, N):
+                for oy in (-N, 0, N): d.polygon([(cx + q[0] + ox, cy + q[1] + oy) for q in p], fill=tuple(int(t) for t in c))
+    return np.asarray(im, np.float64)
+
+
+def topo(base, line, seed):
+    """A map's height lines, every fifth one heavier."""
+    n = noise(N, N, 2.2, 2.2, seed, 3, .42); z = n * 26; gy, gx = np.gradient(z); g = np.hypot(gx, gy) + 1e-4; f = np.abs(z - np.round(z)) / g; heavy = (np.round(z) % 5) == 0
+    m = np.clip(np.where(heavy, 2.6, 1.3) - f, 0, 1)[..., None]; return base * (1 - m) + line * m
+
+
+def hexes(base, lit, seed):
+    """Small six sided plates, each its own shade, with a fine dark line between."""
+    r = np.random.default_rng(seed); nx, ny = 24, 28; y, x = np.mgrid[0:N, 0:N]; X, Y = x / N * nx, y / N * ny; best = np.full((N, N), 9e9); sec = best.copy(); who = np.zeros((N, N), int)
+    asp = (N / ny) / (N / nx)
+    for dj in (-1, 0, 1):
+        for di in (-1, 0, 1):
+            j = np.floor(Y).astype(int) + dj; o = (j % 2) * .5; i = np.floor(X - o).astype(int) + di; d = np.hypot(X - (i + o + .5), (Y - (j + .5)) * asp); k = (j % ny) * nx + (i % nx); c = d < best
+            sec = np.where(c, best, np.minimum(sec, d)); who = np.where(c, k, who); best = np.minimum(best, d)
+    t = r.random(nx * ny)[who] ** 2; edge = np.clip((sec - best) / .07, 0, 1); return (base * (1 - t[..., None]) + lit * t[..., None]) * (0.35 + 0.65 * edge[..., None])
+
+
+def stripes(base, mid, dark, seed):
+    """Torn sideways stripes, like the old jungle cloth, in other colours."""
+    a = np.tile(base, (N, N, 1))
+    for i, (c, share, fx, fy) in enumerate(((mid, .40, 2.2, 9), (dark, .36, 2.6, 11))): n = noise(N, N, fx, fy, seed + i, 3, .5); m = np.clip((n - (1 - share)) / .01 + .5, 0, 1)[..., None]; a = a * (1 - m) + c * m
+    return a
+
+
+SKINS = {"Damascus": skin("Damascus", 0.62), "CaseHard": skin("CaseHard", 0.82), "Snake": skin("Snake", 1.25), "Scroll": skin("Scroll", 0.85), "Forged": skin("Forged", 0.85), "Rust": skin("Rust"), "Marble": skin("Marble", 1.1, 1.0, sat=1.3),
+         "Titanium": skin("Titanium", 0.8), "Burl": skin("Burl", 1.1), "Ember": skin("Ember", 1.9, 1.0, sat=2.2), "Ice": skin("Ice"), "Scrim": skin("Scrim", 0.8), "Verdigris": skin("Verdigris"), "Ivory": skin("Ivory", 0.92), "Storm": skin("Storm"),
+         "Viper": skin("Snake", 1.25, 1.1, (1.15, 0.26, 0.22)), "Copperhead": skin("Snake", 1.7, 1.05, (1.15, 0.78, 0.5)), "Carbon": carbon,
+         "SplinterGrey": lambda: splinter(rgb(112, 116, 118), ((rgb(70, 74, 78), 46, 420), (rgb(146, 150, 150), 34, 300), (rgb(34, 36, 40), 40, 240)), 901),
+         "SplinterField": lambda: splinter(rgb(124, 118, 88), ((rgb(74, 84, 56), 46, 420), (rgb(96, 72, 50), 36, 320), (rgb(38, 42, 32), 32, 220)), 917),
+         "UrbanDig": lambda: pixels(256, 176, rgb(128, 131, 133), [(rgb(92, 96, 100), .48, 5, 3.0, .30), (rgb(164, 167, 166), .16, 11, 6, .5), (rgb(50, 53, 57), .22, 9, 4.0, .34), (rgb(24, 25, 28), .05, 14, 6, .5)], 931),
+         "Topo": lambda: topo(rgb(30, 34, 36), rgb(150, 138, 104), 941), "Hex": lambda: hexes(rgb(30, 32, 35), rgb(88, 92, 98), 947),
+         "NightTide": lambda: recolour((rgb(24, 34, 46), rgb(30, 40, 48)), (rgb(18, 26, 38), rgb(10, 14, 20), rgb(44, 60, 72), rgb(74, 92, 102), rgb(6, 8, 10)), 953),
+         "Ash": lambda: stripes(rgb(132, 130, 124), rgb(84, 84, 82), rgb(26, 27, 29), 967), "BloodTiger": lambda: stripes(rgb(86, 20, 18), rgb(44, 14, 15), rgb(14, 13, 14), 971)}
 MAKE = {"AOR1": aor1, "AOR2": aor2, "MultiCam": multicam, "DCU": dcu, "M81": m81,
         "SixColour": sixcol, "Tiger": tiger, "Brush": brush, "Fleck": fleck, "NightGrid": ngrid, "MultiBlack": mblack, "MultiAlpine": alpine, "MultiArid": marid,
-        "PlaidRed": lambda: plaid(rgb(120, 34, 30), rgb(34, 30, 32), rgb(170, 150, 120), rgb(20, 20, 22)), "PlaidGreen": lambda: plaid(rgb(84, 92, 66), rgb(40, 46, 40), rgb(160, 150, 120), rgb(90, 60, 40))}
+        "PlaidRed": lambda: plaid(rgb(120, 34, 30), rgb(34, 30, 32), rgb(170, 150, 120), rgb(20, 20, 22)), "PlaidGreen": lambda: plaid(rgb(84, 92, 66), rgb(40, 46, 40), rgb(160, 150, 120), rgb(90, 60, 40)), **SKINS}
 if __name__ == "__main__":
     want = sys.argv[1:] or list(MAKE); row = []
     for i, n in enumerate(want):
-        im = Image.fromarray(weave(MAKE[n](), 70 + i).astype(np.uint8)); im.save(os.path.join(OUT, "T_ZS_Camo_%s.png" % n)); row.append(im.resize((480, 480), Image.LANCZOS)); print(n, flush=True)
+        im = Image.fromarray((MAKE[n]() if n in SKINS else weave(MAKE[n](), 70 + i)).astype(np.uint8)); im.save(os.path.join(OUT, "T_ZS_Camo_%s.png" % n)); row.append(im.resize((480, 480), Image.LANCZOS)); print(n, flush=True)
     s = Image.new("RGB", (480 * len(row), 480)); [s.paste(im, (480 * i, 0)) for i, im in enumerate(row)]; s.save(os.path.join(OUT, "sheet.png"))

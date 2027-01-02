@@ -216,4 +216,8 @@ private:
 	float EmptyPeople = 0.f, EmptyCars = 0.f;
 	int32 EmptyNext = 0;
 	float SolidIn = 0.f;
+	/** Whom the player leans on, since when; whom he may pass through, until when; the soldiers the crowd does not stop. */
+	int32 LeanOn = INDEX_NONE, PastMan = INDEX_NONE;
+	double LeanSince = 0.0, PastUntil = 0.0, FreeIn = 0.0;
+	TSet<TWeakObjectPtr<class AZSRaidSoldier>> Freed;
 };

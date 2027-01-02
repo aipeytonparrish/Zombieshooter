@@ -510,7 +510,8 @@ void AZSGameMode_Raid::AbandonMission(bool bRestart)
 		return;
 	}
 	bLeaving = true;
-	UE_LOG(LogZS, Log, TEXT("Raid: %s (from the pause menu). Nothing is kept and nothing is lost."), bRestart ? TEXT("starting the mission again") : TEXT("leaving for base"));
+	WalkedAway();
+	UE_LOG(LogZS, Log, TEXT("Raid: %s (from the pause menu)."), bRestart ? TEXT("starting the mission again") : TEXT("leaving for base"));
 	if (bRestart || !ZSLevelCatalog::OpenBase(this))
 	{
 		SkipIntroNextTime();   // (he has heard the briefing)

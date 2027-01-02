@@ -19,6 +19,7 @@
 #include "Raid/ZSRaidTerrain.h"
 #include "Seal/ZSLakeLamps.h"
 #include "Seal/ZSSealDust.h"
+#include "Seal/ZSSealGuns.h"
 #include "Seal/ZSSealHelo.h"
 #include "Seal/ZSSealMap.h"
 #include "Seal/ZSSealMenus.h"
@@ -32,7 +33,7 @@ static TAutoConsoleVariable<float> CVarLakeFilmLight(TEXT("zs.Lake.FilmLight"), 
 namespace
 {
 	// The film's cuts, in seconds: the helicopter comes, the drop, faces in the water, the lights ahead of them, the shore; and the end.
-	constexpr float DropAt = 8.2f, FacesAt = 13.4f, LightsAt = 18.6f, ShoreAt = 23.4f, EndAt = 32.f;
+	constexpr float DropAt = 8.2f, FacesAt = 13.4f, LightsAt = 18.6f, ShoreAt = 23.4f, CloseAt = 27.7f, EndAt = 32.f;
 	const int32 DropSeat[] = { AZSSealHelo::DoorFront, AZSSealHelo::DoorBack, AZSSealHelo::FarDoor, AZSSealHelo::Bench };
 	const float LeavesAt[] = { 9.3f, 10.1f, 10.6f, 11.5f };
 	const FVector2D InRow[] = { FVector2D(0.0, 0.0), FVector2D(-190.0, 210.0), FVector2D(-230.0, -230.0), FVector2D(-470.0, 30.0) };
@@ -63,8 +64,10 @@ void AZSGameMode_Lake::BeginInsertion()
 	for (AZSRaidSoldier* S : Squad) { if (S) { S->SetRiding(true); S->SetActorHiddenInGame(true); if (S->GetGun()) { S->GetGun()->SetActorHiddenInGame(true); } } }
 	for (int32 i = 0; i < 4; ++i)
 	{
-		AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Seal, Helo->GetActorLocation() + FVector(0.0, 0.0, 300.0), 0.f, ZSCharacterCatalog::DiverBody, TEXT("SF_SMG"), FText::GetEmpty());
+		AZSRaidSoldier* S = SpawnSoldier(EZSRaidTeam::Seal, Helo->GetActorLocation() + FVector(0.0, 0.0, 300.0), 0.f, ZSCharacterCatalog::KitBody, i == 0 ? ZSSealMenus::Primary(this) : FName(TEXT("SF_SMG")), FText::GetEmpty(), false, 1.f, i == 0 ? FString() : MateWears(i - 1));
 		if (!S) { continue; }
+		// (The first man out is the player: his own suit and his own gun, the ones he comes ashore with.)
+		if (i == 0) { S->Rearm(ZSSealGuns::Primary(this), ZSSealGuns::Fitted(this, ZSSealGuns::Primary(this))); }
 		S->SetCanBeDamaged(false);
 		Helo->Seat(S, DropSeat[i]);
 		Divers.Add(S);
@@ -86,6 +89,17 @@ void AZSGameMode_Lake::BeginInsertion()
 		FilmLight->SetLightColor(FLinearColor(0.55f, 0.72f, 1.f));
 		FilmLight->SetIntensity(0.f);
 		FilmLight->RegisterComponent();
+		// (Round 11: and a second from behind them, so that a black suit on black water has an edge.)
+		RimLight = NewObject<USpotLightComponent>(IntroCam);
+		RimLight->SetMobility(EComponentMobility::Movable);
+		RimLight->IntensityUnits = ELightUnits::Candelas;
+		RimLight->SetOuterConeAngle(34.f);
+		RimLight->SetInnerConeAngle(20.f);
+		RimLight->SetAttenuationRadius(3500.f);
+		RimLight->SetLightColor(FLinearColor(0.62f, 0.78f, 1.f));
+		RimLight->SetCastShadows(false);
+		RimLight->SetIntensity(0.f);
+		RimLight->RegisterComponent();
 		IntroCam->GetCameraComponent()->SetConstraintAspectRatio(false);
 		FPostProcessSettings& PP = IntroCam->GetCameraComponent()->PostProcessSettings;
 		PP.bOverride_AutoExposureMinBrightness = true;
@@ -172,7 +186,7 @@ void AZSGameMode_Lake::SwimCamera(float T)
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	if (!IntroCam || !Helo || !PC) { return; }
-	const int32 Shot = T < DropAt ? 0 : T < FacesAt ? 1 : T < LightsAt ? 2 : T < ShoreAt ? 3 : 4;
+	const int32 Shot = T < DropAt ? 0 : T < FacesAt ? 1 : T < LightsAt ? 2 : T < ShoreAt ? 3 : T < CloseAt ? 4 : 5;
 	const FVector Start = AZSSealMap::Layout().Point(TEXT("start"));
 	FVector Eye, To;
 	float Fov = 52.f;
@@ -200,18 +214,34 @@ void AZSGameMode_Lake::SwimCamera(float T)
 		else
 		{
 			const float K = FMath::Clamp((T - ShoreAt) / (EndAt - ShoreAt), 0.f, 1.f);
-			Eye = Start + FVector(470.0 + 110.0 * K, 250.0, 0.0);
-			Eye.Z = FMath::Max(0.f, AZSSealMap::HeightAt(Eye.X, Eye.Y)) + 96.0;
-			To = Start + FVector(FMath::Lerp(-260.0, 140.0, double(K)), 20.0, 78.0 - Start.Z);
-			Fov = 46.f;
+			Eye = Start + FVector(430.0 + 90.0 * K, 230.0, 0.0);
+			Eye.Z = FMath::Max(0.f, AZSSealMap::HeightAt(Eye.X, Eye.Y)) + 62.0;
+			To = Start + FVector(FMath::Lerp(-260.0, 140.0, double(K)), 20.0, 84.0 - Start.Z);
+			Fov = 40.f;
+			if (Shot == 5 && Divers.Num() > 0 && Divers[0])
+			{
+				// The man himself, close, walking past the lens: what he wears is what you bought.
+				const FVector Him = Divers[0]->GetActorLocation();
+				const double Near = (T - CloseAt) / FMath::Max(0.1, double(EndAt - CloseAt));
+				Eye = Him + FVector(265.0 - 40.0 * Near, 120.0 + 30.0 * Near, 0.0);
+				Eye.Z = FMath::Max(FMath::Max(0.0, double(AZSSealMap::HeightAt(Eye.X, Eye.Y))) + 40.0, Him.Z + 12.0 + 16.0 * Near);
+				To = Him + FVector(0.0, 0.0, 52.0 + 8.0 * Near);
+				Fov = 36.f;
+			}
 		}
 	}
 	if (IsValid(FilmLight))
 	{
 		// (What the moon would do, had there been one: from behind and beside them, never into the lens.)
-		const FVector On = Shot == 1 ? Helo->GetActorLocation() : To, From = Shot == 2 ? FVector(-500.0, 900.0, 620.0) : Shot == 4 ? FVector(620.0, 900.0, 420.0) : FVector(-1400.0, -1500.0, 900.0);
+		const FVector On = Shot == 1 ? Helo->GetActorLocation() : To, From = Shot == 2 ? FVector(-500.0, 900.0, 620.0) : Shot >= 4 ? FVector(700.0, 700.0, 380.0) : FVector(-1400.0, -1500.0, 900.0);
 		FilmLight->SetWorldLocationAndRotation(On + From, (-From).Rotation());
-		FilmLight->SetIntensity(Shot == 3 ? 0.f : CVarLakeFilmLight.GetValueOnGameThread() * (Shot == 0 ? 8.f : Shot == 2 ? 1.f : Shot == 1 ? 4.f : 1.3f));
+		FilmLight->SetIntensity(Shot == 3 ? 0.f : CVarLakeFilmLight.GetValueOnGameThread() * (Shot == 0 ? 8.f : Shot == 2 ? 2.f : Shot == 1 ? 4.f : Shot == 5 ? 1.5f : 2.f));
+		if (IsValid(RimLight))
+		{
+			const FVector Back(-720.0, -520.0, 420.0);
+			RimLight->SetWorldLocationAndRotation(On + Back, (-Back).Rotation());
+			RimLight->SetIntensity(Shot >= 4 ? CVarLakeFilmLight.GetValueOnGameThread() * (Shot == 5 ? 3.2f : 4.5f) : 0.f);
+		}
 	}
 	const bool bCut = Shot != CameraShot;
 	CameraShot = Shot;
@@ -272,11 +302,19 @@ bool AZSGameMode_Lake::TickIntro(float DeltaSeconds)
 	SleepValley(false);
 	if (Lamps) { Lamps->Spare = Me->GetActorLocation(); Lamps->SpareUntil = GetWorld()->GetTimeSeconds() + 40.0; }
 	if (IsValid(FilmLight)) { FilmLight->DestroyComponent(); FilmLight = nullptr; }
+	if (IsValid(RimLight)) { RimLight->DestroyComponent(); RimLight = nullptr; }
 	bSwimming = false;
 	GS->bDismounted = true;
 	GS->InsertionOutTime = GetWorld()->GetTimeSeconds();
 	PC->SetViewTarget(Me);
-	if (PC->PlayerCameraManager) { PC->PlayerCameraManager->SetGameCameraCutThisFrame(); PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, 0.9f, FLinearColor::Black, false, false); }
+	if (PC->PlayerCameraManager) { PC->PlayerCameraManager->SetGameCameraCutThisFrame(); PC->PlayerCameraManager->StartCameraFade(1.f, 1.f, 0.6f, FLinearColor::Black, false, true); }
+	// (Round 11: black till the goggles are up. The first picture through his own eyes was a flash of daylight: the eye still open from the film, the goggles not yet on.)
+	FTimerHandle GogglesUp;
+	GetWorldTimerManager().SetTimer(GogglesUp, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		const APlayerController* Eyes = GetWorld()->GetFirstPlayerController();
+		if (Eyes && Eyes->PlayerCameraManager) { Eyes->PlayerCameraManager->StartCameraFade(1.f, 0.f, 0.8f, FLinearColor::Black, false, false); }
+	}), 0.6f, false);
 	UE_LOG(LogZS, Log, TEXT("STILL WATER: ashore %.1f s after the film began%s."), T, bInsertionSkipped ? TEXT(" (skipped)") : TEXT(""));
 	EndIntro();
 	return false;

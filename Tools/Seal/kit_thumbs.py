@@ -12,6 +12,7 @@ want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if not want:
     want = [os.path.basename(f)[:-4] for f in sorted(glob.glob(ROOT + "/Saved/Blender/Seal/gear/g_*.fbx")) if not f.endswith(("_l.fbx", "belt_hip.fbx", "short.fbx", "defendrail.fbx", "defendover.fbx", "comrail.fbx", "comover.fbx", "turbomask.fbx", "gogglesmask.fbx"))]
     want += ["SK_ZS_Op%s_%s" % (b, p) for b in "ABCDEFGHIJKLMNOP" for p in ("Head", "Top", "Legs", "Hands", "Feet")]
+    want += ["SK_ZS_Op%s_%s" % (b, p) for b in "QRST" for p in ("Top", "Legs", "Hands", "Feet")]
 TAN = (0.235, 0.165, 0.095)
 VIEW = {"g_pack": (0.55, 0.85, 0.12), "g_belt_dropleg": (0.9, -0.5, 0.05), "g_belt": (0.45, -0.85, 0.45), "g_nvg": (0.6, -0.8, 0.15), "g_head": (0.7, -0.75, 0.1), "g_ears": (0.7, -0.75, 0.1), "g_hol": (0.9, -0.5, 0.05), "g_eye": (0.5, -0.85, 0.15), "g_hat": (0.6, -0.8, 0.2), "g_helm": (0.75, -0.7, 0.14),
         "Top": (0.18, -1, 0.04), "Legs": (0.22, -1, 0.03), "Feet": (0.8, -0.75, 0.32), "Hands": (0.75, -0.6, 0.15), "Head": (0.42, -0.9, 0.04)}

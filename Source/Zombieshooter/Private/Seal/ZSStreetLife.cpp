@@ -835,6 +835,33 @@ void AZSStreetLife::TickBodies()
 		if (Passers[i].State != EZSStreet::Gone && D < FMath::Square(600.0) && D > FMath::Square(46.0)) { Near.Emplace(D, i); }
 	}
 	Near.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+	// (Round 11: a frightened man on his knees was an invisible wall. Lean on him and he shuffles aside; if he has nowhere to go, you get by.)
+	const double Now = GetWorld()->GetTimeSeconds();
+	const FVector2D Want = FVector2D(Me->GetLastMovementInputVector());
+	int32 Leans = INDEX_NONE;
+	if (Near.Num() > 0 && Near[0].Key < FMath::Square(84.0) && Want.SizeSquared() > 0.04 && (Want.GetSafeNormal() | (Passers[Near[0].Value].At - My).GetSafeNormal()) > 0.35) { Leans = Near[0].Value; }
+	if (Leans != LeanOn) { LeanOn = Leans; LeanSince = Now; }
+	else if (Leans != INDEX_NONE && Now - LeanSince > 0.2)
+	{
+		const FVector2D Dir = Want.GetSafeNormal(), Side(-Dir.Y, Dir.X), To = Passers[Leans].At - My;
+		const FVector2D Step = Side * ((To | Side) >= 0.0 ? 5.0 : -5.0);
+		FHitResult Wall;
+		const FVector At(Passers[Leans].At, Passers[Leans].Z + 89.0);
+		if (!GetWorld()->SweepSingleByObjectType(Wall, At, At + FVector(Step * 4.0, 0.0), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(24.f))) { Passers[Leans].At += Step; }
+		if (Now - LeanSince > 0.8) { PastMan = Leans; PastUntil = Now + 1.6; }
+	}
+	if (Now < PastUntil) { Near.RemoveAll([this](const TPair<double, int32>& N) { return N.Value == PastMan; }); }
+	// (His own men and theirs steer round the crowd by themselves: they never run on the spot against it.)
+	if (Now > FreeIn)
+	{
+		FreeIn = Now + 1.0;
+		for (TActorIterator<AZSRaidSoldier> It(GetWorld()); It; ++It)
+		{
+			if (Freed.Contains(*It) || !It->GetCapsuleComponent()) { continue; }
+			Freed.Add(*It);
+			for (UCapsuleComponent* C : Solid) { It->GetCapsuleComponent()->IgnoreComponentWhenMoving(C, true); }
+		}
+	}
 	for (int32 k = 0; k < Solid.Num(); ++k)
 	{
 		const FVector At = Near.IsValidIndex(k) ? FVector(Passers[Near[k].Value].At, Passers[Near[k].Value].Z + 89.0) : FVector(0.f, 0.f, -5000.f - 300.f * k);

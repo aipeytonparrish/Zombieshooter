@@ -565,6 +565,7 @@ protected:
 	double OrderNoticed = -1.0;
 	FVector PrevVelocity = FVector::ZeroVector;
 	float HunchNow = 0.f, LowerNow = 0.f, LeanNow = 0.f;
+	float RunSwing = 0.f, RunBounce = 0.f, RunLife = 0.f;   // (round 11: which foot is ahead, -1..1, and how much of it the chest and the gun answer)
 	float LimpPhase = 0.f;
 	float IdleSeed = 0.f;
 	float ScanOff = 0.f;

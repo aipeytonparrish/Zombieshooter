@@ -323,7 +323,7 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 	if (!bFront) { DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.62f), 0.f, 0.f, W, H); }
 	const float Reach = Page.bTheatreMap ? 1.f : bRoot ? 0.56f : 0.66f;
 	Soft(TEXT("FadeR"), 0.f, 0.f, W * Reach, H, Fade(Ink, bRoot ? 0.80f : 0.93f));
-	if (Page.bTheatreMap) { DrawRect(Fade(Ink, 0.62f * In), 0.f, 0.f, W, H); }
+	if (Page.bTheatreMap || Page.bWide) { DrawRect(Fade(Ink, (Page.bWide ? 0.86f : 0.62f) * In), 0.f, 0.f, W, H); }
 	Soft(TEXT("FadeD"), 0.f, 0.f, W, 110.f * K, Fade(Ink, 0.72f));
 	Soft(TEXT("FadeD"), 0.f, H - 120.f * K, W, 120.f * K, Fade(Ink, 0.85f), false, true);
 
@@ -368,6 +368,13 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 		Text(Who, Bone, X, TopY - 3.f * K, Cond, S1, true);
 		Text(Lv, SealMid, X + BarW - Size(Lv, Cond, S2).X, TopY + 1.f * K, Cond, S2, true);
 		Text(Rk, SealMid, X + BarW - Size(Rk, Cond, S2).X, TopY + 23.f * K, Cond, S2, true);
+		if (const int32 Rank = Prof->GetPrestige(); Rank > 0)
+		{
+			// His badge, beside the name.
+			const FZSSealState* Mine = ZSSealMenus::State(this);
+			const int32 Which = Mine && Mine->Badge > 0 ? FMath::Min(Mine->Badge, Rank) : Rank;
+			Picture(ZSSealProgress::BadgePicture(Which), X - 46.f * K, TopY - 7.f * K, 38.f * K, 38.f * K, FLinearColor::White, false);
+		}
 		DrawRect(Fade(Bone, 0.2f), X, TopY + 19.f * K, BarW, 2.f * K);
 		DrawRect(Sand, X, TopY + 19.f * K, BarW * FMath::Clamp(float(Prof->GetLevelXP()) / FMath::Max(1, Prof->GetXPToNextLevel()), 0.f, 1.f), 2.f * K);
 	}
@@ -438,8 +445,8 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 	{
 		// ---- tiles: every piece as itself
 		const int32 C = Page.GridCols, N = Page.Items.Num(), Rows = (N + C - 1) / C;
-		const float Gap = 8.f * K, GW = 590.f * K, TW = (GW - Gap * (C - 1)) / C, Strip = 24.f * K, TH = TW / FMath::Max(0.3f, Page.TileAspect) + Strip;
-		const float DetailH = 100.f * K, Area = Foot - DetailH - Y;
+		const float Gap = 8.f * K, GW = Page.bWide ? W - X0 * 2.f - 14.f * K : 590.f * K, TW = (GW - Gap * (C - 1)) / C, Strip = 24.f * K, TH = TW / FMath::Max(0.3f, Page.TileAspect) + Strip;
+		const float DetailH = (Page.bWide ? 84.f : 100.f) * K, Area = Foot - DetailH - Y;
 		const int32 Seen = FMath::Max(1, FMath::FloorToInt32((Area + Gap) / (TH + Gap)));
 		const int32 SelRow = Page.Index / C;
 		GridFirstRow = FMath::Clamp(GridFirstRow, FMath::Max(0, SelRow - Seen + 1), SelRow);
@@ -459,21 +466,33 @@ void AZSHUD::DrawSealMenu(const FZSMenuPage& Page, AZSPlayerController* PC)
 			const float PH = TH - Strip;
 			if (bSel) { Soft(TEXT("FadeD"), X, TY, TW, PH, Fade(Sand, 0.34f * A), false, true); }
 			if (It.Accent.A > 0.f) { Soft(TEXT("FadeD"), X, TY + PH * 0.45f, TW, PH * 0.55f, Fade(It.Accent, (bSel ? 0.30f : 0.20f) * A), false, true); }
-			const float L = It.bEnabled ? 1.f : 0.4f, Pop = bSel ? 0.f : 4.f * K;
-			if (It.Swatch.A > 0.f && It.Image.IsEmpty()) { DrawRect(Fade(It.Swatch, A), X, TY, TW, PH); }
+			const float L = It.bLocked ? 0.34f : It.bEnabled ? 1.f : 0.4f, Pop = bSel ? 0.f : 4.f * K;
+			if (It.Swatch.A > 0.f && It.Image.IsEmpty()) { DrawRect(FLinearColor(It.Swatch.R * L, It.Swatch.G * L, It.Swatch.B * L, A), X, TY, TW, PH); }
 			else if (It.bFillImage) { Picture(It.Image, X, TY, TW, PH, FLinearColor(L, L, L, A), true); }
 			else if (!Picture(It.Image, X + 6.f * K + Pop, TY + 6.f * K + Pop, TW - 12.f * K - Pop * 2.f, PH - 9.f * K - Pop * 2.f, FLinearColor(L, L, L, A * (bSel ? 1.f : 0.92f))) && !It.Icon.IsEmpty())
 			{
 				const float IS = FMath::Min(TW, PH) * 0.44f;
 				Picture(It.Icon, X + (TW - IS) * 0.5f, TY + (PH - IS) * 0.5f, IS, IS, Fade(bSel ? Bone : SealMid, A));
 			}
+			if (It.bLocked && !Page.bWide)
+			{
+				const float LS2 = FMath::Min(TW, PH) * 0.30f;
+				Picture(FString(TEXT("/Game/ZS_Imported/Seal/UI/T_SealUI_Lock.T_SealUI_Lock")), X + (TW - LS2) * 0.5f, TY + (PH - LS2) * 0.5f, LS2, LS2, Fade(Bone, 0.8f * A));
+			}
 			DrawRect(Fade(bSel ? Bone : FLinearColor(Ink.R, Ink.G, Ink.B, 0.85f), A), X, TY + PH, TW, Strip);
 			FString Name = It.Label.ToString().ToUpper();
-			const float S = Fit(Name, Cond, NS, TW - 14.f * K, 0.72f);
+			const bool bBeside = Page.bWide && It.bFillImage && !It.Value.IsEmpty();      // (a mission: where it is stands beside its name, not over its picture)
+			const float S = Fit(Name, Cond, NS, (bBeside ? TW * 0.5f : TW) - 14.f * K, 0.72f);
 			while (Name.Len() > 4 && Size(Name, Cond, S).X > TW - 12.f * K) { Name = Name.LeftChop(2).TrimEnd() + TEXT("."); }
 			Text(Name, Fade(bSel ? Ink : (It.bEnabled ? Bone : SealMid), A), X + 7.f * K, TY + PH + (Strip - Size(Name, Cond, S).Y) * 0.5f, Cond, S);
 			if (It.Accent.A > 0.f) { DrawRect(Fade(It.Accent, A), X, TY + TH - 2.f * K, TW, 2.f * K); }
-			if (!It.Value.IsEmpty()) { Text(It.Value.ToString().ToUpper(), Fade(SealMid, A), X + 7.f * K, TY + 5.f * K, Cond, HS, true); }
+			if (bBeside)
+			{
+				const FString V = It.Value.ToString().ToUpper();
+				const FVector2D VM = Size(V, Cond, HS);
+				Text(V, Fade(bSel ? FLinearColor(0.16f, 0.17f, 0.17f) : SealMid, A), X + TW - VM.X - 7.f * K, TY + PH + (Strip - VM.Y) * 0.5f, Cond, HS);
+			}
+			else if (!It.Value.IsEmpty()) { Text(It.Value.ToString().ToUpper(), Fade(SealMid, A), X + 7.f * K, TY + 5.f * K, Cond, HS, true); }
 			if (!It.Tag.IsEmpty())
 			{
 				const FString T = It.Tag.ToString().ToUpper();

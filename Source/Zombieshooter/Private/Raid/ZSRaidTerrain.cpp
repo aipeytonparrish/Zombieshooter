@@ -889,6 +889,8 @@ float AZSRaidTerrain::NightFloor()
 void AZSRaidTerrain::TickNightVision(float DeltaSeconds)
 {
 	const float Want = IsNightVision() ? 1.f : 0.f;
+	// (Round 11: fetched at the start of the night, not with the first picture through the goggles, which had half an effect on it.)
+	if (!NvgView && IsSealNight()) { NvgView = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ZS/Materials/M_ZS_SealNVG.M_ZS_SealNVG"), nullptr, LOAD_NoWarn | LOAD_Quiet); }
 	if (Want == NvgGain || !Grade) { return; }
 	// (The tubes take a moment to come up; off is off.)
 	NvgGain = Want > NvgGain ? FMath::Min(1.f, NvgGain + DeltaSeconds / 0.45f) : 0.f;

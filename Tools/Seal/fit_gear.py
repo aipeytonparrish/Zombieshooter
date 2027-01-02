@@ -15,7 +15,7 @@ A = {"body": "SK_ZS_OpA", "bake": "1", "over": "", "jacket": "0"}      # (--jack
 for i in range(0, len(argv) - 1, 2): A[argv[i].lstrip("-")] = argv[i + 1]
 N = A["name"]; NAME = "g_" + N; C = json.load(open(ROOT + "/Tools/Seal/gear.json"))[N]; CH = ROOT + "/Saved/Blender/Meshy/"
 OUT = ROOT + "/Saved/Blender/Seal/gear/"; os.makedirs(OUT, exist_ok=True); SRC = ROOT + "/SourceArt/ThirdParty/SealAfghan/glb/" + NAME
-JAC = A["jacket"] == "1"; TOPS = ["SK_ZS_Op" + c for c in ("DFHJKMNOP" if JAC else "ABCEGIL")]
+JAC = A["jacket"] == "1"; TOPS = ["SK_ZS_Op" + c for c in ("DFHJKMNOPR" if JAC else "ABCEGILQST")]
 def log(*a): print("GEAR %5.1fs %s: %s" % (time.time() - T0, N, " ".join(str(x) for x in a)), flush=True)
 def only(*objs, active=None):
     bpy.ops.object.select_all(action="DESELECT")

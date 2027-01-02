@@ -59,6 +59,8 @@ public:
 
 protected:
 	virtual void SpawnSquad() override;
+	/** What teammate i (Mako, Brick, Doc) wears here, as ZSSealKit::Parse reads it; empty: his own body as he was made. */
+	virtual FString MateWears(int32 i) const { return FString(); }
 	virtual void SpawnGarrison() override;
 	virtual void SpawnCivilians() override;
 	virtual void TickGarrison(float DeltaSeconds) override;
@@ -124,6 +126,7 @@ protected:
 	/** Each man he puts down is worth something at once: the kills the game has counted and he has not been paid for. */
 	void CountXP();
 	int32 KillsPaid = 0, XPGiven = 0;
+	bool bWalkedAway = false;
 	void LeaveHelo(class AZSPlayerCharacter* Me);
 	void BeginOutro(class AZSPlayerCharacter* Me);
 	void TickOutro();
@@ -145,6 +148,7 @@ protected:
 	bool HiddenSpot(const FVector& Around, float Radius, FVector& Out) const;
 	void Finish(bool bWon, const FText& Reason);
 	virtual void WorkOutPay(bool bWon);
+	virtual void WalkedAway() override;
 	AZSRaidSoldier* SpawnFighter(const struct FZSSealPost& Post, bool bPatrol);
 	/** Whose body the next one of theirs has. */
 	virtual int32 PickFighterBody(const struct FZSSealPost& Post, bool bPatrol);

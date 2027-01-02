@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Seal/ZSSealProgress.h"
 
 class AZSPlayerController;
 struct FZSMenuPage;
@@ -24,8 +25,8 @@ namespace ZSSealMenus
 	void FillRoot(FZSMenuPage& Page, TWeakObjectPtr<AZSPlayerController> PC);
 	/** Display, sound, controls and rules (the main menu's and the pause menu's). */
 	void OpenSettings(TWeakObjectPtr<AZSPlayerController> PC);
-	int32 RaidXP(bool bWon, int32 Kills);
-	constexpr int32 KillXP = 40;
+	int32 RaidXP(const UObject* WorldContext, bool bWon, int32 Kills);
+	constexpr int32 KillXP = 50;
 	/** His rank at a level, and the level at which the next one comes (0 = there is none above it). */
 	const TCHAR* RankName(int32 Level);
 	int32 NextRankLevel(int32 Level);
@@ -35,6 +36,9 @@ namespace ZSSealMenus
 	bool NextUnlock(const UObject* WorldContext, FString& Name, int32& Price);
 	/** The raid is over: its pay into the account, its line into the record. (A test launch never writes the save.) */
 	void Bank(const UObject* WorldContext, bool bWon, int32 Pay, int32 Kills, int32 Loot, float Seconds, bool bAllHome, int32 XPAlreadyHis = 0);
+	/** The mission is lost: one of everything he paid for and had with him is gone (before Bank). And what that was. */
+	void Lose(const UObject* WorldContext, const TArray<FZSInventoryWeapon>& Guns);
+	const TArray<ZSSealProgress::FLoss>& Lost();
 	/** The piece of kit the last win released to him (after Bank). False: none. */
 	bool Released(FString& Name, FString& Kind, FString& Picture, FLinearColor& Colour);
 }

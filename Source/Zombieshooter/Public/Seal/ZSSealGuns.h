@@ -41,6 +41,10 @@ namespace ZSSealGuns
 		const TCHAR* Texture = nullptr;
 		/** Finishes: how much of the paint has worn off the edges, 0..1. */
 		float Wear = 0.45f;
+		/** Finishes: the gun's own level that opens it (1: money is enough). */
+		int32 Level = 1;
+		/** Finishes: how it takes the light (paint is rough and no metal; a plated or blued skin is), and how many cm the pattern runs before it repeats. */
+		float Rough = 0.68f, Metal = 0.f, Size = 34.f;
 	};
 
 	ZOMBIESHOOTER_API const TArray<FGun>& Guns();
@@ -53,6 +57,17 @@ namespace ZSSealGuns
 
 	ZOMBIESHOOTER_API bool OwnsGun(const FZSSealState& St, FName Gun);
 	ZOMBIESHOOTER_API bool OwnsPart(const FZSSealState& St, const FPart& P);
+	/** Whether this part was on the gun when he signed it out (it costs nothing and goes with the gun). */
+	ZOMBIESHOOTER_API bool CameWith(FName Gun, EPlace P, FName Part);
+	/** Paint is bought for one gun at a time. */
+	ZOMBIESHOOTER_API bool OwnsFinish(const FZSSealState& St, FName Gun, const FPart& P);
+	ZOMBIESHOOTER_API FName FinishKey(FName Gun, FName Finish);
+	/** The guns that count as a sniper's. */
+	ZOMBIESHOOTER_API bool IsSniper(FName Gun);
+	/** His best sniper rifle: the one he carries, else one he has (none: he has none). */
+	ZOMBIESHOOTER_API FName Sniper(const UObject* World);
+	/** What he picked for this place, whether or not he has one left; none = never picked. */
+	ZOMBIESHOOTER_API FName Chosen(const FZSSealState& St, FName Gun, EPlace P);
 	/** What is on this gun in this place now; none = bare (or as made). */
 	ZOMBIESHOOTER_API FName On(const FZSSealState* St, FName Gun, EPlace P);
 	ZOMBIESHOOTER_API void Put(FZSSealState& St, FName Gun, EPlace P, FName Part);

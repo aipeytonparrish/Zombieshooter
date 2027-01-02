@@ -13,6 +13,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Raid/ZSRaidTerrain.h"
+#include "Seal/ZSSealGuns.h"
+#include "Seal/ZSSealProgress.h"
 #include "Zombieshooter.h"
 
 const TCHAR* UZSProfileSubsystem::SlotName = TEXT("Profile0");
@@ -85,6 +88,14 @@ USaveGame* UZSProfileSubsystem::ReadSlot(const FString& Slot)
 void UZSProfileSubsystem::Load()
 {
 	Profile = Cast<UZSSaveGame>(ReadSlot(SlotName));
+#if !UE_BUILD_SHIPPING
+	// (Tests: a copy of somebody's progress, read and never written.)
+	FString From;
+	if (FParse::Param(FCommandLine::Get(), TEXT("ZSNoSave")) && FParse::Value(FCommandLine::Get(), TEXT("ZSSaveFrom="), From))
+	{
+		if (UZSSaveGame* Other = Cast<UZSSaveGame>(ZSSafeSave::Open(From))) { Profile = Other; UE_LOG(LogZS, Log, TEXT("Profile: a test copy, %s."), *From); }
+	}
+#endif
 	if ((!Profile || !ZSSafeSave::Open(ZSSafeSave::PathOf(SlotName))) && UGameplayStatics::DoesSaveGameExist(SlotName, 0))
 	{
 		// A save is there but would not load (locked, damaged, from a newer build): keep a copy before anything
@@ -103,6 +114,7 @@ void UZSProfileSubsystem::Load()
 			Profile->Look.Body = ZSCharacterCatalog::ModularBody;
 		}
 		Profile->Look.LookVersion = 1;
+		ZSSealProgress::CarryOver(Profile->Seal, Profile->Level);      // (nothing to carry: the new rules from the first day)
 		EnsureStarterWeapons();
 		EnsureLoadouts();
 		UE_LOG(LogZS, Log, TEXT("New profile created."));
@@ -111,6 +123,14 @@ void UZSProfileSubsystem::Load()
 	}
 
 	EnsureLoadouts();   // version 1 saves had a single loadout
+	if (Profile->Seal.Rules < 11)
+	{
+		// (Round 11's rules: what he owns is kept; the rifle he carries has learnt from the men it has dropped.)
+		ZSSealProgress::CarryOver(Profile->Seal, Profile->Level);
+		const FName Gun = ZSSealGuns::FindGun(Profile->Seal.Primary) ? Profile->Seal.Primary : FName(TEXT("SF_CQB"));
+		int32& Learnt = Profile->WeaponXP.FindOrAdd(Gun);
+		Learnt = FMath::Max(Learnt, Profile->Seal.Kills * 100);
+	}
 	Profile->Version = UZSSaveGame::CurrentVersion;
 	if (Profile->Look.LookVersion < 1 && ZSCharacterCatalog::LoadBody(ZSCharacterCatalog::ModularBody))
 	{
@@ -314,7 +334,12 @@ int32 UZSProfileSubsystem::XPToNext(int32 Level) const
 {
 	const float L = static_cast<float>(FMath::Clamp(Level, 1, MaxLevel));
 	float Needed = 800.f + 250.f * FMath::Pow(L, 1.25f);   // same formula Data/ZSLevels.csv was generated from
-	if (LevelCurves)
+	if (AZSRaidTerrain::IsSealTheatre())
+	{
+		// (Round 11, a hundred levels: three or four at first for a mission won, one and a bit near the top; some seventy missions in all.)
+		Needed = 1000.f + 42.f * (L - 1.f);
+	}
+	else if (LevelCurves)
 	{
 		static const FString Ctx(TEXT("ZSLevels"));
 		if (const FRealCurve* Curve = LevelCurves->FindCurve(TEXT("XPToNext"), Ctx, false))
@@ -1113,6 +1138,15 @@ int32 UZSProfileSubsystem::EarnXP(int32 Amount)
 	bEarnedUnsaved = true;
 	if (Gained > 0) { SaveEarned(); }
 	return Gained;
+}
+
+int32 UZSProfileSubsystem::EarnGunXP(FName Gun, int32 Amount)
+{
+	if (!Profile || Gun.IsNone() || Amount <= 0) { return 0; }
+	const int32 Was = GetWeaponLevel(Gun);
+	Profile->WeaponXP.FindOrAdd(Gun) += Amount;
+	bEarnedUnsaved = true;
+	return GetWeaponLevel(Gun) - Was;
 }
 
 void UZSProfileSubsystem::SaveEarned()

@@ -187,6 +187,23 @@ struct FZSSealState
 	UPROPERTY(SaveGame) float Fastest = 0.f;
 	/** The same for each operation (AZSGameMode_Seal::GetOperation). */
 	UPROPERTY(SaveGame) TMap<int32, float> FastestBy;
+	/** Won, by operation. */
+	UPROPERTY(SaveGame) TMap<int32, int32> WonBy;
+
+	// ---- Round 11 (ZSSealProgress) ----
+	/** The rules this page was last written under: 0 before round 11 (ZSSealProgress::CarryOver). */
+	UPROPERTY(SaveGame) int32 Rules = 0;
+	/** The store room: how many he has of each gun, attachment and piece of kit he paid for. */
+	UPROPERTY(SaveGame) TMap<FName, int32> Stock;
+	/** What he may buy at any level, having had it before. */
+	UPROPERTY(SaveGame) TArray<FName> Known;
+	/** Paint bought for one gun, by "GUN.FIN_x". Never lost. (A FIN_ in OwnedParts, from before, is good on every gun.) */
+	UPROPERTY(SaveGame) TArray<FName> GunSkins;
+	/** The black suit for the night mission, apart from the rest of his wardrobe. */
+	UPROPERTY(SaveGame) TMap<FName, FName> NightItem;
+	UPROPERTY(SaveGame) TMap<FName, FName> NightDye;
+	/** The badge he shows, 1 to 20 (0: his newest). */
+	UPROPERTY(SaveGame) int32 Badge = 0;
 };
 
 /**

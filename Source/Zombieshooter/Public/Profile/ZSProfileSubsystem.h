@@ -56,7 +56,7 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
 	// ---- Tuning ----
-	static constexpr int32 MaxLevel = 55;
+	static constexpr int32 MaxLevel = 100;
 	static constexpr int32 WinBonusXP = 2500;
 	static constexpr int32 WinBonusCash = 1000;
 	static constexpr int32 NumLoadouts = 5;
@@ -67,9 +67,9 @@ public:
 	static constexpr int32 DailyWeaponSlots = 3;
 
 	// ---- Prestige (Milestone 13): an additive long-tail track, never a wipe ----
-	static constexpr int32 MaxPrestige = 25;
-	/** After the first prestige, climbing back to max level needs this fraction of the normal XP. */
-	static constexpr float PrestigeXPScale = 0.6f;
+	static constexpr int32 MaxPrestige = 20;
+	/** (Round 11: going round again pays more experience instead, ZSSealProgress::Multiplier.) */
+	static constexpr float PrestigeXPScale = 1.f;
 	static constexpr float PrestigeBonusPerRank = 0.02f;
 	static constexpr float MaxPrestigeBonus = 0.4f;
 	int32 GetPrestige() const;
@@ -186,6 +186,8 @@ public:
 	void GiveXP(int32 Amount);
 	/** XP in the middle of a raid: his at once, in memory; written by whatever ends the raid (SaveEarned), or when he makes a level. How many levels it made. */
 	int32 EarnXP(int32 Amount);
+	/** ...and the gun in his hands learns too. How many levels it made. */
+	int32 EarnGunXP(FName Gun, int32 Amount);
 	void SaveEarned();
 	void SetPrestigeDebug(int32 Rank);
 

@@ -1693,6 +1693,8 @@ bool AZSRaidSoldier::CanCrouch() const
 {
 	const UCharacterMovementComponent* Move = GetCharacterMovement();
 	if (Move && AZSRaidTerrain::IsSealTheatre() && !bIsCrouched && Move->CurrentFloor.bBlockingHit && Move->CurrentFloor.HitResult.ImpactNormal.Z < 0.92f) { return false; }
+	// (A lookout's gallery is 80 cm deep behind a rail of 114: kneeling he sees nothing and has a foot in the boards.)
+	if (bLookout && AZSRaidTerrain::IsSealTheatre()) { return false; }
 	return Super::CanCrouch();
 }
 
@@ -3431,7 +3433,7 @@ bool AZSRaidSoldier::FireOneShot()
 			}
 		}
 	}
-	if (Team == EZSRaidTeam::Seal && Raid.IsValid() && AZSRaidTerrain::IsSealTheatre() && Raid->JustHitLeader(Enemy)) { Chance = FMath::Max(Chance * 2.f, Dist < 4000.f ? 0.3f : 0.1f); }
+	if (Team == EZSRaidTeam::Seal && Raid.IsValid() && AZSRaidTerrain::IsSealTheatre() && Raid->JustHitLeader(Enemy)) { Chance = FMath::Max(Chance * 2.f, Dist < 1500.f ? 0.65f : Dist < 4000.f ? 0.4f : 0.12f); }      // (in a room, at 5 m, he had the time to hit him four times)
 	// (The least chance is for a man whose turn it is. Without that, thirty men firing in his direction from the far
 	// wall at two in a hundred each were the whole of the danger, and the turns counted for nothing.)
 	Chance = FMath::Clamp(Chance, bHisTurn ? 0.02f : 0.004f, 0.92f);

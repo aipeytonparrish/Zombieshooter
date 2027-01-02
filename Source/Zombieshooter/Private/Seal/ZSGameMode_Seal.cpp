@@ -505,7 +505,7 @@ AZSRaidSoldier* AZSGameMode_Seal::SpawnFighter(const FZSSealPost& Post, bool bPa
 	if (!bPatrol)
 	{
 		S->SetGuardPost(S->GetFeetLocation(), Post.Yaw);
-		S->bHoldsPost = Post.Is(TEXT('h'));
+		S->bHoldsPost = Post.Is(TEXT('h')) || Post.Is(TEXT('l'));
 	}
 	if (Post.Is(TEXT('l')))
 	{
